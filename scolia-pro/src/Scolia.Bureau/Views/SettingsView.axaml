@@ -663,7 +663,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 </StackPanel>
                 <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" MinWidth="100" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                   <TextBlock Text="A" FontSize="12" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0.8" Maximum="1.6" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="{Binding TextScale, Mode=TwoWay}" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Taille du texte" />
+                  <Slider Grid.Column="1" Minimum="0.8" Maximum="1.6" TickFrequency="0.05" SmallChange="0.05" LargeChange="0.1" IsSnapToTickEnabled="True" Value="{Binding TextScale, Mode=TwoWay}" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Taille du texte" />
                   <TextBlock Grid.Column="2" Text="A" FontSize="20" VerticalAlignment="Center" />
                   <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding TextScaleLabel}" TextAlignment="Right" FontWeight="SemiBold" />
                 </Grid>

@@ -79,7 +79,7 @@
               <TextBlock Text="A" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Button>
             <Slider Grid.Column="1" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Scale, Mode=TwoWay}"
-                    TickFrequency="0.05" IsSnapToTickEnabled="True" Margin="10,0" VerticalAlignment="Center" />
+                    TickFrequency="0.05" SmallChange="0.05" LargeChange="0.1" IsSnapToTickEnabled="True" Margin="10,0" VerticalAlignment="Center" />
             <Button Grid.Column="2" Classes="closex" Command="{Binding Larger}" Width="40" Height="40" ToolTip.Tip="Plus grand">
               <TextBlock Text="A" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Button>

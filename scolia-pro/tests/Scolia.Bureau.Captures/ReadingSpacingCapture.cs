@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -53,6 +54,25 @@ internal static class ReadingSpacingCapture
                 var controls = settings.GetVisualDescendants().OfType<ReadingSpacingControls>().Single();
                 var sliders = controls.GetVisualDescendants().OfType<Slider>().ToArray();
                 Check(prefix + ": deux réglages accessibles", sliders.Length == 2);
+                void Key(Key key)
+                {
+                    window.KeyPress(key, RawInputModifiers.None, default, null);
+                    window.KeyRelease(key, RawInputModifiers.None, default, null);
+                    Pump(window);
+                }
+                sliders[0].Focus();
+                Key(Avalonia.Input.Key.Right);
+                Check(prefix + ": flèche clavier, interligne par pas de 10 %", Math.Abs(prefs.LineSpacing - 1.1) < .001);
+                Key(Avalonia.Input.Key.PageUp);
+                Check(prefix + ": page clavier, interligne par pas de 20 %", Math.Abs(prefs.LineSpacing - 1.3) < .001);
+                sliders[1].Focus();
+                Key(Avalonia.Input.Key.Right);
+                Check(prefix + ": flèche clavier, contenus par pas de 5 %", Math.Abs(prefs.ContentSpacing - 1.05) < .001);
+                Key(Avalonia.Input.Key.PageUp);
+                Check(prefix + ": page clavier, contenus par pas de 25 %", Math.Abs(prefs.ContentSpacing - 1.3) < .001);
+                prefs.ResetReadingSpacing();
+                pageScroll.Offset = default;
+                Pump(window);
                 var preview = settings.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text?.StartsWith("Les informations restent", StringComparison.Ordinal) == true);
                 var before = preview.TextLayout.Height;
                 var icon = controls.GetVisualDescendants().OfType<Avalonia.Controls.Image>().FirstOrDefault();

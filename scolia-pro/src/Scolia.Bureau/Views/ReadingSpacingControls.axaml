@@ -9,7 +9,7 @@
         <TextBlock Grid.Column="1" Text="{Binding LineSpacingLabel}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
       </Grid>
       <TextBlock Text="Ajoutez de l’air entre les lignes de texte." Classes="muted" TextWrapping="Wrap" />
-      <Slider Minimum="1" Maximum="1.6" TickFrequency="0.1" IsSnapToTickEnabled="True"
+      <Slider Minimum="1" Maximum="1.6" TickFrequency="0.1" SmallChange="0.1" LargeChange="0.2" IsSnapToTickEnabled="True"
               Value="{Binding LineSpacing, Mode=TwoWay}" AutomationProperties.Name="Interligne" MinHeight="44" />
     </StackPanel>
     <StackPanel Spacing="{DynamicResource ContentGap4}">
@@ -18,7 +18,7 @@
         <TextBlock Grid.Column="1" Text="{Binding ContentSpacingLabel}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
       </Grid>
       <TextBlock Text="Rapprochez ou espacez les blocs, cartes et champs. Les boutons gardent leur zone de toucher." Classes="muted" TextWrapping="Wrap" />
-      <Slider Minimum="0.75" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
+      <Slider Minimum="0.75" Maximum="1.5" TickFrequency="0.05" SmallChange="0.05" LargeChange="0.25" IsSnapToTickEnabled="True"
               Value="{Binding ContentSpacing, Mode=TwoWay}" AutomationProperties.Name="Espace entre les contenus" MinHeight="44" />
     </StackPanel>
     <Button x:Name="ResetSpacingButton" Content="Espacement par défaut" infra:Icons.Lead="Restore" Click="ResetSpacing"
