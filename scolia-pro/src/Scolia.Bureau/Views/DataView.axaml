@@ -11,7 +11,7 @@
         <Border Width="40" Height="40" CornerRadius="20" VerticalAlignment="Center" Background="{Binding StatusBrush}" Opacity="0.16" />
         <mi:MaterialIcon Kind="{Binding StatusIcon}" Width="22" Height="22" Foreground="{Binding StatusBrush}"
                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+        <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}" VerticalAlignment="Center">
           <TextBlock Text="{Binding StatusTitle}" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding StatusDetail}" Classes="muted" TextWrapping="Wrap" />
           <TextBlock Classes="caption" TextWrapping="Wrap"

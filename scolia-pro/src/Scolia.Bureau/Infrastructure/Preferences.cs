@@ -140,6 +140,35 @@ public sealed class Preferences : Observable
     public string Theme { get => theme; set { if (Set(ref theme, value)) Raise(nameof(IsDark)); } }
     public bool IsDark { get => theme == "dark"; set => Theme = value ? "dark" : "light"; }
     public string Accent { get => accent; set => Set(ref accent, AccentTable.Any(a => a.Key == value) ? value : "bleu"); }
+    private double lineSpacing = 1;
+    private double contentSpacing = 1;
+    public const double MinimumLineSpacing = 1;
+    public const double MaximumLineSpacing = 1.6;
+    public const double MinimumContentSpacing = 0.75;
+    public const double MaximumContentSpacing = 1.5;
+
+    /// <summary>Interligne supplémentaire ; 1 conserve la hauteur naturelle des polices.</summary>
+    public double LineSpacing
+    {
+        get => lineSpacing;
+        set { if (Set(ref lineSpacing, ReadingValue(value, MinimumLineSpacing, MaximumLineSpacing))) Raise(nameof(LineSpacingLabel)); }
+    }
+
+    /// <summary>Distance entre les contenus, sans réduire les boutons ni déplacer leurs icônes.</summary>
+    public double ContentSpacing
+    {
+        get => contentSpacing;
+        set { if (Set(ref contentSpacing, ReadingValue(value, MinimumContentSpacing, MaximumContentSpacing))) Raise(nameof(ContentSpacingLabel)); }
+    }
+
+    private static double ReadingValue(double value, double minimum, double maximum) =>
+        double.IsFinite(value) ? Math.Round(Math.Clamp(value, minimum, maximum), 2) : 1;
+
+    public string LineSpacingLabel => $"{Math.Round(lineSpacing * 100):0} %";
+    public string ContentSpacingLabel => $"{Math.Round(contentSpacing * 100):0} %";
+
+    public void ResetReadingSpacing() { LineSpacing = 1; ContentSpacing = 1; }
+
     public const double MinimumTextScale = 0.8;
     public const double MaximumTextScale = 1.6;
     public double Scale { get => scale; set { if (Set(ref scale, Math.Clamp(Math.Round(value, 2), MinimumTextScale, MaximumTextScale))) Raise(nameof(ZoomLabel)); } }
@@ -375,6 +404,11 @@ public sealed class Preferences : Observable
         }
         Resource("FsPageHeading", (MobileLayout ? 20.0 : 17.0) * k);
         Resource("FsPhoneMetric", 22.0 * k);
+        // LineSpacing ajoute de l'air entre les lignes, sans imposer la hauteur
+        // d'un petit texte aux titres et sans toucher aux zones de saisie.
+        Resource("ReadingLineSpacing", 14.0 * k * (lineSpacing - 1));
+        for (var gap = 1; gap <= 32; gap++)
+            Resource($"ContentGap{gap}", Math.Round(gap * contentSpacing, 2));
         Resource("LhPhoneBody", 22.0 * k);
         Resource("LhPhoneDetail", 18.0 * k);
         Resource("LhPhoneHeading", 26.0 * k);
@@ -426,6 +460,8 @@ public sealed class Preferences : Observable
         public string? Theme { get; set; }
         public string? Accent { get; set; }
         public double Scale { get; set; } = 1.0;
+        public double LineSpacing { get; set; } = 1.0;
+        public double ContentSpacing { get; set; } = 1.0;
         public bool Compact { get; set; }
         public bool StatusBar { get; set; } = true;
         public bool Tips { get; set; } = true;
@@ -456,6 +492,7 @@ public sealed class Preferences : Observable
         public static Stored From(Preferences p) => new()
         {
             Theme = p.theme, Accent = p.accent, Scale = p.scale, Compact = p.compact, StatusBar = p.statusBar, Tips = p.tips,
+            LineSpacing = p.lineSpacing, ContentSpacing = p.contentSpacing,
             Grid = p.grid, Animations = p.animations, RibbonCollapsed = p.ribbonCollapsed, Sidebar = p.sidebar,
             Font = p.font, Startup = p.startup, Speed = p.speed, OpeningSeconds = p.openingSeconds, PageTransitions = p.pageTransitions,
             Sounds = p.sounds, SoundVolume = p.soundVolume, SoundStyle = p.soundStyle, SoundSuccess = p.soundSuccess,
@@ -469,6 +506,8 @@ public sealed class Preferences : Observable
             p.Theme = Theme is "light" or "dark" or "system" ? Theme : "light";
             p.Accent = Accent ?? "bleu";
             p.Scale = Scale;
+            p.LineSpacing = LineSpacing;
+            p.ContentSpacing = ContentSpacing;
             p.Compact = Compact;
             p.StatusBar = StatusBar;
             p.Tips = Tips;

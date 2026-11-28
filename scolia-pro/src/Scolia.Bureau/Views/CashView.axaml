@@ -3,7 +3,7 @@
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              x:Class="Scolia.Bureau.Views.CashView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="16">
+    <StackPanel Spacing="{DynamicResource ContentGap16}">
       <Border Classes="filterbar">
         <WrapPanel>
           <StackPanel Classes="field">
@@ -20,7 +20,7 @@
       </ItemsControl>
 
       <Border Classes="card">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <TextBlock Text="Mouvements de la période" Classes="heading" />
           <DataGrid AutomationProperties.Name="Mouvements de caisse" ItemsSource="{Binding Movements}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="340">
             <DataGrid.Columns>
@@ -37,7 +37,7 @@
       </Border>
 
       <Border Classes="card">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <TextBlock Text="Arrêtés de caisse" Classes="heading" />
           <DataGrid AutomationProperties.Name="Arrêtés de caisse" ItemsSource="{Binding Closings}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="260">
             <DataGrid.Columns>

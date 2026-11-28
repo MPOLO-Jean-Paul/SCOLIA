@@ -116,6 +116,10 @@ jobs:
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-fonctionnement http://127.0.0.1:1/ inutilise fonctionnement
       - name: Vérifier les cartes fixes et les clics confirmés sur mobile
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-contact-mobile http://127.0.0.1:1/ inutilise contact-mobile
+      - name: Vérifier l’interligne et les espaces sur mobile et bureau
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/scolia-lecture
+        run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-lecture http://127.0.0.1:1/ inutilise lecture-espacement
       - name: Vérifier les symboles arrondis et les carrés colorés du mobile
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-icones-mobiles http://127.0.0.1:1/ inutilise icones-mobiles
       - name: Vérifier le placement des icônes À propos sur téléphone et ordinateur
@@ -133,6 +137,7 @@ jobs:
           path: |
             scolia-pro/artifacts/controle-fonctionnement/
             scolia-pro/artifacts/controle-contact-mobile/
+            scolia-pro/artifacts/controle-lecture/
             scolia-pro/artifacts/controle-icones-mobiles/
             scolia-pro/artifacts/controle-a-propos/
           if-no-files-found: ignore
@@ -161,7 +166,9 @@ jobs:
       - name: Vérifier les quatre métiers sur mobile et ordinateur, en clair, sombre et texte agrandi
         run: python3 scripts/verifier-finitions-roles.py
       - name: Vérifier les quatre métiers en gestion séparée sur petits écrans et bureau
-        run: python3 scripts/verifier-finitions-roles.py --management-mode Separee --scenarios mobile-compact bureau-compact --output artifacts/finitions-roles-separees
+        run: python3 scripts/verifier-finitions-roles.py --management-mode Separee --scenarios mobile-compact bureau-compact --line-spacing 1.6 --content-spacing 1.5 --output artifacts/finitions-roles-separees
+      - name: Vérifier les quatre métiers avec les espacements au maximum
+        run: python3 scripts/verifier-finitions-roles.py --scenarios mobile-compact bureau-compact --line-spacing 1.6 --content-spacing 1.5 --output artifacts/finitions-roles-espaces
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -169,6 +176,7 @@ jobs:
           path: |
             scolia-pro/artifacts/finitions-roles/
             scolia-pro/artifacts/finitions-roles-separees/
+            scolia-pro/artifacts/finitions-roles-espaces/
           if-no-files-found: ignore
           retention-days: 14
       - name: Verifier les regles de retard, les comptes et les API avec une base de test

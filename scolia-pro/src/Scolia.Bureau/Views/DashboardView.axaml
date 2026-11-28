@@ -5,7 +5,7 @@
              xmlns:c="using:Scolia.Bureau.Controls"
              x:Class="Scolia.Bureau.Views.DashboardView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="16" Margin="0,0,6,8">
+    <StackPanel Spacing="{DynamicResource ContentGap16}" Margin="0,0,6,8">
       <c:DashboardFilters DataContext="{Binding Filters}" />
       <Border Classes="band"><TextBlock Text="{Binding SelectionTotal}" FontWeight="SemiBold" TextWrapping="Wrap" /></Border>
 
@@ -33,7 +33,7 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <StackPanel Spacing="1" Margin="0,0,16,0">
+                <StackPanel Spacing="{DynamicResource ContentGap1}" Margin="0,0,16,0">
                   <TextBlock Text="{Binding Label}" Foreground="{DynamicResource Text2Brush}" TextWrapping="Wrap" />
                   <TextBlock Classes="wrap2" Text="{Binding Value}" FontSize="{DynamicResource FsHeading}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding Value}" TextTrimming="CharacterEllipsis" />
                   <TextBlock Text="{Binding Hint}" Classes="muted" TextWrapping="Wrap" />
@@ -44,7 +44,7 @@
 
           <Border Height="1" Background="{DynamicResource LineBrush}" IsVisible="{Binding HasPeople}" />
           <Grid ColumnDefinitions="*,*" Margin="16,10,16,12" IsVisible="{Binding HasPeople}" infra:Adaptive.StackBelow="560">
-            <StackPanel Spacing="4" Margin="0,0,16,0">
+            <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,0,16,0">
               <TextBlock Text="Parents convoqués aujourd'hui" FontWeight="SemiBold" />
               <TextBlock Text="Aucun rendez-vous prévu." Classes="muted" IsVisible="{Binding !HasAppointments}" />
               <ItemsControl ItemsSource="{Binding Appointments}">
@@ -63,7 +63,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="4">
+            <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
               <TextBlock Text="Anniversaires" FontWeight="SemiBold" />
               <TextBlock Text="Aucun anniversaire aujourd'hui." Classes="muted" IsVisible="{Binding !HasBirthdays}" />
               <ItemsControl ItemsSource="{Binding Birthdays}">
@@ -96,7 +96,7 @@
       <Grid ColumnDefinitions="3*,2*" infra:Adaptive.StackBelow="760">
         <!-- Encaissements par mois : l'attendu en gris, l'encaissé dans l'accent -->
         <Border Classes="card" Grid.Column="0" Margin="0,0,12,0">
-          <StackPanel Spacing="12">
+          <StackPanel Spacing="{DynamicResource ContentGap12}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="430">
               <TextBlock Text="Encaissements par mois" Classes="heading" TextWrapping="Wrap" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
@@ -154,12 +154,12 @@
 
         <!-- Retards par ancienneté et répartition -->
         <Border Classes="card" Grid.Column="1">
-          <StackPanel Spacing="10">
+          <StackPanel Spacing="{DynamicResource ContentGap10}">
             <TextBlock Text="Retards par ancienneté" Classes="heading" />
             <ItemsControl ItemsSource="{Binding Aging}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <StackPanel Spacing="4" Margin="0,4">
+                  <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,4">
                     <Grid ColumnDefinitions="*,Auto">
                       <TextBlock Text="{Binding Label}" />
                       <TextBlock Grid.Column="1" Text="{Binding Value}" FontWeight="SemiBold" />
@@ -186,7 +186,7 @@
       <Grid ColumnDefinitions="3*,2*" infra:Adaptive.StackBelow="760">
         <!-- Recouvrement par promotion -->
         <Border Classes="card" Grid.Column="0" Margin="0,0,12,0">
-          <StackPanel Spacing="10">
+          <StackPanel Spacing="{DynamicResource ContentGap10}">
             <TextBlock Text="Recouvrement par promotion" Classes="heading" />
             <!-- Une ligne par promotion : code et nom, jauge de recouvrement et taux ; les chiffres en dessous.
                  Aucune colonne à resserrer, rien ne déborde quelle que soit la largeur. -->
@@ -195,7 +195,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,8">
-                      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="4">
+                      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="{DynamicResource ContentGap4}">
                         <TextBlock Text="{Binding Code}" FontWeight="SemiBold" MinWidth="64" VerticalAlignment="Center"
                                    ToolTip.Tip="{Binding Name}" />
                         <ProgressBar Grid.Column="1" Classes="meter" Value="{Binding RecoveryValue, Mode=OneWay}" Maximum="100"
@@ -216,7 +216,7 @@
 
         <!-- Derniers reçus -->
         <Border Classes="card" Grid.Column="1">
-          <StackPanel Spacing="6">
+          <StackPanel Spacing="{DynamicResource ContentGap6}">
             <TextBlock Text="Derniers reçus" Classes="heading" Margin="0,0,0,4" />
             <ItemsControl ItemsSource="{Binding Latest}">
               <ItemsControl.ItemTemplate>

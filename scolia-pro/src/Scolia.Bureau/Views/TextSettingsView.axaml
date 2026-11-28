@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              xmlns:mi="using:Material.Icons.Avalonia"
+             xmlns:views="using:Scolia.Bureau.Views"
              x:Class="Scolia.Bureau.Views.TextSettingsView">
   <UserControl.Styles>
     <!-- Taille prête : pastille, la taille en cours remplie de la couleur d'accent -->
@@ -47,8 +48,8 @@
     <Grid RowDefinitions="Auto,*,Auto">
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,18,12,8">
         <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0"><mi:MaterialIcon Kind="FormatFont" /></Border>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-          <TextBlock Text="Police et taille du texte" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
+          <TextBlock Text="Texte et espacement" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" />
           <TextBlock Classes="muted" TextWrapping="Wrap">
             <Run Text="{Binding FontLabel, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ScaleLabel, Mode=OneWay}" />
           </TextBlock>
@@ -57,14 +58,14 @@
       </Grid>
 
       <ScrollViewer Grid.Row="1" MaxHeight="600" HorizontalScrollBarVisibility="Disabled" Padding="18,0,18,8">
-        <StackPanel Spacing="12">
+        <StackPanel Spacing="{DynamicResource ContentGap12}">
           <!-- Aperçu : il suit la police et la taille choisies -->
           <Border Background="{DynamicResource Surface2Brush}" CornerRadius="14" Padding="16,14">
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="{DynamicResource ContentGap4}">
               <TextBlock Text="Aperçu" Classes="muted" FontSize="{DynamicResource FsCaption}" />
               <TextBlock Text="Bonjour, Secrétariat" FontWeight="Bold" FontSize="{Binding PreviewTitleSize}" TextWrapping="Wrap" />
               <TextBlock Text="Encaissé ce mois : 6 957 500 FC" FontWeight="SemiBold" FontSize="{Binding PreviewSize}" TextWrapping="Wrap" />
-              <TextBlock Text="Les reçus sont numérotés et portent un code de vérification." Classes="muted" FontSize="{Binding PreviewSize}" TextWrapping="Wrap" />
+              <TextBlock Text="Les reçus sont numérotés et vérifiables.&#10;Chaque information reste facile à lire." Classes="muted" FontSize="{Binding PreviewSize}" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
 
@@ -78,7 +79,7 @@
               <TextBlock Text="A" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Button>
             <Slider Grid.Column="1" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Scale, Mode=TwoWay}"
-                    TickFrequency="0.05" IsSnapToTickEnabled="True" Margin="10,0" VerticalAlignment="Center" />
+                    TickFrequency="0.05" SmallChange="0.05" LargeChange="0.1" IsSnapToTickEnabled="True" Margin="10,0" VerticalAlignment="Center" />
             <Button Grid.Column="2" Classes="closex" Command="{Binding Larger}" Width="40" Height="40" ToolTip.Tip="Plus grand">
               <TextBlock Text="A" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Button>
@@ -95,6 +96,8 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <views:ReadingSpacingControls DataContext="{Binding Prefs}" />
 
           <!-- Police -->
           <TextBlock Text="Police" Classes="heading" Margin="0,6,0,0" />

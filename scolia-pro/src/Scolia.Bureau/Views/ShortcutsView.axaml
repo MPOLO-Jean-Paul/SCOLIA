@@ -8,7 +8,7 @@
     <StackPanel>
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="24,22,18,8">
         <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" Margin="0,0,14,0"><mi:MaterialIcon Kind="Keyboard" /></Border>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap3}">
           <TextBlock Text="Raccourcis clavier" FontSize="17" FontWeight="Bold" />
           <TextBlock Text="Ils fonctionnent sur toutes les pages. Les mêmes commandes sont dans le menu, en haut à droite." Classes="muted" TextWrapping="Wrap" />
         </StackPanel>
@@ -18,7 +18,7 @@
         <ItemsControl ItemsSource="{Binding Groups}" Margin="0,0,10,0">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <StackPanel Spacing="4" Margin="0,8,0,4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,8,0,4">
                 <TextBlock Text="{Binding Title}" Classes="heading" />
                 <ItemsControl ItemsSource="{Binding Rows}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" infra:Adaptive.MinItemWidth="280" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

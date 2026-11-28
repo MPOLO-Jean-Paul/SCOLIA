@@ -42,7 +42,7 @@
       <Grid RowDefinitions="Auto,Auto,Auto" VerticalAlignment="Center" Margin="0,24">
         <!-- En-tête identique au premier accès à l'établissement. -->
         <StackPanel Grid.Row="0" HorizontalAlignment="Stretch" MaxWidth="420"
-                    Margin="24,8,24,18" Spacing="8">
+                    Margin="24,8,24,18" Spacing="{DynamicResource ContentGap8}">
           <Border Width="96" Height="96" CornerRadius="48" Background="White"
                   HorizontalAlignment="Center" BoxShadow="0 8 24 0 #33000000">
             <Panel Width="72" Height="72">
@@ -64,9 +64,9 @@
         </StackPanel>
 
         <!-- Les contrôles reprennent les mêmes marges et largeurs que LoginView. -->
-        <StackPanel Grid.Row="1" MaxWidth="360" Margin="20,0" HorizontalAlignment="Stretch" Spacing="12">
+        <StackPanel Grid.Row="1" MaxWidth="360" Margin="20,0" HorizontalAlignment="Stretch" Spacing="{DynamicResource ContentGap12}">
           <!-- Compte verrouillé : grand avatar aux initiales, pastille cadenas, puis le nom et l'heure du verrouillage -->
-            <StackPanel Spacing="4" HorizontalAlignment="Center">
+            <StackPanel Spacing="{DynamicResource ContentGap4}" HorizontalAlignment="Center">
               <Grid Classes="authavatar">
                 <Ellipse Classes="halo" />
                 <Ellipse Classes="ring" />
@@ -165,9 +165,9 @@
                    VerticalScrollBarVisibility="Auto">
       <StackPanel Classes="authbody">
         <Border Classes="authcard">
-          <StackPanel Spacing="14">
+          <StackPanel Spacing="{DynamicResource ContentGap14}">
             <!-- Compte verrouillé : avatar aux initiales, pastille cadenas, nom et rôle -->
-            <StackPanel Spacing="6" HorizontalAlignment="Stretch" Margin="0,0,0,6">
+            <StackPanel Spacing="{DynamicResource ContentGap6}" HorizontalAlignment="Stretch" Margin="0,0,0,6">
               <Grid Classes="authavatar">
                 <Ellipse Classes="halo" />
                 <Ellipse Classes="ring" />
@@ -181,7 +181,7 @@
               <TextBlock Classes="authsubtitle" Text="{Binding LockedSince}" FontSize="12" />
             </StackPanel>
 
-            <StackPanel Spacing="6" IsVisible="{Binding RequireCode}">
+            <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding RequireCode}">
               <TextBlock Classes="authlabel" Text="Mot de passe ou code PIN" />
               <Grid Classes="authinput">
                 <TextBox x:Name="IosLockCode" Classes="authfield witheye withicon" Text="{Binding Code}"
@@ -245,7 +245,7 @@
         </Border>
 
         <!-- Marque discrète : logo, application et établissement -->
-        <StackPanel Spacing="4" Margin="0,6,0,0">
+        <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,6,0,0">
           <StackPanel Classes="authbrand">
             <Image Source="{DynamicResource ScoliaMark}" />
             <TextBlock Text="SCOLIA Pro" FontWeight="SemiBold" />

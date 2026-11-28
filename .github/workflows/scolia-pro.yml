@@ -58,6 +58,19 @@ jobs:
           dotnet build tests/Scolia.Bureau.Captures -c Release
 
       # Captures natives de l'accueil Power BI : donnees fictives, sans serveur scolaire.
+      - name: Lecture et espacement - curseurs, persistance et petits écrans
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/scolia-lecture
+        run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-lecture http://127.0.0.1:1/ inutilise lecture-espacement
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Lecture_Espacement_Mobile_Bureau
+          path: scolia-pro/artifacts/controle-lecture/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Icones SCOLIA - proportions, symetrie et themes
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/icones-scolia http://127.0.0.1:1/ inutilise icones-scolia
 

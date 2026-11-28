@@ -94,7 +94,7 @@
       <Border Classes="setupstartpane" Background="{DynamicResource GroupBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <StackPanel Spacing="0" Margin="0,16,0,12">
-            <StackPanel Spacing="7" Margin="12,0,12,18">
+            <StackPanel Spacing="{DynamicResource ContentGap7}" Margin="12,0,12,18">
               <Image Source="{DynamicResource ScoliaMark}" Width="42" Height="42" HorizontalAlignment="Center" />
               <TextBlock Text="SCOLIA Pro" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" />
               <TextBlock Text="Première utilisation" Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
@@ -118,7 +118,7 @@
         </ScrollViewer>
       </Border>
       <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="22,24,22,24" Spacing="16" MaxWidth="1060" HorizontalAlignment="Stretch">
+        <StackPanel Margin="22,24,22,24" Spacing="{DynamicResource ContentGap16}" MaxWidth="1060" HorizontalAlignment="Stretch">
           <TextBlock Text="ACCUEIL / PREMIÈRE CONFIGURATION" Classes="muted" FontSize="11" FontWeight="SemiBold" />
           <TextBlock Text="Bienvenue dans SCOLIA Pro" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="Choisissez le type de votre établissement pour commencer. SCOLIA adapte ensuite les paramètres et le vocabulaire à votre activité." Classes="muted" TextWrapping="Wrap" />
@@ -233,29 +233,29 @@
           <Border Classes="setupband" Background="{DynamicResource GroupBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
             
             <Grid RowDefinitions="Auto,*,Auto" Margin="26,28,24,22">
-              <StackPanel Spacing="14">
+              <StackPanel Spacing="{DynamicResource ContentGap14}">
                 <Border Width="58" Height="58" CornerRadius="6" Background="{DynamicResource SurfaceBrush}" HorizontalAlignment="Left"
                         BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" >
                   <Image Source="{DynamicResource ScoliaMark}" Width="36" Height="36" />
                 </Border>
-                <StackPanel Spacing="4">
+                <StackPanel Spacing="{DynamicResource ContentGap4}">
                   <TextBlock Text="Bienvenue dans SCOLIA Pro" Foreground="{DynamicResource TextBrush}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="Trois étapes pour préparer votre établissement sur ce poste." Foreground="{DynamicResource Text2Brush}" TextWrapping="Wrap" />
                 </StackPanel>
               </StackPanel>
 
-              <StackPanel Grid.Row="1" Spacing="18" Margin="0,34,0,0">
-                <StackPanel Spacing="4"><TextBlock Text="1 · Type choisi" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" /><TextBlock Text="{Binding ProfileLabel}" Foreground="{DynamicResource Text2Brush}" TextWrapping="Wrap" /></StackPanel>
+              <StackPanel Grid.Row="1" Spacing="{DynamicResource ContentGap18}" Margin="0,34,0,0">
+                <StackPanel Spacing="{DynamicResource ContentGap4}"><TextBlock Text="1 · Type choisi" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" /><TextBlock Text="{Binding ProfileLabel}" Foreground="{DynamicResource Text2Brush}" TextWrapping="Wrap" /></StackPanel>
                 <Grid ColumnDefinitions="Auto,*">
                   <Border Classes="stepdot" Classes.on="{Binding IsStepOne}"><TextBlock Text="2" /></Border>
-                  <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="1">
+                  <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="{DynamicResource ContentGap1}">
                     <TextBlock Text="Établissement" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" />
                     <TextBlock Text="Nom, logo, année, promotions" Foreground="{DynamicResource Text2Brush}" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
                 <Grid ColumnDefinitions="Auto,*">
                   <Border Classes="stepdot" Classes.on="{Binding IsStepTwo}"><TextBlock Text="3" /></Border>
-                  <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="1">
+                  <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="{DynamicResource ContentGap1}">
                     <TextBlock Text="Comptes" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" />
                     <TextBlock Text="Secrétariat et comptabilité" Foreground="{DynamicResource Text2Brush}" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   </StackPanel>
@@ -263,7 +263,7 @@
               </StackPanel>
 
               <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4" Padding="14,12">
-                <StackPanel Spacing="4">
+                <StackPanel Spacing="{DynamicResource ContentGap4}">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <PathIcon Data="{x:Static infra:AuthGlyphs.Info}" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" />
                     <TextBlock Text="Paramètres modifiables" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" />
@@ -277,9 +277,9 @@
 
           <!-- Formulaire -->
           <Grid Grid.Column="1" Classes="setupform" RowDefinitions="Auto,*,Auto" Margin="30,26,30,20">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="{DynamicResource ContentGap8}">
               <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Spacing="2">
+                <StackPanel Spacing="{DynamicResource ContentGap2}">
                   <TextBlock Text="{Binding StepLabel}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="{DynamicResource FsSmall}" />
                   <TextBlock Text="{Binding StepTitle}" Classes="title" TextWrapping="Wrap" />
                 </StackPanel>
@@ -290,10 +290,10 @@
             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Margin="0,12,0,0">
               <Panel>
             <!-- Étape 1 : établissement, année, promotions -->
-            <StackPanel IsVisible="{Binding IsStepOne}" Spacing="12" Margin="0,0,12,8">
+            <StackPanel IsVisible="{Binding IsStepOne}" Spacing="{DynamicResource ContentGap12}" Margin="0,0,12,8">
               <Grid ColumnDefinitions="Auto,*">
                 <!-- Logo : une vignette cliquable à côté de l'identité de l'établissement -->
-                <StackPanel Spacing="6" Margin="0,0,18,0" Width="112">
+                <StackPanel Spacing="{DynamicResource ContentGap6}" Margin="0,0,18,0" Width="112">
                   <Button Command="{Binding PickLogo}" Width="112" Height="112" Padding="0" CornerRadius="16"
                           Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Choisir le logo : toute image (PNG, JPEG, WebP, SVG, photo…), de préférence carrée.">
@@ -309,7 +309,7 @@
                   <Button infra:Icons.Lead="ImageOff" Classes="ghost small" Content="Retirer le logo" Command="{Binding ClearLogo}" IsVisible="{Binding HasLogo}" HorizontalAlignment="Center" />
                 </StackPanel>
 
-                <Grid Grid.Column="1" ColumnDefinitions="2*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="10">
+                <Grid Grid.Column="1" ColumnDefinitions="2*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="{DynamicResource ContentGap10}">
                   <StackPanel Classes="field" Grid.ColumnSpan="2">
                     <TextBlock Text="Nom de l'établissement" />
                     <TextBox Classes="w11" Text="{Binding SchoolName}" PlaceholderText="Nom officiel" AutomationProperties.Name="Nom officiel de l’établissement" />
@@ -335,11 +335,11 @@
 
               <!-- Profil pédagogique et régime juridique : deux choix indépendants. -->
               <Grid ColumnDefinitions="*,*" ColumnSpacing="12" infra:Adaptive.StackBelow="640">
-                <StackPanel Classes="field" Spacing="4">
+                <StackPanel Classes="field" Spacing="{DynamicResource ContentGap4}">
                   <TextBlock Text="Type d'établissement" />
                   <TextBlock Text="{Binding ProfileLabel}" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="{Binding ProfileHint}" Classes="muted" TextWrapping="Wrap" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Classes="field" Spacing="4">
+                <StackPanel Grid.Column="1" Classes="field" Spacing="{DynamicResource ContentGap4}">
                   <TextBlock Text="Régime de l'établissement" />
                   <ComboBox ItemsSource="{Binding GovernanceTypes}" SelectedItem="{Binding Governance}" HorizontalAlignment="Stretch" />
                 </StackPanel>
@@ -348,7 +348,7 @@
                          Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
 
               <Border IsVisible="{Binding IsComplexSchool}" Background="{DynamicResource Surface2Brush}" CornerRadius="8" Padding="12">
-  <StackPanel Spacing="6">
+  <StackPanel Spacing="{DynamicResource ContentGap6}">
     <TextBlock Text="Cycles du complexe scolaire" FontWeight="SemiBold" TextWrapping="Wrap" />
     <TextBlock Text="Sélectionnez au moins deux cycles. Aucun tarif n'est créé automatiquement." Classes="muted" TextWrapping="Wrap" />
     <CheckBox IsChecked="{Binding IncludeMaternelle}" Content="Maternelle" />
@@ -357,7 +357,7 @@
   </StackPanel>
 </Border>
               <!-- Calendrier scolaire : choix explicites du début, de la fin et du dernier jour autorisé. -->
-              <StackPanel Spacing="10">
+              <StackPanel Spacing="{DynamicResource ContentGap10}">
                 <TextBlock Text="Année scolaire et paiements" Classes="section" />
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" infra:Adaptive.StackBelow="700">
                   <StackPanel Classes="field">
@@ -388,9 +388,9 @@
               </StackPanel>
 
               <!-- Promotions : un code de 4 caractères et la mensualité ; la liste défile au-delà de trois -->
-              <StackPanel Spacing="8" IsVisible="{Binding ShowPromotionEditor}">
+              <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding ShowPromotionEditor}">
                 <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Spacing="1">
+                  <StackPanel Spacing="{DynamicResource ContentGap1}">
                     <TextBlock Text="{Binding PromotionHeading}" Classes="section" />
                     <TextBlock Text="Le code identifie la classe ou la promotion. Le matricule affiché reste le code anonyme." Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   </StackPanel>
@@ -402,7 +402,7 @@
                   </Button>
                 </Grid>
                 <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="12,8">
-                  <StackPanel Spacing="4">
+                  <StackPanel Spacing="{DynamicResource ContentGap4}">
                     <Grid ColumnDefinitions="96,*,150,36" ColumnSpacing="10">
                       <TextBlock Text="Code" Classes="muted" FontSize="{DynamicResource FsSmall}" />
                       <TextBlock Grid.Column="1" Text="Désignation" Classes="muted" FontSize="{DynamicResource FsSmall}" />
@@ -412,7 +412,7 @@
                       <ItemsControl ItemsSource="{Binding Promotions}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <StackPanel Margin="0,0,0,6" Spacing="4">
+                            <StackPanel Margin="0,0,0,6" Spacing="{DynamicResource ContentGap4}">
                               <Grid ColumnDefinitions="96,*,150,36" ColumnSpacing="10">
                                 <TextBox Classes="w11" Text="{Binding Code}" PlaceholderText="INF1" MaxLength="4" AutomationProperties.Name="Code de la promotion" />
                                 <TextBox Classes="w11" Grid.Column="1" Text="{Binding Name}" PlaceholderText="Désignation" AutomationProperties.Name="Désignation de la promotion" />
@@ -421,7 +421,7 @@
                                   <PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" Width="16" Height="16" />
                                 </Button>
                               </Grid>
-                              <StackPanel IsVisible="{Binding IsLmd}" Spacing="4">
+                              <StackPanel IsVisible="{Binding IsLmd}" Spacing="{DynamicResource ContentGap4}">
                                 <Grid ColumnDefinitions="*,100" ColumnSpacing="8">
                                   <TextBlock Text="Nombre de tranches (1 à 6)" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" />
                                   <TextBox Grid.Column="1" Classes="w11" Text="{Binding TrancheCount}" MaxLength="1" AutomationProperties.Name="Nombre de tranches" />
@@ -459,16 +459,16 @@
             </StackPanel>
 
             <!-- Étape 2 : les deux comptes, côte à côte -->
-            <Grid IsVisible="{Binding IsStepTwo}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="16" Margin="0,0,12,8" VerticalAlignment="Top" infra:Adaptive.StackBelow="640">
+            <Grid IsVisible="{Binding IsStepTwo}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="{DynamicResource ContentGap16}" Margin="0,0,12,8" VerticalAlignment="Top" infra:Adaptive.StackBelow="640">
               <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4" Padding="18,16">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="{DynamicResource ContentGap10}">
                   <StackPanel Orientation="Horizontal" Spacing="10">
                     <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="ShieldAccountOutline" /></Border>
                     <TextBlock Text="Secrétariat" Classes="section" VerticalAlignment="Center" />
                   </StackPanel>
                   <TextBlock Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap"
                              Text="Compte administrateur : apprenants, encaissements, scolarité, paramétrage, utilisateurs et sauvegardes. Gardez son mot de passe en lieu sûr." />
-                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10" infra:Adaptive.StackBelow="300">
+                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{DynamicResource ContentGap10}" infra:Adaptive.StackBelow="300">
                     <StackPanel Classes="field"><TextBlock Text="Identifiant" /><TextBox Classes="w11" Text="{Binding AdminUserName}" AutomationProperties.Name="Identifiant du secrétariat" /></StackPanel>
                     <StackPanel Classes="field" Grid.Column="1"><TextBlock Text="Nom de la personne" /><TextBox Classes="w11" Text="{Binding AdminDisplayName}" AutomationProperties.Name="Nom du responsable du secrétariat" /></StackPanel>
                     <StackPanel Classes="field" Grid.Row="1"><TextBlock Text="Mot de passe" /><TextBox Classes="w11" Text="{Binding AdminPassword}" PasswordChar="•" AutomationProperties.Name="Mot de passe du secrétariat" TextInputOptions.ContentType="Password" TextInputOptions.IsSensitive="True" /></StackPanel>
@@ -477,7 +477,7 @@
                 </StackPanel>
               </Border>
               <Border Grid.Column="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4" Padding="18,16">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="{DynamicResource ContentGap10}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="CashRegister" /></Border>
                     <TextBlock Grid.Column="1" Text="Comptabilité" Classes="section" VerticalAlignment="Center" Margin="10,0,8,0" />
@@ -485,7 +485,7 @@
                   </Grid>
                   <TextBlock Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap"
                              Text="Facultatif. Encaisse, tient la caisse, enregistre les dépenses, consulte le journal et les rapports. Ne touche pas au paramétrage." />
-                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10" IsEnabled="{Binding UseComptabilite}" infra:Adaptive.StackBelow="300">
+                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{DynamicResource ContentGap10}" IsEnabled="{Binding UseComptabilite}" infra:Adaptive.StackBelow="300">
                     <StackPanel Classes="field"><TextBlock Text="Identifiant" /><TextBox Classes="w11" Text="{Binding ComptabiliteUserName}" AutomationProperties.Name="Identifiant de la comptabilité" /></StackPanel>
                     <StackPanel Classes="field" Grid.Column="1"><TextBlock Text="Nom de la personne" /><TextBox Classes="w11" Text="{Binding ComptabiliteDisplayName}" AutomationProperties.Name="Nom du responsable de la comptabilité" /></StackPanel>
                     <StackPanel Classes="field" Grid.Row="1"><TextBlock Text="Mot de passe" /><TextBox Classes="w11" Text="{Binding ComptabilitePassword}" PasswordChar="•" AutomationProperties.Name="Mot de passe de la comptabilité" TextInputOptions.ContentType="Password" TextInputOptions.IsSensitive="True" /></StackPanel>
@@ -494,7 +494,7 @@
                 </StackPanel>
               </Border>
               <!-- Conseils : ce qui se passe à la connexion et comment choisir les mots de passe -->
-              <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,*,*" ColumnSpacing="16" RowSpacing="10" Margin="0,16,0,0" infra:Adaptive.StackBelow="760">
+              <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,*,*" ColumnSpacing="16" RowSpacing="{DynamicResource ContentGap10}" Margin="0,16,0,0" infra:Adaptive.StackBelow="760">
                 <DockPanel>
                   <Border DockPanel.Dock="Left" Margin="0,0,10,0" Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="FormTextboxPassword" /></Border>
                   <TextBlock Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" VerticalAlignment="Center"
@@ -516,7 +516,7 @@
               </Panel>
             </ScrollViewer>
             <!-- Navigation fixe : seul le formulaire défile, pas ses commandes. -->
-            <StackPanel Grid.Row="2" Spacing="8" Margin="0,10,0,0">
+            <StackPanel Grid.Row="2" Spacing="{DynamicResource ContentGap8}" Margin="0,10,0,0">
               <Border Height="1" Background="{DynamicResource LineBrush}" />
               <Border Background="{DynamicResource RedSoftBrush}" CornerRadius="{DynamicResource RadiusSmall}" Padding="10,8" IsVisible="{Binding HasError}">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">

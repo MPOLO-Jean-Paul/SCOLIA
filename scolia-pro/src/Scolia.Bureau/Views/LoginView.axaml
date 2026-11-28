@@ -69,7 +69,7 @@
     <ScrollViewer x:Name="LoginScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <Grid RowDefinitions="Auto,Auto,Auto" VerticalAlignment="Center" Margin="0,24">
         <!-- Établissement -->
-        <StackPanel HorizontalAlignment="Stretch" MaxWidth="420" Margin="24,8,24,22" Spacing="12">
+        <StackPanel HorizontalAlignment="Stretch" MaxWidth="420" Margin="24,8,24,22" Spacing="{DynamicResource ContentGap12}">
           <Border x:Name="LogoTile" Width="96" Height="96" CornerRadius="48" Background="White" HorizontalAlignment="Center" BoxShadow="0 8 24 0 #33000000">
             <Panel Width="72" Height="72">
               <!-- L'application porte le logo SCOLIA ; celui de l'école est réservé aux reçus, rapports et cartes -->
@@ -81,7 +81,7 @@
         </StackPanel>
 
         <!-- Formulaire, posé directement sur le fond -->
-        <StackPanel x:Name="LoginCard" Grid.Row="1" MaxWidth="360" Margin="20,0" HorizontalAlignment="Stretch" Spacing="12">
+        <StackPanel x:Name="LoginCard" Grid.Row="1" MaxWidth="360" Margin="20,0" HorizontalAlignment="Stretch" Spacing="{DynamicResource ContentGap12}">
           <!-- Venu de l'écran de veille : la session verrouillée attend, un toucher y ramène -->
           <Button x:Name="ResumeButton" Classes="resume" Command="{Binding Resume}" IsVisible="{Binding CanResume}" IsEnabled="{Binding NotBusy}"
                   ToolTip.Tip="Revenir à l'écran de veille (Échap)">
@@ -101,9 +101,9 @@
 
           <!-- Le QR reconnaît seulement le serveur. Les comptes sont reconnus LOCALement
                après une première connexion personnelle avec identifiant et mot de passe. -->
-          <StackPanel Spacing="10" IsVisible="{Binding ShowPairingCallToAction}">
+          <StackPanel Spacing="{DynamicResource ContentGap10}" IsVisible="{Binding ShowPairingCallToAction}">
             <Border Background="{DynamicResource LoginGlass}" CornerRadius="12" Padding="14,12">
-              <StackPanel Spacing="7">
+              <StackPanel Spacing="{DynamicResource ContentGap7}">
                 <TextBlock Text="Appareil à autoriser" FontWeight="SemiBold" Foreground="{DynamicResource LoginInk}" />
                 <TextBlock Text="Scannez le QR « Relier un appareil » affiché sur le serveur, puis connectez-vous avec votre compte."
                            Foreground="{DynamicResource LoginInk}" FontSize="12" TextWrapping="Wrap" />
@@ -120,14 +120,14 @@
             </Button>
           </StackPanel>
 
-          <StackPanel Spacing="12" IsVisible="{Binding ShowManualCredentials}">
+          <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding ShowManualCredentials}">
           <Border Background="{DynamicResource LoginGlass}" CornerRadius="10" Padding="14,10" IsVisible="{Binding HasRememberedAccount}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <StackPanel Spacing="2">
+              <StackPanel Spacing="{DynamicResource ContentGap2}">
                 <TextBlock Text="Compte reconnu" FontSize="11" Foreground="{DynamicResource LoginInk2}" />
                 <TextBlock Text="{Binding UserName}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource LoginInk}" />
               </StackPanel>
-              <StackPanel Grid.Column="1" Spacing="1">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap1}">
                 <Button Classes="glasslink" Command="{Binding ChangeAccount}" IsEnabled="{Binding NotBusy}" MinHeight="34">
                   <TextBlock Text="Changer" Foreground="{DynamicResource LoginLink}" FontWeight="SemiBold" />
                 </Button>
@@ -143,7 +143,7 @@
           <Button Classes="glasslink" Command="{Binding ForgetLinkedServer}" IsEnabled="{Binding NotBusy}"
                   IsVisible="{Binding HasServerLine}" HorizontalAlignment="Center"
                   Content="Retirer la liaison au serveur de cet appareil" />
-          <StackPanel Spacing="8" IsVisible="{Binding ShowRememberedChoices}">
+          <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding ShowRememberedChoices}">
             <TextBlock Text="Comptes de cet appareil" Foreground="#E6FFFFFF"
                        FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
             <ItemsControl ItemsSource="{Binding KnownAccounts}">
@@ -196,7 +196,7 @@
             </StackPanel>
           </Button>
           <!-- Les champs de récupération reprennent exactement les dimensions et les commandes de connexion. -->
-          <StackPanel Spacing="11" IsVisible="{Binding RecoveryOpen}">
+          <StackPanel Spacing="{DynamicResource ContentGap11}" IsVisible="{Binding RecoveryOpen}">
             <TextBlock Text="Restaurer mon mot de passe" FontSize="17" FontWeight="SemiBold"
                        Foreground="{DynamicResource LoginInk}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding RecoveryInstructions}" Foreground="{DynamicResource LoginInk2}" FontSize="12" TextWrapping="Wrap" />
@@ -337,9 +337,9 @@
       <Grid Classes="authworkspace" ColumnDefinitions="*,Auto">
       <StackPanel x:Name="IosLoginLayout" Classes="authbody">
         <Border x:Name="IosLoginCard" Classes="authcard">
-          <StackPanel Spacing="14">
+          <StackPanel Spacing="{DynamicResource ContentGap14}">
             <!-- En-tête : logo, application et établissement, sans phrase d'introduction -->
-            <StackPanel Spacing="6" HorizontalAlignment="Stretch" Margin="0,0,0,6">
+            <StackPanel Spacing="{DynamicResource ContentGap6}" HorizontalAlignment="Stretch" Margin="0,0,0,6">
               <Panel x:Name="StandaloneBrand">
                 <Grid Classes="accessidentity">
                   <Border Classes="authlogo" HorizontalAlignment="Left" VerticalAlignment="Top">
@@ -392,7 +392,7 @@
             </Panel>
 
             <!-- Premier accès : relier l'appareil par le code QR du serveur -->
-            <StackPanel Spacing="12" IsVisible="{Binding ShowPairingCallToAction}">
+            <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding ShowPairingCallToAction}">
               <Grid Classes="authavatar small">
                 <Ellipse Classes="halo" />
                 <Ellipse Classes="ring" />
@@ -410,8 +410,8 @@
               </Button>
             </StackPanel>
 
-            <StackPanel Spacing="12" IsVisible="{Binding ShowManualCredentials}">
-              <StackPanel Spacing="12" IsVisible="{Binding !RecoveryOpen}">
+            <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding ShowManualCredentials}">
+              <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding !RecoveryOpen}">
                 <!-- Le symbole du compte est désormais intégré au logo dans l'en-tête. -->
                 <StackPanel x:Name="IosAccountAvatar" HorizontalAlignment="Center"
                             IsVisible="{Binding HasRememberedAccount}">
@@ -441,7 +441,7 @@
                   </ItemsControl>
                 </Expander>
 
-                <StackPanel Spacing="6" IsVisible="{Binding ShowAccountEntry}">
+                <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding ShowAccountEntry}">
                   <TextBlock Classes="authlabel" Text="Identifiant" />
                   <Grid Classes="authinput">
                     <TextBox x:Name="IosUserNameBox" Classes="authfield withicon" Text="{Binding UserName}"
@@ -451,7 +451,7 @@
                     <Border Classes="authfocusline" />
                   </Grid>
                 </StackPanel>
-                <StackPanel Spacing="6" IsVisible="{Binding ShowSignInPassword}">
+                <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding ShowSignInPassword}">
                   <TextBlock Classes="authlabel" Text="Mot de passe" />
                   <Grid Classes="authinput">
                     <TextBox x:Name="IosPasswordBox" Classes="authfield witheye withicon" Text="{Binding Password}"
@@ -501,9 +501,9 @@
               </StackPanel>
 
               <!-- Récupération : nouveau mot de passe validé par l'empreinte ou le code du serveur -->
-              <StackPanel Spacing="12" IsVisible="{Binding RecoveryOpen}">
+              <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding RecoveryOpen}">
                 <TextBlock Classes="authhint" Text="{Binding RecoveryInstructions}" TextAlignment="Center" />
-                <StackPanel Spacing="6">
+                <StackPanel Spacing="{DynamicResource ContentGap6}">
                   <TextBlock Classes="authlabel" Text="Nouveau mot de passe" />
                   <Grid Classes="authinput">
                     <TextBox x:Name="IosNewPasswordBox" Classes="authfield witheye withicon" Text="{Binding NewPassword}"
@@ -521,7 +521,7 @@
                   </Grid>
                   <TextBlock Classes="authhint" Text="{Binding RecoveryPasswordHint}" IsVisible="{Binding HasRecoveryPasswordHint}" />
                 </StackPanel>
-                <StackPanel Spacing="6">
+                <StackPanel Spacing="{DynamicResource ContentGap6}">
                   <TextBlock Classes="authlabel" Text="Confirmer le nouveau mot de passe" />
                   <Grid Classes="authinput">
                     <TextBox x:Name="IosConfirmPasswordBox" Classes="authfield witheye withicon" Text="{Binding ConfirmPassword}"
@@ -539,7 +539,7 @@
                   </Grid>
                   <TextBlock Classes="authhint" Text="{Binding RecoveryConfirmationHint}" IsVisible="{Binding HasRecoveryConfirmationHint}" />
                 </StackPanel>
-                <StackPanel Spacing="6">
+                <StackPanel Spacing="{DynamicResource ContentGap6}">
                   <TextBlock Classes="authlabel" Text="Code de secours du serveur" />
                   <Grid Classes="authinput">
                     <TextBox x:Name="IosRecoveryCodeBox" Classes="authfield witheye withicon" Text="{Binding RecoveryCode}"
@@ -566,7 +566,7 @@
                     <TextBlock Text="Réinitialiser le mot de passe" IsVisible="{Binding NotBusy}" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
                   </Panel>
                 </Button>
-                <StackPanel Spacing="12" IsVisible="{Binding CanUseBiometricSignIn}">
+                <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding CanUseBiometricSignIn}">
                   <Grid Classes="author" ColumnDefinitions="*,Auto,*">
                     <Border Grid.Column="0" />
                     <TextBlock Grid.Column="1" Text="ou" />
@@ -590,7 +590,7 @@
               </StackPanel>
             </StackPanel>
 
-            <StackPanel Spacing="6" IsVisible="{Binding ShowBiometricEnrollment}">
+            <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding ShowBiometricEnrollment}">
               <CheckBox IsChecked="{Binding EnableBiometricsAfterLogin}" IsEnabled="{Binding CanType}" FontSize="13">
                 <TextBlock Text="{Binding EnrollmentText}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" />
               </CheckBox>
@@ -611,7 +611,7 @@
               </Grid>
             </Border>
             <Border Classes="authmessage warning" IsVisible="{Binding Locked}">
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="{DynamicResource ContentGap8}">
                 <Grid ColumnDefinitions="*,Auto">
                   <TextBlock Text="Accès temporairement verrouillé" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,8,0" />
                   <TextBlock Grid.Column="1" Text="{Binding CountdownText}" FontWeight="Bold" />
@@ -624,7 +624,7 @@
             </Border>
 
             <!-- Options secondaires : un lien direct, le reste replié -->
-            <StackPanel x:Name="IosMobileActions" Spacing="2" HorizontalAlignment="Center" IsVisible="{Binding !RecoveryOpen}">
+            <StackPanel x:Name="IosMobileActions" Spacing="{DynamicResource ContentGap2}" HorizontalAlignment="Center" IsVisible="{Binding !RecoveryOpen}">
               <WrapPanel HorizontalAlignment="Center">
                 <Button Classes="authlink" Command="{Binding ChangeAccount}" IsEnabled="{Binding NotBusy}"
                         IsVisible="{Binding HasRememberedAccount}" AutomationProperties.Name="Changer de compte">
@@ -666,14 +666,14 @@
                    FontSize="11" IsVisible="False" />
       </StackPanel>
       <Border Grid.Column="1" Classes="authrail">
-        <StackPanel Spacing="16" VerticalAlignment="Center">
+        <StackPanel Spacing="{DynamicResource ContentGap16}" VerticalAlignment="Center">
           <Border Classes="accesshero">
             <Image Source="{DynamicResource AuthShieldArtwork}" Width="72" Height="72" IsHitTestVisible="False" />
           </Border>
           <TextBlock Classes="authrailtitle" Text="Votre espace sécurisé" />
           <TextBlock Classes="authhint" Text="Connectez-vous avec votre compte personnel pour accéder à votre établissement." />
           <Border Height="1" Background="{DynamicResource LineBrush}" />
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <Border Classes="accessfeature">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <Image Source="{DynamicResource AuthPersonArtwork}" Width="24" Height="24" IsHitTestVisible="False" />

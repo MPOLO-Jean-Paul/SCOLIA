@@ -88,7 +88,7 @@
         <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top" Margin="0,0,14,0">
           <mi:MaterialIcon Kind="{Binding HeaderIcon}" />
         </Border>
-        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+        <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}" VerticalAlignment="Center">
           <TextBlock Text="{Binding Title}" Classes="formheading" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasSubtitle}" />
         </StackPanel>
@@ -102,13 +102,13 @@
       <ItemsControl Classes="formfields" ItemsSource="{Binding Fields}">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <StackPanel Classes="formentry" Spacing="4" Margin="0,0,0,8">
-              <StackPanel Classes="formgrouphead" IsVisible="{Binding IsHeader}" Spacing="2" Margin="0,10,0,2">
+            <StackPanel Classes="formentry" Spacing="{DynamicResource ContentGap4}" Margin="0,0,0,8">
+              <StackPanel Classes="formgrouphead" IsVisible="{Binding IsHeader}" Spacing="{DynamicResource ContentGap2}" Margin="0,10,0,2">
                 <TextBlock Text="{Binding Label}" Classes="heading" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Hint}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding Hint, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </StackPanel>
               <CheckBox IsVisible="{Binding IsFlag}" IsChecked="{Binding Flag}" Content="{Binding Label}" />
-              <StackPanel IsVisible="{Binding IsInput}" Spacing="4">
+              <StackPanel IsVisible="{Binding IsInput}" Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="{Binding Caption}" Classes="fieldlabel" Classes.invalid="{Binding HasError}" TextWrapping="Wrap" />
                 <!-- L'aide s'écrit une seule fois, sous le champ : elle reste lisible pendant la saisie. -->
                 <TextBox Classes="w11" Classes.invalid="{Binding HasError}" AutomationProperties.Name="{Binding Caption}" IsVisible="{Binding IsText}" Text="{Binding Text}" />

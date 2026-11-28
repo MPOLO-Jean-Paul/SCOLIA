@@ -29,7 +29,7 @@
           <mi:MaterialIcon Kind="BookOpenPageVariantOutline" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}"
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Border>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
           <TextBlock Text="{Binding Title}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Subtitle}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
         </StackPanel>
@@ -56,7 +56,7 @@
       </Border>
 
       <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" MaxHeight="620" x:Name="CatalogScroll">
-        <StackPanel Margin="16,0,16,18" Spacing="10">
+        <StackPanel Margin="16,0,16,18" Spacing="{DynamicResource ContentGap10}">
           <TextBlock Text="{Binding Totals}" TextWrapping="Wrap" Classes="muted" FontSize="{DynamicResource FsSmall}" Margin="4,0,0,0" />
           <TextBlock Text="Aucune fonction ne correspond à cette recherche." TextWrapping="Wrap" Classes="muted" IsVisible="{Binding IsEmpty}" Margin="4,10" />
           <ItemsControl ItemsSource="{Binding Modules}">
@@ -82,7 +82,7 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="14" Padding="14,10" Margin="0,0,0,8">
-                            <StackPanel Spacing="3">
+                            <StackPanel Spacing="{DynamicResource ContentGap3}">
                               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                               <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
                             </StackPanel>

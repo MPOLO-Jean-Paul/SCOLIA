@@ -12,7 +12,7 @@
       <ListBox.ItemTemplate>
         <DataTemplate>
           <Border Classes="phonegroup" Padding="14,12" Margin="0,0,0,6">
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="{DynamicResource ContentGap4}">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" />
                 <StackPanel Grid.Column="1" Classes="status">

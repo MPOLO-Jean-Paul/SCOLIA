@@ -33,9 +33,9 @@
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
   <Grid ColumnDefinitions="2*,3*" ColumnSpacing="12" infra:Adaptive.StackBelow="1000">
     <!-- Gauche : recherche de l'apprenant, puis saisie du versement -->
-    <StackPanel Grid.Column="0" Spacing="12">
+    <StackPanel Grid.Column="0" Spacing="{DynamicResource ContentGap12}">
       <Border Classes="card">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <TextBlock Text="{infra:Terms '1. Apprenant'}" Classes="heading" />
           <!-- Une seule recherche : celle de l'en-tête. Ce bouton y ramène si elle a été fermée. -->
           <Button Classes="ghost" Command="{Binding OpenHeaderSearch}" IsVisible="{Binding !HasStudent}" HorizontalAlignment="Stretch"
@@ -58,7 +58,7 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <StackPanel IsVisible="{Binding HasStudent}" Spacing="2" Margin="0,8,0,0">
+          <StackPanel IsVisible="{Binding HasStudent}" Spacing="{DynamicResource ContentGap2}" Margin="0,8,0,0">
             <TextBlock Text="{Binding StudentName}" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding StudentInfo}" Classes="muted" TextWrapping="Wrap" />
             <Grid ColumnDefinitions="*,*" Margin="0,8,0,0" infra:Adaptive.StackBelow="360">
@@ -85,26 +85,26 @@
     </StackPanel>
 
     <!-- Droite : versement, répartition, reçu -->
-    <StackPanel Grid.Column="1" Spacing="12">
+    <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap12}">
       <!-- Tant qu'aucun apprenant n'est choisi, le versement n'a rien à montrer : une seule consigne. -->
       <Border Classes="card" IsVisible="{Binding !HasStudent}">
         <c:EmptyState Icon="AccountSearchOutline" Title="2. Versement"
                       Hint="{infra:Terms 'Cherchez d\'abord l\'apprenant dans « 1. Apprenant » : ses mois à payer s\'affichent ici.'}" />
       </Border>
       <Border Classes="card" IsVisible="{Binding ShowPayment}">
-        <StackPanel Spacing="10">
+        <StackPanel Spacing="{DynamicResource ContentGap10}">
           <TextBlock Text="2. Versement" Classes="heading" />
           <!-- Mois à encaisser : une ligne par mois, touchée n'importe où pour la cocher. Le plus ancien en retard est déjà coché. -->
-          <StackPanel Spacing="6">
+          <StackPanel Spacing="{DynamicResource ContentGap6}">
             <TextBlock Text="Mois et frais à encaisser" Classes="caption" TextWrapping="Wrap" />
             <TextBlock Text="{Binding MonthListStatus}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" IsVisible="{Binding HasMonths}" />
             <!-- Aucune liste silencieusement vide : diagnostiquer la configuration et proposer le bon écran. -->
             <Border Background="{DynamicResource OrangeSoftBrush}" CornerRadius="12" Padding="12"
                     IsVisible="{Binding NoAvailableMonths}">
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="{DynamicResource ContentGap8}">
                 <TextBlock Text="Mois de paiement indisponibles" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding MonthListStatus}" TextWrapping="Wrap" />
-                <StackPanel Spacing="6" IsVisible="{Binding CanConfigureFees}">
+                <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding CanConfigureFees}">
                   <Button Command="{Binding ConfigureCalendar}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="42">
                     <TextBlock Text="Configurer les mois de l'année" TextWrapping="Wrap" TextAlignment="Center" />
                   </Button>
@@ -121,7 +121,7 @@
                     <CheckBox IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Label}" MinHeight="52" Padding="8,0,12,0"
                               HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <StackPanel Spacing="1" VerticalAlignment="Center">
+                        <StackPanel Spacing="{DynamicResource ContentGap1}" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
                           <TextBlock Text="{Binding Deadline}" IsVisible="{Binding HasDeadline}" FontSize="{DynamicResource FsSmall}"
                                      Classes="muted" Classes.late="{Binding Overdue}" TextWrapping="Wrap" />
@@ -133,7 +133,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <StackPanel Spacing="5" IsVisible="{Binding HasMonths}">
+            <StackPanel Spacing="{DynamicResource ContentGap5}" IsVisible="{Binding HasMonths}">
               <TextBlock Text="Montant réellement reçu" Classes="caption" TextWrapping="Wrap" />
               <TextBox Text="{Binding AmountText, Mode=TwoWay}" PlaceholderText="Montant du versement"
                        HorizontalAlignment="Stretch" MinHeight="42" AutomationProperties.Name="Montant réellement reçu" />
@@ -142,7 +142,7 @@
                          Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
             </StackPanel>
           </StackPanel>
-          <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="12" infra:Adaptive.StackBelow="700">
+          <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{DynamicResource ContentGap12}" infra:Adaptive.StackBelow="700">
             <!-- Le total se lit dans la barre du bas, à côté du bouton Encaisser : il n'est pas répété ici. -->
             <StackPanel Grid.Column="0">
               <TextBlock Text="Date du reçu" Classes="caption" TextWrapping="Wrap" />
@@ -153,7 +153,7 @@
               <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding Method}" HorizontalAlignment="Stretch" AutomationProperties.Name="Mode de paiement" />
             </StackPanel>
             <!-- Une référence interne est créée pour les espèces ; les références externes sont saisies sur la confirmation réelle. -->
-            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{DynamicResource ContentGap4}">
               <TextBlock Text="Référence de la transaction" Classes="caption" TextWrapping="Wrap" />
               <Border Classes="autofield" ToolTip.Tip="Référence interne générée par SCOLIA" IsVisible="{Binding !NeedsExternalReference}">
                 <Grid ColumnDefinitions="*,Auto">
@@ -165,7 +165,7 @@
                        PlaceholderText="Référence réelle de l'opérateur" MinHeight="42"
                        ToolTip.Tip="Recopiez la référence figurant sur la confirmation Mobile Money, bancaire ou du chèque" AutomationProperties.Name="Référence de transaction" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
               <TextBlock Text="Visé par" Classes="caption" TextWrapping="Wrap" />
               <Border Classes="autofield" ToolTip.Tip="La personne connectée, qui reçoit l'argent">
                 <Grid ColumnDefinitions="*,Auto">
@@ -174,7 +174,7 @@
                 </Grid>
               </Border>
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="4">
+            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="{DynamicResource ContentGap4}">
               <TextBlock Text="Téléphone du payeur" Classes="caption" TextWrapping="Wrap" />
               <Border Classes="autofield" ToolTip.Tip="{infra:Terms 'Le téléphone du tuteur, repris du dossier de l\'apprenant'}">
                 <Grid ColumnDefinitions="*,Auto">
@@ -193,7 +193,7 @@
 
       <!-- Répartition calculée en direct sur les échéances -->
       <Border Classes="card" IsVisible="{Binding ShowPayment}">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <Grid ColumnDefinitions="*,Auto" infra:Adaptive.StackBelow="400">
             <TextBlock Text="Répartition" Classes="heading" />
             <TextBlock Grid.Column="1" Text="{Binding BalanceAfter}" Classes="muted" TextWrapping="Wrap" ToolTip.Tip="{Binding BalanceAfter}" />
@@ -202,11 +202,11 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="4,8">
-                  <StackPanel Spacing="6">
+                  <StackPanel Spacing="{DynamicResource ContentGap6}">
                     <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="8" infra:Adaptive.StackBelow="230">
-                      <StackPanel Spacing="2"><TextBlock Text="Imputé" Classes="caption" TextWrapping="Wrap" /><TextBlock Text="{Binding Amount}" FontWeight="SemiBold" TextWrapping="Wrap" /></StackPanel>
-                      <StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="Reste après" Classes="caption" TextWrapping="Wrap" /><TextBlock Text="{Binding Remaining}" TextWrapping="Wrap" /></StackPanel>
+                      <StackPanel Spacing="{DynamicResource ContentGap2}"><TextBlock Text="Imputé" Classes="caption" TextWrapping="Wrap" /><TextBlock Text="{Binding Amount}" FontWeight="SemiBold" TextWrapping="Wrap" /></StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}"><TextBlock Text="Reste après" Classes="caption" TextWrapping="Wrap" /><TextBlock Text="{Binding Remaining}" TextWrapping="Wrap" /></StackPanel>
                     </Grid>
                   </StackPanel>
                 </Border>
@@ -226,7 +226,7 @@
 
       <!-- Reçu enregistré -->
       <Border Classes="card" IsVisible="{Binding HasReceipt}">
-        <StackPanel Spacing="10">
+        <StackPanel Spacing="{DynamicResource ContentGap10}">
           <TextBlock Text="Versement enregistré sur cet appareil" Classes="heading" Foreground="{DynamicResource ToneGreen}" />
           <TextBlock Text="{Binding ReceiptText}" TextWrapping="Wrap" />
           <TextBlock Text="Le numéro LOCAL est un accusé provisoire. Le reçu officiel et son code de vérification seront disponibles après l'acceptation du serveur."

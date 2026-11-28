@@ -20,14 +20,14 @@
 
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <Panel Margin="12,14,12,24" MaxWidth="720">
-        <StackPanel Spacing="14" IsVisible="{Binding ShowList}">
+        <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding ShowList}">
           <!-- Profil -->
           <Border Classes="card">
             <Grid ColumnDefinitions="Auto,*">
               <Border Width="56" Height="56" CornerRadius="28" Background="{DynamicResource AccentBrush}" Margin="0,0,14,0">
                 <TextBlock Text="{Binding Initials}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
-              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap1}">
                 <TextBlock Text="{Binding UserName}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Role}" Classes="muted" />
                 <TextBlock Text="{Binding School}" Classes="muted" TextWrapping="Wrap" />
@@ -55,22 +55,22 @@
           <!-- Informations -->
           <TextBlock Text="Informations" Classes="phonegrouptitle" Margin="14,4,0,-6" />
           <Border Classes="card">
-            <StackPanel Spacing="10">
-              <StackPanel Spacing="1"><TextBlock Text="Établissement" Classes="phonelabel" /><TextBlock Text="{Binding School}" TextWrapping="Wrap" /></StackPanel>
-              <StackPanel Spacing="1"><TextBlock Text="Année courante" Classes="phonelabel" /><TextBlock Text="{Binding Year}" /></StackPanel>
-              <StackPanel Spacing="1"><TextBlock Text="Serveur" Classes="phonelabel" /><TextBlock Text="{Binding Server}" TextWrapping="Wrap" /></StackPanel>
-              <StackPanel Spacing="1"><TextBlock Text="Application" Classes="phonelabel" /><TextBlock Text="{Binding Version}" /></StackPanel>
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
+              <StackPanel Spacing="{DynamicResource ContentGap1}"><TextBlock Text="Établissement" Classes="phonelabel" /><TextBlock Text="{Binding School}" TextWrapping="Wrap" /></StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap1}"><TextBlock Text="Année courante" Classes="phonelabel" /><TextBlock Text="{Binding Year}" /></StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap1}"><TextBlock Text="Serveur" Classes="phonelabel" /><TextBlock Text="{Binding Server}" TextWrapping="Wrap" /></StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap1}"><TextBlock Text="Application" Classes="phonelabel" /><TextBlock Text="{Binding Version}" /></StackPanel>
             </StackPanel>
           </Border>
 
           <!-- Disponible sur tous les téléphones, même si ce poste est client et non serveur. -->
           <Border Classes="card" IsVisible="{Binding CanCheckPhoneUpdates}">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top">
                   <mi:MaterialIcon Kind="Update" />
                 </Border>
-                <StackPanel Grid.Column="1" Spacing="3">
+                <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}">
                   <TextBlock Text="Mises à jour" FontWeight="SemiBold" FontSize="16" />
                   <TextBlock Text="Rechercher une nouvelle version officielle, même si la notification automatique n'est pas apparue."
                              Classes="muted" TextWrapping="Wrap" />
@@ -97,7 +97,7 @@
 
         <StackPanel IsVisible="{Binding ShowDetail}">
           <!-- Sécurité du compte : la même page que sur l'ordinateur, façon réglages d'Android 16. -->
-          <StackPanel IsVisible="{Binding IsPassword}" Spacing="14">
+          <StackPanel IsVisible="{Binding IsPassword}" Spacing="{DynamicResource ContentGap14}">
             <views:SecurityHubView />
           </StackPanel>
           <ContentControl IsVisible="{Binding IsPoste}" Content="{Binding PosteSection}" />

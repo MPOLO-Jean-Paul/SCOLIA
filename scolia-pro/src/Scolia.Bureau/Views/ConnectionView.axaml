@@ -161,7 +161,7 @@
   <Grid Background="{DynamicResource BgBrush}">
     <Grid x:Name="ClassicConnectionScreen">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !PairingInProgress}">
-      <StackPanel MaxWidth="520" Margin="20,22,20,26" HorizontalAlignment="Center" Spacing="12">
+      <StackPanel MaxWidth="520" Margin="20,22,20,26" HorizontalAlignment="Center" Spacing="{DynamicResource ContentGap12}">
         <Button infra:Icons.Lead="ArrowLeft" Classes="ghost" Command="{Binding Back}" IsVisible="{Binding CanGoBack}" HorizontalAlignment="Left"
                 Content="Retour" />
         <Image Source="{DynamicResource ScoliaMark}" Width="52" Height="52" HorizontalAlignment="Center" />
@@ -175,12 +175,12 @@
 
         <!-- Le code du responsable autorise l'appareil : SCOLIA choisit le Wi-Fi ou Render. -->
         <Border Classes="card">
-          <StackPanel Spacing="10">
+          <StackPanel Spacing="{DynamicResource ContentGap10}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
               <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top">
                 <mi:MaterialIcon Kind="QrcodeScan" />
               </Border>
-              <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}" VerticalAlignment="Center">
                 <TextBlock Text="Relier avec le QR code" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding ScanHint}" Classes="muted" TextWrapping="Wrap"
                            FontSize="{DynamicResource FsSmall}" />
@@ -212,7 +212,7 @@
                   <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
                     <mi:MaterialIcon Kind="{Binding Icon}" />
                   </Border>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
                     <TextBlock Text="{Binding School}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" />
                   </StackPanel>
@@ -225,12 +225,12 @@
         </Border>
 
         <Border Classes="card">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
               <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
                 <mi:MaterialIcon Kind="Wifi" />
               </Border>
-              <StackPanel Grid.Column="1" Spacing="3">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}">
                 <TextBlock Text="Connexion sur le réseau local" FontWeight="SemiBold" />
                 <TextBlock Text="Pour les appareils sur le même Wi-Fi."
                            Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
@@ -239,7 +239,7 @@
             <Button infra:Icons.Lead="Magnify" Content="Rechercher un serveur proche" Command="{Binding Search}"
                     IsEnabled="{Binding NotSearching}" HorizontalAlignment="Stretch" />
             <Expander Header="Saisir une adresse locale" IsExpanded="False">
-              <StackPanel Spacing="8" Margin="6,8">
+              <StackPanel Spacing="{DynamicResource ContentGap8}" Margin="6,8">
                 <TextBlock Text="{Binding AddressHint}" Classes="muted" TextWrapping="Wrap" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                   <TextBox Classes="w11" Text="{Binding Address}" PlaceholderText="192.168.1.10" />
@@ -268,7 +268,7 @@
         <Border Grid.Row="1" Classes="card" Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
                 Margin="18,12" MaxWidth="420" HorizontalAlignment="Stretch" CornerRadius="20" Padding="20,26">
-          <StackPanel Spacing="16">
+          <StackPanel Spacing="{DynamicResource ContentGap16}">
             <Border Width="80" Height="80" CornerRadius="22" Background="{DynamicResource AccentSoftBrush}"
                     HorizontalAlignment="Center">
               <mi:MaterialIcon Kind="Cellphone" Width="40" Height="40"
@@ -279,7 +279,7 @@
             <TextBlock Text="SCOLIA vérifie la liaison sécurisée avec votre établissement."
                        Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
             <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="14">
-              <StackPanel Spacing="12">
+              <StackPanel Spacing="{DynamicResource ContentGap12}">
                 <TextBlock Text="{Binding Message}" FontWeight="SemiBold"
                            TextWrapping="Wrap" TextAlignment="Center" />
                 <ProgressBar IsIndeterminate="True" Height="5" MinHeight="5" />
@@ -303,7 +303,7 @@
         <Grid Classes="authworkspace" ColumnDefinitions="*,Auto">
         <StackPanel Classes="authbody">
           <Border Classes="authcard">
-            <StackPanel Spacing="14">
+            <StackPanel Spacing="{DynamicResource ContentGap14}">
               <Button Classes="authlink" Command="{Binding Back}" IsVisible="{Binding CanGoBack}"
                       HorizontalAlignment="Left" Padding="0,0,8,0">
                 <StackPanel Orientation="Horizontal" Spacing="4">
@@ -311,7 +311,7 @@
                   <TextBlock Text="Retour" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
-              <StackPanel Spacing="6" Margin="0,0,0,6">
+              <StackPanel Spacing="{DynamicResource ContentGap6}" Margin="0,0,0,6">
                 <Border Classes="authlogo">
                   <Image Source="{DynamicResource ScoliaMark}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
@@ -326,7 +326,7 @@
                 </StackPanel>
               </Button>
               <Expander x:Name="IosQrOptions" Header="Autres méthodes de jumelage" IsExpanded="False" HorizontalAlignment="Stretch">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="{DynamicResource ContentGap10}">
                   <TextBlock Classes="authhint" Text="{Binding ScanHint}" />
                   <Button Classes="authsecondary" Command="{Binding ImportQrImage}"
                           IsVisible="{Binding CanImportQrImage}" IsEnabled="{Binding NotSearching}">
@@ -335,7 +335,7 @@
                       <TextBlock Text="Importer une image du QR code" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </StackPanel>
                   </Button>
-                  <StackPanel Spacing="8" IsVisible="{Binding CanPasteCode}">
+                  <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding CanPasteCode}">
                     <TextBlock Classes="authlabel" Text="Code d'invitation" />
                     <TextBox Classes="authfield" Text="{Binding Invitation}"
                              PlaceholderText="Coller le code du serveur" MaxLength="2048"
@@ -385,7 +385,7 @@
               </Expander>
 
               <Expander x:Name="IosWifiOptions" Header="Saisir une adresse réseau" IsExpanded="False" HorizontalAlignment="Stretch">
-                <StackPanel Spacing="9">
+                <StackPanel Spacing="{DynamicResource ContentGap9}">
                   <TextBlock Classes="authlabel" Text="Adresse du serveur" />
                   <TextBlock Classes="authhint" Text="{Binding AddressHint}" />
                   <TextBox Classes="authfield" Text="{Binding Address}" PlaceholderText="192.168.1.10" AutomationProperties.Name="Adresse réseau du serveur" />
@@ -394,7 +394,7 @@
                 </StackPanel>
               </Expander>
 
-              <StackPanel Spacing="8" IsVisible="{Binding Searching}">
+              <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding Searching}">
                 <ProgressBar IsIndeterminate="True" Height="4" MinHeight="4" AutomationProperties.Name="Recherche ou connexion en cours" />
                 <TextBlock Classes="authhint" Text="{Binding Message}" TextAlignment="Center" />
               </StackPanel>
@@ -412,7 +412,7 @@
           </Border>
         </StackPanel>
       <Border Grid.Column="1" Classes="authrail">
-        <StackPanel Spacing="16" VerticalAlignment="Center">
+        <StackPanel Spacing="{DynamicResource ContentGap16}" VerticalAlignment="Center">
           <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="4" Height="92">
             <PathIcon Data="{x:Static infra:AuthGlyphs.Shield}" Width="42" Height="42" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
@@ -432,7 +432,7 @@
                     IsVisible="{Binding PairingInProgress}">
         <StackPanel Classes="authbody">
           <Border Classes="authcard">
-            <StackPanel Spacing="14">
+            <StackPanel Spacing="{DynamicResource ContentGap14}">
               <Grid Classes="authavatar">
                 <Ellipse Classes="halo" />
                 <Ellipse Classes="ring" />

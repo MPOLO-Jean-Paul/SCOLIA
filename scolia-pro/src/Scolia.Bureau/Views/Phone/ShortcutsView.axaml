@@ -25,14 +25,14 @@
     <Grid RowDefinitions="Auto,*,Auto">
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,18,12,6">
         <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0"><mi:MaterialIcon Kind="GestureTap" /></Border>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
           <TextBlock Text="Aide et gestes" FontSize="17" FontWeight="Bold" />
           <TextBlock Text="SCOLIA sur le téléphone et la tablette" Classes="muted" />
         </StackPanel>
         <Button Grid.Column="2" Classes="closex" Command="{Binding Close}"><PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" /></Button>
       </Grid>
       <ScrollViewer Grid.Row="1" MaxHeight="560" HorizontalScrollBarVisibility="Disabled" Padding="18,4,18,8">
-        <StackPanel Spacing="4">
+        <StackPanel Spacing="{DynamicResource ContentGap4}">
           <TextBlock Text="Gestes" Classes="heading" Margin="0,6,0,2" />
           <Grid Classes="gesture" ColumnDefinitions="Auto,*">
             <Border Background="{DynamicResource ToneBlue}"><mi:MaterialIcon Kind="GestureTap" /></Border>

@@ -24,7 +24,7 @@
     <!-- Barre de commande WinUI 3 : titre, filtres adaptatifs, navigation sur sa propre ligne.
          Evite que les boutons de pagination recouvrent les champs aux petites largeurs. -->
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9" VerticalAlignment="Center">
           <mi:MaterialIcon Kind="AccountGroupOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
           <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -68,28 +68,28 @@
           </Button>
         </WrapPanel>
         <Expander Header="Filtres de la liste" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
-          <StackPanel Spacing="10" Margin="0,8,0,0">
-              <StackPanel Spacing="4">
+          <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Promotion" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Filtrer par promotion" />
               </StackPanel>
-              <StackPanel Spacing="4" IsVisible="{Binding HasSections}">
+              <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasSections}">
                 <TextBlock Text="Section" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Sections}" SelectedItem="{Binding SectionChoice}" AutomationProperties.Name="Filtrer par section" />
               </StackPanel>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Statut" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding StatusChoices}" SelectedItem="{Binding Status}" AutomationProperties.Name="Filtrer par statut" />
               </StackPanel>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Sexe" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" AutomationProperties.Name="Filtrer par sexe" />
               </StackPanel>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Paiement" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding PaymentChoices}" SelectedItem="{Binding Payment}" AutomationProperties.Name="Filtrer par paiement" />
               </StackPanel>
-              <StackPanel Spacing="4" IsVisible="{Binding HasMonthFilter}">
+              <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasMonthFilter}">
                 <TextBlock Text="Mois" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Filtrer par mois" />
               </StackPanel>

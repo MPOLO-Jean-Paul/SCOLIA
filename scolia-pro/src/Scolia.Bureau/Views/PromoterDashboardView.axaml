@@ -10,7 +10,7 @@
     <!-- Un mois : nom, reste à payer, barre de ce qui est réglé, et l'argent entré pendant le mois. -->
     <DataTemplate x:Key="PeriodRow" x:DataType="vm:PromoterPeriodRowVm">
       <Border Padding="10,8" CornerRadius="10" Margin="0,0,0,4" Background="{DynamicResource GroupBrush}">
-        <StackPanel Spacing="5">
+        <StackPanel Spacing="{DynamicResource ContentGap5}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="300">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <TextBlock Text="{Binding Period}" FontWeight="SemiBold" />
@@ -40,14 +40,14 @@
   </UserControl.Resources>
 
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="14" Margin="4,6,4,18">
+    <StackPanel Spacing="{DynamicResource ContentGap14}" Margin="4,6,4,18">
       <!-- En-tête : ce qu'est cet écran, et l'heure des chiffres -->
       <Border Classes="card" Padding="16" Background="{DynamicResource WelcomeBrush}">
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top">
             <mi:MaterialIcon Kind="ViewDashboardOutline" />
           </Border>
-          <StackPanel Grid.Column="1" Spacing="4">
+          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
             <WrapPanel>
               <TextBlock Text="Pilotage de l'établissement" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="{DynamicResource FsTitle}" Margin="0,0,10,0" VerticalAlignment="Center" />
               <Border Background="{DynamicResource GroupBrush}" CornerRadius="9" Padding="8,2" VerticalAlignment="Center">
@@ -99,7 +99,7 @@
               <TextBlock Grid.Column="1" Text="Établissement · mois par mois" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
             </Grid>
           </Expander.Header>
-          <StackPanel Spacing="6">
+          <StackPanel Spacing="{DynamicResource ContentGap6}">
             <TextBlock Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap"
                        Text="Barre : part réglée des frais du mois. « Encaissé pendant le mois » suit la date des reçus." />
             <ItemsControl ItemsSource="{Binding SchoolPeriods}" ItemTemplate="{StaticResource PeriodRow}" />
@@ -111,21 +111,21 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:PromoterPromotionRowVm">
             <Border Classes="card" Padding="14" Margin="0,0,0,12">
-              <StackPanel Spacing="10">
+              <StackPanel Spacing="{DynamicResource ContentGap10}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <StackPanel Spacing="2">
+                  <StackPanel Spacing="{DynamicResource ContentGap2}">
                     <TextBlock Text="{Binding Code}" FontSize="{DynamicResource FsPageHeading}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Name}" Classes="muted" TextWrapping="Wrap" />
                   </StackPanel>
                   <Border Grid.Column="1" Background="{DynamicResource AccentSoftBrush}" CornerRadius="14" Padding="10,6" VerticalAlignment="Top">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="{DynamicResource ContentGap1}">
                       <TextBlock Text="{Binding Students}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" />
                       <TextBlock Text="inscrits" Classes="muted" FontSize="{DynamicResource FsSmall}" />
                     </StackPanel>
                   </Border>
                 </Grid>
 
-                <StackPanel Spacing="4">
+                <StackPanel Spacing="{DynamicResource ContentGap4}">
                   <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Text="{Binding YearShareText}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
@@ -136,7 +136,7 @@
                   <ProgressBar Minimum="0" Maximum="1" Value="{Binding YearShare, Mode=OneWay}" Height="8" MinHeight="8" CornerRadius="4" />
                 </StackPanel>
 
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="8">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="{DynamicResource ContentGap8}">
                   <StackPanel>
                     <TextBlock Text="Encaissé aujourd'hui" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding CollectedToday}" FontWeight="SemiBold" TextWrapping="Wrap" />

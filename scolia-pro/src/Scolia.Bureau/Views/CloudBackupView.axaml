@@ -40,13 +40,13 @@
 
     <!-- Opérations reçues en ligne mais refusées : rien n'est perdu en silence -->
     <Border Grid.Row="4" Classes="card" Margin="0,12,0,0" IsVisible="{Binding HasRefusals}">
-      <StackPanel Spacing="8">
+      <StackPanel Spacing="{DynamicResource ContentGap8}">
         <TextBlock Text="Opérations en ligne refusées" Classes="heading" />
         <TextBlock Classes="muted" TextWrapping="Wrap" Text="Déposées par un appareil pendant une coupure, puis refusées par les règles du serveur. L'appareil les retrouvera dans « Envois » avec le même motif." />
         <ItemsControl ItemsSource="{Binding Refusals}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <StackPanel Spacing="1" Margin="0,0,0,8">
+              <StackPanel Spacing="{DynamicResource ContentGap1}" Margin="0,0,0,8">
                 <TextBlock TextWrapping="Wrap">
                   <Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold" />
                   <Run Text="{Binding When, StringFormat=' · {0}', Mode=OneWay}" Foreground="{DynamicResource MutedBrush}" />

@@ -12,7 +12,7 @@
     </Style>
   </UserControl.Styles>
   <ScrollViewer x:Name="DetailScroll" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="16">
+    <StackPanel Spacing="{DynamicResource ContentGap16}">
 
       <!-- Indicateurs du compte -->
       <ItemsControl ItemsSource="{Binding Totals}" ItemTemplate="{StaticResource KpiTile}" Margin="0,0,-12,0">
@@ -24,7 +24,7 @@
       <Grid ColumnDefinitions="*,*" infra:Adaptive.StackBelow="760">
         <!-- Identité et contacts -->
         <Border Classes="card" Grid.Column="0" Margin="0,0,12,0">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <TextBlock Text="Identité" Classes="heading" />
             <ItemsControl ItemsSource="{Binding Details}">
               <ItemsControl.ItemTemplate>
@@ -41,7 +41,7 @@
 
         <!-- Inscriptions -->
         <Border Classes="card" Grid.Column="1">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <TextBlock Text="Inscriptions" Classes="heading" />
             <DataGrid AutomationProperties.Name="Historique des inscriptions" ItemsSource="{Binding Enrollments}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220">
               <DataGrid.Columns>
@@ -68,7 +68,7 @@
       <Grid ColumnDefinitions="3*,2*" infra:Adaptive.StackBelow="760">
         <!-- Compte : échéances, montants, reste à payer -->
         <Border Classes="card" Grid.Column="0" Margin="0,0,12,0">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <TextBlock Text="Compte de l'année" Classes="heading" />
             <DataGrid AutomationProperties.Name="Échéances du compte annuel" ItemsSource="{Binding Lines}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="360">
               <DataGrid.Columns>
@@ -95,7 +95,7 @@
 
         <!-- Derniers reçus -->
         <Border Classes="card" Grid.Column="1">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <TextBlock Text="Reçus" Classes="heading" />
             <ItemsControl ItemsSource="{Binding Receipts}">
               <ItemsControl.ItemTemplate>
@@ -119,7 +119,7 @@
 
       <!-- Prises en charge -->
       <Border Classes="card">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <Grid ColumnDefinitions="*,Auto" infra:Adaptive.StackBelow="340">
             <TextBlock Text="Prises en charge" Classes="heading" VerticalAlignment="Center" />
             <Button infra:Icons.Lead="CheckAll" Grid.Column="1" Classes="ghost" Content="Terminer la sélection" Command="{Binding EndSponsorship}" IsVisible="{Binding CanManageSponsorships}" />

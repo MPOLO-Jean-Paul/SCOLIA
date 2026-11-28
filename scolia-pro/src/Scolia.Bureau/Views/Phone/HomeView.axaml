@@ -58,11 +58,11 @@
       <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
     </Style>
   </UserControl.Styles>
-  <StackPanel x:Name="Sections" Spacing="22" Margin="0,0,0,12">
+  <StackPanel x:Name="Sections" Spacing="{DynamicResource ContentGap22}" Margin="0,0,0,12">
     <Border x:Name="WelcomeCard" Classes="workpanel" Background="{DynamicResource WelcomeBrush}">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-          <StackPanel Spacing="4">
+          <StackPanel Spacing="{DynamicResource ContentGap4}">
             <TextBlock Text="{Binding Greeting}" Classes="mobilewelcome" />
             <TextBlock Text="{Binding HeaderSchoolLine}" Classes="mobiledetail" />
             <TextBlock Text="{Binding DateLine}" Classes="mobiledetail" />
@@ -86,7 +86,7 @@
         </Grid>
       </StackPanel>
     </Border>
-    <StackPanel Spacing="7" IsVisible="{Binding !!Tools.Count}">
+    <StackPanel Spacing="{DynamicResource ContentGap7}" IsVisible="{Binding !!Tools.Count}">
       <TextBlock Text="Actions rapides" Classes="worksection" />
       <Border Classes="workpanel" Padding="4">
         <ItemsControl x:Name="WelcomeQuickActions" ItemsSource="{Binding QuickActions}">
@@ -105,7 +105,7 @@
         </ItemsControl>
       </Border>
     </StackPanel>
-    <StackPanel Spacing="8" IsVisible="{Binding HasKpis}">
+    <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding HasKpis}">
       <TextBlock Text="Indicateurs de l'établissement" Classes="worksection" />
       <ItemsControl ItemsSource="{Binding Kpis}" Margin="-4,0,-4,0">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><infra:AdaptiveTiles MaxColumns="2" MinItemWidth="140" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -118,10 +118,10 @@
     <Border Classes="workpanel" IsVisible="{Binding OverviewUnavailable}">
       <TextBlock Text="Les indicateurs ne sont pas disponibles pour le moment. Vos outils restent accessibles." Classes="muted" TextWrapping="Wrap" />
     </Border>
-    <StackPanel Spacing="8" IsVisible="{Binding !!Tools.Count}">
+    <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding !!Tools.Count}">
       <TextBlock Text="Outils recommandés" Classes="worksection" />
       <Border Classes="workpanel" Padding="4">
-        <StackPanel Spacing="3">
+        <StackPanel Spacing="{DynamicResource ContentGap3}">
           <ItemsControl x:Name="FeatureCards" ItemsSource="{Binding MoreTools}">
             <ItemsControl.ItemTemplate><DataTemplate>
               <Button Classes="workrow" Command="{Binding Open}" ToolTip.Tip="{Binding Description}" AutomationProperties.Name="{Binding Title}">
@@ -148,11 +148,11 @@
       </Border>
     </StackPanel>
     <Border Classes="workpanel" IsVisible="{Binding AllToolsVisible}">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <TextBlock Text="Toutes les fonctionnalités" Classes="worksection" />
         <ItemsControl ItemsSource="{Binding AllToolGroups}">
           <ItemsControl.ItemTemplate><DataTemplate>
-            <StackPanel Spacing="4" Margin="0,4,0,8">
+            <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,4,0,8">
               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Classes="muted" />
               <ItemsControl ItemsSource="{Binding Items}">
                 <ItemsControl.ItemTemplate><DataTemplate>
@@ -170,7 +170,7 @@
         </ItemsControl>
       </StackPanel>
     </Border>
-    <StackPanel Spacing="8" IsVisible="{Binding OverviewAvailable}">
+    <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding OverviewAvailable}">
       <TextBlock Text="{Binding TasksTitle}" Classes="worksection" />
       <Border Classes="workpanel" Padding="4">
         <StackPanel>
@@ -192,7 +192,7 @@
         </StackPanel>
       </Border>
     </StackPanel>
-    <StackPanel Spacing="8" IsVisible="{Binding OverviewAvailable}">
+    <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding OverviewAvailable}">
       <TextBlock Text="Encaissements récents" Classes="worksection" />
       <TextBlock Text="{Binding TodayLine}" IsVisible="{Binding HasTodayLine}" Classes="muted" TextWrapping="Wrap" />
       <Border Classes="workpanel" Padding="4">
@@ -216,7 +216,7 @@
         </StackPanel>
       </Border>
     </StackPanel>
-    <StackPanel Spacing="6" IsVisible="{Binding Sync.HasPeers}">
+    <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding Sync.HasPeers}">
       <TextBlock Text="Postes de l'établissement" Classes="worksection" />
       <Border Classes="workpanel">
         <ItemsControl ItemsSource="{Binding Sync.Peers}">
@@ -225,7 +225,7 @@
               <Border Width="32" Height="32" CornerRadius="16" Background="{DynamicResource AccentBrush}" Margin="0,0,10,0">
                 <TextBlock Text="{Binding Initials}" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
-              <StackPanel Grid.Column="1" Spacing="2">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}">
                 <TextBlock Text="{Binding Line}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Doing}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
               </StackPanel>

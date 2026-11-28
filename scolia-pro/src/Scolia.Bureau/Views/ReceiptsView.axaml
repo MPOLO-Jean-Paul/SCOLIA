@@ -26,7 +26,7 @@
   <Grid RowDefinitions="Auto,*">
     <!-- Surface Fluent Windows 11 : commandes hiérarchisées et filtres flexibles. -->
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
-      <StackPanel Spacing="9">
+      <StackPanel Spacing="{DynamicResource ContentGap9}">
         <StackPanel Orientation="Horizontal" Spacing="9">
           <mi:MaterialIcon Kind="ReceiptTextOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" />
           <TextBlock Text="Journal des encaissements" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -59,24 +59,24 @@
         </StackPanel>
         </WrapPanel>
         <Expander Header="Filtres des reçus" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
-          <StackPanel Spacing="10" Margin="0,8,0,0">
-              <StackPanel Spacing="4">
+          <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Du" Classes="fieldlabel" />
                 <CalendarDatePicker Classes="w11" PlaceholderText="Début" SelectedDateFormat="Short" HorizontalAlignment="Stretch" SelectedDate="{Binding From}" AutomationProperties.Name="Date de début" />
               </StackPanel>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Au" Classes="fieldlabel" />
                 <CalendarDatePicker Classes="w11" PlaceholderText="Fin" SelectedDateFormat="Short" HorizontalAlignment="Stretch" SelectedDate="{Binding To}" AutomationProperties.Name="Date de fin" />
               </StackPanel>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Mode de paiement" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Methods}" SelectedItem="{Binding Method}" AutomationProperties.Name="Mode de paiement" />
               </StackPanel>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Statut" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" AutomationProperties.Name="Statut du reçu" />
               </StackPanel>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Promotion" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Promotion" />
               </StackPanel>

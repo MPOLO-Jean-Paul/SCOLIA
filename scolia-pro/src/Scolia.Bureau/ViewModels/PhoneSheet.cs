@@ -176,7 +176,7 @@ public sealed class PhoneSettingsSearchVm : Observable
         Add("Thème et couleurs", "Cet appareil", MaterialIconKind.Palette, "TonePurple",
             "clair sombre noir blanc nuit mode couleur accent fonds", Page("apparence"));
         Add("Texte et polices", "Cet appareil", MaterialIconKind.FormatFont, "ToneBlue",
-            "taille lettres caractere police texte agrandir zoom typographie", Page("texte"));
+            "taille lettres caractere police texte agrandir zoom typographie interligne espacement espaces lecture densite", Page("texte"));
         if (!Platform.IsMobile)
             Add("Fenêtres et affichage", "Cet appareil", MaterialIconKind.WindowMaximize, "ToneTeal",
                 "fenetre volet ruban barre", Page("fenetres"));
