@@ -25,10 +25,10 @@
       </Style.Animations>
     </Style>
   </UserControl.Styles>
-  <StackPanel x:Name="Bones" Spacing="12" Margin="16,12">
+  <StackPanel x:Name="Bones" Spacing="{DynamicResource ContentGap12}" Margin="16,12">
     <Border Classes="bone" Height="40" CornerRadius="12" HorizontalAlignment="Stretch" />
     <Border Classes="skeletoncard">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <Grid ColumnDefinitions="*,Auto"><Border Classes="bone" Width="170" Height="16" /><Border Grid.Column="1" Classes="bone" Width="72" Height="16" /></Grid>
         <Border Classes="bone" Width="110" />
         <Border Classes="bone" HorizontalAlignment="Stretch" />
@@ -36,7 +36,7 @@
       </StackPanel>
     </Border>
     <Border Classes="skeletoncard">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <Grid ColumnDefinitions="*,Auto"><Border Classes="bone" Width="140" Height="16" /><Border Grid.Column="1" Classes="bone" Width="64" Height="16" /></Grid>
         <Border Classes="bone" Width="90" />
         <Border Classes="bone" HorizontalAlignment="Stretch" />
@@ -44,7 +44,7 @@
       </StackPanel>
     </Border>
     <Border Classes="skeletoncard">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <Grid ColumnDefinitions="*,Auto"><Border Classes="bone" Width="190" Height="16" /><Border Grid.Column="1" Classes="bone" Width="80" Height="16" /></Grid>
         <Border Classes="bone" Width="120" />
         <Border Classes="bone" HorizontalAlignment="Stretch" />
@@ -52,7 +52,7 @@
       </StackPanel>
     </Border>
     <Border Classes="skeletoncard">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <Grid ColumnDefinitions="*,Auto"><Border Classes="bone" Width="150" Height="16" /><Border Grid.Column="1" Classes="bone" Width="70" Height="16" /></Grid>
         <Border Classes="bone" Width="100" />
         <Border Classes="bone" HorizontalAlignment="Stretch" />

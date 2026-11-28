@@ -57,7 +57,7 @@
       </Border>
     </DataTemplate>
     <DataTemplate x:Key="NavBlock">
-      <StackPanel Spacing="4" Margin="0,10,0,6">
+      <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,10,0,6">
         <TextBlock Text="{Binding Title}" Classes="phoneblocktitle" />
         <Border Classes="phoneblockcard"><ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource NavGroup}" /></Border>
       </StackPanel>
@@ -96,7 +96,7 @@
     </DataTemplate>
     <!-- Un bloc unique pour chaque famille : pages et commandes dans une seule carte. -->
     <DataTemplate x:Key="UnifiedPhoneBlock">
-      <StackPanel Spacing="4" Margin="0,10,0,6">
+      <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,10,0,6">
         <TextBlock Text="{Binding Title}" Classes="phoneblocktitle" />
         <Border Classes="phoneblockcard">
           <StackPanel Spacing="0">
@@ -107,7 +107,7 @@
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="PhoneToolBlock">
-      <StackPanel Spacing="4" Margin="0,10,0,6">
+      <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,10,0,6">
         <TextBlock Text="{Binding Title}" Classes="phoneblocktitle" />
         <Border Classes="phoneblockcard"><ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource PhoneToolGroup}" /></Border>
       </StackPanel>
@@ -240,8 +240,8 @@
                         IsVisible="{Binding PhonePage.ShowSkeleton, FallbackValue=False}" />
     <!-- Barre d'action fixe de la page : le total et le bouton qui valide, toujours visibles en bas -->
     <Border x:Name="PhoneStickyBar" Grid.Row="1" Classes="stickybar" VerticalAlignment="Bottom" IsVisible="{Binding PhonePage.Sticky.IsVisible, FallbackValue=False}">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" RowSpacing="8" infra:Adaptive.StackBelow="285">
-        <StackPanel VerticalAlignment="Center" Spacing="1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" RowSpacing="{DynamicResource ContentGap8}" infra:Adaptive.StackBelow="285">
+        <StackPanel VerticalAlignment="Center" Spacing="{DynamicResource ContentGap1}">
           <TextBlock Text="{Binding PhonePage.Sticky.Title}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding PhonePage.Sticky.Value}" ToolTip.Tip="{Binding PhonePage.Sticky.Value}" FontSize="{DynamicResource FsStickyValue}" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding PhonePage.Sticky.Detail}" ToolTip.Tip="{Binding PhonePage.Sticky.Detail}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap"
@@ -278,7 +278,7 @@
             <Panel Width="42" Height="42" VerticalAlignment="Center">
               <Image Source="{DynamicResource ScoliaMark}" Width="34" Height="34" />
             </Panel>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
               <TextBlock Text="{Binding SchoolHeaderTitle}" ToolTip.Tip="{Binding SchoolHeaderTitle}" FontSize="{DynamicResource FsPageHeading}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" />
               <TextBlock Text="{Binding SchoolYearLine}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
             </StackPanel>
@@ -345,7 +345,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <StackPanel IsVisible="{Binding SettingsSearch.NoResults}" HorizontalAlignment="Center" Spacing="10" Margin="28,40,28,0">
+            <StackPanel IsVisible="{Binding SettingsSearch.NoResults}" HorizontalAlignment="Center" Spacing="{DynamicResource ContentGap10}" Margin="28,40,28,0">
               <mi:MaterialIcon Kind="Magnify" Width="40" Height="40" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
               <TextBlock Text="Aucune fonctionnalité trouvée" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
               <TextBlock Text="{infra:Terms 'Essayez : apprenants, encaisser, reçus, empreinte, Tailscale ou promotion.'}"
@@ -413,7 +413,7 @@
       <Border Background="{DynamicResource ScrimBrush}" PointerPressed="OnScrimPressed" />
       <Border x:Name="ActionSheet" Classes="phonesheet">
         <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
-        <Grid x:Name="SheetPanel" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="2">
+        <Grid x:Name="SheetPanel" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="{DynamicResource ContentGap2}">
           <Border Width="40" Height="5" CornerRadius="3" Background="{DynamicResource LineStrongBrush}" HorizontalAlignment="Center" Margin="0,0,0,8" />
           <TextBlock Grid.Row="1" Text="{Binding Sheet.Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="12,0,12,0" />
           <TextBlock Grid.Row="2" Text="{Binding Sheet.Subtitle}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" Margin="12,0,12,6" IsVisible="{Binding Sheet.HasSubtitle}" />

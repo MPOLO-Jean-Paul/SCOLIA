@@ -7,7 +7,7 @@
   <Grid RowDefinitions="Auto,Auto,*,Auto">
     <!-- Surface Fluent Windows 11 : filtres lisibles et préparation visible. -->
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
-      <StackPanel Spacing="9">
+      <StackPanel Spacing="{DynamicResource ContentGap9}">
         <StackPanel Orientation="Horizontal" Spacing="9">
           <mi:MaterialIcon Kind="FormatListChecks" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" />
           <TextBlock Text="Encaissement groupé" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -22,7 +22,7 @@
           <TextBlock Text="Promotion" Classes="fieldlabel" />
           <ComboBox Width="200" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Promotion" />
         </StackPanel>
-        <StackPanel Classes="field" Spacing="3">
+        <StackPanel Classes="field" Spacing="{DynamicResource ContentGap3}">
           <TextBlock Text="Échéance à encaisser" Classes="fieldlabel" />
           <ComboBox Width="252" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}"
                     ToolTip.Tip="Premier retard, deuxième retard, tous les retards ou tous les mois ouverts" AutomationProperties.Name="Échéance à encaisser" />
@@ -43,7 +43,7 @@
     <!-- Le lot sélectionné est distinct de la recherche : cette barre reste visible pendant tous les filtres. -->
     <Border Grid.Row="1" Classes="card" Padding="12,8" Margin="0,0,0,10">
       <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <StackPanel Spacing="2" Margin="0,2,16,2" VerticalAlignment="Center">
+        <StackPanel Spacing="{DynamicResource ContentGap2}" Margin="0,2,16,2" VerticalAlignment="Center">
           <TextBlock Text="Lot en préparation" FontWeight="SemiBold" />
           <TextBlock Text="{Binding SelectionSummary}" Classes="muted" TextWrapping="Wrap" ToolTip.Tip="{Binding SelectionSummary}" />
         </StackPanel>

@@ -6,7 +6,7 @@
   <UserControl.Resources>
     <!-- Rejoindre un serveur : recherche sur le Wi-Fi, code QR, ou devenir le serveur. Partagé par le poste relié et le serveur. -->
     <DataTemplate x:Key="JoinActions">
-      <StackPanel Spacing="6">
+      <StackPanel Spacing="{DynamicResource ContentGap6}">
         <WrapPanel>
           <Button infra:Icons.Lead="Magnify" Content="Rechercher SCOLIA sur le réseau" Command="{Binding Search}" IsEnabled="{Binding NotSearching}" Margin="0,0,10,6" />
           <Button Command="{Binding ScanCode}" Margin="0,0,10,6">
@@ -24,7 +24,7 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <Grid ColumnDefinitions="*,Auto" Margin="0,6" ColumnSpacing="8" infra:Adaptive.StackBelow="320">
-                <StackPanel VerticalAlignment="Center" Spacing="2">
+                <StackPanel VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
                   <TextBlock Text="{Binding School}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
                 </StackPanel>
@@ -49,8 +49,8 @@
       <Setter Property="Margin" Value="2,6,0,-6" />
     </Style>
   </UserControl.Styles>
-  <StackPanel Spacing="14" MaxWidth="820" HorizontalAlignment="Left" infra:LiveRefresh.Enabled="True">
-    <StackPanel Spacing="4" IsVisible="{Binding ShowTitle}">
+  <StackPanel Spacing="{DynamicResource ContentGap14}" MaxWidth="820" HorizontalAlignment="Left" infra:LiveRefresh.Enabled="True">
+    <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding ShowTitle}">
       <TextBlock Text="Poste et réseau" Classes="title" />
       <TextBlock Classes="muted" TextWrapping="Wrap"
                  Text="Comment ce poste rejoint le serveur, et comment les autres appareils joignent ce serveur : par le Wi-Fi de l'établissement ou par Internet." />
@@ -58,9 +58,9 @@
 
     <!-- ===== Serveur : vue d'ensemble du partage ===== -->
     <Border Classes="card" Padding="18,16" IsVisible="{Binding IsServerComputer}">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" RowSpacing="10" infra:Adaptive.StackBelow="560">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" RowSpacing="{DynamicResource ContentGap10}" infra:Adaptive.StackBelow="560">
         <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top" HorizontalAlignment="Left"><mi:MaterialIcon Kind="ShareVariantOutline" /></Border>
-        <StackPanel Grid.Column="1" Spacing="6">
+        <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap6}">
           <TextBlock Text="{Binding AccessTitle}" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding AccessSummary}" Classes="muted" TextWrapping="Wrap" />
           <WrapPanel Margin="0,4,0,0">
@@ -100,7 +100,7 @@
       <StackPanel>
         <Grid ColumnDefinitions="Auto,*" Margin="18,16">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,14,0"><mi:MaterialIcon Kind="DesktopTowerMonitor" /></Border>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
             <TextBlock Text="{Binding ConnectionTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ConnectionLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
           </StackPanel>
@@ -116,7 +116,7 @@
       <StackPanel>
         <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,16">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,14,0"><mi:MaterialIcon Kind="Wifi" /></Border>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
             <TextBlock Text="Partager avec les postes du Wi-Fi" />
             <TextBlock Text="{Binding LanLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
           </StackPanel>
@@ -126,7 +126,7 @@
         </Grid>
         <Border Height="1" Background="{DynamicResource LineBrush}" Margin="58,0,0,0" IsVisible="{Binding HasAddresses}" />
         <Grid ColumnDefinitions="*,Auto" Margin="58,12,18,14" IsVisible="{Binding HasAddresses}" ColumnSpacing="12">
-          <StackPanel Spacing="2">
+          <StackPanel Spacing="{DynamicResource ContentGap2}">
             <TextBlock Text="Adresse pour un navigateur" Classes="caption" />
             <SelectableTextBlock Text="{Binding AddressList}" TextWrapping="Wrap" FontWeight="SemiBold" />
             <TextBlock Text="Les postes équipés de SCOLIA trouvent ce serveur seuls ; l'adresse sert aux autres navigateurs du même réseau."
@@ -150,7 +150,7 @@
       <StackPanel>
         <Grid ColumnDefinitions="Auto,*" Margin="18,16">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,14,0" VerticalAlignment="Top"><mi:MaterialIcon Kind="CloudLockOutline" /></Border>
-          <StackPanel Grid.Column="1" Spacing="4">
+          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock Text="Appareils distants" />
               <Border Classes="chip" Margin="0" Padding="8,1">
@@ -188,7 +188,7 @@
                         IsVisible="{Binding Active}"><mi:MaterialIcon Kind="CellphoneCheck" /></Border>
                 <Border Classes="appicon small" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0" VerticalAlignment="Center"
                         IsVisible="{Binding !Active}"><mi:MaterialIcon Kind="CellphoneOff" /></Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap1}">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
                 </StackPanel>
@@ -208,7 +208,7 @@
       <StackPanel>
         <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,16">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,14,0"><mi:MaterialIcon Kind="Power" /></Border>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
             <TextBlock Text="Démarrer avec Windows" />
             <TextBlock Text="{Binding ServiceLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
           </StackPanel>
@@ -220,7 +220,7 @@
         <Border Height="1" Background="{DynamicResource LineBrush}" Margin="58,0,0,0" IsVisible="{Binding ShowAwake}" />
         <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,16" IsVisible="{Binding ShowAwake}">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,14,0"><mi:MaterialIcon Kind="WeatherNight" /></Border>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
             <TextBlock Text="Toujours éveillé pour les autres postes" />
             <TextBlock Text="{Binding AwakeLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
             <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}"
@@ -235,7 +235,7 @@
 
     <!-- ===== Serveur : rejoindre un autre serveur, rarement utile, donc replié ===== -->
     <Expander Header="Rejoindre un autre serveur" IsExpanded="False" IsVisible="{Binding IsServerComputer}" HorizontalAlignment="Stretch">
-      <StackPanel Spacing="6" Margin="4,8">
+      <StackPanel Spacing="{DynamicResource ContentGap6}" Margin="4,8">
         <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}"
                    Text="Pour travailler sur les données d'un autre ordinateur principal. Rejoindre ferme la session en cours ; les données de cet ordinateur restent intactes." />
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource JoinActions}" />

@@ -6,7 +6,7 @@
   <Styles.Resources>
     <!-- Même composition pour les indicateurs des quatre métiers sur ordinateur. -->
     <DataTemplate x:Key="DesktopMetricContent">
-      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="7">
+      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="{DynamicResource ContentGap7}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBlock Text="{Binding Label}" Classes="metriclabel" VerticalAlignment="Center" TextWrapping="Wrap" />
           <Border Grid.Column="1" Classes="metricicon">
@@ -37,6 +37,7 @@
     <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
     <Setter Property="FontSize" Value="{DynamicResource FsBase}" />
     <Setter Property="FontWeight" Value="{DynamicResource BodyWeight}" />
+    <Setter Property="LineSpacing" Value="{DynamicResource ReadingLineSpacing}" />
   </Style>
 
   <Style Selector="Window">

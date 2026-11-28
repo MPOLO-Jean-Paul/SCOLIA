@@ -34,7 +34,7 @@
   </UserControl.Styles>
   <Grid>
   <ScrollViewer IsVisible="{Binding NotPhone}" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="16" Margin="0,0,4,8">
+    <StackPanel Spacing="{DynamicResource ContentGap16}" Margin="0,0,4,8">
 
       <!-- Même accueil natif que secrétariat et administration : bande d'accent,
            icône du kit SCOLIA, identité et actions alignées, sans style parallèle. -->
@@ -47,7 +47,7 @@
                     VerticalAlignment="Center" Margin="0,0,0,0">
               <mi:MaterialIcon Kind="AccountSchool" />
             </Border>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap3}">
               <TextBlock Text="{Binding Greeting}" FontSize="{DynamicResource FsTitle}"
                          FontWeight="SemiBold" TextWrapping="Wrap"
                          Foreground="{DynamicResource TextBrush}" />
@@ -85,7 +85,7 @@
       <Grid ColumnDefinitions="3*,2*" infra:Adaptive.StackBelow="820" IsVisible="{Binding !IsBlocked}">
         <!-- Mes cours : une carte par cours, ouverte d'un clic sur sa feuille -->
         <Border Classes="desktopgroup" Grid.Column="0" Margin="0,0,12,12">
-          <StackPanel Spacing="10">
+          <StackPanel Spacing="{DynamicResource ContentGap10}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <mi:MaterialIcon Kind="BookOpenVariant" Width="20" Height="20" Foreground="{DynamicResource TonePurple}" VerticalAlignment="Center" />
               <TextBlock Text="Mes cours" Classes="heading" VerticalAlignment="Center" />
@@ -118,10 +118,10 @@
           </StackPanel>
         </Border>
 
-        <StackPanel Grid.Column="1" Spacing="12">
+        <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap12}">
           <!-- Annonces de la délibération -->
           <Border Classes="desktopgroup">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="{DynamicResource ContentGap8}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <mi:MaterialIcon Kind="BellOutline" Width="20" Height="20" Foreground="{DynamicResource ToneOrange}" VerticalAlignment="Center" />
                 <TextBlock Text="Annonces" Classes="heading" VerticalAlignment="Center" />
@@ -130,7 +130,7 @@
               <ItemsControl ItemsSource="{Binding Notices}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <StackPanel Spacing="1" Margin="0,0,0,8">
+                    <StackPanel Spacing="{DynamicResource ContentGap1}" Margin="0,0,0,8">
                       <TextBlock>
                         <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
                         <Run Text="{Binding When, StringFormat=' · {0}', Mode=OneWay}" Foreground="{DynamicResource MutedBrush}" />
@@ -145,7 +145,7 @@
 
           <!-- Règles de l'encodage décidées par le secrétariat -->
           <Border Classes="desktopgroup">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="{DynamicResource ContentGap8}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <mi:MaterialIcon Kind="ShieldCheckOutline" Width="20" Height="20" Foreground="{DynamicResource ToneTeal}" VerticalAlignment="Center" />
                 <TextBlock Text="Règles de l'encodage" Classes="heading" VerticalAlignment="Center" />
@@ -158,7 +158,7 @@
 
       <!-- Règles visibles même avec le code provisoire -->
       <Border Classes="desktopgroup" IsVisible="{Binding IsBlocked}">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <TextBlock Text="Règles de l'encodage" Classes="heading" />
           <TextBlock Text="{Binding Rules}" TextWrapping="Wrap" LineHeight="22" />
         </StackPanel>
@@ -169,7 +169,7 @@
     <!-- Android : exactement le langage en lignes du secrétariat (Phone/HomeView),
          sans carte géante de bienvenue ni boutons avec contenu TextBlock. -->
     <StackPanel x:Name="TeacherPhoneSections" IsVisible="{Binding Phone}"
-                Spacing="16" Margin="0,0,0,12">
+                Spacing="{DynamicResource ContentGap16}" Margin="0,0,0,12">
       <Border Classes="phonegroup" ClipToBounds="True">
         <StackPanel Spacing="0">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="14,14,14,12">
@@ -179,7 +179,7 @@
                                Foreground="White" HorizontalAlignment="Center"
                                VerticalAlignment="Center" />
             </Border>
-            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}" VerticalAlignment="Center">
               <TextBlock Text="{Binding Greeting}" FontSize="{DynamicResource FsTitle}" FontWeight="SemiBold"
                          Foreground="{DynamicResource TextBrush}"
                          TextWrapping="Wrap" MaxLines="3" />
@@ -218,14 +218,14 @@
 
       <Border Classes="phonegroup" Background="{DynamicResource OrangeSoftBrush}"
               IsVisible="{Binding IsBlocked}" Padding="14">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <TextBlock Text="{Binding Blocked}" TextWrapping="Wrap" />
           <Button Classes="primary" Content="Choisir mon code"
                   Command="{Binding ChooseCode}" HorizontalAlignment="Stretch" />
         </StackPanel>
       </Border>
 
-      <StackPanel Spacing="5" IsVisible="{Binding !IsBlocked}">
+      <StackPanel Spacing="{DynamicResource ContentGap5}" IsVisible="{Binding !IsBlocked}">
         <TextBlock Text="Aperçu" Classes="phoneblocktitle" />
         <Border Classes="phonegroup" ClipToBounds="True">
           <ItemsControl Classes="teacherrows" ItemsSource="{Binding Stats}">
@@ -240,7 +240,7 @@
                             VerticalAlignment="Center" AutomationProperties.Name="{Binding Label}">
                       <mi:MaterialIcon Kind="{Binding Icon}" Foreground="White" />
                     </Border>
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}" VerticalAlignment="Center">
                       <TextBlock Text="{Binding Label}" FontWeight="Medium" TextWrapping="Wrap" />
                       <TextBlock Text="{Binding Hint}" Classes="muted"
                                  FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" MaxLines="2" />
@@ -256,7 +256,7 @@
         </Border>
       </StackPanel>
 
-      <StackPanel Spacing="5" IsVisible="{Binding !IsBlocked}">
+      <StackPanel Spacing="{DynamicResource ContentGap5}" IsVisible="{Binding !IsBlocked}">
         <TextBlock Text="Mes cours" Classes="phoneblocktitle" />
         <Border Classes="phonegroup" ClipToBounds="True">
           <StackPanel Spacing="0">
@@ -306,13 +306,13 @@
         </Border>
       </StackPanel>
 
-      <StackPanel Spacing="5" IsVisible="{Binding HasNotices}">
+      <StackPanel Spacing="{DynamicResource ContentGap5}" IsVisible="{Binding HasNotices}">
         <TextBlock Text="Annonces" Classes="phoneblocktitle" />
         <Border Classes="phonegroup" Padding="14">
           <ItemsControl ItemsSource="{Binding Notices}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <StackPanel Spacing="3" Margin="0,0,0,10">
+                <StackPanel Spacing="{DynamicResource ContentGap3}" Margin="0,0,0,10">
                   <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding When}" Classes="muted" FontSize="{DynamicResource FsSmall}" />
                   <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
@@ -323,7 +323,7 @@
         </Border>
       </StackPanel>
 
-      <StackPanel Spacing="5">
+      <StackPanel Spacing="{DynamicResource ContentGap5}">
         <TextBlock Text="Informations" Classes="phoneblocktitle" />
         <Border Classes="phonegroup" Padding="0" ClipToBounds="True">
           <Expander Classes="teacherinfo" IsExpanded="False"

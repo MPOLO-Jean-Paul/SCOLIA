@@ -154,7 +154,7 @@
               BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
         <Image Source="{DynamicResource ScoliaMark}" Width="30" Height="30" />
       </Border>
-      <StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Center">
+      <StackPanel Grid.Column="2" Spacing="{DynamicResource ContentGap1}" VerticalAlignment="Center">
         <TextBlock Text="SCOLIA Pro" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
         <TextBlock Text="Connexion à votre établissement" FontSize="12" Foreground="{DynamicResource MutedBrush}"
                    TextWrapping="Wrap" />
@@ -165,7 +165,7 @@
     <Grid x:Name="CompactPages" Grid.Row="1" Margin="14,4,14,4" IsVisible="{Binding !PairingInProgress}">
       <Border x:Name="QrPage" Classes="connectcard" HorizontalAlignment="Stretch"
               VerticalAlignment="Center">
-        <StackPanel Classes="connectfields" Spacing="13">
+        <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap13}">
           <Border Classes="connectqrdeco" Background="{DynamicResource AccentSoftBrush}" Width="56" Height="56"
                   CornerRadius="28" HorizontalAlignment="Center">
             <mi:MaterialIcon Kind="QrcodeScan" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}"
@@ -205,7 +205,7 @@
 
       <Border x:Name="CodePage" Classes="connectcard" IsVisible="False"
               HorizontalAlignment="Stretch" VerticalAlignment="Center">
-        <StackPanel Classes="connectfields" Spacing="13">
+        <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap13}">
           <TextBlock Classes="connecttitle" Text="Autres méthodes" />
           <TextBlock Classes="connecthint connectoptional" Text="Utilisez une image du QR ou un code d'invitation." />
           <Button x:Name="ImportQrButton" Classes="connectsecondary" Command="{Binding ImportQrImage}"
@@ -216,7 +216,7 @@
               <TextBlock Text="Importer une image QR" TextWrapping="Wrap" TextAlignment="Center" />
             </DockPanel>
           </Button>
-          <StackPanel Classes="connectfields" Spacing="8" IsVisible="{Binding CanPasteCode}">
+          <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding CanPasteCode}">
             <TextBlock Text="Code d’invitation" Classes="connectlabel" />
             <TextBox Classes="connectfield onbrand" Text="{Binding Invitation}"
                      PlaceholderText="Coller le code du serveur" MaxLength="2048"
@@ -232,7 +232,7 @@
 
       <Border x:Name="WifiPage" Classes="connectcard" IsVisible="False"
               HorizontalAlignment="Stretch" VerticalAlignment="Center">
-        <StackPanel Classes="connectfields" Spacing="12">
+        <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap12}">
           <TextBlock Classes="connecttitle" Text="Réseau local" />
           <TextBlock Classes="connecthint connectoptional" Text="Cherchez le serveur sur le même Wi-Fi." />
           <Button Classes="connectmain" Command="{Binding Search}" IsEnabled="{Binding NotSearching}"
@@ -249,7 +249,7 @@
 
       <Border x:Name="ServerPage" Classes="connectcard" IsVisible="False"
               HorizontalAlignment="Stretch" VerticalAlignment="Center">
-        <StackPanel Classes="connectfields" Spacing="12">
+        <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap12}">
           <TextBlock Classes="connecttitle" Text="Serveurs disponibles" />
           <TextBlock Classes="connecthint connectoptional" Text="Choisissez votre établissement sur ce réseau." />
           <ComboBox Classes="connectselect" AutomationProperties.Name="Choisir votre établissement" ItemsSource="{Binding Servers}"
@@ -268,7 +268,7 @@
 
       <Border x:Name="AddressPage" Classes="connectcard" IsVisible="False"
               HorizontalAlignment="Stretch" VerticalAlignment="Center">
-        <StackPanel Classes="connectfields" Spacing="12">
+        <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap12}">
           <TextBlock Classes="connecttitle" Text="Adresse du serveur" />
           <TextBlock Classes="connecthint connectoptional" Text="{Binding AddressHint}" MaxLines="3" />
           <TextBox Classes="connectfield onbrand" Text="{Binding Address}"
@@ -282,7 +282,7 @@
 
       <Border x:Name="DetailsPage" Classes="connectcard" IsVisible="False"
               HorizontalAlignment="Stretch" VerticalAlignment="Center">
-        <StackPanel Classes="connectfields" Spacing="12">
+        <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap12}">
           <TextBlock Classes="connecttitle" Text="État de la connexion" />
           <TextBlock Text="{Binding Message}" Classes="connecthint connectdetailtext" FontSize="14" MaxLines="7" ToolTip.Tip="{Binding Message}"
                      TextWrapping="Wrap" />
@@ -294,7 +294,7 @@
     <!-- La vérification occupe l'écran sans conserver la page de choix en dessous. -->
     <Border Grid.Row="1" Classes="connectcard" Margin="13" IsVisible="{Binding PairingInProgress}"
             VerticalAlignment="Center" HorizontalAlignment="Stretch">
-      <StackPanel Classes="connectfields" Spacing="12">
+      <StackPanel Classes="connectfields" Spacing="{DynamicResource ContentGap12}">
         <PathIcon Data="{x:Static infra:AuthGlyphs.Shield}" Width="44" Height="44"
                          Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" />
         <TextBlock Classes="connecttitle" Text="Vérification sécurisée"
@@ -308,7 +308,7 @@
 
     <!-- Navigation en bas : trois destinations fixes et un accès direct au mode serveur. -->
     <Grid x:Name="CompactFooter" Grid.Row="2" RowDefinitions="Auto,Auto"
-          Margin="14,4,14,10" RowSpacing="8" IsVisible="{Binding !PairingInProgress}">
+          Margin="14,4,14,10" RowSpacing="{DynamicResource ContentGap8}" IsVisible="{Binding !PairingInProgress}">
       <Grid x:Name="CompactNavbar" Classes="connectnavbar" Grid.Row="0" ColumnDefinitions="*,*,*" ColumnSpacing="4" Background="{DynamicResource GroupBrush}">
         <Button x:Name="TabQr" AutomationProperties.Name="Jumelage par QR code" Classes="connectnav selected" Content="QR" />
         <Button x:Name="TabCode" AutomationProperties.Name="Jumelage par code d’invitation" Classes="connectnav" Grid.Column="1" Content="Code" />

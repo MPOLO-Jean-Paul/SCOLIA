@@ -4,9 +4,9 @@
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              x:Class="Scolia.Bureau.Views.ManagementModeView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="16" MaxWidth="960" HorizontalAlignment="Stretch">
+    <StackPanel Spacing="{DynamicResource ContentGap16}" MaxWidth="960" HorizontalAlignment="Stretch">
       <Border Classes="card">
-        <StackPanel Spacing="10">
+        <StackPanel Spacing="{DynamicResource ContentGap10}">
           <TextBlock Text="Organisation de l'école" Classes="heading" />
           <TextBlock Text="{Binding CurrentLabel}" FontWeight="SemiBold" Foreground="{DynamicResource ToneBlue}" />
           <TextBlock Text="{Binding Notice}" Classes="muted" TextWrapping="Wrap" />
@@ -35,7 +35,7 @@
         </Border>
       </Grid>
       <Border Classes="card">
-        <StackPanel Spacing="12">
+        <StackPanel Spacing="{DynamicResource ContentGap12}">
           <TextBlock Text="Répartition des responsabilités" Classes="heading" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Responsibilities}" TextWrapping="Wrap" />
           <TextBlock Text="Le promoteur conserve ses indicateurs et l'enseignant ses cours. L'administration des comptes reste au secrétariat." Classes="muted" TextWrapping="Wrap" />

@@ -35,6 +35,8 @@ def main():
     parser.add_argument('--output', default='artifacts/finitions-roles')
     parser.add_argument('--scenarios', choices=SCENARIOS, nargs='+', default=list(SCENARIOS))
     parser.add_argument('--management-mode', choices=['Mixte', 'Separee'], default='Mixte')
+    parser.add_argument('--line-spacing', type=float, default=1)
+    parser.add_argument('--content-spacing', type=float, default=1)
     parser.add_argument('--accounts', choices=ACCOUNTS, nargs='+', default=ACCOUNTS)
     parser.add_argument('--server', help='Réutiliser un serveur de démonstration déjà préparé, sans réinstallation.')
     args = parser.parse_args()
@@ -112,7 +114,8 @@ def main():
                 config.mkdir()
                 environment = dict(os.environ, XDG_CONFIG_HOME=str(config), SCOLIA_MOBILE=str(int(mobile)),
                     SCOLIA_CAPTURE_DARK=str(int(dark)), SCOLIA_TAILLE=size, SCOLIA_COMPTE=account,
-                    SCOLIA_PREMIUM_TEXTE=str(scale), SCOLIA_ASTUCES='0', SCOLIA_GESTION_TEST=args.management_mode)
+                    SCOLIA_PREMIUM_TEXTE=str(scale), SCOLIA_ASTUCES='0', SCOLIA_GESTION_TEST=args.management_mode,
+                    SCOLIA_PREMIUM_INTERLIGNE=str(args.line_spacing), SCOLIA_PREMIUM_ESPACES=str(args.content_spacing))
                 log_path = destination / 'verification.log'
                 for retry in range(2):
                     admit()

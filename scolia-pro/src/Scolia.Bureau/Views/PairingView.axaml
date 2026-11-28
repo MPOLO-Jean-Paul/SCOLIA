@@ -6,12 +6,12 @@
   <!-- Relier un autre appareil : le code QR en grand, blanc, au centre. Dessous, les voies qu'il contient. -->
   <Border Classes="dialogsurface" infra:Adaptive.FitDialog="True" Width="460">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <StackPanel Margin="24,18,24,20" Spacing="14">
+      <StackPanel Margin="24,18,24,20" Spacing="{DynamicResource ContentGap14}">
         <Grid ColumnDefinitions="Auto,*,Auto">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0" VerticalAlignment="Top">
             <mi:MaterialIcon Kind="QrcodeScan" />
           </Border>
-          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}" VerticalAlignment="Center">
             <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding School}" Classes="muted" TextWrapping="Wrap" />
           </StackPanel>
@@ -35,10 +35,10 @@
 
         <!-- Aucune voie ouverte : expliquer et mener directement au réglage, sans code inutilisable. -->
         <Border Background="{DynamicResource OrangeSoftBrush}" CornerRadius="12" Padding="14,12" IsVisible="{Binding NotShared}">
-          <StackPanel Spacing="10">
+          <StackPanel Spacing="{DynamicResource ContentGap10}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
               <mi:MaterialIcon Kind="LanDisconnect" Width="20" Height="20" Foreground="{DynamicResource ToneOrange}" VerticalAlignment="Top" />
-              <StackPanel Grid.Column="1" Spacing="3">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}">
                 <TextBlock Text="Ce serveur n'est pas encore partagé" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}"
                            Text="Aucun autre appareil ne peut le joindre : ni le Wi-Fi de l'établissement ni l'accès par Internet ne sont ouverts. Ouvrez l'un des deux, puis revenez ici." />
@@ -54,7 +54,7 @@
               <DataTemplate>
                 <Grid ColumnDefinitions="Auto,*" Margin="14,9">
                   <mi:MaterialIcon Kind="{Binding Icon}" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Spacing="1">
+                  <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap1}">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
                     <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextTrimming="CharacterEllipsis" />
                   </StackPanel>

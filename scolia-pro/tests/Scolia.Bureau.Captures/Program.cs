@@ -48,6 +48,12 @@ if (args.Length > 3 && args[3] == "fonctionnement")
     return;
 }
 
+if (args.Length > 3 && args[3] == "lecture-espacement")
+{
+    ReadingSpacingCapture.Run(output);
+    return;
+}
+
 // Attend une tâche tout en faisant tourner la boucle d'affichage de l'interface.
 static T Result<T>(Task<T> task)
 {
@@ -2753,6 +2759,10 @@ if (args.Length > 3 && args[3] == "finitions-roles")
     window.Height = int.Parse(taille[1]);
     if (double.TryParse(Environment.GetEnvironmentVariable("SCOLIA_PREMIUM_TEXTE"), System.Globalization.NumberStyles.Float,
         System.Globalization.CultureInfo.InvariantCulture, out var textScale)) prefs.Scale = textScale;
+    if (double.TryParse(Environment.GetEnvironmentVariable("SCOLIA_PREMIUM_INTERLIGNE"), System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture, out var lineSpacing)) prefs.LineSpacing = lineSpacing;
+    if (double.TryParse(Environment.GetEnvironmentVariable("SCOLIA_PREMIUM_ESPACES"), System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture, out var contentSpacing)) prefs.ContentSpacing = contentSpacing;
     shell.Sync.Stop();
     var failures = new List<string>();
     var report = new List<string>();

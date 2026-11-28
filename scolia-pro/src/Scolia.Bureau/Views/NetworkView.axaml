@@ -9,7 +9,7 @@
     <Grid RowDefinitions="Auto,*,Auto">
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,18,12,8">
         <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0"><mi:MaterialIcon Kind="LanConnect" /></Border>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
           <TextBlock Text="Réseau et activité" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Sync.StatusText}" Foreground="{Binding Sync.StatusBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
         </StackPanel>
@@ -17,13 +17,13 @@
       </Grid>
 
       <ScrollViewer Grid.Row="1" MaxHeight="560" HorizontalScrollBarVisibility="Disabled" Padding="18,0,18,8">
-        <StackPanel Spacing="12">
+        <StackPanel Spacing="{DynamicResource ContentGap12}">
           <TextBlock Text="{Binding Sync.StatusDetail}" Classes="muted" TextWrapping="Wrap" />
 
           <!-- Poste relié : préparation facultative mais nécessaire au travail autonome complet,
                téléchargement des seuls dossiers et comptes permis au rôle. -->
           <Border Classes="phonegroup" IsVisible="{Binding IsLinked}">
-            <StackPanel Margin="14,12" Spacing="8">
+            <StackPanel Margin="14,12" Spacing="{DynamicResource ContentGap8}">
               <TextBlock Text="Données accessibles hors ligne" FontWeight="SemiBold" />
               <TextBlock Text="{Binding Sync.PreparationText}" Classes="muted" TextWrapping="Wrap"
                          FontSize="{DynamicResource FsSmall}" />
@@ -43,7 +43,7 @@
               <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top">
                 <mi:MaterialIcon Kind="ShareVariantOutline" />
               </Border>
-              <StackPanel Grid.Column="1" Spacing="6">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap6}">
                 <TextBlock Text="Partage de ce serveur" FontWeight="SemiBold" />
                 <TextBlock Text="Wi-Fi de l'établissement, accès par Internet et appareils autorisés se règlent au même endroit."
                            Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
@@ -56,9 +56,9 @@
 
           <!-- Registre permanent : seuls les responsables peuvent révoquer un poste. -->
           <Border Classes="phonegroup" IsVisible="{Binding Remote.CanManage}">
-            <StackPanel Margin="14,12" Spacing="10">
+            <StackPanel Margin="14,12" Spacing="{DynamicResource ContentGap10}">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="340">
-                <StackPanel Spacing="3">
+                <StackPanel Spacing="{DynamicResource ContentGap3}">
                   <TextBlock Text="Appareils autorisés" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding Remote.DeviceStatus}" Classes="muted"
                              FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
@@ -69,11 +69,11 @@
               <ItemsControl ItemsSource="{Binding Remote.Devices}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="6" Margin="0,5">
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{DynamicResource ContentGap6}" Margin="0,5">
                       <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
                         <mi:MaterialIcon Kind="CellphoneLink" />
                       </Border>
-                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                      <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Detail}" Classes="muted"
                                    FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
@@ -105,7 +105,7 @@
                         <Border Width="11" Height="11" CornerRadius="6" Background="{DynamicResource ToneGreen}" BorderBrush="{DynamicResource GroupBrush}" BorderThickness="2"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" />
                       </Panel>
-                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap1}">
                         <TextBlock Text="{Binding Line}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Doing}" Classes="muted" TextWrapping="Wrap" />
                       </StackPanel>
@@ -127,7 +127,7 @@
                     <Grid ColumnDefinitions="Auto,*" Margin="14,10">
                       <mi:MaterialIcon Kind="CloudUploadOutline" Width="22" Height="22" Foreground="{DynamicResource ToneOrange}" Margin="0,0,12,0" VerticalAlignment="Top" IsVisible="{Binding !IsConflict}" />
                       <mi:MaterialIcon Kind="AlertCircleOutline" Width="22" Height="22" Foreground="{DynamicResource ToneRed}" Margin="0,0,12,0" VerticalAlignment="Top" IsVisible="{Binding IsConflict}" />
-                      <StackPanel Grid.Column="1" Spacing="2">
+                      <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}">
                         <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding When}" Classes="muted" FontSize="{DynamicResource FsSmall}" />
                         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource ToneRed}" TextWrapping="Wrap" IsVisible="{Binding IsConflict}" />

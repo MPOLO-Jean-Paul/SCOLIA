@@ -18,7 +18,7 @@
       </WrapPanel>
     </Border>
 
-    <StackPanel Grid.Row="1" Margin="2,0,2,8" Spacing="2">
+    <StackPanel Grid.Row="1" Margin="2,0,2,8" Spacing="{DynamicResource ContentGap2}">
       <TextBlock Text="{Binding Summary}" Classes="heading" TextWrapping="Wrap" />
       <TextBlock Text="{Binding JuryLine}" Classes="muted" TextWrapping="Wrap" />
     </StackPanel>

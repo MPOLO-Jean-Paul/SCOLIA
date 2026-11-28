@@ -6,9 +6,9 @@
   <!-- Résultats accessibles au clavier, identiques dans la recherche desktop et mobile.
        Deux colonnes seulement si chaque raccourci a réellement la place nécessaire. -->
   <ScrollViewer x:Name="Scroller" MaxHeight="440" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="8,4,8,12" Spacing="8">
-      <StackPanel IsVisible="{Binding IsIdle}" Spacing="10">
-        <StackPanel IsVisible="{Binding HasRecent}" Spacing="4">
+    <StackPanel Margin="8,4,8,12" Spacing="{DynamicResource ContentGap8}">
+      <StackPanel IsVisible="{Binding IsIdle}" Spacing="{DynamicResource ContentGap10}">
+        <StackPanel IsVisible="{Binding HasRecent}" Spacing="{DynamicResource ContentGap4}">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="Recherches récentes" Classes="searchsection" />
             <Button infra:Icons.Lead="Eraser" Grid.Column="1" Classes="ghost" Content="Effacer" Command="{Binding ClearRecent}"
@@ -32,7 +32,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
-        <StackPanel IsVisible="{Binding HasShortcuts}" Spacing="4">
+        <StackPanel IsVisible="{Binding HasShortcuts}" Spacing="{DynamicResource ContentGap4}">
           <TextBlock Text="Accès rapides" Classes="searchsection" />
           <ItemsControl ItemsSource="{Binding Shortcuts}">
             <ItemsControl.ItemsPanel>
@@ -59,7 +59,7 @@
         <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" Margin="12,4" />
       </StackPanel>
 
-      <StackPanel IsVisible="{Binding HasResults}" Spacing="6">
+      <StackPanel IsVisible="{Binding HasResults}" Spacing="{DynamicResource ContentGap6}">
         <TextBlock Text="{Binding Message}" Classes="searchsection" TextWrapping="Wrap" IsVisible="{Binding !IsEmptyResult}" />
         <ItemsControl ItemsSource="{Binding Results}">
           <ItemsControl.ItemTemplate>
@@ -87,7 +87,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <StackPanel IsVisible="{Binding IsEmptyResult}" HorizontalAlignment="Center" Spacing="8" Margin="20,32,20,12">
+        <StackPanel IsVisible="{Binding IsEmptyResult}" HorizontalAlignment="Center" Spacing="{DynamicResource ContentGap8}" Margin="20,32,20,12">
           <mi:MaterialIcon Kind="Magnify" Width="32" Height="32" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
           <TextBlock Text="Aucun résultat" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" />
           <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />

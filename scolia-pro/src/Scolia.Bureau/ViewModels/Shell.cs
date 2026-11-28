@@ -86,6 +86,7 @@ public sealed class ShellViewModel : Observable
             // graphiques : les réappliquer ici reconstruirait inutilement toute l'interface.
             if (args.PropertyName is nameof(Preferences.Theme) or nameof(Preferences.Accent)
                 or nameof(Preferences.Font) or nameof(Preferences.Scale)
+                or nameof(Preferences.LineSpacing) or nameof(Preferences.ContentSpacing)
                 or nameof(Preferences.Compact) or nameof(Preferences.Grid))
                 prefs.Apply();
             prefs.Save();

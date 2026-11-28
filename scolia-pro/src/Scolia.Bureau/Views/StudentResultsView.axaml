@@ -5,7 +5,7 @@
              x:Class="Scolia.Bureau.Views.StudentResultsView">
   <Grid RowDefinitions="Auto,Auto,*,Auto">
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,8" Padding="12,10">
-      <StackPanel Spacing="6">
+      <StackPanel Spacing="{DynamicResource ContentGap6}">
         <StackPanel Classes="field">
           <TextBlock Text="Année et promotion" Classes="fieldlabel" TextWrapping="Wrap" />
           <ComboBox MinWidth="280" HorizontalAlignment="Stretch" MaxWidth="480" ItemsSource="{Binding Years}" SelectedItem="{Binding Year}" AutomationProperties.Name="Année et promotion" />
@@ -38,7 +38,7 @@
     </DataGrid>
     <c:EmptyState Grid.Row="2" Icon="Certificate" Title="Aucun résultat publié" Hint="Vos résultats apparaissent ici dès que le jury les publie." IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
     <Border Grid.Row="3" Classes="band" Margin="0,8,0,0" Padding="12,8" IsVisible="{Binding HasDebts}">
-      <StackPanel Spacing="4">
+      <StackPanel Spacing="{DynamicResource ContentGap4}">
         <TextBlock Text="Dettes académiques" FontWeight="SemiBold" />
         <ItemsControl ItemsSource="{Binding Debts}">
           <ItemsControl.ItemTemplate>

@@ -7,7 +7,7 @@
   <Grid RowDefinitions="Auto,Auto,*">
     <!-- Critères : le mois d'abord, puis la promotion, l'état et la recherche -->
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,10">
-      <StackPanel Spacing="8">
+      <StackPanel Spacing="{DynamicResource ContentGap8}">
       <TextBlock Text="Filtres du suivi mensuel" Classes="heading" TextWrapping="Wrap" />
       <WrapPanel>
         <StackPanel Classes="field">
@@ -41,7 +41,7 @@
     </Border>
 
     <!-- Bilan du mois pour la promotion choisie -->
-    <StackPanel Grid.Row="1" Spacing="5">
+    <StackPanel Grid.Row="1" Spacing="{DynamicResource ContentGap5}">
     <TextBlock Text="Mensualité sélectionnée : seuls les versements affectés à ce mois sont comptés ci-dessous." Classes="muted" TextWrapping="Wrap" />
     <ItemsControl ItemsSource="{Binding Totals}" ItemTemplate="{StaticResource KpiTile}" Margin="0,0,-12,0">
       <ItemsControl.ItemsPanel>

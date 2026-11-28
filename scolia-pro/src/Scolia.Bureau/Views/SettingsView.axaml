@@ -63,7 +63,7 @@
   <Grid ColumnDefinitions="224,*" ColumnSpacing="14" infra:Adaptive.StackBelow="760">
     <!-- Rubriques : l'établissement, puis les réglages de ce poste -->
     <Border Classes="card" Grid.Column="0" Padding="6,10" VerticalAlignment="Top" IsVisible="{Binding NotPhone}">
-      <StackPanel Spacing="4">
+      <StackPanel Spacing="{DynamicResource ContentGap4}">
         <TextBlock Text="ÉTABLISSEMENT" Classes="caption" Margin="10,0,0,2" IsVisible="{Binding HasSchoolSections}" />
         <ListBox Classes="side" ItemsSource="{Binding SchoolSections}" SelectedItem="{Binding SchoolSection}" Background="Transparent" BorderThickness="0" IsVisible="{Binding HasSchoolSections}" AutomationProperties.Name="Rubriques de l’établissement">
           <ListBox.ItemTemplate>
@@ -90,13 +90,13 @@
     </Border>
 
     <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="14" Margin="0,0,6,12">
+      <StackPanel Spacing="{DynamicResource ContentGap14}" Margin="0,0,6,12">
         <!-- Android : un écran de rubriques indépendant, pas un long formulaire ni une liste déroulante. -->
-        <StackPanel IsVisible="{Binding MobileCategoriesVisible}" Spacing="12">
+        <StackPanel IsVisible="{Binding MobileCategoriesVisible}" Spacing="{DynamicResource ContentGap12}">
           <TextBlock Text="Configuration" FontSize="{DynamicResource FsTitle}" FontWeight="SemiBold" Margin="4,2,0,0" />
           <TextBlock Text="Choisissez la rubrique à personnaliser." Classes="muted" Margin="4,0,0,6" TextWrapping="Wrap" />
 
-          <StackPanel IsVisible="{Binding HasSchoolSections}" Spacing="5">
+          <StackPanel IsVisible="{Binding HasSchoolSections}" Spacing="{DynamicResource ContentGap5}">
             <TextBlock Text="ÉTABLISSEMENT" Classes="caption" Margin="12,4,0,4" />
             <Border Classes="phonegroup">
               <ItemsControl ItemsSource="{Binding SchoolSections}">
@@ -119,7 +119,7 @@
             </Border>
           </StackPanel>
 
-          <StackPanel Spacing="5">
+          <StackPanel Spacing="{DynamicResource ContentGap5}">
             <TextBlock Text="CET APPAREIL" Classes="caption" Margin="12,10,0,4" />
             <Border Classes="phonegroup">
               <ItemsControl ItemsSource="{Binding PosteSections}">
@@ -143,7 +143,7 @@
           </StackPanel>
         </StackPanel>
 
-        <StackPanel Spacing="14" IsVisible="{Binding SettingsDetailVisible}">
+        <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding SettingsDetailVisible}">
           <Button Classes="quiet" Command="{Binding BackToMobileSections}"
                   IsVisible="{Binding Phone}" HorizontalAlignment="Left" Padding="6,4" MinHeight="44">
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -169,12 +169,12 @@
 
         <!-- Version du logiciel et contrôle manuel des mises à jour Windows.
              Le centre Compte > Informations conserve son bouton historique. -->
-        <StackPanel Spacing="12" IsVisible="{Binding IsAbout}">
+        <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding IsAbout}">
           <Border Classes="card" Padding="18">
-            <StackPanel Spacing="11">
+            <StackPanel Spacing="{DynamicResource ContentGap11}">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Image Source="{DynamicResource ScoliaMark}" Width="56" Height="56" />
-                <StackPanel VerticalAlignment="Center" Spacing="3">
+                <StackPanel VerticalAlignment="Center" Spacing="{DynamicResource ContentGap3}">
                   <TextBlock Text="{Binding AboutModel.Title}" FontSize="20" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding AboutModel.VersionLine}" Classes="muted" />
                   <TextBlock Text="{Binding AboutModel.Tagline}" Classes="muted" />
@@ -234,7 +234,7 @@
             </StackPanel>
           </Border>
           <Border Classes="card" Padding="18" IsVisible="{Binding CanCheckWindowsUpdates}">
-            <StackPanel Spacing="9">
+            <StackPanel Spacing="{DynamicResource ContentGap9}">
               <StackPanel Orientation="Horizontal" Spacing="9">
                 <mi:MaterialIcon Kind="Update" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}" />
                 <TextBlock Text="Mises à jour officielles" FontWeight="SemiBold" FontSize="16" />
@@ -250,12 +250,12 @@
         <!-- Licence du serveur scolaire. La console JP-Services seule décide
              du paiement, de l'essai, du délai de grâce ou de la lecture seule. -->
         <Border Classes="card" IsVisible="{Binding IsLicense}" Padding="18">
-          <StackPanel Spacing="12">
+          <StackPanel Spacing="{DynamicResource ContentGap12}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
               <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
                 <mi:MaterialIcon Kind="ShieldLockOutline" />
               </Border>
-              <StackPanel Grid.Column="1" Spacing="4">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Licence de l'établissement" FontWeight="SemiBold" FontSize="17" />
                 <TextBlock Text="{Binding License.Badge}" FontWeight="SemiBold"
                            Foreground="{DynamicResource AccentBrush}" />
@@ -263,7 +263,7 @@
               </StackPanel>
             </Grid>
             <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="12" Padding="12">
-              <StackPanel Spacing="6">
+              <StackPanel Spacing="{DynamicResource ContentGap6}">
                 <TextBlock Text="Gestion JP-Services" FontWeight="SemiBold" />
                 <TextBlock Text="La console propriétaire suit uniquement le nom de l'établissement,
 l'appareil serveur, son IP de connexion et les jours d'activité. Aucun compte interne, paiement, dossier ou cote scolaire n'est transmis."
@@ -273,7 +273,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                            Classes="muted" TextWrapping="Wrap" />
               </StackPanel>
             </Border>
-            <StackPanel Spacing="10" IsVisible="{Binding License.CanEnroll}">
+            <StackPanel Spacing="{DynamicResource ContentGap10}" IsVisible="{Binding License.CanEnroll}">
               <TextBlock Text="Inscrire le serveur auprès de JP-Services" FontWeight="SemiBold" />
               <TextBlock Text="Code d'invitation de l'établissement" Classes="caption" />
               <TextBox Text="{Binding License.Invitation, Mode=TwoWay}"
@@ -292,10 +292,10 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
         </Border>
 
         <Border Classes="card" IsVisible="{Binding IsBackupSchedule}">
-          <StackPanel Spacing="16">
+          <StackPanel Spacing="{DynamicResource ContentGap16}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
               <Border Classes="appicon medium" Background="{DynamicResource GreenSoftBrush}"><mi:MaterialIcon Kind="DatabaseExport" /></Border>
-              <StackPanel Grid.Column="1" Spacing="5">
+              <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap5}">
                 <TextBlock Text="Protéger les données de l'établissement" Classes="heading" TextWrapping="Wrap" />
                 <TextBlock Text="Choisissez le rythme des copies automatiques du serveur et des sauvegardes en ligne lorsqu'elles sont activées."
                            Classes="muted" TextWrapping="Wrap" />
@@ -315,9 +315,9 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
 
         <!-- Années scolaires -->
         <Border Classes="card" IsVisible="{Binding IsYears}">
-          <StackPanel Spacing="12">
+          <StackPanel Spacing="{DynamicResource ContentGap12}">
             <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="12" Padding="14,12">
-              <StackPanel Spacing="6">
+              <StackPanel Spacing="{DynamicResource ContentGap6}">
                 <TextBlock Text="Calendrier de l'année scolaire" FontWeight="SemiBold" FontSize="16" />
                 <TextBlock Text="Choisissez le premier mois, le dernier mois et le dernier jour pour payer sans retard. Ces mois seront utilisés par Encaisser et les rapports."
                            TextWrapping="Wrap" Classes="muted" />
@@ -326,7 +326,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <!-- L'année choisie : ses mois et sa date limite, lisibles sans élargir le tableau -->
                 <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="10" Padding="12,10" Margin="0,4,0,0"
                         IsVisible="{Binding HasSelectedYear}">
-                  <StackPanel Spacing="4">
+                  <StackPanel Spacing="{DynamicResource ContentGap4}">
                     <TextBlock Text="{Binding SelectedYearTitle}" FontWeight="SemiBold" />
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                       <mi:MaterialIcon Kind="CalendarMonthOutline" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" />
@@ -350,7 +350,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
             <ListBox ItemsSource="{Binding Years}" SelectedItem="{Binding SelectedYear}" IsVisible="{Binding Phone}" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Années scolaires">
               <ListBox.ItemTemplate><DataTemplate>
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="8,10">
-                  <StackPanel Spacing="5">
+                  <StackPanel Spacing="{DynamicResource ContentGap5}">
                     <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Period}" Classes="muted" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" />
@@ -385,14 +385,14 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
 
         <!-- Sections : présentation native Android, création immédiate et édition d'un toucher. -->
         <Border Classes="card" IsVisible="{Binding IsSections}">
-          <StackPanel Spacing="12">
-            <StackPanel Spacing="12" IsVisible="{Binding Phone}">
+          <StackPanel Spacing="{DynamicResource ContentGap12}">
+            <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding Phone}">
               <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="14" Padding="14">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                   <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top">
                     <mi:MaterialIcon Kind="ViewGrid" />
                   </Border>
-                  <StackPanel Grid.Column="1" Spacing="4">
+                  <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
                     <TextBlock Text="Les filières de votre établissement" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="Ajoutez une section, puis associez-lui les promotions. Touchez une section pour la modifier ou la désactiver."
                                Classes="muted" TextWrapping="Wrap" />
@@ -433,7 +433,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
               </ItemsControl>
               <Border Background="{DynamicResource Surface2Brush}" CornerRadius="14" Padding="20,24"
                       IsVisible="{Binding HasNoSections}">
-                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                <StackPanel Spacing="{DynamicResource ContentGap8}" HorizontalAlignment="Center">
                   <mi:MaterialIcon Kind="ViewGridPlus" Width="34" Height="34"
                                    HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
                   <TextBlock Text="Aucune section pour le moment" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
@@ -458,11 +458,11 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
 
         <!-- Catégories de frais : inscription, examen, tenue… avec leur montant -->
         <Border Classes="card" IsVisible="{Binding IsFees}">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" IsVisible="{Binding Phone}" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Catégories de frais">
               <ListBox.ItemTemplate><DataTemplate>
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="8,10">
-                  <StackPanel Spacing="5">
+                  <StackPanel Spacing="{DynamicResource ContentGap5}">
                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Amount}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding DueDate}" Classes="muted" TextWrapping="Wrap" />
@@ -488,8 +488,8 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
 
         <!-- Promotions : les sections et les mensualités sont consultables sans tableau latéral sur Android. -->
         <Border Classes="card" IsVisible="{Binding IsPromotions}">
-          <StackPanel Spacing="12">
-            <StackPanel IsVisible="{Binding Phone}" Spacing="10">
+          <StackPanel Spacing="{DynamicResource ContentGap12}">
+            <StackPanel IsVisible="{Binding Phone}" Spacing="{DynamicResource ContentGap10}">
               <TextBlock Text="Associez les promotions aux sections de l'établissement."
                          Classes="muted" TextWrapping="Wrap" />
               <Button Classes="primary" Command="{Binding CreatePromotion}"
@@ -530,7 +530,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
               </ItemsControl>
               <Border Background="{DynamicResource Surface2Brush}" CornerRadius="14" Padding="20,24"
                       IsVisible="{Binding HasNoPromotions}">
-                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                <StackPanel Spacing="{DynamicResource ContentGap8}" HorizontalAlignment="Center">
                   <mi:MaterialIcon Kind="School" Width="34" Height="34"
                                    HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
                   <TextBlock Text="Aucune promotion enregistrée" FontWeight="SemiBold" TextAlignment="Center" />
@@ -554,9 +554,9 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
             </DataGrid>
           </StackPanel>
         </Border>
-          <StackPanel Spacing="14" IsVisible="{Binding IsAppearance}">
+          <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding IsAppearance}">
             <Border Classes="card">
-              <StackPanel Spacing="12">
+              <StackPanel Spacing="{DynamicResource ContentGap12}">
                 <TextBlock Text="Thème" FontWeight="SemiBold" />
                 <UniformGrid Columns="3" infra:Adaptive.MinItemWidth="110">
                   <RadioButton Classes="themecard" GroupName="theme" IsChecked="{Binding ThemeSystem}" Margin="0,0,10,0" AutomationProperties.Name="Thème système">
@@ -596,7 +596,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
               </StackPanel>
             </Border>
             <Border Classes="card">
-              <StackPanel Spacing="12">
+              <StackPanel Spacing="{DynamicResource ContentGap12}">
                 <StackPanel>
                   <TextBlock Text="Couleur d'accent" FontWeight="SemiBold" />
                   <TextBlock Text="Boutons principaux, sélection dans les listes, liens et barres de progression." Classes="muted" TextWrapping="Wrap" />
@@ -634,7 +634,18 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
             </Border>
           </StackPanel>
 
-          <StackPanel Spacing="14" IsVisible="{Binding IsText}">
+          <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding IsText}">
+            <Border Classes="card">
+              <StackPanel Spacing="{DynamicResource ContentGap6}">
+                <TextBlock Text="Aperçu" Classes="muted" />
+                <TextBlock Text="{Binding PreviewSchool}" FontSize="{DynamicResource FsTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="Reçu RC-2026-000124 · 55 000 FC · mensualité d'octobre" TextWrapping="Wrap" />
+                <TextBlock Text="Les informations restent faciles à lire.&#10;L’interligne et les espaces suivent vos réglages." Classes="muted" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card">
+              <views:ReadingSpacingControls DataContext="{Binding Prefs}" />
+            </Border>
             <Border Classes="card" Padding="16,4">
               <StackPanel>
               <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
@@ -667,17 +678,9 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
               </Grid>
               </StackPanel>
             </Border>
-            <Border Classes="card">
-              <StackPanel Spacing="6">
-                <TextBlock Text="Aperçu" Classes="muted" />
-                <TextBlock Text="{Binding PreviewSchool}" FontSize="{DynamicResource FsTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Text="Reçu RC-2026-000124 · 55 000 FC · mensualité d'octobre" TextWrapping="Wrap" />
-                <TextBlock Text="Le texte de toute l'interface s'affiche ainsi." Classes="muted" />
-              </StackPanel>
-            </Border>
           </StackPanel>
 
-          <StackPanel Spacing="14" IsVisible="{Binding IsWindows}">
+          <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding IsWindows}">
             <Border Classes="card" Padding="16,4">
               <StackPanel>
               <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
@@ -723,7 +726,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
             </Border>
           </StackPanel>
 
-          <StackPanel Spacing="14" IsVisible="{Binding IsAnimations}">
+          <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding IsAnimations}">
             <Border Classes="card" Padding="16,4">
               <StackPanel>
               <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
@@ -761,7 +764,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
             </Border>
           </StackPanel>
 
-          <StackPanel Spacing="14" IsVisible="{Binding IsSounds}">
+          <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding IsSounds}">
             <Border Classes="card" Padding="16,4">
               <StackPanel>
               <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">

@@ -4,21 +4,21 @@
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              x:Class="Scolia.Bureau.Views.Phone.ReportsView">
   <!-- Rapports sur le mobile : chaque document sur sa ligne, ses formats en dessous, larges pour le doigt -->
-  <StackPanel Spacing="14">
+  <StackPanel Spacing="{DynamicResource ContentGap14}">
     <Border Classes="filterbar">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <TextBlock Text="Filtres des documents" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
         <Grid ColumnDefinitions="*,*" ColumnSpacing="8" infra:Adaptive.StackBelow="340">
-          <StackPanel Spacing="4">
+          <StackPanel Spacing="{DynamicResource ContentGap4}">
             <TextBlock Text="Du" Classes="fieldlabel" />
             <CalendarDatePicker Classes="w11" PlaceholderText="Début" SelectedDateFormat="Short" HorizontalAlignment="Stretch" SelectedDate="{Binding From}" AutomationProperties.Name="Date de début du rapport" />
           </StackPanel>
-          <StackPanel Grid.Column="1" Spacing="4">
+          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
             <TextBlock Text="Au" Classes="fieldlabel" />
             <CalendarDatePicker Classes="w11" PlaceholderText="Fin" SelectedDateFormat="Short" HorizontalAlignment="Stretch" SelectedDate="{Binding To}" AutomationProperties.Name="Date de fin du rapport" />
           </StackPanel>
         </Grid>
-        <StackPanel Spacing="4">
+        <StackPanel Spacing="{DynamicResource ContentGap4}">
           <TextBlock Text="Promotion" Classes="fieldlabel" />
           <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Promotion du rapport" />
         </StackPanel>
@@ -35,10 +35,10 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="14,12">
-                      <StackPanel Spacing="10">
+                      <StackPanel Spacing="{DynamicResource ContentGap10}">
                         <Grid ColumnDefinitions="Auto,*">
                           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0" VerticalAlignment="Top"><mi:MaterialIcon Kind="{Binding Icon}" /></Border>
-                          <StackPanel Grid.Column="1" Spacing="1">
+                          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap1}">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding Description}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                           </StackPanel>

@@ -102,7 +102,7 @@
                 VerticalAlignment="Center">
           <Image Classes="iossetupmark" Source="{DynamicResource ScoliaMark}" />
         </Border>
-        <StackPanel Grid.Column="1" Margin="13,0,0,0" Spacing="3">
+        <StackPanel Grid.Column="1" Margin="13,0,0,0" Spacing="{DynamicResource ContentGap3}">
           <TextBlock Text="{Binding StepLabel}" Foreground="{DynamicResource AccentBrush}" FontSize="{DynamicResource FsSmall}" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Classes="iossetuptitle" Text="{Binding StepTitle}" Foreground="{DynamicResource TextBrush}" FontWeight="Bold" TextWrapping="Wrap" />
           <ProgressBar AutomationProperties.Name="{Binding StepLabel}" Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="5" MinHeight="5" Margin="0,7,0,0" Foreground="{DynamicResource AccentBrush}" CornerRadius="3" />
@@ -111,9 +111,9 @@
     </Border>
 
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <StackPanel Classes="iossetupbody" Margin="18,16,18,14" Spacing="16">
+      <StackPanel Classes="iossetupbody" Margin="18,16,18,14" Spacing="{DynamicResource ContentGap16}">
         <!-- Étape 1 : identité de l'établissement ; le réseau est configuré ensuite. -->
-        <StackPanel IsVisible="{Binding IsChoosingInstitution}" Spacing="10">
+        <StackPanel IsVisible="{Binding IsChoosingInstitution}" Spacing="{DynamicResource ContentGap10}">
           <TextBlock Text="Bienvenue dans SCOLIA Pro" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="Choisissez le type de votre établissement. Si une école existe déjà sur un autre poste, rejoignez son serveur." TextWrapping="Wrap" Classes="muted" />
           <Button Classes="profileChoice" Command="{Binding SelectInstitution}" CommandParameter="ItmIm" AutomationProperties.Name="ITM / IEM">
@@ -202,15 +202,15 @@
           </Button>
 
         </StackPanel>
-        <StackPanel IsVisible="{Binding IsStepOne}" Spacing="14">
-          <Border Classes="card"><StackPanel Spacing="8">
+        <StackPanel IsVisible="{Binding IsStepOne}" Spacing="{DynamicResource ContentGap14}">
+          <Border Classes="card"><StackPanel Spacing="{DynamicResource ContentGap8}">
             <TextBlock Text="{Binding ProfileLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ProfileHint}" Classes="muted" TextWrapping="Wrap" />
             <StackPanel Classes="field"><TextBlock Text="Régime de l'établissement" /><ComboBox ItemsSource="{Binding GovernanceTypes}" SelectedItem="{Binding Governance}" HorizontalAlignment="Stretch" /></StackPanel>
             <TextBlock Text="Public : aucun frais sans base réglementaire vérifiée." Classes="muted" TextWrapping="Wrap" />
           </StackPanel></Border>
           <Border IsVisible="{Binding IsComplexSchool}" Background="{DynamicResource Surface2Brush}" CornerRadius="8" Padding="12">
-  <StackPanel Spacing="6">
+  <StackPanel Spacing="{DynamicResource ContentGap6}">
     <TextBlock Text="Cycles du complexe scolaire" FontWeight="SemiBold" TextWrapping="Wrap" />
     <TextBlock Text="Sélectionnez au moins deux cycles. Aucun tarif n'est créé automatiquement." Classes="muted" TextWrapping="Wrap" />
     <CheckBox IsChecked="{Binding IncludeMaternelle}" Content="Maternelle" />
@@ -219,7 +219,7 @@
   </StackPanel>
 </Border>
           <Border Classes="card">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
               <Grid ColumnDefinitions="Auto,*">
                 <Button Command="{Binding PickLogo}" Width="76" Height="76" Padding="0" CornerRadius="6" Background="{DynamicResource Surface2Brush}"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
@@ -228,7 +228,7 @@
                     <mi:MaterialIcon Kind="ImagePlusOutline" Width="26" Height="26" IsVisible="{Binding !HasLogo}" Foreground="{DynamicResource AccentBrush}" />
                   </Panel>
                 </Button>
-                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="2">
+                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
                   <TextBlock Text="Logo de l'établissement" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding LogoLine}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                 </StackPanel>
@@ -244,7 +244,7 @@
           </Border>
 
           <Border Classes="card">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
               <TextBlock Text="Année scolaire et paiements" FontWeight="SemiBold" />
               <StackPanel Classes="field"><TextBlock Text="Dernier jour sans retard" TextWrapping="Wrap" /><ComboBox ItemsSource="{Binding PaymentDeadlineDays}" SelectedItem="{Binding LastOnTimeDay}" HorizontalAlignment="Stretch" /></StackPanel>
               <TextBlock Text="{Binding MonthRangeSummary}" Classes="muted" TextWrapping="Wrap" />
@@ -257,9 +257,9 @@
           </Border>
 
           <Border Classes="card" IsVisible="{Binding ShowPromotionEditor}">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
               <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Spacing="1">
+                <StackPanel Spacing="{DynamicResource ContentGap1}">
                   <TextBlock Text="{Binding PromotionHeading}" FontWeight="SemiBold" />
                   <TextBlock Text="Le code identifie la classe ou la promotion." Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                 </StackPanel>
@@ -271,12 +271,12 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border Background="{DynamicResource Surface2Brush}" CornerRadius="6" Padding="10" Margin="0,0,0,8">
-                      <Grid ColumnDefinitions="90,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                      <Grid ColumnDefinitions="90,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="{DynamicResource ContentGap8}">
                         <TextBox Classes="w11" Text="{Binding Code}" PlaceholderText="INF1" MaxLength="4" AutomationProperties.Name="Code de la promotion" />
                         <TextBox Classes="w11" Grid.Column="1" Text="{Binding Fee}" PlaceholderText="Montant" AutomationProperties.Name="Montant des frais" />
                         <Button Grid.Column="2" Classes="toolicon" Command="{Binding Remove}" VerticalAlignment="Center"><PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" Width="16" Height="16" /></Button>
                         <TextBox Classes="w11" Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Name}" PlaceholderText="Désignation" AutomationProperties.Name="Désignation de la promotion" />
-                        <StackPanel Grid.Row="2" Grid.ColumnSpan="3" IsVisible="{Binding IsLmd}" Spacing="5">
+                        <StackPanel Grid.Row="2" Grid.ColumnSpan="3" IsVisible="{Binding IsLmd}" Spacing="{DynamicResource ContentGap5}">
                           <Grid ColumnDefinitions="*,70" ColumnSpacing="8">
                             <TextBlock Text="Nombre de tranches (1 à 6)" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Classes="w11" Text="{Binding TrancheCount}" MaxLength="1" AutomationProperties.Name="Nombre de tranches" />
@@ -311,9 +311,9 @@
         </StackPanel>
 
         <!-- Étape 2 -->
-        <StackPanel IsVisible="{Binding IsStepTwo}" Spacing="14">
+        <StackPanel IsVisible="{Binding IsStepTwo}" Spacing="{DynamicResource ContentGap14}">
           <Border Classes="card">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="ShieldAccountOutline" /></Border>
                 <TextBlock Text="Secrétariat" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -326,13 +326,13 @@
             </StackPanel>
           </Border>
           <Border Classes="card">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="CashRegister" /></Border>
                 <TextBlock Grid.Column="1" Text="Comptabilité (facultatif)" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
                 <ToggleSwitch Grid.Column="2" IsChecked="{Binding UseComptabilite}" OnContent="" OffContent="" />
               </Grid>
-              <StackPanel Spacing="10" IsVisible="{Binding UseComptabilite}">
+              <StackPanel Spacing="{DynamicResource ContentGap10}" IsVisible="{Binding UseComptabilite}">
                 <StackPanel Classes="field"><TextBlock Text="Identifiant" /><TextBox Classes="w11" Text="{Binding ComptabiliteUserName}" AutomationProperties.Name="Identifiant de la comptabilité" /></StackPanel>
                 <StackPanel Classes="field"><TextBlock Text="Nom de la personne" /><TextBox Classes="w11" Text="{Binding ComptabiliteDisplayName}" AutomationProperties.Name="Nom du responsable de la comptabilité" /></StackPanel>
                 <StackPanel Classes="field"><TextBlock Text="Mot de passe" /><TextBox Classes="w11" Text="{Binding ComptabilitePassword}" PasswordChar="•" AutomationProperties.Name="Mot de passe de la comptabilité" TextInputOptions.ContentType="Password" TextInputOptions.IsSensitive="True" /></StackPanel>

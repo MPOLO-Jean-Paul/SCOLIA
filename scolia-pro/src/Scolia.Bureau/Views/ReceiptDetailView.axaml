@@ -3,13 +3,13 @@
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              x:Class="Scolia.Bureau.Views.ReceiptDetailView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="16">
+    <StackPanel Spacing="{DynamicResource ContentGap16}">
       <Border Classes="card" IsVisible="{Binding IsCancelled}" Background="{DynamicResource RedSoftBrush}" BorderThickness="0">
         <TextBlock Text="{Binding CancellationText}" TextWrapping="Wrap" />
       </Border>
       <Grid ColumnDefinitions="*,*" infra:Adaptive.StackBelow="760">
         <Border Classes="card" Grid.Column="0" Margin="0,0,12,0">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <TextBlock Text="Détail du versement" Classes="heading" />
             <ItemsControl ItemsSource="{Binding Details}">
               <ItemsControl.ItemTemplate>
@@ -24,7 +24,7 @@
           </StackPanel>
         </Border>
         <Border Classes="card" Grid.Column="1">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="{DynamicResource ContentGap8}">
             <TextBlock Text="Répartition sur les échéances" Classes="heading" />
             <DataGrid AutomationProperties.Name="Échéances réglées par ce versement" ItemsSource="{Binding Allocations}" AutoGenerateColumns="False" IsReadOnly="True">
               <DataGrid.Columns>

@@ -673,7 +673,7 @@ public sealed class SettingsPage : PageViewModel
         "promotions" => "Les classes, leur code de 4 caractères, leur mensualité et leurs frais.",
         "frais" => "Les frais autres que la mensualité (inscription, examen, tenue…) et leur montant. Seules les catégories créées ici existent.",
         "apparence" => Platform.IsMobile ? "Clair, sombre ou selon l'appareil, et la couleur des boutons et des sélections." : "Clair, sombre ou selon Windows, et la couleur des boutons et des sélections.",
-        "texte" => "La police et la taille du texte de toute l'interface.",
+        "texte" => "Police, taille du texte, interligne et espace entre les contenus sur cet appareil.",
         "fenetres" => "La fenêtre au lancement et ce qui entoure les pages.",
         "animations" => "Fondus, transitions entre pages et écran d'ouverture.",
         "sons" => "Un son discret à chaque action, et les bannières des autres postes.",

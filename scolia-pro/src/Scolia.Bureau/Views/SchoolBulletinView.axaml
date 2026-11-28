@@ -4,7 +4,7 @@
              x:Class="Scolia.Bureau.Views.SchoolBulletinView">
   <!-- Classes, polices et brosses du secrétariat Avalonia ; aucun autre thème. -->
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="12" MaxWidth="960" Margin="0,0,6,12">
+    <StackPanel Spacing="{DynamicResource ContentGap12}" MaxWidth="960" Margin="0,0,6,12">
       <TextBlock Text="DOCUMENT PÉDAGOGIQUE NON OFFICIEL" Classes="groupcaps" />
       <Border Classes="phonegroup" Padding="14,12">
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -12,7 +12,7 @@
                   VerticalAlignment="Center">
             <mi:MaterialIcon Kind="FileDocumentOutline" />
           </Border>
-          <StackPanel Grid.Column="1" Spacing="5">
+          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap5}">
             <TextBlock Text="{Binding DocumentTitle}" FontWeight="SemiBold"
                        FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" />
@@ -29,13 +29,13 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <Border Classes="phonegroup" Padding="14,12" Margin="0,0,0,8">
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="{DynamicResource ContentGap8}">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Details}" Classes="muted" TextWrapping="Wrap" />
                 <ItemsControl ItemsSource="{Binding Periods}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <StackPanel Spacing="3" Margin="0,0,0,8">
+                      <StackPanel Spacing="{DynamicResource ContentGap3}" Margin="0,0,0,8">
                         <TextBlock Text="{Binding PeriodLabel}" Classes="muted"
                                    TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
@@ -58,7 +58,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <Border Classes="phonegroup" Padding="14,12" Margin="0,0,0,8">
-              <StackPanel Spacing="5">
+              <StackPanel Spacing="{DynamicResource ContentGap5}">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Comment}" Classes="muted"
@@ -72,13 +72,13 @@
       <ItemsControl ItemsSource="{Binding Terms}" IsVisible="{Binding ShowPeriods}">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <StackPanel Spacing="10" Margin="0,0,0,12">
+            <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,0,0,12">
               <TextBlock Text="{Binding Label}" Classes="groupcaps" />
               <ItemsControl ItemsSource="{Binding Periods}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border Classes="phonegroup" Padding="14,12" Margin="0,0,0,8">
-                      <StackPanel Spacing="9">
+                      <StackPanel Spacing="{DynamicResource ContentGap9}">
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
                                    TextWrapping="Wrap" />
                         <TextBlock Text="Aucune donnée pédagogique saisie pour cette période."
@@ -88,7 +88,7 @@
                         <ItemsControl ItemsSource="{Binding Lines}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                              <StackPanel Spacing="4" Margin="0,0,0,10">
+                              <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,0,0,10">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12"
                                       IsVisible="{Binding !IsObservation}">
                                   <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
@@ -96,7 +96,7 @@
                                   <TextBlock Grid.Column="1" Text="{Binding Value}"
                                              FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </Grid>
-                                <StackPanel Spacing="3" IsVisible="{Binding IsObservation}">
+                                <StackPanel Spacing="{DynamicResource ContentGap3}" IsVisible="{Binding IsObservation}">
                                   <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
                                              TextWrapping="Wrap" />
                                   <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />

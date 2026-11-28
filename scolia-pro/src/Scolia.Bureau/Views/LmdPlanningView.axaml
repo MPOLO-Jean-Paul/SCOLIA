@@ -4,10 +4,10 @@
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.LmdPlanningView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="12" MaxWidth="980" Margin="0,0,6,14">
+    <StackPanel Spacing="{DynamicResource ContentGap12}" MaxWidth="980" Margin="0,0,6,14">
       <TextBlock Text="ORGANISATION DE L'ENSEIGNEMENT SUPÉRIEUR" Classes="groupcaps" />
       <Border Classes="phonegroup" Padding="14,12">
-        <StackPanel Spacing="4">
+        <StackPanel Spacing="{DynamicResource ContentGap4}">
           <TextBlock Text="Référentiel LMD" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" />
           <TextBlock Text="Configurez séparément la hiérarchie académique, les semestres et la maquette UE/EC. Les documents officiels et les décisions de jury requièrent une validation distincte."
                      Classes="muted" TextWrapping="Wrap" />
@@ -20,7 +20,7 @@
             <Border Classes="phonegroup" Padding="12,10" Margin="0,0,0,6">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <mi:MaterialIcon Kind="SitemapOutline" Width="20" Height="20" />
-                <StackPanel Grid.Column="1" Spacing="2">
+                <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="{Binding Kind, Converter={x:Static infra:TextCase.LmdKind}}" Classes="muted" />
@@ -39,7 +39,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <Border Classes="phonegroup" Padding="12,10" Margin="0,0,0,6">
-              <StackPanel Spacing="3">
+              <StackPanel Spacing="{DynamicResource ContentGap3}">
                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                   <TextBlock Text="{Binding StartDate, StringFormat='Du {0}'}" Classes="muted" />
@@ -54,7 +54,7 @@
               HorizontalAlignment="Stretch" MinHeight="42" />
       <TextBlock Text="MAQUETTE DES ENSEIGNEMENTS" Classes="groupcaps" />
       <Border Classes="phonegroup" Padding="12,10">
-        <StackPanel Spacing="5">
+        <StackPanel Spacing="{DynamicResource ContentGap5}">
           <TextBlock Text="Promotion / année d'étude" Classes="fieldlabel" TextWrapping="Wrap" />
           <ComboBox ItemsSource="{Binding PromotionChoices}"
                     SelectedItem="{Binding SelectedPromotion}" HorizontalAlignment="Stretch" AutomationProperties.Name="Promotion ou année d’étude" />
@@ -64,7 +64,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <Border Classes="phonegroup" Padding="12,10" Margin="0,0,0,6">
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <TextBlock Text="{Binding Code}" Classes="muted" />

@@ -110,9 +110,9 @@
     </Style>
   </UserControl.Styles>
 
-  <StackPanel Spacing="8">
+  <StackPanel Spacing="{DynamicResource ContentGap8}">
     <!-- État du compte -->
-    <StackPanel Spacing="8" Margin="0,10,0,14" HorizontalAlignment="Center" MaxWidth="440">
+    <StackPanel Spacing="{DynamicResource ContentGap8}" Margin="0,10,0,14" HorizontalAlignment="Center" MaxWidth="440">
       <Border x:Name="SecurityHero" Classes="hero" Classes.alert="{Binding SecurityNeedsAction}">
         <mi:MaterialIcon Kind="{Binding SecurityIcon}" />
       </Border>
@@ -178,7 +178,7 @@
               <Binding Path="BiometricPanelOpen" />
             </MultiBinding>
           </Border.IsVisible>
-          <StackPanel Spacing="12">
+          <StackPanel Spacing="{DynamicResource ContentGap12}">
             <TextBlock Text="{Binding BiometricSecurityStatus}" Classes="hubsub" />
             <TextBlock Text="Confirmez avec votre code actuel" FontWeight="SemiBold" Margin="2,2,0,0" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
@@ -256,7 +256,7 @@
 
     <TextBlock Text="Bon à savoir" Classes="hubsection" />
     <Border Classes="hubgroup" Padding="18,16">
-      <StackPanel Spacing="14">
+      <StackPanel Spacing="{DynamicResource ContentGap14}">
         <Grid ColumnDefinitions="Auto,*">
           <mi:MaterialIcon Classes="tip" Kind="EyeOffOutline" />
           <TextBlock Grid.Column="1" Classes="hubsub" Text="Personne ne voit votre code, pas même le secrétariat. En cas d'oubli, il vous en donne un provisoire." />

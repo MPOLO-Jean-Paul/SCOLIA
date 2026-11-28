@@ -38,7 +38,7 @@
     </Style>
   </UserControl.Styles>
 
-  <StackPanel Spacing="10" Margin="0,4,0,0">
+  <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,4,0,0">
       <!-- 1. La méthode, comme « Verrouillage de l'écran » d'Android : deux lignes à cocher -->
       <TextBlock Text="Type de code" Classes="fieldlabel" />
       <Border Classes="methods">

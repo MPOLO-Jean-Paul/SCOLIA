@@ -102,7 +102,7 @@
           </ItemsControl>
 
           <!-- Rien trouvé -->
-          <StackPanel IsVisible="{Binding IsEmptyResult}" HorizontalAlignment="Center" Spacing="10" Margin="28,40,28,0">
+          <StackPanel IsVisible="{Binding IsEmptyResult}" HorizontalAlignment="Center" Spacing="{DynamicResource ContentGap10}" Margin="28,40,28,0">
             <mi:MaterialIcon Kind="Magnify" Width="40" Height="40" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
             <TextBlock Text="Aucun résultat" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />

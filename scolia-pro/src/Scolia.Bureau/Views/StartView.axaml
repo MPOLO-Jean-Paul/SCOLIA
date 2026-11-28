@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:infra="using:Scolia.Bureau.Infrastructure" x:Class="Scolia.Bureau.Views.StartView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="16" Margin="14,16,14,24" MaxWidth="1180" HorizontalAlignment="Stretch">
+    <StackPanel Spacing="{DynamicResource ContentGap16}" Margin="14,16,14,24" MaxWidth="1180" HorizontalAlignment="Stretch">
       <Border x:Name="StartHero" Classes="card" Padding="22">
         <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
@@ -10,7 +10,7 @@
             <Image Source="{DynamicResource ScoliaMark}" Width="34" Height="34"
                    HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <StackPanel Grid.Column="1" Spacing="5">
+          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap5}">
             <TextBlock Text="{Binding Greeting}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding School}" Classes="muted" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Year}" Classes="muted" TextWrapping="Wrap" />
@@ -20,7 +20,7 @@
 
       <Grid x:Name="StartPanels" ColumnDefinitions="3*,2*" ColumnSpacing="12" infra:Adaptive.StackBelow="800">
         <Border Classes="card" Padding="4" VerticalAlignment="Top" IsVisible="{Binding HasRecommended}">
-          <StackPanel Spacing="3">
+          <StackPanel Spacing="{DynamicResource ContentGap3}">
             <TextBlock Text="Outils recommandés" Classes="workspaceheading" />
             <Border Height="1" Background="{DynamicResource LineBrush}" />
             <ItemsControl ItemsSource="{Binding Recommended}">
@@ -49,7 +49,7 @@
         </Border>
 
         <Border Grid.Column="1" Classes="card" Padding="4" VerticalAlignment="Top">
-          <StackPanel Spacing="3">
+          <StackPanel Spacing="{DynamicResource ContentGap3}">
             <TextBlock Text="Consultés récemment" Classes="workspaceheading" />
             <Border Height="1" Background="{DynamicResource LineBrush}" />
             <Border Margin="8,4,8,8" Padding="12" CornerRadius="8" Background="{DynamicResource GroupBrush}" IsVisible="{Binding !HasRecentTools}">
@@ -57,7 +57,7 @@
                 <Border Classes="workspaceglyph" Background="{DynamicResource AccentSoftBrush}">
                   <PathIcon Data="{x:Static infra:HomeGlyphs.Calendar}" Foreground="{DynamicResource AccentBrush}" />
                 </Border>
-                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}" VerticalAlignment="Center">
                   <TextBlock Text="Une session prête à démarrer" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="Aucun outil consulté pendant cette session. Vos outils récents apparaîtront ici." Classes="muted" TextWrapping="Wrap" />
                 </StackPanel>
@@ -90,7 +90,7 @@
           <Border Width="48" Height="48" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
             <PathIcon Data="{x:Static infra:HomeGlyphs.Apps}" Width="26" Height="26" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+          <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap5}" VerticalAlignment="Center">
             <TextBlock Text="Votre espace SCOLIA" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" />
             <TextBlock Text="Retrouvez vos outils de travail, vos inscriptions et vos encaissements selon les accès de votre compte." Classes="muted" TextWrapping="Wrap" />
             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,5,0,1" />

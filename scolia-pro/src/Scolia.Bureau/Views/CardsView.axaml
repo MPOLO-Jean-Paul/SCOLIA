@@ -5,10 +5,10 @@
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.CardsView">
   <!-- Espace de preparation type lecteur de documents ; moteur de cartes existant inchange. -->
-  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="{DynamicResource ContentGap10}">
     <Border Grid.Row="0" Classes="band" Padding="15,12" CornerRadius="14">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" infra:Adaptive.StackBelow="630">
-        <StackPanel Spacing="4">
+        <StackPanel Spacing="{DynamicResource ContentGap4}">
           <StackPanel Orientation="Horizontal" Spacing="9">
             <mi:MaterialIcon Kind="CardAccountDetailsOutline" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}" />
             <TextBlock Text="Cartes d'accès aux examens" FontSize="18" FontWeight="SemiBold" />
@@ -27,7 +27,7 @@
       </Grid>
     </Border>
     <Border Grid.Row="1" Classes="card" Padding="15,12">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <mi:MaterialIcon Kind="FilterOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" />
           <TextBlock Text="Filtres et paramètres du lot" FontSize="15" FontWeight="SemiBold" />
@@ -64,11 +64,11 @@
     <Grid Grid.Row="2" ColumnDefinitions="*,290" ColumnSpacing="12"
           infra:Adaptive.StackBelow="850" infra:Adaptive.StackedRows="Auto,Auto">
       <Border Grid.Column="0" Classes="card" Padding="12">
-        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+        <Grid RowDefinitions="Auto,*" RowSpacing="{DynamicResource ContentGap8}">
           <!-- En fenetre etroite, le titre et les actions occupent deux lignes mesurees :
                ne pas utiliser Adaptive.StackBelow ici (risque de recouvrement). -->
-          <StackPanel Spacing="6">
-            <StackPanel Spacing="3">
+          <StackPanel Spacing="{DynamicResource ContentGap6}">
+            <StackPanel Spacing="{DynamicResource ContentGap3}">
               <TextBlock Text="Sélection des cartes" FontWeight="SemiBold" FontSize="16" />
               <TextBlock Text="Cochez les participants de chaque promotion." Classes="muted" FontSize="12" />
             </StackPanel>
@@ -109,7 +109,7 @@
                       <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding Selectable}"
                                 AutomationProperties.Name="{Binding Name}" VerticalAlignment="Top"
                                 ToolTip.Tip="Inclure cette carte dans le lot" />
-                      <StackPanel Grid.Column="1" Spacing="5">
+                      <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap5}">
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                           <TextBlock Text="{Binding Promotion}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
@@ -128,7 +128,7 @@
         </Grid>
       </Border>
       <Border Grid.Column="1" Classes="card" Padding="15">
-        <StackPanel Spacing="11">
+        <StackPanel Spacing="{DynamicResource ContentGap11}">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <mi:MaterialIcon Kind="FilePdfBox" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}" />
             <TextBlock Text="Document d'impression" FontWeight="SemiBold" FontSize="16" />
@@ -137,7 +137,7 @@
           <TextBlock Text="Les logos, le QR code, les informations, les bandes de couleur et les repères de découpe restent ceux du générateur existant."
                      Classes="muted" TextWrapping="Wrap" />
           <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="11">
-            <StackPanel Spacing="6">
+            <StackPanel Spacing="{DynamicResource ContentGap6}">
               <TextBlock Text="Taille du porte-badge" FontWeight="SemiBold" />
               <TextBlock Text="85,60 × 53,98 mm" />
               <TextBlock Text="8 cartes par page A4" />
