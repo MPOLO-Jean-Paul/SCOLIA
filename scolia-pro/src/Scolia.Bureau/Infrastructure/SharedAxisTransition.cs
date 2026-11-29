@@ -13,11 +13,12 @@ namespace Scolia.Bureau.Infrastructure;
 /// </summary>
 public sealed class SharedAxisTransition : IPageTransition
 {
-    public SharedAxisTransition(TimeSpan duration, double distance, bool lightweight = false)
+    public SharedAxisTransition(TimeSpan duration, double distance, bool lightweight = false, double initialOpacity = 0.88)
     {
         Duration = duration;
         Distance = distance;
         Lightweight = lightweight;
+        InitialOpacity = Math.Clamp(initialOpacity, 0.75, 1);
     }
 
     /// <summary>
@@ -29,6 +30,9 @@ public sealed class SharedAxisTransition : IPageTransition
 
     public TimeSpan Duration { get; }
     public double Distance { get; }
+
+    /// <summary>La page reste lisible dès la première image du fondu d'ouverture.</summary>
+    public double InitialOpacity { get; }
 
     /// <summary>Part de la durée où l'ancienne page s'efface ; la nouvelle n'apparaît qu'ensuite, jamais en même temps.</summary>
     public const double FadeOutShare = 0.35;
@@ -46,10 +50,10 @@ public sealed class SharedAxisTransition : IPageTransition
             if (to is null) return;
             to.IsVisible = true;
             if (shift == 0)
-                await Fade(to, [(0, 0.88), (1, 1)], cancellationToken);
+                await Fade(to, [(0, InitialOpacity), (1, 1)], cancellationToken);
             else await Task.WhenAll(
                 // Le contenu est lisible dès la première image ; aucun flash de page vide.
-                Fade(to, [(0, 0.88), (1, 1)], cancellationToken),
+                Fade(to, [(0, InitialOpacity), (1, 1)], cancellationToken),
                 Slide(to, shift * 0.5, 0, cancellationToken));
             return;
         }
