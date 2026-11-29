@@ -1,5 +1,5 @@
 # Console proprietaire: execution manuelle depuis main, source epinglee.
-# Fichier a copier tel quel sur main. Revision epinglee : SCOLIA Console 1.2.3 + Worker avec
+# Fichier a copier tel quel sur main. Revision epinglee : Service SCOLIA Console 1.2.4 + registre des écoles, versions et alertes avec
 # OWNER_DB (licences), SCHOOL_DB (D1 scolaire separee, creee si absente par prepare-production.mjs),
 # R2 scolia-pro-backups, decouverte TURN et canal Netlify desactive.
 name: SCOLIA Pro - Console JP-Services (production protegee)
@@ -32,17 +32,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f635f048f36212c96bad668f35a8a80e6be5d034
+          ref: b5c8d6296235681432d1dd08cd0e27a058a1b479
           persist-credentials: false
       - name: Verifier la revision
-        run: test "$(git rev-parse HEAD)" = 'f635f048f36212c96bad668f35a8a80e6be5d034'
+        run: test "$(git rev-parse HEAD)" = 'b5c8d6296235681432d1dd08cd0e27a058a1b479'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Installer les dependances et tester
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm test
+      - name: Verifier l'inscription et les alertes dans le vrai moteur Cloudflare
+        run: npm run test:runtime
       - name: Eviter les fichiers sensibles dans le projet
         run: |
           if find . -path './node_modules' -prune -o -type f \( -name '*.pem' -o -name '*.key' -o -name '.env' -o -name '*.db' -o -name '*.sqlite' \) -print | grep -q .; then
@@ -70,10 +72,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f635f048f36212c96bad668f35a8a80e6be5d034
+          ref: b5c8d6296235681432d1dd08cd0e27a058a1b479
           persist-credentials: false
       - name: Verifier la revision
-        run: test "$(git rev-parse HEAD)" = 'f635f048f36212c96bad668f35a8a80e6be5d034'
+        run: test "$(git rev-parse HEAD)" = 'b5c8d6296235681432d1dd08cd0e27a058a1b479'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -97,7 +99,7 @@ jobs:
           fi
       - name: Installer et retester les sources
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm test
       - name: Diagnostiquer R2 sans exposer le jeton
         shell: bash
@@ -166,4 +168,4 @@ jobs:
         run: |
           echo "Console SCOLIA deployee sur https://$CF_OWNER_DOMAIN/console" >> "$GITHUB_STEP_SUMMARY"
           echo "API publique : https://$CF_OWNER_PUBLIC_DOMAIN/api/v1/notice" >> "$GITHUB_STEP_SUMMARY"
-          echo "Source epinglee : f635f048f36212c96bad668f35a8a80e6be5d034" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source epinglee : b5c8d6296235681432d1dd08cd0e27a058a1b479" >> "$GITHUB_STEP_SUMMARY"
