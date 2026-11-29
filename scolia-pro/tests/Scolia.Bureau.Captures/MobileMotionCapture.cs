@@ -99,9 +99,17 @@ internal static class MobileMotionCapture
                     Check("Mobile : le retour tactile ne déplace pas le contenu", Stable());
                     window.MouseMove(new Point(4, 4)); Pump(window, 260);
                     var beforeTouch = clicks;
+                    var beforeContact = Appearance(button);
                     using (var contact = window.TouchBegin(center))
                     {
+                        for (var frame = 0; frame < 6; frame++)
+                        {
+                            Pump(window, 16);
+                            Check("Mobile : aucun effet visuel tant que le toucher n'est pas confirmé", Stable() && Appearance(button) == beforeContact);
+                            Check("Mobile : aucun retour de confirmation au premier contact", clicks == beforeTouch && taps == initialTaps + expectedHaptic);
+                        }
                         window.TouchMove(contact, new Point(4, 4));
+                        Pump(window, 16);
                         window.TouchEnd(contact, new Point(4, 4));
                     }
                     Pump(window, 80);
@@ -128,6 +136,7 @@ internal static class MobileMotionCapture
                 Console.WriteLine($"OK {(mobile ? "Android" : "desktop")} {width} {(dark ? "sombre" : "clair")} : {string.Join(", ", kinds)}.");
             }
             VerifyScrolling(Check);
+            VerifySelection(Check);
         }
         finally { Platform.IsMobile = oldMobile; PhoneLayout.Set(oldPhone); Platform.Haptic = oldHaptic; }
         Console.WriteLine($"OK {checks} contrôles : cartes stables, gestes annulés, clic confirmé et témoin desktop.");
@@ -157,10 +166,15 @@ internal static class MobileMotionCapture
             Pump(window, 100);
             var start = new Point(180, 480);
             var end = new Point(180, 240);
+            var appearance = Appearance(content);
             using (var contact = window.TouchBegin(start))
             {
+                Pump(window, 16);
+                check("Le premier contact ne colore ni ne comprime une ligne avant le défilement", Appearance(content) == appearance);
                 window.TouchMove(contact, new Point(180, 440)); Pump(window, 30);
+                check("Les lignes restent visuellement neutres au début du défilement", Appearance(content) == appearance);
                 window.TouchMove(contact, new Point(180, 340)); Pump(window, 30);
+                check("Le passage du doigt sur les lignes ne crée aucun effet d'appui", Appearance(content) == appearance);
                 window.TouchMove(contact, end); Pump(window, 30);
                 window.TouchEnd(contact, end);
             }
@@ -169,6 +183,45 @@ internal static class MobileMotionCapture
             check("Le défilement tactile n'ouvre aucune fonctionnalité", clicks == 0);
             check("La liste conserve son contenu après le geste", content.Children.Count == 24);
             Console.WriteLine($"OK défilement tactile natif : offset={scroll.Offset.Y:F1}, clics={clicks}.");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void VerifySelection(Action<string, bool> check)
+    {
+        Platform.IsMobile = true;
+        PhoneLayout.Set(true);
+        var items = Enumerable.Range(1, 16).Select(i => new ListBoxItem
+        {
+            Content = $"Rubrique {i}", Height = 64,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        }).ToArray();
+        var list = new ListBox { ItemsSource = items, SelectedIndex = 0 };
+        var view = new MainView();
+        view.FindControl<LayoutTransformControl>("Scaler")!.Child = list;
+        var window = new Window { Width = 390, Height = 640, Content = view };
+        window.Show();
+        try
+        {
+            Pump(window, 100);
+            var center = Bounds(items[1], window).Center;
+            var appearance = Appearance(list);
+            using (var contact = window.TouchBegin(center))
+            {
+                Pump(window, 16);
+                check("Une rubrique reste neutre tant que le toucher n'est pas confirmé", Appearance(list) == appearance);
+                check("Le premier contact ne change pas la rubrique sélectionnée", list.SelectedIndex == 0);
+                window.TouchMove(contact, new Point(center.X, center.Y + 100));
+                Pump(window, 30);
+                window.TouchEnd(contact, new Point(center.X, center.Y + 100));
+            }
+            Pump(window, 100);
+            check("Un glissement ne sélectionne aucune autre rubrique", list.SelectedIndex == 0);
+            center = Bounds(items[1], window).Center;
+            using (var contact = window.TouchBegin(center)) window.TouchEnd(contact, center);
+            Pump(window, 80);
+            check("Un toucher confirmé sélectionne la rubrique demandée", list.SelectedIndex == 1 && items[1].IsSelected);
+            Console.WriteLine("OK rubriques tactiles : sélection au toucher confirmé, glissement neutre.");
         }
         finally { window.Close(); }
     }

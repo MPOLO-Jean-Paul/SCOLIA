@@ -5,9 +5,9 @@ using Avalonia.Interactivity;
 namespace Scolia.Bureau.Infrastructure;
 
 /// <summary>
-/// Un contact tactile ne crée pas d'état décoratif de survol. Les cartes, leurs
+/// Un contact tactile ne crée pas d'état décoratif de survol ou d'appui. Les cartes, leurs
 /// pictogrammes et leurs contours restent solidaires pendant un glissement.
-/// L'appui, la sélection et le focus clavier conservent leurs états propres.
+/// Le retour visuel attend le clic confirmé ; la sélection et le focus clavier sont conservés.
 /// </summary>
 public static class NativeInput
 {
@@ -18,13 +18,22 @@ public static class NativeInput
     {
         if (installed) return;
         installed = true;
-        InputElement.PointerEnteredEvent.AddClassHandler<Control>((control, args) =>
-        {
-            if (!Platform.IsMobile && !PhoneLayout.Active && args.Pointer.Type != PointerType.Touch) return;
-            // IsPointerOver reste géré par Avalonia : le hit-test, la capture et
-            // la validation du clic au relâchement gardent leur fonctionnement.
-            // Seul le pseudo-état visuel est retiré, avant le rendu des styles.
-            ((IPseudoClasses)control.Classes).Remove(":pointerover");
-        }, RoutingStrategies.Direct, handledEventsToo: true);
+        InputElement.PointerEnteredEvent.AddClassHandler<Control>(NeutralizeContact, RoutingStrategies.Direct, handledEventsToo: true);
+        // Le bouton pose :pressed pendant son traitement natif. Intervenir ensuite,
+        // dans la phase Bubble, avant qu'une image soit dessinée, sans traiter l'événement.
+        InputElement.PointerPressedEvent.AddClassHandler<Button>(NeutralizeContact, RoutingStrategies.Bubble, handledEventsToo: true);
+        InputElement.PointerMovedEvent.AddClassHandler<Control>(NeutralizeContact, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private static void NeutralizeContact(Control control, PointerEventArgs args)
+    {
+        if (!Platform.IsMobile && !PhoneLayout.Active && args.Pointer.Type != PointerType.Touch) return;
+        // Les propriétés natives IsPointerOver/IsPressed, le hit-test, la capture
+        // et les gestes de défilement restent sous le contrôle d'Avalonia.
+        var visualStates = (IPseudoClasses)control.Classes;
+        visualStates.Remove(":pointerover");
+        if (control is Button) visualStates.Remove(":pressed");
+        // Les curseurs et barres de défilement conservent leur retour de manipulation.
+        // TouchFeedback produit l'onde et la vibration au seul Button.Click confirmé.
     }
 }
