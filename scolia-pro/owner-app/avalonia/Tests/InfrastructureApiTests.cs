@@ -9,6 +9,13 @@ public sealed class InfrastructureApiTests
     internal const string Secret = "secret-r2-fictif-local-2026-0123456789";
 
     [Fact]
+    public void La_console_utilise_uniquement_le_domaine_officiel()
+    {
+        Assert.Equal("https://console.jp-services.org/", OwnerApi.DefaultBase.AbsoluteUri);
+        Assert.Equal("https://console.jp-services.org/console", OwnerApi.ConsoleWeb.AbsoluteUri);
+    }
+
+    [Fact]
     public async Task Le_stockage_est_verifie_sans_restituer_les_secrets_et_la_proposition_globale_est_persistante()
     {
         using var service = new LocalOwnerService();
