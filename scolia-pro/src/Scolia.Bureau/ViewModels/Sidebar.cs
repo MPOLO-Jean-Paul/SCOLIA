@@ -244,7 +244,7 @@ public static class Sidebar
         Add("GESTION DES DÉLIBÉRATIONS", "Enseignants et cours", "Délibération");
         Add("GESTION FINANCIÈRE", "Finances");
         Add("ORGANISATION", "Personnel");
-        Add("CONNEXIONS", "Connectivité");
+        Add("CONNECTIVITÉ", "Connectivité");
         Add("RÉGLAGES ET DONNÉES", "Paramètres", "Données");
         var other = groups.Where(g => !used.Contains(g)).ToArray();
         if (other.Length != 0) blocks.Add(new NavBlockVm("AUTRES OUTILS", other));
