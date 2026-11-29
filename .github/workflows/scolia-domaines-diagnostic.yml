@@ -20,9 +20,10 @@ jobs:
         shell: bash
         run: |
           node --input-type=module <<'JS'
-          const base = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CLOUDFLARE_ACCOUNT_ID;
+          const api = 'https://api.cloudflare.com/client/v4';
+          const account = '/accounts/' + process.env.CLOUDFLARE_ACCOUNT_ID;
           async function get(path) {
-            const r = await fetch(base + path, {redirect:'error', headers:{Authorization:'Bearer ' + process.env.CLOUDFLARE_API_TOKEN}});
+            const r = await fetch(api + path, {redirect:'error', headers:{Authorization:'Bearer ' + process.env.CLOUDFLARE_API_TOKEN}});
             const data = await r.json();
             if (!r.ok || !data.success) {
               console.log(JSON.stringify({endpoint:path,status:r.status,errorCodes:(data.errors||[]).map(x=>x.code)}));
@@ -30,15 +31,28 @@ jobs:
             }
             return data.result;
           }
-          const domains = await get('/workers/domains');
+          const domains = await get(account + '/workers/domains');
           console.log(JSON.stringify({domains:(domains||[]).filter(x=>x.hostname?.endsWith('.jp-services.org')).map(x=>({hostname:x.hostname,service:x.service,environment:x.environment}))}));
-          const apps = await get('/access/apps?per_page=100');
-          if (!apps) { process.exitCode=1; }
-          else for (const app of apps) {
-            const destinations=app.destinations||[];
-            if (!/scolia|worker/i.test(app.name||'') && !JSON.stringify(destinations).includes('jp-services.org') && !app.domain?.includes('jp-services.org')) continue;
-            console.log(JSON.stringify({id:app.id,name:app.name,type:app.type,aud:app.aud,domain:app.domain,destinations}));
-            const policies=await get('/access/apps/'+encodeURIComponent(app.id)+'/policies');
-            console.log(JSON.stringify({application:app.id,policies:(policies||[]).map(x=>({id:x.id,name:x.name,decision:x.decision,includeSelectors:(x.include||[]).flatMap(v=>Object.keys(v)),requireSelectors:(x.require||[]).flatMap(v=>Object.keys(v))}))}));
+          async function inspect(scope) {
+            const apps = await get(scope + '/access/apps?per_page=100');
+            console.log(JSON.stringify({scope:scope.startsWith('/zones/')?'zone':'account',applicationCount:apps?.length??null}));
+            for (const app of apps||[]) {
+              const destinations=app.destinations||[];
+              console.log(JSON.stringify({id:app.id,type:app.type,aud:app.aud,domain:app.domain,destinations}));
+              const policies=await get(scope+'/access/apps/'+encodeURIComponent(app.id)+'/policies');
+              console.log(JSON.stringify({application:app.id,policies:(policies||[]).map(x=>({id:x.id,decision:x.decision,includeSelectors:(x.include||[]).flatMap(v=>Object.keys(v)),requireSelectors:(x.require||[]).flatMap(v=>Object.keys(v))}))}));
+            }
+          }
+          await inspect(account);
+          const zones=await get('/zones?name=jp-services.org');
+          for(const zone of zones||[]) {
+            console.log(JSON.stringify({zone:zone.id,accountMatches:zone.account?.id===process.env.CLOUDFLARE_ACCOUNT_ID}));
+            await inspect('/zones/'+encodeURIComponent(zone.id));
+          }
+          for(const [host,path] of [['scolia-pro-owner.jp-services.org','/health'],['scolia-pro-owner.jp-services.org','/api/v1/notice'],['scolia-pro-owner.jp-services.org','/api/v1/register'],['console.jp-services.org','/console']]) {
+            const url='https://'+host+path;
+            const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+            const body=await response.text();let value;try{value=JSON.parse(body)}catch{}
+            console.log(JSON.stringify({probe:url,status:response.status,service:value?.service,version:value?.service_version||value?.version,error:value?.error||(/^error code: \d+/.exec(body)||[])[0]}));
           }
           JS
