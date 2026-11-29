@@ -43,8 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           dotnet publish src/Scolia.Mobile/Scolia.Mobile.csproj -c Release -f net10.0-android \
-            -r android-x64 -p:RuntimeIdentifiers=android-x64 \
-            -p:ApplicationId=com.jpservices.scolia.nativevalidation -p:AndroidKeyStore=false \
+            -p:ScoliaNativeEmulator=true \
             -p:AndroidPackageFormat=apk "-p:AndroidSdkDirectory=$ANDROID_HOME" "-p:JavaSdkDirectory=$JAVA_HOME" \
             -o "$RUNNER_TEMP/scolia-android16"
           mapfile -t apks < <(find "$RUNNER_TEMP/scolia-android16" -maxdepth 1 -type f -name '*-Signed.apk')

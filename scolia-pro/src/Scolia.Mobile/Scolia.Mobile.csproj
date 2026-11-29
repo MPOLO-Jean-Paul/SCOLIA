@@ -26,6 +26,18 @@
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
   </PropertyGroup>
 
+  <!-- Paquet jetable de validation Android 16 : le RID reste propre au client,
+       sans imposer android-x64 aux projets du serveur ASP.NET embarqué. -->
+  <PropertyGroup Condition="'$(ScoliaNativeEmulator)' == 'true'">
+    <RuntimeIdentifiers>android-x64</RuntimeIdentifiers>
+    <ApplicationId>com.jpservices.scolia.nativevalidation</ApplicationId>
+    <AndroidKeyStore>false</AndroidKeyStore>
+  </PropertyGroup>
+  <Target Name="GuardNativeEmulator" BeforeTargets="PrepareForBuild" Condition="'$(ScoliaNativeEmulator)' == 'true'">
+    <Error Condition="'$(ApplicationId)' != 'com.jpservices.scolia.nativevalidation' Or '$(SCOLIA_KEYSTORE)' != '' Or '$(AndroidKeyStore)' == 'true'"
+           Text="La validation native exige le paquet isolé et une signature de test." />
+  </Target>
+
   <!-- APK installable directement, signé avec la clé fournie à la compilation (variables SCOLIA_KEYSTORE_*). -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(ScoliaFlutterExperiment)' != 'true'">
     <AndroidKeyStore Condition="'$(SCOLIA_KEYSTORE)' != ''">true</AndroidKeyStore>
