@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { parseRoute, sha256Hex, TOKEN64, HEX64, decodeEpoch } from './protocol.js';
+import { parseRoute, sha256Hex, TOKEN64, HEX64, decodeEpoch, RELAY_VERSION } from './protocol.js';
 import { connectRoom, routeFrame, disconnectRoom, expireRoom } from './core.js';
 import { allowRequest } from './limits.js';
 
@@ -14,7 +14,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health')
-      return new Response(JSON.stringify({ service: 'SCOLIA relais', protocol: 1, provider: 'cloudflare' }),
+      return new Response(JSON.stringify({ service: 'SCOLIA relais', version: RELAY_VERSION, protocol: 1, provider: 'cloudflare' }),
         { headers: { ...noStore, 'Content-Type': 'application/json' } });
 
     if (request.method !== 'GET') return textResponse('Method not allowed', 405);

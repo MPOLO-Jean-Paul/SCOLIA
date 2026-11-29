@@ -1,4 +1,5 @@
 // SCOLIA relay v1: transparent binary routing. Never parse or store school records.
+export const RELAY_VERSION = '0.1.1';
 export const MAX_FRAME = 1024 * 1024;
 export const MAX_CLIENTS = 16;
 export const HEX64 = /^[A-F0-9]{64}$/;

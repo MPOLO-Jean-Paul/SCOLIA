@@ -8,6 +8,7 @@ import { serverCloudRequest, deviceCloudRequest, ownerCloudOverview, cloudMainte
 import { ownerStorageRequest } from "./storage.mjs";
 import { ownerThemeCss } from "./owner-theme.mjs";
 import { ownerIcon } from "./owner-icons.mjs";
+import { OWNER_SERVICE_VERSION } from "./version.mjs";
 
 // Stockage prêt : liaison R2 du déploiement, ou identifiants saisis dans la console.
 async function storageConfigured(env) {
@@ -886,7 +887,7 @@ export default {
         return fail("Authentification Cloudflare Access obligatoire.", 403);
     }
     if (request.method === "GET" && url.pathname === "/health")
-      return result({ service: "SCOLIA Pro Owner", mode: "metadata-only", consent_version: CONSENT_VERSION,
+      return result({ service: "SCOLIA Pro Owner", version: OWNER_SERVICE_VERSION, mode: "metadata-only", consent_version: CONSENT_VERSION,
         continuity: "encrypted-by-school" });
     if (request.method === "GET" && url.pathname === "/")
       return Response.redirect(new URL("/console", url).toString(), 302);
@@ -898,7 +899,8 @@ export default {
       } });
     if (!allowedOrigin(request)) return fail("Origine interdite.", 403);
     if (request.method === "GET" && url.pathname === "/api/v1/notice")
-      return result({ version: CONSENT_VERSION,
+      return result({ version: CONSENT_VERSION, service_version: OWNER_SERVICE_VERSION,
+        service_url: env.OWNER_PUBLIC_ORIGIN || url.origin,
         purpose: "Gestion des licences, disponibilité déclarée des serveurs scolaires, choix des relais Internet à la demande et, sur activation par l'école, continuité en ligne (sauvegardes et opérations chiffrées par l'école, illisibles par JP-Services).",
         collected: ["nom d'établissement", "nom de l'appareil serveur", "identifiant d'installation pseudonyme", "adresse IP réseau (30 jours)", "dates d'activité et statut de licence"],
         excluded: ["élèves", "enseignants", "utilisateurs internes", "paiements", "documents", "mots de passe", "clé de chiffrement des sauvegardes"],
