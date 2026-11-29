@@ -20,6 +20,8 @@ public sealed class EmbeddedServer
 
     /// <summary>Port UDP de la découverte des postes ; celui de SCOLIA par défaut.</summary>
     public int? DiscoveryPort { get; init; }
+    /// <summary>Les paquets de validation isolés ne déclarent pas d'école de production.</summary>
+    public bool? AutomaticRegistration { get; init; }
 
     public bool IsRunning => app is not null;
 
@@ -32,6 +34,9 @@ public sealed class EmbeddedServer
         new("Scolia:Reseau:TypePoste", "telephone"),
         new("Scolia:OuvrirNavigateur", "false"),
         new("Scolia:Icone", "false"),
+        .. AutomaticRegistration is bool register
+            ? new[] { new KeyValuePair<string, string?>("Scolia:Licence:AutomaticRegistration", register ? "true" : "false") }
+            : Array.Empty<KeyValuePair<string, string?>>(),
         .. DiscoveryPort is int udp ? [new KeyValuePair<string, string?>("Scolia:Reseau:PortDecouverte", udp.ToString(System.Globalization.CultureInfo.InvariantCulture))] : Array.Empty<KeyValuePair<string, string?>>(),
     ];
 

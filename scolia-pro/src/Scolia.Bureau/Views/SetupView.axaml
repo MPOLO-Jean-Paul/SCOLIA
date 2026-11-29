@@ -508,7 +508,7 @@
                 <DockPanel Grid.Column="2">
                   <Border DockPanel.Dock="Left" Margin="0,0,10,0" Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="AccountMultiplePlusOutline" /></Border>
                   <TextBlock Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" VerticalAlignment="Center"
-                             Text="D'autres comptes s'ajoutent ensuite dans Paramètres." />
+                             Text="{x:Static infra:AboutInfo.RegistrationNoticeShort}" />
                 </DockPanel>
               </Grid>
             </Grid>

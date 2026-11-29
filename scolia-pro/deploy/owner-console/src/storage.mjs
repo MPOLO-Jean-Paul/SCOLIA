@@ -57,7 +57,7 @@ function s3Bucket(config, fetcher = fetch) {
       payloadHash: bytes ? await sha256Hex(bytes) : await sha256Hex(""),
       accessKeyId: config.access_key_id, secretAccessKey: config.secret_access_key,
       headers: bytes ? { "content-type": "application/octet-stream" } : {} });
-    return fetcher(`https://${host}${encodePath(path)}`, { method, headers, body: bytes ?? undefined, redirect: "error" });
+    return fetcher(`https://${host}${encodePath(path)}`, { method, headers, body: bytes ?? undefined, redirect: "manual" });
   }
   return {
     async put(key, value) {

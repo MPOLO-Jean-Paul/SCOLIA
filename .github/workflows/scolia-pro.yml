@@ -25,6 +25,8 @@ env:
 jobs:
   qualite:
     name: Compilation et tests
+    env:
+      Scolia__Licence__AutomaticRegistration: 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

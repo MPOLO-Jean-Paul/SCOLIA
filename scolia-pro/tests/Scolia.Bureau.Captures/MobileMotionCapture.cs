@@ -137,6 +137,7 @@ internal static class MobileMotionCapture
             }
             VerifyScrolling(Check);
             VerifySelection(Check);
+            ConfirmedClickCapture.Run(output, Check);
         }
         finally { Platform.IsMobile = oldMobile; PhoneLayout.Set(oldPhone); Platform.Haptic = oldHaptic; }
         Console.WriteLine($"OK {checks} contrôles : cartes stables, gestes annulés, clic confirmé et témoin desktop.");

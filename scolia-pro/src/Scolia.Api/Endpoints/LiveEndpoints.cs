@@ -96,10 +96,13 @@ public static class LiveEndpoints
             return Results.Ok(Restricted(http.User) ? snapshot with { Presence = [], Locks = [] } : snapshot);
         });
 
-        g.MapPost("/presence", (PresenceInput input, HttpContext http, LiveHub hub,
-            SchoolLicenseService license) =>
+        g.MapPost("/presence", async (PresenceInput input, HttpContext http, LiveHub hub,
+            SchoolLicenseService license, CancellationToken ct) =>
         {
             if (!Identify(http, out var deviceId, out var device, out var user)) return Results.BadRequest(new { title = "Poste non identifié." });
+            await license.RecordClientInstallationAsync(deviceId, device,
+                http.Request.Headers["X-Scolia-Version"].FirstOrDefault(),
+                http.Request.Headers["X-Scolia-Plateforme"].FirstOrDefault(), ct);
             // Un poste en lecture seule reste visible dans le direct, mais
             // ne peut publier de verrous d'édition pouvant bloquer les autres.
             List<string> locks = license.Current.ReadOnly ? [] : input.Locks ?? [];

@@ -31,6 +31,12 @@ header small{color:var(--muted);font-size:13px}
 h2,h3{font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 .panel h2{font-size:20px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
 .panel h2 svg{flex-shrink:0;width:26px;height:26px}
+.owner-count{display:inline-grid;place-items:center;min-width:26px;min-height:26px;padding:2px 7px;border-radius:8px;background:var(--soft);color:var(--blue);font-size:13px}
+.owner-notifications{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+button.owner-notification{display:grid;gap:4px;width:100%;text-align:left;padding:14px 16px;background:var(--paper);border-color:var(--border)}
+.owner-notification[data-unread="true"]{border-left:3px solid var(--blue);background:var(--soft)}
+.owner-notification span,.owner-notification small{font-weight:400;color:var(--muted)}
+.owner-notification strong{color:var(--ink);font-size:14px}
 h3{font-size:16px;margin:24px 0 10px}
 p{overflow-wrap:anywhere}
 #auth{max-width:560px;margin:24px auto;padding:26px}

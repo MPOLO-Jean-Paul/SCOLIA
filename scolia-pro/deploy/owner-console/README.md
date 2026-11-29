@@ -1,9 +1,22 @@
 # SCOLIA Pro — Console propriétaire JP‑Services
 
 ## Principe
-Service commercial séparé du serveur de chaque établissement. Il **ne reçoit jamais** les dossiers d'apprenants, le contenu des écritures comptables, les comptes internes ou les justificatifs. Il enregistre uniquement : nom de l'établissement, pseudonyme d'installation, nom de l'ordinateur serveur, IP de connexion (maximum 30 jours), jour d'activité, statut d'abonnement et durée des droits.
+Service commercial séparé du serveur de chaque établissement. Il **ne reçoit jamais** les dossiers d'apprenants, le contenu des écritures comptables, les comptes internes ou les justificatifs. Le registre contient les identifiants, le nom, le code officiel et les coordonnées de l'établissement ; les pseudonymes, noms, plateformes et versions des installations ; l'IP du serveur (30 jours), l'activité et les droits de licence.
 
-Le responsable est informé de cette finalité lors de la **première inscription volontaire**, par invitation à usage unique. Le Wi-Fi scolaire et l'accès distant sont distincts du suivi des licences ; une coupure Internet ne transmet rien jusqu'au rétablissement. Les événements commerciaux du serveur sont mis dans une file locale chiffrée, renvoyés à la connexion et dédupliqués par identifiant.
+Depuis SCOLIA 1.3.21, cette inscription est automatique après la configuration de l'école et sa première connexion Internet. La finalité est indiquée dans la configuration et dans À propos. Les invitations à usage unique restent compatibles avec les anciennes versions. Le Wi-Fi scolaire et l'accès distant restent distincts du registre ; la file locale chiffrée reprend après une coupure et déduplique chaque envoi.
+
+## Registre et alertes (service 1.2.4)
+
+- Côté école : **Connectivité → Réseau** conserve les réglages ; **Connectivité → Accès à la console** ouvre `https://console.jp-services.org/console`. Aucun jeton propriétaire n'est inclus dans les applications scolaires.
+- `POST /api/v1/register`, mode `automatic`, inscrit atomiquement l'école, son jeton haché, son serveur et une notification. Une clé aléatoire est sauvegardée chiffrée avant le premier envoi ; les reprises gardent le même enregistrement. La facturation reste désactivée par défaut.
+- Les clients authentifiés déclarent leur version au serveur scolaire. Les tables serveurs et clients restent distinctes ; une ancienne application sans version déclarée est affichée comme telle.
+- La console affiche les identifiants d'établissement, les versions, une liste de notifications et leur état lu/non lu. Le suivi est actualisé dans la console ouverte ; une alerte Web Push déclenche aussi son actualisation.
+- **Activer les alertes sur cet appareil** demande l'autorisation du navigateur (Chrome Android ou autre navigateur Web Push compatible). Les alertes fonctionnent aussi lorsque l'onglet est fermé, sous réserve des autorisations et de la gestion d'énergie du téléphone. Aucun projet Firebase, JDK ou secret à recopier n'est requis pour cette option.
+- Les abonnements et la clé privée VAPID sont chiffrés dans D1 avec une clé dérivée du jeton propriétaire. Après rotation de ce jeton, réinitialiser ce réglage chiffré et réactiver les alertes. Huit appareils au maximum ; une désactivation retire l'abonnement sur le serveur et dans le navigateur.
+- L'objet durable privé `OwnerNotifications` distribue la file d'alertes ; le cron minute reprend les échecs pendant 24 heures, avec reçus par appareil. Les notifications du registre sont conservées 90 jours. L'entretien R2 reste quotidien, à 03:00 UTC.
+- `/console/sw.js` et toutes les routes `/api/v1/owner/notifications*` restent protégés par Access ; les commandes de notifications exigent aussi le jeton propriétaire. Le Service Worker ne conserve aucun jeton ni page privée.
+
+Avant mise en service, appliquer la migration additive `0008` et vérifier que l'API publique des écoles répond en JSON, notamment `POST /api/v1/register`. Une réponse Cloudflare `403 / 1050` bloque l'inscription : corriger les règles Access des **seules routes scolaires**, sans ouvrir la console. L'automatisation de ces règles nécessite `Access: Apps and Policies — Edit/Write` dans le jeton Cloudflare de l'environnement GitHub `scolia-owner-production`.
 
 ## Continuité en ligne (0.2.0) : sauvegarde et relève
 
@@ -135,14 +148,14 @@ Après configuration, lancer manuellement le workflow et cocher `confirm_product
 - Les changements commerciaux concernent le **serveur** de chaque établissement et sont récupérés au prochain contrôle HTTPS (habituellement sous 15 minutes). Ne pas annoncer un blocage instantané sur les appareils hors ligne.
 - Suivre les erreurs Cloudflare Workers, l'activité D1, les échecs de connexion et les changements de licence depuis le journal. Avant toute migration non additive, réaliser une sauvegarde D1 et un test sur une base de préproduction.
 - En cas d'incident, revenir à la version Worker précédente et restaurer la configuration antérieure ; ne pas restaurer aveuglément une ancienne base sans examiner les écritures postérieures.
-- Si le domaine public n'a pas encore été communiqué au serveur SCOLIA, `Scolia:Licence:ServiceUrl` reste absent et aucune licence automatique ne démarre. Configurer cette URL HTTPS dans la distribution officielle **après** validation de la console, sans jamais intégrer le jeton propriétaire dans l'APK.
+- La distribution 1.3.21 utilise par défaut `https://scolia-pro-owner.jp-services.org/` en production. Les environnements de test et le paquet Android de validation désactivent l'inscription automatique. Un paramètre `Scolia:Licence:AutomaticRegistration=false` la désactive explicitement ; une URL de service vide la désactive également. Ne jamais intégrer le jeton propriétaire dans l'APK.
 - La console ne traite pas les paiements en ligne : l'administrateur confirme manuellement un renouvellement. Ne pas représenter ce mécanisme comme un encaissement certifié automatique.
 
 **État :** ce dépôt fournit le code et le pipeline de déploiement, mais ne prouve pas qu'une infrastructure Cloudflare de production ou ses secrets existent. La console n'est publique qu'après réussite du workflow et contrôle de l'URL réelle.
 
 ## API
 - `GET /health`, `GET /api/v1/notice` : publics, description des informations et du consentement.
-- `POST /api/v1/register` : code d'invitation, identité du serveur et accord explicite ; retourne un secret au serveur une seule fois.
+- `POST /api/v1/register` : mode automatique idempotent pour 1.3.21 ; code d'invitation et accord explicite pour les anciennes versions.
 - `POST /api/v1/heartbeat` : événement idempotent (serveur seulement), IP serveur et statut de licence, jamais de données scolaires.
 - `GET /api/v1/owner/summary`, `/schools`, `/schools/{id}` : synthèse et activité.
 - `PATCH /api/v1/owner/schools/{id}/license` : essai, abonnement, dérogation et verrouillage.

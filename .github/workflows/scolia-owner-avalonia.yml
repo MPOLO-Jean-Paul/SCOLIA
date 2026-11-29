@@ -392,7 +392,7 @@ jobs:
         with:
           node-version: '22'
       - name: Exécuter les tests du Worker
-        run: npm test
+        run: npm ci --omit=dev --no-audit --no-fund && npm test
       - name: Aucun secret ni base dans le repertoire
         run: |
           if find . -path './node_modules' -prune -o -type f \( -name '*.pem' -o -name '*.key' -o -name '.env' -o -name '*.db' -o -name '*.sqlite' -o -name '*.jks' -o -name '*.keystore' -o -name '*.pfx' \) -print | grep -q .; then
@@ -415,6 +415,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Préparer le Worker SQLite des tests natifs
+        working-directory: scolia-pro/deploy/owner-console
+        run: npm ci --omit=dev --no-audit --no-fund
       - name: Tester le client propriétaire, le coffre, les écrans et le Worker SQLite
         working-directory: scolia-pro/owner-app/avalonia/Tests
         env:

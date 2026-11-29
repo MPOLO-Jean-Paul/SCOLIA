@@ -76,6 +76,43 @@ const { createInterface } = require('readline');
  assert.equal(await page.locator('#token').inputValue(),'');
  report.push({scenario:'paiement unique et verrouillage pendant une lecture',paid:!paid.license.readonly,patches});
  await context.close();
+
+ // Vraie inscription automatique, actualisation du registre et consultation depuis la notification.
+ const registryContext=await browser.newContext({viewport:{width:390,height:844},extraHTTPHeaders:{'x-scolia-test-access':'1'}});
+ const registryPage=await registryContext.newPage();
+ const registryErrors=[];registryPage.on('pageerror',error=>registryErrors.push(error.message));
+ await registryPage.goto(base+'console');
+ await registryPage.getByLabel('Jeton propriétaire').fill('owner-console-integration-fictif-2026');
+ await registryPage.locator('#connect').click();
+ await registryPage.waitForFunction(()=>document.getElementById('notificationCount').textContent==='2');
+ await registryPage.locator('#rows tr').first().getByRole('button',{name:'Consulter'}).click();
+ await registryPage.locator('#paidTo').fill('2028-11-12');
+ const identity=require('crypto').randomUUID();
+ const auto=await registryContext.request.post(base+'api/v1/register',{data:{mode:'automatic',notice_version:'2026-11-29',
+  school_id:identity,school_name:'École <img src=x onerror="window.injection=true"> test',official_code:'AUTO-243',
+  installation_id:require('crypto').randomUUID().replaceAll('-',''),registration_key:require('crypto').randomBytes(32).toString('base64url'),
+  server_device_name:'Téléphone principal de test',app_version:'1.3.21',platform:'Android'}});
+ assert.equal(auto.status(),201,await auto.text());
+ await registryPage.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await registryPage.waitForFunction(()=>document.getElementById('schools').textContent==='3'&&document.getElementById('notificationCount').textContent==='3');
+ assert.equal(await registryPage.locator('#paidTo').inputValue(),'2028-11-12','Une actualisation ne doit pas effacer une saisie');
+ const schoolRow=registryPage.locator('#rows tr').filter({hasText:'AUTO-243'});
+ assert.equal(await schoolRow.count(),1);
+ assert.ok((await schoolRow.textContent()).includes(identity));
+ assert.ok((await schoolRow.textContent()).includes('1.3.21'));
+ await registryPage.locator('#notificationList button').filter({hasText:'AUTO-243'}).click();
+ await registryPage.waitForFunction(()=>document.getElementById('schoolIdentity').textContent.includes('AUTO-243'));
+ assert.equal(await registryPage.locator('#installationRows tr').count(),1);
+ assert.equal(await registryPage.evaluate(()=>!!window.injection),false);
+ assert.equal(await registryPage.locator('#notificationList img').count(),0);
+ await registryPage.locator('#notificationsRead').click();
+ await registryPage.waitForFunction(()=>document.getElementById('notificationCount').textContent==='0');
+ await registryPage.locator('#logout').click();
+ assert.equal(await registryPage.locator('#notificationList li').count(),0);
+ assert.equal(await registryPage.locator('#installationRows tr').count(),0);
+ assert.deepEqual(registryErrors,[]);
+ report.push({scenario:'configuration automatique, identifiants et version, notification, saisie conservée, texte protégé',school:identity,errors:registryErrors});
+ await registryContext.close();
  fs.writeFileSync(path.join(destination,'verification.json'),JSON.stringify(report,null,2));
  console.log(JSON.stringify(report));
  } finally {await browser?.close();fixture.kill('SIGTERM');}

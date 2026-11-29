@@ -14,7 +14,8 @@ function setup() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys=ON");
   for (const name of ["0001_init.sql", "0002_relays.sql", "0003_activity_idempotence.sql",
-    "0004_license_controls.sql", "0005_cloud_continuity.sql", "0006_owner_settings_cloud_policy.sql"])
+    "0004_license_controls.sql", "0005_cloud_continuity.sql", "0006_owner_settings_cloud_policy.sql",
+    "0007_netlify_backup.sql", "0008_automatic_registration_notifications.sql"])
     sqlite.exec(readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
   const statement = (sql, params = []) => ({
     bind: (...values) => statement(sql, values),
@@ -207,6 +208,7 @@ function fakeS3() {
   const calls = [];
   const fetcher = async (url, init) => {
     calls.push(init.method);
+    assert.equal(init.redirect, "manual"); // Workers ne prend pas en charge redirect:"error".
     assert.match(init.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIA0123456789ABCDEF\/\d{8}\/auto\/s3\/aws4_request/);
     const key = new URL(url).pathname;
     if (init.method === "PUT") { objects.set(key, new Uint8Array(init.body)); return new Response(null, { status: 200 }); }
