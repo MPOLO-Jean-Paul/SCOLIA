@@ -1,5 +1,5 @@
 # Console proprietaire: execution manuelle depuis main, source epinglee.
-# Source épinglée sur SCOLIA Console 1.2.2, compilée et testée (Worker SQLite, natif et émulateur). Worker avec
+# Fichier a copier tel quel sur main. Revision epinglee : SCOLIA Console 1.2.3 + Worker avec
 # OWNER_DB (licences), SCHOOL_DB (D1 scolaire separee, creee si absente par prepare-production.mjs),
 # R2 scolia-pro-backups, decouverte TURN et canal Netlify desactive.
 name: SCOLIA Pro - Console JP-Services (production protegee)
@@ -32,10 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 77dc0c355b76aaf2fd414003a5479a76652c29f9
+          ref: f635f048f36212c96bad668f35a8a80e6be5d034
           persist-credentials: false
       - name: Verifier la revision
-        run: test "$(git rev-parse HEAD)" = '77dc0c355b76aaf2fd414003a5479a76652c29f9'
+        run: test "$(git rev-parse HEAD)" = 'f635f048f36212c96bad668f35a8a80e6be5d034'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -64,15 +64,16 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       OWNER_ADMIN_TOKEN: ${{ secrets.SCOLIA_OWNER_ADMIN_TOKEN }}
       CLOUDFLARE_TURN_DISCOVERY_TOKEN: ${{ secrets.SCOLIA_TURN_DISCOVERY_TOKEN }}
-      CF_OWNER_DOMAIN: ${{ vars.SCOLIA_OWNER_DOMAIN || 'scolia-pro-owner.jeanpaulmpolo242.workers.dev' }}
+      CF_OWNER_DOMAIN: console.jp-services.org
+      CF_OWNER_PUBLIC_DOMAIN: scolia-pro-owner.jp-services.org
       OWNER_ACCESS_AUD: ${{ vars.SCOLIA_OWNER_ACCESS_AUD || 'beb99695d040319e7fc39607b996f925a4a98ece22c17be1cfdce050eb70ba19' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 77dc0c355b76aaf2fd414003a5479a76652c29f9
+          ref: f635f048f36212c96bad668f35a8a80e6be5d034
           persist-credentials: false
       - name: Verifier la revision
-        run: test "$(git rev-parse HEAD)" = '77dc0c355b76aaf2fd414003a5479a76652c29f9'
+        run: test "$(git rev-parse HEAD)" = 'f635f048f36212c96bad668f35a8a80e6be5d034'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -80,7 +81,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID OWNER_ADMIN_TOKEN CLOUDFLARE_TURN_DISCOVERY_TOKEN CF_OWNER_DOMAIN OWNER_ACCESS_AUD; do
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID OWNER_ADMIN_TOKEN CLOUDFLARE_TURN_DISCOVERY_TOKEN CF_OWNER_DOMAIN CF_OWNER_PUBLIC_DOMAIN OWNER_ACCESS_AUD; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Parametre manquant : $name."
               exit 1
@@ -146,53 +147,23 @@ jobs:
           fi
           printf '%s' "$CLOUDFLARE_TURN_DISCOVERY_TOKEN" | npx wrangler secret put CLOUDFLARE_TURN_DISCOVERY_TOKEN --config wrangler.production.json
           echo "Secret Cloudflare TURN installe sans divulguer sa valeur."
-      - name: Verifier HTTPS sans contourner Cloudflare Access
+      - name: Verifier les domaines officiels et la protection propriétaire
         shell: bash
         run: |
           set -euo pipefail
-          base="https://$CF_OWNER_DOMAIN"
-          # Cloudflare Access peut bloquer les requetes anonymes AVANT le Worker,
-          # y compris /health lorsque le compte est protege par defaut.
-          for route in /health /api/v1/notice; do
-            status="$(curl --silent --show-error --max-time 25 \
-              -o /tmp/scolia-probe.json -w '%{http_code}' "$base$route")"
-            case "$status" in
-              200)
-                ROUTE="$route" node -e '
-                  const fs=require("node:fs");
-                  const value=JSON.parse(fs.readFileSync("/tmp/scolia-probe.json","utf8"));
-                  if(process.env.ROUTE==="/health" && value.service!=="SCOLIA Pro Owner") process.exit(1);
-                  if(process.env.ROUTE==="/api/v1/notice" && typeof value.purpose!=="string") process.exit(1);
-                '
-                echo "Reponse JSON attendue sur $route."
-                ;;
-              302|401|403)
-                if [[ "$route" == "/api/v1/notice" ]]; then
-                  echo "::error::L'API publique $route est inaccessible (HTTP $status). Les clients SCOLIA risquent d'etre bloques par Cloudflare Access. Verifier une exception limitee a cette route ; jamais aux routes proprietaires."
-                  exit 1
-                fi
-                echo "::warning::$route est protege par Cloudflare Access (HTTP $status). Verification anonyme du contenu impossible ; aucune protection desactivee."
-                ;;
-              *)
-                echo "::error::Echec du controle HTTPS $route (HTTP $status)."
-                exit 1
-                ;;
-            esac
-          done
-          owner_status="$(curl --silent --show-error --max-time 25 \
-            -o /dev/null -w '%{http_code}' "$base/api/v1/owner/summary")"
-          case "$owner_status" in
-            301|302|303|307|308|401|403)
-              echo "Acces anonyme a la route proprietaire refuse ou redirige (HTTP $owner_status)."
-              ;;
-            *)
-              echo "::error::Statut inattendu sur la route proprietaire (HTTP $owner_status)."
+          for attempt in $(seq 1 12); do
+            if node scripts/check-domains.mjs; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 12 ]]; then
+              echo "::error::Les domaines officiels ne passent pas les contrôles HTTPS, API publique et Access. Aucune protection propriétaire n'a été retirée."
               exit 1
-              ;;
-          esac
-          echo "::notice::Ce test ne prouve pas la validite du jeton proprietaire ; celle-ci doit etre verifiee apres connexion Cloudflare Access."
+            fi
+            sleep 5
+          done
       - name: Resume du succes
         if: success()
         run: |
-          echo "Console SCOLIA deployee sur https://$CF_OWNER_DOMAIN" >> "$GITHUB_STEP_SUMMARY"
-          echo "Source epinglee : 77dc0c355b76aaf2fd414003a5479a76652c29f9" >> "$GITHUB_STEP_SUMMARY"
+          echo "Console SCOLIA deployee sur https://$CF_OWNER_DOMAIN/console" >> "$GITHUB_STEP_SUMMARY"
+          echo "API publique : https://$CF_OWNER_PUBLIC_DOMAIN/api/v1/notice" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source epinglee : f635f048f36212c96bad668f35a8a80e6be5d034" >> "$GITHUB_STEP_SUMMARY"
