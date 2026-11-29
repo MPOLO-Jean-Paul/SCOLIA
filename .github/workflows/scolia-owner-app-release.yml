@@ -20,8 +20,8 @@ permissions:
 jobs:
   publication:
     if: github.ref == 'refs/heads/main' && github.actor == 'MPOLO-Jean-Paul' && inputs.publish_release == true
-    uses: MPOLO-Jean-Paul/SCOLIA/.github/workflows/scolia-owner-avalonia.yml@f635f048f36212c96bad668f35a8a80e6be5d034
+    uses: MPOLO-Jean-Paul/SCOLIA/.github/workflows/scolia-owner-avalonia.yml@59496f97d67b356716b08fe6e2d4391d1d665ba7
     with:
       publish_release: true
-      source_sha: f635f048f36212c96bad668f35a8a80e6be5d034
+      source_sha: 59496f97d67b356716b08fe6e2d4391d1d665ba7
     secrets: inherit
