@@ -53,7 +53,6 @@ concurrency:
 
 env:
   OWNER_VERSION: '1.2.3'
-  RELEASE_TAG: 'scolia-owner-v1.2.2'
   ANDROID_PACKAGE: 'com.jpservices.scolia.owner'
   ANDROID_PREVIEW_PACKAGE: 'com.jpservices.scolia.owner.preview'
 
@@ -585,6 +584,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
         run: |
           set -euo pipefail
+          RELEASE_TAG="scolia-owner-v${OWNER_VERSION}"
           apk="distribution/android/SCOLIA_Console_${OWNER_VERSION}_Android.apk"
           setup="distribution/windows/SCOLIA_Console_Setup_${OWNER_VERSION}_Windows_x64.exe"
           test -s "$apk" && test -s "$apk.sha256"
@@ -635,11 +635,11 @@ jobs:
               exit 1
             fi
           done
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets
       - name: Resume
         shell: bash
         run: |
           echo "## SCOLIA Console ${OWNER_VERSION} publiee" >> "$GITHUB_STEP_SUMMARY"
-          echo "Release : ${RELEASE_TAG} (source ${{ inputs.source_sha || github.sha }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release : scolia-owner-v${OWNER_VERSION} (source ${{ inputs.source_sha || github.sha }})" >> "$GITHUB_STEP_SUMMARY"
           echo "Le controle de mise a jour integre a l'application detecte desormais cette version." >> "$GITHUB_STEP_SUMMARY"
