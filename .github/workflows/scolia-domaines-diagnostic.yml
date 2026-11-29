@@ -1,0 +1,44 @@
+name: SCOLIA domaines - diagnostic Access sans modification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main' && github.actor == 'MPOLO-Jean-Paul'
+    runs-on: ubuntu-latest
+    environment: scolia-owner-production
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Lire le routage et les applications Access sans secrets ni données personnelles
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const base = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CLOUDFLARE_ACCOUNT_ID;
+          async function get(path) {
+            const r = await fetch(base + path, {redirect:'error', headers:{Authorization:'Bearer ' + process.env.CLOUDFLARE_API_TOKEN}});
+            const data = await r.json();
+            if (!r.ok || !data.success) {
+              console.log(JSON.stringify({endpoint:path,status:r.status,errorCodes:(data.errors||[]).map(x=>x.code)}));
+              return null;
+            }
+            return data.result;
+          }
+          const domains = await get('/workers/domains');
+          console.log(JSON.stringify({domains:(domains||[]).filter(x=>x.hostname?.endsWith('.jp-services.org')).map(x=>({hostname:x.hostname,service:x.service,environment:x.environment}))}));
+          const apps = await get('/access/apps?per_page=100');
+          if (!apps) { process.exitCode=1; }
+          else for (const app of apps) {
+            const destinations=app.destinations||[];
+            if (!/scolia|worker/i.test(app.name||'') && !JSON.stringify(destinations).includes('jp-services.org') && !app.domain?.includes('jp-services.org')) continue;
+            console.log(JSON.stringify({id:app.id,name:app.name,type:app.type,aud:app.aud,domain:app.domain,destinations}));
+            const policies=await get('/access/apps/'+encodeURIComponent(app.id)+'/policies');
+            console.log(JSON.stringify({application:app.id,policies:(policies||[]).map(x=>({id:x.id,name:x.name,decision:x.decision,includeSelectors:(x.include||[]).flatMap(v=>Object.keys(v)),requireSelectors:(x.require||[]).flatMap(v=>Object.keys(v))}))}));
+          }
+          JS
