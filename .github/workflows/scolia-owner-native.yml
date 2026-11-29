@@ -52,6 +52,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Installer les dépendances du Worker
+        run: npm ci --omit=dev --no-audit --no-fund
       - name: Tester code et migrations de la console
         run: npm test
       - name: Verifier theme et correction des cartes du tableau de bord

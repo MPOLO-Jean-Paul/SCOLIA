@@ -15,6 +15,30 @@ test("Configuration production : D1 réel, domaine Cloudflare, Access, workers.d
   assert.equal(cfg.d1_databases[0].database_id, uuid);
   assert.equal(cfg.vars.OWNER_ACCESS_AUD, valid.audience);
   assert.equal(cfg.vars.CLOUDFLARE_TURN_ACCOUNT_ID, undefined);
+  assert.deepEqual(cfg.triggers.crons, ["* * * * *", "0 3 * * *"]);
+  assert.equal(cfg.durable_objects.bindings[0].class_name, "OwnerNotifications");
+  assert.deepEqual(cfg.migrations, [{ tag: "v1-notifications", new_sqlite_classes: ["OwnerNotifications"] }]);
+});
+
+test("Domaines officiels : console et API publique utilisent le même Worker sans remplacer les données", () => {
+  const cfg = buildProductionConfig({...valid, domain: "console.jp-services.org",
+    publicDomain: "scolia-pro-owner.jp-services.org", keepLegacyWorkersDev: true});
+  assert.deepEqual(cfg.routes, [
+    {pattern: "console.jp-services.org", custom_domain: true},
+    {pattern: "scolia-pro-owner.jp-services.org", custom_domain: true}
+  ]);
+  assert.equal(cfg.workers_dev, true); // Les serveurs déjà configurés gardent leur ancienne adresse.
+  assert.equal(cfg.vars.OWNER_PUBLIC_ORIGIN, "https://scolia-pro-owner.jp-services.org");
+  assert.equal(cfg.vars.OWNER_ACCESS_AUD, valid.audience);
+  assert.equal(cfg.d1_databases[0].database_id, uuid);
+});
+
+test("L’API publique exige un autre vrai domaine, sans URL ni hostname workers.dev", () => {
+  for (const publicDomain of ["console.jp-services.org", "https://scolia-pro-owner.jp-services.org",
+    "test.invalid", "api.example.org", "scolia-pro-owner.test.workers.dev", ""]) {
+    assert.throws(() => buildProductionConfig({...valid, domain: "console.jp-services.org", publicDomain}));
+  }
+  assert.throws(() => buildProductionConfig({...valid, keepLegacyWorkersDev: "true"}));
 });
 
 test("Compte Cloudflare TURN injecté comme variable non secrète sans token", () => {

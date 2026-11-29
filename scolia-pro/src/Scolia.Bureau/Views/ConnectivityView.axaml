@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             x:Class="Scolia.Bureau.Views.ConnectivityView">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="{DynamicResource ContentGap12}" MaxWidth="820" HorizontalAlignment="Stretch" Margin="0,0,0,20">
+      <Button x:Name="ConnectivityNetwork" Classes="workspacerow" Command="{Binding OpenNetwork}"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Réseau">
+        <Grid ColumnDefinitions="44,*,20" ColumnSpacing="12" Margin="2,8">
+          <Border Classes="appicon medium" VerticalAlignment="Center"><Image Source="{DynamicResource FluentArtworkOrg}" Width="28" Height="28" Stretch="Uniform" /></Border>
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Réseau" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Connexions, partage et appareils" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
+          <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" VerticalAlignment="Center" />
+        </Grid>
+      </Button>
+      <Button x:Name="ConnectivityConsole" Classes="workspacerow" Command="{Binding OpenConsole}"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Accès à la console administrateur JP-Services">
+        <Grid ColumnDefinitions="44,*,20" ColumnSpacing="12" Margin="2,8">
+          <Border Classes="appicon medium" VerticalAlignment="Center"><Image Source="{DynamicResource FluentArtworkShield}" Width="28" Height="28" Stretch="Uniform" /></Border>
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Accès à la console" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Administration JP-Services" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
+          <mi:MaterialIcon Grid.Column="2" Kind="OpenInNew" Width="18" Height="18" VerticalAlignment="Center" />
+        </Grid>
+      </Button>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -321,6 +321,7 @@ public sealed class PhoneServer(Context context) : ILocalServer
             DataDirectory = DataDirectory,
             Port = ConnectionStore.LocalAddress.Port,
             DeviceName = Platform.DeviceName ?? "Téléphone",
+            AutomaticRegistration = Android.App.Application.Context.PackageName == "com.jpservices.scolia.nativevalidation" ? false : null,
             ConfigureServices = services =>
             {
                 services.AddSingleton<IDocumentService, SkiaDocumentService>();

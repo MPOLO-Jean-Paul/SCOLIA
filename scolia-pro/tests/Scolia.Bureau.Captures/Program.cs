@@ -251,6 +251,39 @@ if (Environment.GetEnvironmentVariable("SCOLIA_MICA") == "1" && window.Content i
 // Barre de titre de Windows dessinée par SCOLIA : simulée ici, la fenêtre sans écran n'a pas celle du système.
 if (!Preferences.MobileLayout && Environment.GetEnvironmentVariable("SCOLIA_BARRE_TITRE") != "0" && window.Content is Scolia.Bureau.Views.MainView main) main.ShowTitleBar(32);
 // Emblème de connexion : compte de démonstration, aucune authentification ni appel à un établissement.
+if (args.Length > 3 && args[3] == "connectivite")
+{
+    using var fixture = new LayoutServer();
+    api.Retarget(fixture.Address);
+    ShellViewModel.MinimumOpening = TimeSpan.Zero;
+    Wait(shell.OpenSessionAsync(new SessionDto(Guid.NewGuid(), "connectivity-preview", "Compte de démonstration",
+        "Secretaire", "Secrétariat", [], false, "Institut de démonstration", "TEST", "2026-2027", "FC", "+243")));
+    shell.Sync.Stop();
+    Wait(shell.Open(() => new ConnectivityPage(shell)));
+    foreach (var (width, height, scale) in Preferences.MobileLayout
+        ? new[] { (390, 844, 1d), (320, 640, 1d), (320, 640, 1.3d) }
+        : new[] { (1280, 900, 1d), (820, 768, 1.2d) })
+    {
+        window.Width = width; window.Height = height; prefs.Scale = scale;
+        Save(window, $"connectivite-{width}x{height}-{scale:0.0}.png");
+        var view = window.GetVisualDescendants().OfType<ConnectivityView>().Single();
+        var network = view.FindControl<Button>("ConnectivityNetwork")!;
+        var console = view.FindControl<Button>("ConnectivityConsole")!;
+        if (network.Bounds.Height < 44 || console.Bounds.Height < 44)
+            throw new InvalidOperationException("Les deux destinations doivent rester faciles à toucher.");
+        foreach (var image in view.GetVisualDescendants().OfType<Image>())
+            if (image.Source is null || image.Bounds.Width < 24 || image.Bounds.Height < 24)
+                throw new InvalidOperationException("L’illustration Connectivité doit rester nette et visible.");
+        var opened = "";
+        Platform.OpenUri = uri => opened = uri;
+        console.Command!.Execute(null);
+        Platform.OpenUri = null;
+        if (opened != ConnectivityPage.ConsoleUrl) throw new InvalidOperationException("L’accès doit ouvrir le domaine officiel de la console.");
+        Console.WriteLine($"OK Connectivité {width}×{height} texte {scale:P0} : Réseau et accès console distincts.");
+    }
+    window.Close();
+    return;
+}
 if (args.Length > 3 && args[3] == "a-propos")
 {
     using var fixture = new LayoutServer();
@@ -811,46 +844,10 @@ if (args.Length > 3 && args[3] == "elegance")
     Wait(quick);
     ElegantCheck("Page rapide : pas de silhouettes avant 150 ms", !flashed);
 
-    // 2. Onde et vibration : toucher le bouton principal de la page.
-    prefs.Animations = true;
+    // 2. Le doigt et le défilement restent neutres ; seul un clic confirmé est animé.
+    ConfirmedClickCapture.Run(output, ElegantCheck);
     var haptics = new List<HapticKind>();
     Platform.Haptic = kind => haptics.Add(kind);
-    Wait(shell.Open(() => new HomePage(shell)));
-    Pump(400);
-    var primary = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && (b.Classes.Contains("quick") || b.Classes.Contains("primary")));
-    if (primary is not null && primary.TransformToVisual(window) is { } m)
-    {
-        var center = new Rect(primary.Bounds.Size).TransformToAABB(m).Center;
-        window.MouseDown(center, Avalonia.Input.MouseButton.Left);
-        Pump(140);
-        var layer = Avalonia.Controls.Primitives.AdornerLayer.GetAdornerLayer(primary);
-        ElegantCheck("Toucher : une onde part du doigt", layer?.Children.Any(c => c.GetType().Name == "RippleAdorner") == true);
-        Save(window, "elegance-onde.png");
-        window.MouseUp(center, Avalonia.Input.MouseButton.Left);
-        Pump(500);
-        ElegantCheck("Toucher : l'onde disparaît seule", layer?.Children.Any(c => c.GetType().Name == "RippleAdorner") != true);
-    }
-    else ElegantCheck("Toucher : bouton trouvé", false);
-    var stickyHost = new CashierPage(shell);
-    Wait(shell.Open(() => stickyHost));
-    stickyHost.Search = "ACC";
-    Wait(stickyHost.SearchAsync());
-    foreach (var candidate in stickyHost.Results.ToList())
-    {
-        Wait(stickyHost.ChooseAsync(candidate));
-        if (stickyHost.Months.Count > 0) break;
-    }
-    Pump(300);
-    var mainButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Name == "StickyAction");
-    if (mainButton is not null && mainButton.TransformToVisual(window) is { } pm)
-    {
-        var at = new Rect(mainButton.Bounds.Size).TransformToAABB(pm).Center;
-        // Seulement appuyer : le relâcher encaisserait vraiment.
-        window.MouseDown(at, Avalonia.Input.MouseButton.Left);
-        Pump(100);
-        Save(window, "elegance-onde-bouton.png");
-    }
-    ElegantCheck($"Bouton principal : vibration légère ({haptics.Count(k => k == HapticKind.Tap)})", haptics.Contains(HapticKind.Tap));
     Sounds.Play(prefs, SoundKind.Success);
     ElegantCheck("Réussite : vibration de confirmation", haptics.Contains(HapticKind.Success));
 

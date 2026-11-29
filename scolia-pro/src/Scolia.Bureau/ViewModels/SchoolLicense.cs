@@ -7,7 +7,8 @@ namespace Scolia.Bureau.ViewModels;
 public sealed record SchoolLicenseStatus(
     bool Managed, bool OwnerConfigured, bool ReadOnly, string LicenseStatus,
     int? DaysRemaining, long? ExpiresAt, string Reason,
-    bool BillingEnabled, DateTimeOffset? LastVerifiedAt);
+    bool BillingEnabled, DateTimeOffset? LastVerifiedAt, bool RegistrationPending = false,
+    bool AutomaticRegistration = false, string? SchoolId = null);
 
 /// <summary>Vue de licence propre à l'établissement serveur. Les postes liés
 /// consultent le même état, sans pouvoir changer la licence ni les relais.</summary>
@@ -46,6 +47,7 @@ public sealed class SchoolLicenseViewModel : Observable
     {
         { ReadOnly: true } => "Licence en lecture seule : consultations autorisées, modifications suspendues sur tous les postes.",
         { Managed: false, OwnerConfigured: false } => "La console JP-Services n'est pas encore activée dans cette distribution. Aucune licence n'est facturée.",
+        { Managed: false, AutomaticRegistration: true } => "L’enregistrement auprès de JP-Services est automatique. Les envois en attente sont réessayés sans interrompre SCOLIA.",
         { Managed: false } => "Votre établissement n'a pas encore été enregistré pour la gestion des licences JP-Services.",
         { BillingEnabled: false } => "SCOLIA Pro : facturation désactivée par JP-Services.",
         { DaysRemaining: { } days } => $"{days} jour(s) restant(s) · {current.LicenseStatus}. Les données restent sur le serveur scolaire.",
@@ -54,7 +56,8 @@ public sealed class SchoolLicenseViewModel : Observable
     public bool IsReadOnly => current?.ReadOnly == true;
     public bool IsManaged => current?.Managed == true;
     public bool CanEnroll => shell.IsServerComputer &&
-        shell.Can(Perm.SettingsWrite) && !IsManaged && current?.OwnerConfigured == true;
+        shell.Can(Perm.SettingsWrite) && !IsManaged && current?.OwnerConfigured == true
+        && current.AutomaticRegistration == false;
     public string Message { get => message; private set => Set(ref message, value); }
     public string Invitation { get => invitation; set => Set(ref invitation, value); }
     public bool Consent { get => consent; set => Set(ref consent, value); }

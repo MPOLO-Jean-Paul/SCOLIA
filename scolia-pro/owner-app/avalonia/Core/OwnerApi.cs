@@ -29,7 +29,7 @@ public sealed class OwnerApiException(string message, HttpStatusCode? status = n
 /// <summary>Client de l'API propriétaire du Worker (routes /api/v1/owner/*).</summary>
 public sealed class OwnerApi : IDisposable
 {
-    public static readonly Uri DefaultBase = new("https://scolia-pro-owner.jeanpaulmpolo242.workers.dev/");
+    public static readonly Uri DefaultBase = new("https://console.jp-services.org/");
 
     private readonly HttpClient _http;
     private readonly OwnerCredentials _credentials;
@@ -182,5 +182,5 @@ public sealed class OwnerApi : IDisposable
 
 public static class OwnerInfo
 {
-    public const string Version = "1.2.2";
+    public const string Version = "1.2.3";
 }

@@ -128,6 +128,7 @@ public sealed partial class ScoliaClient : IDisposable
         client.DefaultRequestHeaders.Add("X-Scolia", "1");
         client.DefaultRequestHeaders.Add("X-Scolia-Poste", Infrastructure.DeviceIdentity.Id);
         client.DefaultRequestHeaders.Add("X-Scolia-Appareil", Uri.EscapeDataString(Infrastructure.DeviceIdentity.Name));
+        DescribeInstallation(client);
         return client;
     }
 
@@ -140,7 +141,15 @@ public sealed partial class ScoliaClient : IDisposable
         client.DefaultRequestHeaders.Add("X-Scolia", "1");
         client.DefaultRequestHeaders.Add("X-Scolia-Poste", Infrastructure.DeviceIdentity.Id);
         client.DefaultRequestHeaders.Add("X-Scolia-Appareil", Uri.EscapeDataString(Infrastructure.DeviceIdentity.Name));
+        DescribeInstallation(client);
         return client;
+    }
+
+    private static void DescribeInstallation(HttpClient client)
+    {
+        client.DefaultRequestHeaders.Add("X-Scolia-Version", Infrastructure.AboutInfo.Version);
+        client.DefaultRequestHeaders.Add("X-Scolia-Plateforme", Infrastructure.Platform.IsMobile ? "Android"
+            : OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "Linux");
     }
 
     public async Task<SessionDto> LoginAsync(string userName, string password, CancellationToken ct = default) =>

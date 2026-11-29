@@ -208,9 +208,9 @@ public static class Sidebar
                 Item("Personnel et paie", MaterialIconKind.Briefcase, "ToneOrange", Perm.StaffManage, typeof(StaffPage), () => new StaffPage(shell)),
                 Item("Pointage", MaterialIconKind.ClockCheck, "ToneTeal", Perm.StaffManage, typeof(StaffAttendancePage), () => new StaffAttendancePage(shell))),
             // Connexions : destination autonome facile à découvrir, hors du Compte.
-            Group("Réseau et postes",
-                Item("Réseau de l'établissement", MaterialIconKind.LanConnect, "ToneTeal", null,
-                    typeof(NetworkHubPage), () => new NetworkHubPage(shell))),
+            Group("Connectivité",
+                Item("Connectivité", MaterialIconKind.LanConnect, "ToneTeal", null,
+                    typeof(ConnectivityPage), () => new ConnectivityPage(shell))),
             Group("Paramètres",
                 Item("Configuration", MaterialIconKind.Cog, "TonePurple", null, typeof(SettingsPage), () => new SettingsPage(shell)),
                 shell.TeacherOnly && itm ? Item("Encodage des cotes", MaterialIconKind.Pen, "TonePurple",
@@ -244,7 +244,7 @@ public static class Sidebar
         Add("GESTION DES DÉLIBÉRATIONS", "Enseignants et cours", "Délibération");
         Add("GESTION FINANCIÈRE", "Finances");
         Add("ORGANISATION", "Personnel");
-        Add("CONNEXIONS", "Réseau et postes");
+        Add("CONNEXIONS", "Connectivité");
         Add("RÉGLAGES ET DONNÉES", "Paramètres", "Données");
         var other = groups.Where(g => !used.Contains(g)).ToArray();
         if (other.Length != 0) blocks.Add(new NavBlockVm("AUTRES OUTILS", other));

@@ -6,6 +6,14 @@ namespace JPServices.Owner.Tests;
 
 public sealed class OwnerApiTests
 {
+    [Fact]
+    public void La_console_utilise_le_domaine_officiel_sans_doubler_le_chemin_de_l_api()
+    {
+        Assert.Equal("https://console.jp-services.org/", OwnerApi.DefaultBase.AbsoluteUri);
+        Assert.Equal("https://console.jp-services.org/api/v1/owner/summary",
+            new Uri(OwnerApi.DefaultBase, "api/v1/owner/summary").AbsoluteUri);
+    }
+
     private static readonly OwnerCredentials Credentials =
         new("abcd1234.access", "secret-de-service-0123456789", "jeton-proprietaire-0123456789");
 

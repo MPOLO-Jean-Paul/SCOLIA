@@ -191,7 +191,13 @@ public sealed class PhoneSettingsSearchVm : Observable
         if (ManagementModePage.CanAccess(shell))
             Add("Type de gestion", "Mon compte", MaterialIconKind.AccountSwitch, "ToneBlue",
                 "gestion mixte separee separation roles secretariat comptabilite organisation", OpenPage(() => new ManagementModePage(shell)));
-        Add("Poste et réseau", shell.Phone || Platform.IsMobile ? "Mon compte" : "Réseau et postes",
+        Add("Connectivité", "Connectivité", MaterialIconKind.LanConnect, "ToneGreen",
+            "reseau wifi internet serveur console administrateur jp-services acces connexions",
+            OpenPage(() => new ConnectivityPage(shell)));
+        Add("Accès à la console", "Connectivité", MaterialIconKind.ShieldAccountOutline, "ToneBlue",
+            "administrateur administration jp-services console ecoles etablissements",
+            new RelayCommand(() => Files.Open(ConnectivityPage.ConsoleUrl)));
+        Add("Réseau", shell.Phone || Platform.IsMobile ? "Mon compte" : "Connectivité",
             MaterialIconKind.LanConnect, "ToneGreen",
             "tailscale vpn wifi internet serveur partage reseaux connexion poste magicdns",
             Account("poste"));
@@ -229,7 +235,7 @@ public sealed class PhoneSettingsSearchVm : Observable
         {
             foreach (var item in group.Items)
             {
-                if (item.PageType == typeof(SettingsPage) || item.PageType == typeof(UsersPage))
+                if (item.PageType == typeof(SettingsPage) || item.PageType == typeof(UsersPage) || item.PageType == typeof(ConnectivityPage))
                     continue; // déjà indexés plus haut avec leurs rubriques ciblées
                 var destination = item;
                 var category = string.IsNullOrWhiteSpace(group.Title) ? "Navigation" : group.Title;
@@ -346,7 +352,7 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
         Add("GESTION DES DÉLIBÉRATIONS", ["Enseignants et cours", "Délibération"], ["Délibérations"]);
         Add("GESTION FINANCIÈRE", ["Finances"], ["Finances", "Paiements"]);
         Add("ORGANISATION", ["Personnel"], ["Personnel"]);
-        Add("CONNEXIONS", ["Réseau et postes"], []);
+        Add("CONNECTIVITÉ", ["Connectivité"], []);
         Add("RÉGLAGES ET DONNÉES", ["Paramètres", "Données"], ["Paramètres", "Affichage", "Sécurité", "Données", "Sauvegardes", "Contrôle", "Effacement"]);
         Add("AIDE", [], ["Aide"]);
 

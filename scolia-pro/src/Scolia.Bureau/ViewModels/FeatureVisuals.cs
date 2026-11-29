@@ -18,7 +18,7 @@ public static partial class FeatureVisuals
         "Effacement" => MaterialIconKind.DeleteSweep,
         "Secrétariat" => MaterialIconKind.AccountGroup,
         "Organisation pédagogique" => MaterialIconKind.SchoolOutline,
-        "Réseau et postes" => MaterialIconKind.LanConnect,
+        "Connectivité" or "Réseau et postes" => MaterialIconKind.LanConnect,
         "Finances" or "Paiements" => MaterialIconKind.CashMultiple,
         "Scolarité" => MaterialIconKind.School,
         "Délibération" => MaterialIconKind.Gavel,
@@ -58,7 +58,7 @@ public static partial class FeatureVisuals
 
     public static string Tone(string title) => title switch
     {
-        "Finances" or "Paiements" or "Sauvegardes" or "Contrôle" or "Réseau et postes" or "Sécurité" => "ToneGreen",
+        "Finances" or "Paiements" or "Sauvegardes" or "Contrôle" or "Connectivité" or "Réseau et postes" or "Sécurité" => "ToneGreen",
         _ => "ToneBlue"
     };
 }

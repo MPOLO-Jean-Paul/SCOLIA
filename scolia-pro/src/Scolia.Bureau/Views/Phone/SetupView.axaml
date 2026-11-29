@@ -342,6 +342,7 @@
           </Border>
         </StackPanel>
 
+        <TextBlock IsVisible="{Binding IsStepTwo}" Text="{x:Static infra:AboutInfo.RegistrationNoticeShort}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
         <Border Background="{DynamicResource RedSoftBrush}" CornerRadius="{DynamicResource RadiusSmall}" Padding="10,8" IsVisible="{Binding HasError}">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
             <PathIcon Data="{x:Static infra:AuthGlyphs.Error}" Width="18" Height="18" Foreground="{DynamicResource ToneRed}" VerticalAlignment="Top" />

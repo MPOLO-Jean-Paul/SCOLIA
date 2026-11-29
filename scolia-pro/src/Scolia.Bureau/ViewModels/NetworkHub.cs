@@ -18,7 +18,7 @@ public sealed class NetworkHubPage : PageViewModel
             () => { shell.ShowNetwork(); return Task.CompletedTask; }, primary: true);
     }
 
-    public override string Title => "Réseau et postes";
+    public override string Title => "Réseau";
     public override string Subtitle => "Partage, appareils autorisés et synchronisation";
     public override MaterialIconKind Glyph => MaterialIconKind.LanConnect;
     public PosteViewModel Connection { get; }

@@ -8,6 +8,13 @@ import { serverCloudRequest, deviceCloudRequest, ownerCloudOverview, cloudMainte
 import { ownerStorageRequest } from "./storage.mjs";
 import { ownerThemeCss } from "./owner-theme.mjs";
 import { ownerIcon } from "./owner-icons.mjs";
+import { registerAutomatically, parseInstallationMetadata, AUTOMATIC_NOTICE_VERSION } from "./automatic-registration.mjs";
+import { installationStatement, schoolIdentityStatement, listInstallations } from "./installation-registry.mjs";
+import { OWNER_SERVICE_VERSION } from "./version.mjs";
+import { ownerNotificationRequest, queueNotificationDelivery } from "./owner-notifications.mjs";
+import { ownerServiceWorker } from "./owner-service-worker.mjs";
+import { ownerNotificationsHtml, ownerNotificationsScript } from "./owner-notifications-ui.mjs";
+export { OwnerNotifications } from "./owner-notifications.mjs";
 
 // Stockage prêt : liaison R2 du déploiement, ou identifiants saisis dans la console.
 async function storageConfigured(env) {
@@ -73,6 +80,8 @@ async function audit(db, action, schoolId, now) {
 async function serveOwner(request, env, url) {
   if (!env.OWNER_ADMIN_TOKEN || !(await sameSecret(bearer(request), env.OWNER_ADMIN_TOKEN)))
     return fail("Accès propriétaire refusé.", 401);
+  if (url.pathname.startsWith("/api/v1/owner/notifications"))
+    return ownerNotificationRequest(request, env, url, { jsonBody, sha, result, fail });
   if (url.pathname.startsWith("/api/v1/owner/relays"))
     return ownerRelayRequest(request, env, url, { jsonBody, fail, result, audit, nowMs });
   if (url.pathname === "/api/v1/owner/settings/storage")
@@ -104,7 +113,7 @@ async function serveOwner(request, env, url) {
     if (url.pathname === "/api/v1/owner/summary") {
       const [schools, devices, active, policies] = await Promise.all([
         db.prepare("SELECT count(*) AS n FROM schools").first(),
-        db.prepare("SELECT count(*) AS n FROM server_devices").first(),
+        db.prepare("SELECT (SELECT count(*) FROM server_devices) AS n, (SELECT count(*) FROM server_devices)+(SELECT count(*) FROM client_installations) AS installations").first(),
         db.prepare("SELECT count(*) AS n FROM schools WHERE last_seen >= ?")
           .bind(now - 30 * 86400_000).first(),
         // Ne pas confondre l'ancien champ « state » avec la licence effective.
@@ -117,7 +126,7 @@ async function serveOwner(request, env, url) {
           (SELECT count(*) FROM school_cloud WHERE enabled=1 AND (last_backup_at IS NULL OR last_backup_at < ?)) AS late,
           (SELECT coalesce(sum(size_bytes),0) FROM school_backups) AS bytes,
           (SELECT count(*) FROM school_mailbox) AS pending`).bind(now - 26 * 3_600_000).first();
-      return result({ schools: schools?.n ?? 0, server_devices: devices?.n ?? 0,
+      return result({ schools: schools?.n ?? 0, server_devices: devices?.n ?? 0, installations: devices?.installations ?? 0,
         active_schools_30d: active?.n ?? 0, suspended,
         cloud_enabled: cloud?.enabled ?? 0, cloud_backup_late: cloud?.late ?? 0,
         storage_configured: await storageConfigured(env),
@@ -132,15 +141,24 @@ async function serveOwner(request, env, url) {
     if (url.pathname === "/api/v1/owner/schools") {
       const rows = await db.prepare(`SELECT s.id,s.name,s.state,s.created_at,s.last_seen,
         s.license_expires_at,s.billing_enabled,s.trial_days,s.paid_until,s.grace_until,
-        s.manual_override,s.override_until,s.cloud_requested,
-        (SELECT count(*) FROM server_devices d WHERE d.school_id=s.id) AS device_count,
+        s.manual_override,s.override_until,s.cloud_requested,s.local_school_id,s.official_code,
+        s.short_name,s.institution_type,s.country,s.province,s.city,s.contact_phone,s.contact_email,s.registration_mode,
+        ((SELECT count(*) FROM server_devices d WHERE d.school_id=s.id)
+          +(SELECT count(*) FROM client_installations d WHERE d.school_id=s.id)) AS device_count,
+        (SELECT group_concat(DISTINCT app_version) FROM (
+          SELECT app_version FROM server_devices WHERE school_id=s.id
+          UNION SELECT app_version FROM client_installations WHERE school_id=s.id)) AS app_versions,
         coalesce(c.enabled,0) AS cloud_enabled, c.last_backup_at, c.server_seen_at,
         (SELECT count(*) FROM school_mailbox m WHERE m.school_id=s.id) AS pending_operations
         FROM schools s LEFT JOIN school_cloud c ON c.school_id=s.id
         ORDER BY s.last_seen DESC LIMIT 500`).all();
-      return result({ schools: rows.results.map(s => ({...s, license: evaluateLicense(s, now),
+      return result({ schools: rows.results.map(s => ({...s,
+        app_versions: (s.app_versions || "").split(",").filter(Boolean).sort((a,b) => b.localeCompare(a, "en", { numeric: true })),
+        license: evaluateLicense(s, now),
         cloud_backup_late: !!s.cloud_enabled && (!s.last_backup_at || now - s.last_backup_at > 26 * 3_600_000)})) });
     }
+    if (url.pathname === "/api/v1/owner/installations")
+      return result({ installations: await listInstallations(db) });
     if (url.pathname === "/api/v1/owner/servers") {
       // Registered school servers only, no unauthenticated local-network scanning.
       const rows = await db.prepare(`SELECT s.id AS school_id,s.name AS school_name,
@@ -161,13 +179,13 @@ async function serveOwner(request, env, url) {
       const school = await db.prepare("SELECT * FROM schools WHERE id=?").bind(match[1]).first();
       if (!school) return fail("Établissement inconnu.", 404);
       const devices = await db.prepare(`SELECT device_name,first_seen,last_seen,last_ip,ip_seen_at,
-        installation_hash FROM server_devices WHERE school_id=?
+        installation_hash,app_version,platform FROM server_devices WHERE school_id=?
         ORDER BY last_seen DESC LIMIT 100`).bind(match[1]).all();
       const history = await db.prepare(`SELECT activity_day,login_count,heartbeat_count
         FROM school_activity WHERE school_id=? ORDER BY activity_day DESC LIMIT 90`)
         .bind(match[1]).all();
       return result({ school, license: evaluateLicense(school, now),
-        devices: devices.results, activity: history.results,
+        devices: devices.results, installations: await listInstallations(db, match[1], 100), activity: history.results,
         cloud: await ownerCloudOverview(db, match[1], now) });
     }
   }
@@ -236,7 +254,10 @@ async function serveOwner(request, env, url) {
 }
 
 async function registerSchool(request, env) {
-  const body = parseRegistration(await jsonBody(request));
+  const input = await jsonBody(request);
+  if (input?.mode === "automatic")
+    return registerAutomatically(request, env, input, { sha, result, fail });
+  const body = parseRegistration(input);
   if (!body.ok) return fail(body.error, 400);
   const db = env.OWNER_DB, now = nowMs();
   const codeHash = await sha(body.code);
@@ -253,7 +274,7 @@ async function registerSchool(request, env) {
   const id = crypto.randomUUID(), token = randomToken();
   const tokenHash = await sha(token);
   // Le nom enregistré est celui de l'invitation, non celui librement fourni par le client.
-  // Les quatre écritures forment UNE transaction D1 : si l'une échoue,
+  // Ces écritures forment UNE transaction D1 : si l'une échoue,
   // l'invitation reste disponible et aucun compte incomplet n'est créé.
   const results = await db.batch([
     db.prepare(`INSERT INTO schools(id,name,state,created_at,last_seen,consent_version)
@@ -268,7 +289,10 @@ async function registerSchool(request, env) {
         normalizeIp(request.headers.get("CF-Connecting-IP")), now, id),
     db.prepare(`UPDATE owner_invites SET used_at=?
       WHERE code_hash=? AND used_at IS NULL AND expires_at>?`)
-      .bind(now, codeHash, now)
+      .bind(now, codeHash, now),
+    db.prepare(`INSERT INTO owner_notifications(id,kind,school_id,installation_hash,created_at)
+      SELECT ?,'school_registered',id,?,? FROM schools WHERE id=?`)
+      .bind(crypto.randomUUID(), await sha(body.deviceId), now, id)
   ]);
   if (results[0].meta?.changes !== 1 || results[3].meta?.changes !== 1)
     return fail("Invitation invalide, utilisée ou expirée.", 403);
@@ -308,7 +332,8 @@ async function recoverSchool(request, db, body, codeHash, schoolId, now) {
 async function heartbeat(request, env) {
   const token = bearer(request);
   if (!token || token.length > 512) return fail("Jeton de l'établissement requis.", 401);
-  const validated = parseHeartbeat(await jsonBody(request));
+  const input = await jsonBody(request);
+  const validated = parseHeartbeat(input);
   if (!validated) return fail("Événement de serveur invalide.", 400);
   const db = env.OWNER_DB, now = nowMs();
   const school = await db.prepare(`SELECT s.* FROM school_tokens t JOIN schools s ON s.id=t.school_id
@@ -324,7 +349,7 @@ async function heartbeat(request, env) {
   // Compteur, marqueur d'idempotence et présence sont atomiques.
   // Le compteur est incrémenté AVANT d'insérer le marqueur, seulement si absent.
   // Une panne/reprise n'entraîne donc ni double comptage ni événement perdu.
-  await db.batch([
+  const writes = [
     db.prepare(`INSERT INTO school_activity
       (school_id,activity_day,login_count,heartbeat_count)
       SELECT ?,?,?,1 WHERE NOT EXISTS (
@@ -339,15 +364,11 @@ async function heartbeat(request, env) {
       .bind(school.id, validated.eventId, activityDay, now),
     db.prepare("UPDATE schools SET last_seen=? WHERE id=?").bind(now, school.id),
     db.prepare("UPDATE school_cloud SET server_seen_at=? WHERE school_id=?").bind(now, school.id),
-    db.prepare(`INSERT INTO server_devices
-      (school_id,installation_hash,device_name,first_seen,last_seen,last_ip,ip_seen_at)
-      VALUES(?,?,?,?,?,?,?)
-      ON CONFLICT(school_id,installation_hash) DO UPDATE SET
-        device_name=excluded.device_name,last_seen=excluded.last_seen,
-        last_ip=excluded.last_ip,ip_seen_at=excluded.ip_seen_at`)
-      .bind(school.id, await sha(validated.deviceId), validated.device, now, now,
-        normalizeIp(request.headers.get("CF-Connecting-IP")), now)
-  ]);
+    await installationStatement(db, school.id, validated, input, request, now, sha)
+  ];
+  const identityUpdate = schoolIdentityStatement(db, school.id, input);
+  if (identityUpdate) writes.push(identityUpdate);
+  await db.batch(writes);
   return result({ school_id: school.id, ...evaluateLicense(school, now),
     local_data_access: "always_readable",
     // Proposition de JP-Services : le serveur active seul la sauvegarde en ligne (clé de l'école).
@@ -379,13 +400,14 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #edf1f6;
 Il n'est ni stocké dans le navigateur ni transmis à une autre origine.</p>
 <div class="toolbar"><input id="token" type="password" placeholder="Jeton propriétaire" autocomplete="off">
 <button id="connect">Ouvrir la console</button></div><p class="error" id="error"></p></section>
-<section id="workspace" hidden><nav class="owner-navigation" aria-label="Navigation de la console"><a href="#metrics">${ownerIcon("home")}<span>Vue d’ensemble</span></a><a href="#schoolsPanel">${ownerIcon("schools")}<span>Établissements</span></a><a href="#serversPanel">${ownerIcon("servers")}<span>Serveurs</span></a><a href="#storagePanel">${ownerIcon("backups")}<span>Sauvegardes</span></a><a href="#relaysPanel">${ownerIcon("relays")}<span>Relais Internet</span></a><a href="#auditPanel">${ownerIcon("activity")}<span>Historique</span></a></nav>
+<section id="workspace" hidden><nav class="owner-navigation" aria-label="Navigation de la console"><a href="#metrics">${ownerIcon("home")}<span>Vue d’ensemble</span></a><a href="#schoolsPanel">${ownerIcon("schools")}<span>Établissements</span></a><a href="#serversPanel">${ownerIcon("servers")}<span>Appareils</span></a><a href="#notificationsPanel">${ownerIcon("notifications")}<span>Notifications</span></a><a href="#storagePanel">${ownerIcon("backups")}<span>Sauvegardes</span></a><a href="#relaysPanel">${ownerIcon("relays")}<span>Relais Internet</span></a><a href="#auditPanel">${ownerIcon("activity")}<span>Historique</span></a></nav>
 <p id="workspaceStatus" role="status" aria-live="polite"></p><div class="cards" id="metrics"><article class="card"><span class="owner-metric-icon">${ownerIcon("schools")}</span><small>Établissements</small><div class="metric" id="schools">—</div></article>
-<article class="card"><span class="owner-metric-icon">${ownerIcon("servers")}</span><small>Serveurs enregistrés</small><div class="metric" id="devices">—</div></article>
+<article class="card"><span class="owner-metric-icon">${ownerIcon("servers")}</span><small>Appareils enregistrés</small><div class="metric" id="devices">—</div></article>
 <article class="card"><span class="owner-metric-icon">${ownerIcon("schools")}</span><small>Écoles actives (30 j)</small><div class="metric" id="active">—</div></article>
 <article class="card"><span class="owner-metric-icon">${ownerIcon("licenses")}</span><small>Licences suspendues</small><div class="metric" id="suspended">—</div></article>
 <article class="card"><span class="owner-metric-icon">${ownerIcon("backups")}</span><small>Sauvegarde en ligne active</small><div class="metric" id="cloudOnCount">—</div><small id="cloudLate"></small></article>
 <article class="card"><span class="owner-metric-icon">${ownerIcon("storage")}</span><small>Copies chiffrées stockées</small><div class="metric" id="cloudBytes">—</div><small id="cloudPending"></small></article></div>
+${ownerNotificationsHtml(ownerIcon("notifications"))}
 <section class="panel" id="storagePanel"><h2>${ownerIcon("backups")}Sauvegarde en ligne des écoles — stockage Cloudflare R2</h2>
 <p class="info" id="storageStatus">État du stockage…</p>
 <p class="info">Une seule fois : dans Cloudflare › R2, créez le bucket (ex. <b>scolia-pro-backups</b>), puis « Gérer les jetons API R2 » ›
@@ -406,14 +428,14 @@ La console écrit, relit et supprime un fichier témoin avant d'enregistrer ; la
 <div class="toolbar"><button id="refresh">Actualiser</button><button id="logout" class="secondary">Verrouiller la console</button><input id="newschool" placeholder="Nom d'un nouvel établissement">
 <button id="invite" class="secondary">Créer une invitation</button></div>
 <p class="info" id="inviteResult"></p><div style="overflow-x:auto"><table><thead><tr>
-<th>Établissement</th><th>Licence</th><th>Serveurs</th><th>Dernière activité</th><th>Sauvegarde en ligne</th><th>Gestion</th></tr></thead>
+<th>Établissement et identifiants</th><th>Licence</th><th>Appareils et versions</th><th>Dernière activité</th><th>Sauvegarde en ligne</th><th>Gestion</th></tr></thead>
 <tbody id="rows"></tbody></table></div></section>
-<section class="panel" id="serversPanel"><h2>${ownerIcon("servers")}Serveurs détectés automatiquement</h2>
-<p class="info">Nom du serveur et établissement issus de l'inscription autorisée et des signaux périodiques.
+<section class="panel" id="serversPanel"><h2>${ownerIcon("servers")}Appareils et versions SCOLIA</h2>
+<p class="info">Serveurs et postes clients rattachés à leur établissement, avec leur plateforme et leur version déclarée. Un client ancien peut ne pas déclarer sa version.
 L'IP publique observée par Cloudflare peut être celle d'une box, d'un VPN ou d'un opérateur :
 elle ne donne pas une adresse physique. « Signal récent » signifie moins de 45 minutes.
 Les IP enregistrées sont effacées au bout de 30 jours.</p>
-<div style="overflow-x:auto"><table><thead><tr><th>Établissement</th><th>Serveur</th><th>IP publique observée</th><th>État</th><th>Dernier signal</th>
+<div style="overflow-x:auto"><table><thead><tr><th>Établissement</th><th>Appareil</th><th>Version et plateforme</th><th>Rôle et état</th><th>Dernier signal</th>
 </tr></thead><tbody id="serverRows"></tbody></table></div></section>
 <section class="panel" id="relaysPanel"><h2>${ownerIcon("relays")}Relais Internet — découverte automatique et secours manuel</h2>
 <h3>Relais TURN Cloudflare Realtime</h3>
@@ -459,7 +481,7 @@ Le service doit rester désactivé jusqu'aux essais Android/Windows et à l'acco
 <th>Date</th><th>Établissement</th><th>Action</th>
 </tr></thead><tbody id="auditRows"></tbody></table></div></section>
 <section class="panel" id="detailsPanel" hidden><h2>${ownerIcon("schools")}Fiche établissement</h2>
-<div class="cards" id="cloudCards"></div>
+<p id="schoolIdentity" class="info"></p><div style="overflow-x:auto"><table><thead><tr><th>Appareil</th><th>Rôle</th><th>Version et plateforme</th><th>Dernier signal</th></tr></thead><tbody id="installationRows"></tbody></table></div><div class="cards" id="cloudCards"></div>
 <p class="info">Copies et opérations chiffrées par l'école : JP-Services voit leur date et leur taille, jamais leur contenu.</p>
 <div class="toolbar"><button id="cloudOn">Activer la sauvegarde en ligne pour cette école</button>
 <button id="cloudOff" class="secondary">Retirer la sauvegarde en ligne</button>
@@ -490,7 +512,7 @@ Les comptes restent ouvrables et les archives consultables. La licence n'efface 
 let secret="", selected=null, session=0, loadSequence=0, schoolSequence=0, mutationLease=null;
 let sessionController=new AbortController();
 const $=id=>document.getElementById(id);
-function beginSession(){sessionController.abort();sessionController=new AbortController();session++;}
+function beginSession(){stopNotifications();sessionController.abort();sessionController=new AbortController();session++;}
 const sessionEnded=()=>new DOMException("Session terminée.","AbortError");
 function status(message,error=false){$("workspaceStatus").textContent=message;$("workspaceStatus").classList.toggle("error",error);}
 function report(error,target){
@@ -554,6 +576,7 @@ function card(label,value,hint){const a=document.createElement("article");a.clas
  const s1=document.createElement("small");s1.textContent=label;const m=document.createElement("div");m.className="metric";m.textContent=value;
  const s2=document.createElement("small");s2.textContent=hint||"";a.append(s1,m,s2);return a;}
 function textCell(tr,v){const td=document.createElement("td");td.textContent=String(v??"—");tr.appendChild(td);return td;}
+${ownerNotificationsScript}
 let turnCatalogCheckedAt=0;
 async function loadCloudflareRelays(force=false){
  if(!secret || (!force && Date.now()-turnCatalogCheckedAt<60000))return;
@@ -601,12 +624,12 @@ async function reload(){
  const [stats,listing,servers,relays,history]=await Promise.all([
    request("/api/v1/owner/summary"),
    request("/api/v1/owner/schools"),
-   request("/api/v1/owner/servers"),
+   request("/api/v1/owner/installations"),
    request("/api/v1/owner/relays"),
    request("/api/v1/owner/audit")
  ]);
  if(ticket!==loadSequence||currentSession!==session)return;
- $("schools").textContent=stats.schools;$("devices").textContent=stats.server_devices;
+ $("schools").textContent=stats.schools;$("devices").textContent=stats.installations??stats.server_devices;
  $("active").textContent=stats.active_schools_30d;$("suspended").textContent=stats.suspended;
  $("cloudOnCount").textContent=stats.cloud_enabled;
  $("cloudLate").textContent=stats.cloud_backup_late?stats.cloud_backup_late+" en retard (> 26 h)":"aucune en retard";
@@ -619,21 +642,21 @@ async function reload(){
    const tr=document.createElement("tr");
    textCell(tr,new Date(event.created_at).toLocaleString("fr"));
    textCell(tr,event.school_name??"JP-Services");
-   textCell(tr,event.action);$("auditRows").appendChild(tr);
+   textCell(tr,event.action==="school_registered_automatically"?"École configurée · inscription automatique":event.action);$("auditRows").appendChild(tr);
  }
  $("serverRows").replaceChildren();
- for(const device of servers.servers){
+ for(const device of servers.installations){
    const tr=document.createElement("tr");
    textCell(tr,device.school_name);
    textCell(tr,device.device_name);
-   textCell(tr,device.public_ip??"Non communiquée");
-   textCell(tr,device.status==="recent"?"Signal récent":"Pas de signal récent");
+   textCell(tr,(device.app_version||"Version non déclarée")+" · "+(device.platform||"Plateforme non déclarée"));
+   textCell(tr,device.device_role==="client"?"Client · version déclarée par le serveur":device.status==="recent"?"Serveur · signal récent":"Serveur · pas de signal récent");
    textCell(tr,device.last_seen?new Date(device.last_seen).toLocaleString("fr"):"Jamais");
    $("serverRows").appendChild(tr);
  }
- if(!servers.servers.length){
+ if(!servers.installations.length){
    const tr=document.createElement("tr"),td=document.createElement("td");
-   td.colSpan=5;td.textContent="Aucun serveur enregistré : l'établissement apparaîtra après son inscription et son premier signal.";
+   td.colSpan=5;td.textContent="Aucun appareil enregistré. Une école et son serveur apparaîtront après la configuration et le premier accès à Internet.";
    tr.appendChild(td);$("serverRows").appendChild(tr);
  }
  for(const relay of relays.relays){
@@ -656,8 +679,8 @@ async function reload(){
    td.appendChild(btn);row.appendChild(td);$("relayRows").appendChild(row);
  }
  for(const s of listing.schools){
-   const tr=document.createElement("tr");textCell(tr,s.name);textCell(tr,s.license.license_status+(s.license.readonly?" · lecture seule":""));
-   textCell(tr,s.device_count);textCell(tr,s.last_seen?new Date(s.last_seen).toLocaleDateString("fr"):"Jamais");
+   const tr=document.createElement("tr");textCell(tr,s.name+(s.official_code?" · "+s.official_code:"")+" · ID école : "+(s.local_school_id||s.id));textCell(tr,s.license.license_status+(s.license.readonly?" · lecture seule":""));
+   textCell(tr,s.device_count+" appareil(s) · "+(s.app_versions?.join(", ")||"Version non déclarée"));textCell(tr,s.last_seen?new Date(s.last_seen).toLocaleDateString("fr"):"Jamais");
    textCell(tr,!s.cloud_enabled?(s.cloud_requested?"Activation demandée":"Inactive"):(s.cloud_backup_late?"EN RETARD":"À jour")+
      (s.last_backup_at?" · "+new Date(s.last_backup_at).toLocaleString("fr"):"")+
      (s.pending_operations?" · "+s.pending_operations+" en attente":""));
@@ -685,6 +708,9 @@ async function openSchool(id){
  selected=id;$("detailsPanel").inert=false;status("");
  $("detailsPanel").hidden=false;
  $("details").textContent=JSON.stringify(value,null,2);
+ $("schoolIdentity").textContent=value.school.name+" · Code officiel : "+(value.school.official_code||"Non renseigné")+" · ID local : "+(value.school.local_school_id||"Ancienne version")+" · ID console : "+value.school.id;
+ $("installationRows").replaceChildren();
+ for(const device of value.installations||[]){const tr=document.createElement("tr");textCell(tr,device.device_name);textCell(tr,device.device_role==="client"?"Client":"Serveur");textCell(tr,(device.app_version||"Non déclarée")+" · "+(device.platform||"Non déclarée"));textCell(tr,new Date(device.last_seen).toLocaleString("fr"));$("installationRows").append(tr);}
  const c=value.cloud;$("recoveryResult").textContent="";
  $("cloudCards").replaceChildren(
    card("Sauvegarde en ligne",c.enabled?(c.backup_late?"En retard":"Active"):(value.school.cloud_requested?"Activation demandée":"Inactive"),c.consented_at?"activée le "+new Date(c.consented_at).toLocaleDateString("fr"):"non activée par l'école"),
@@ -701,7 +727,10 @@ async function openSchool(id){
 }
 $("connect").onclick=async()=>{
  beginSession();const ticket=session;secret=$("token").value.trim();$("token").value="";
- try{await reload();if(ticket!==session)return;void storage();$("auth").hidden=true;$("workspace").hidden=false;$("error").textContent="";status("");}
+ try{await reload();if(ticket!==session)return;void storage();$("auth").hidden=true;$("workspace").hidden=false;$("error").textContent="";status("");startNotifications();
+  const link=new URLSearchParams(location.search),school=link.get("school"),notification=link.get("notification");
+  if(/^[a-f0-9-]{36}$/i.test(school||"")){await openSchool(school);if(/^[a-f0-9-]{36}$/i.test(notification||""))await request("/api/v1/owner/notifications/read","POST",{ids:[notification]});history.replaceState(null,"","/console");}
+ }
  catch(e){if(ticket!==session)return;secret="";$("error").textContent=e.message;}
 };
 $("refresh").onclick=()=>reload().catch(e=>report(e));
@@ -728,7 +757,7 @@ $("netlifyTest").onclick=async()=>{
    beginSession();loadSequence++;schoolSequence++;mutationLease=null;
    secret="";selected=null;$("token").value="";$("detailsPanel").hidden=true;
    $("rows").replaceChildren();$("serverRows").replaceChildren();$("relayRows").replaceChildren();$("turnRows").replaceChildren();
-   $("auditRows").replaceChildren();$("cloudCards").replaceChildren();$("details").textContent="";
+   $("auditRows").replaceChildren();$("cloudCards").replaceChildren();$("installationRows").replaceChildren();$("schoolIdentity").textContent="";$("details").textContent="";
    for(const id of ["schools","devices","active","suspended","cloudOnCount","cloudBytes","cloudLate","cloudPending","recoveryResult","error"])$(id).textContent="";
    for(const input of document.querySelectorAll("input")){input.value="";delete input.dataset.dirty;}
    $("inviteResult").textContent="";$("relayNotice").textContent="";$("turnNotice").textContent="";turnCatalogCheckedAt=0;$("netlifyBase").value="";$("netlifyNotice").textContent="";
@@ -847,7 +876,7 @@ $("manualReadOnly").onclick=()=>updateLicense({manual_override:"read_only",
 $("removeOverride").onclick=()=>updateLicense({manual_override:"none",
  override_until:null,reason:"Mesure manuelle levee"},
  "Annuler la mesure manuelle et revenir au calcul automatique ?");
-const writing=new Set(["netlifySave","netlifyTest","relayCloudflarePrimary","relayCreate","invite","r2Save","r2Remove","cloudAll","cloudOn","cloudOff","recoveryInvite","billingOn","billingOff","saveTrial","savePayment","grace7","grace30","manualReadOnly","removeOverride"]);
+const writing=new Set(["pushToggle","notificationsRead","netlifySave","netlifyTest","relayCloudflarePrimary","relayCreate","invite","r2Save","r2Remove","cloudAll","cloudOn","cloudOff","recoveryInvite","billingOn","billingOff","saveTrial","savePayment","grace7","grace30","manualReadOnly","removeOverride"]);
 for(const button of document.querySelectorAll("button")){
  if(button.onclick)button.onclick=guarded(button,button.onclick,writing.has(button.id));
 }
@@ -863,6 +892,8 @@ decorateTables();
 export default {
   async scheduled(controller, env, ctx) {
     if (!env.OWNER_DB) return;
+    queueNotificationDelivery(env, ctx);
+    if (controller.cron !== "0 3 * * *") return;
     ctx.waitUntil((async () => {
       // Nettoyage garanti tous les jours, pas uniquement lorsqu'un compte
       // administrateur ouvre la console.
@@ -870,6 +901,8 @@ export default {
       await prune(env.OWNER_DB, now);
       await env.OWNER_DB.prepare("DELETE FROM school_activity_events WHERE created_at < ?")
         .bind(now - 120 * 86400_000).run();
+      await env.OWNER_DB.prepare("DELETE FROM owner_notifications WHERE created_at < ?").bind(now - 90 * 86400_000).run();
+      await env.OWNER_DB.prepare("DELETE FROM registration_limits WHERE created_at < ?").bind(now - 2 * 86400_000).run();
       await cloudMaintenance(env, now);
     })());
   },
@@ -879,14 +912,14 @@ export default {
     // Les serveurs d'établissements accèdent uniquement aux routes publiques
     // et aux routes protégées par leur propre jeton. Le propriétaire requiert
     // Cloudflare Access *et* son jeton commercial, jamais l'un sans l'autre.
-    if (url.pathname === "/console" || url.pathname.startsWith("/api/v1/owner/")) {
+    if (url.pathname === "/console" || url.pathname.startsWith("/console/") || url.pathname.startsWith("/api/v1/owner/")) {
       if (!env.OWNER_ACCESS_AUD)
         return fail("Accès propriétaire non configuré : console indisponible.", 503);
       if (!ownerAccessAllowed(env, ctx))
         return fail("Authentification Cloudflare Access obligatoire.", 403);
     }
     if (request.method === "GET" && url.pathname === "/health")
-      return result({ service: "SCOLIA Pro Owner", mode: "metadata-only", consent_version: CONSENT_VERSION,
+      return result({ service: "SCOLIA Pro Owner", version: OWNER_SERVICE_VERSION, mode: "metadata-only", consent_version: CONSENT_VERSION,
         continuity: "encrypted-by-school" });
     if (request.method === "GET" && url.pathname === "/")
       return Response.redirect(new URL("/console", url).toString(), 302);
@@ -894,19 +927,29 @@ export default {
       return new Response(htmlDashboard(), { headers: {
         "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+      } });
+    if (request.method === "GET" && url.pathname === "/console/sw.js")
+      return new Response(ownerServiceWorker, { headers: {
+        "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff", "Service-Worker-Allowed": "/console",
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'"
       } });
     if (!allowedOrigin(request)) return fail("Origine interdite.", 403);
     if (request.method === "GET" && url.pathname === "/api/v1/notice")
-      return result({ version: CONSENT_VERSION,
-        purpose: "Gestion des licences, disponibilité déclarée des serveurs scolaires, choix des relais Internet à la demande et, sur activation par l'école, continuité en ligne (sauvegardes et opérations chiffrées par l'école, illisibles par JP-Services).",
-        collected: ["nom d'établissement", "nom de l'appareil serveur", "identifiant d'installation pseudonyme", "adresse IP réseau (30 jours)", "dates d'activité et statut de licence"],
+      return result({ version: CONSENT_VERSION, automatic_notice_version: AUTOMATIC_NOTICE_VERSION, service_version: OWNER_SERVICE_VERSION,
+        service_url: env.OWNER_PUBLIC_ORIGIN || url.origin,
+        purpose: "Registre automatique des établissements configurés et des versions SCOLIA, gestion des licences et des relais Internet et, sur activation par l'école, continuité en ligne chiffrée par l'école.",
+        collected: ["identifiant local, nom et code officiel de l'établissement", "type et coordonnées de l'établissement", "identifiants pseudonymes, noms, plateformes et versions des appareils", "adresse IP réseau du serveur (30 jours)", "dates d'activité et statut de licence"],
         excluded: ["élèves", "enseignants", "utilisateurs internes", "paiements", "documents", "mots de passe", "clé de chiffrement des sauvegardes"],
         encrypted_by_school: ["copies de la base (sauvegarde en ligne)", "opérations faites pendant une coupure du serveur"],
-        activation: "accord explicite du responsable du serveur et invitation JP-Services ; une seconde approbation est exigée pour activer ou changer le relais",
+        activation: "inscription automatique après configuration de l'établissement, signalée dans SCOLIA ; invitation disponible pour les versions antérieures ; accord distinct pour activer ou changer un relais et pour la continuité chiffrée",
         data_retention: "IP 30 jours ; autres métadonnées tant que la licence est suivie" });
-    if (request.method === "POST" && url.pathname === "/api/v1/register")
-      return registerSchool(request, env);
+    if (request.method === "POST" && url.pathname === "/api/v1/register") {
+      const response = await registerSchool(request, env);
+      if (response.status === 201) queueNotificationDelivery(env, ctx);
+      return response;
+    }
     if (request.method === "POST" && url.pathname === "/api/v1/heartbeat")
       return heartbeat(request, env);
     if (url.pathname.startsWith("/api/v1/server/cloud/"))

@@ -10,7 +10,7 @@ const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 // Le seul hostname workers.dev supporté est celui de CE Worker. Aucun routage global du compte.
 const FREE_WORKER_HOST = /^scolia-pro-owner\.[a-z0-9-]+\.workers\.dev$/i;
 
-export function buildProductionConfig({databaseId, schoolDatabaseId, domain, audience, turnAccountId}) {
+export function buildProductionConfig({databaseId, schoolDatabaseId, domain, publicDomain, audience, turnAccountId, keepLegacyWorkersDev = false}) {
   if (!UUID.test(databaseId ?? "") || /^0+$/.test(databaseId.replace(/-/g, "")))
     throw new Error("Identifiant Cloudflare D1 réel requis.");
   if (schoolDatabaseId !== undefined && (!UUID.test(schoolDatabaseId) ||
@@ -21,6 +21,12 @@ export function buildProductionConfig({databaseId, schoolDatabaseId, domain, aud
     throw new Error("Domaine HTTPS Cloudflare réel requis.");
   if (domain?.toLowerCase().endsWith(".workers.dev") && !FREE_WORKER_HOST.test(domain))
     throw new Error("Le hostname workers.dev doit correspondre exactement au Worker scolia-pro-owner.");
+  if (publicDomain !== undefined && (!DOMAIN.test(publicDomain) ||
+      /(?:^|\.)example\.(?:com|net|org)$|\.(?:test|invalid|local|localhost|workers\.dev)$/i.test(publicDomain) ||
+      publicDomain.toLowerCase() === domain.toLowerCase() || FREE_WORKER_HOST.test(domain)))
+    throw new Error("Domaine public HTTPS distinct de la console requis.");
+  if (typeof keepLegacyWorkersDev !== "boolean")
+    throw new Error("Le choix de compatibilité workers.dev doit être explicite.");
   if (typeof audience !== "string" || !/^[a-zA-Z0-9_-]{20,128}$/.test(audience))
     throw new Error("Cloudflare Access AUD valide requis.");
   if (turnAccountId !== undefined && !/^[a-f0-9]{32}$/i.test(turnAccountId))
@@ -32,10 +38,14 @@ export function buildProductionConfig({databaseId, schoolDatabaseId, domain, aud
     main: "src/index.mjs",
     compatibility_date: "2026-11-08",
     // workers.dev = mise en service pilote. Un domaine propriétaire reste préférable en production.
-    workers_dev: freeWorkersDev,
-    ...(freeWorkersDev ? {} : { routes: [{ pattern: domain, custom_domain: true }] }),
-    triggers: { crons: ["0 3 * * *"] },
+    workers_dev: freeWorkersDev || keepLegacyWorkersDev,
+    ...(freeWorkersDev ? {} : { routes: [domain, ...(publicDomain ? [publicDomain] : [])]
+      .map(pattern => ({ pattern, custom_domain: true })) }),
+    triggers: { crons: ["* * * * *", "0 3 * * *"] },
+    durable_objects: { bindings: [{ name: "OWNER_NOTIFICATIONS", class_name: "OwnerNotifications" }] },
+    migrations: [{ tag: "v1-notifications", new_sqlite_classes: ["OwnerNotifications"] }],
     vars: { OWNER_ACCESS_AUD: audience,
+      ...(publicDomain ? { OWNER_PUBLIC_ORIGIN: "https://" + publicDomain } : {}),
       ...(turnAccountId ? { CLOUDFLARE_TURN_ACCOUNT_ID: turnAccountId } : {}) },
     observability: { enabled: true },
     d1_databases: [{

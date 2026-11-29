@@ -52,11 +52,11 @@ public class SettingsNavigationTests
         Assert.Equal(new[] { "infos", "aide" }, shell.Backstage.Items.Select(i => i.Value));
 
         var groups = Sidebar.Build(shell);
-        var network = Assert.Single(groups, g => g.Title == "Réseau et postes");
-        Assert.Equal(typeof(NetworkHubPage), Assert.Single(network.Items).PageType);
+        var network = Assert.Single(groups, g => g.Title == "Connectivité");
+        Assert.Equal(typeof(ConnectivityPage), Assert.Single(network.Items).PageType);
         var blocks = Sidebar.Blocks(groups);
-        Assert.Contains(blocks, b => b.Title == "CONNEXIONS" &&
-            b.Groups.Any(g => g.Title == "Réseau et postes"));
+        Assert.Contains(blocks, b => b.Title == "CONNECTIVITÉ" &&
+            b.Groups.Any(g => g.Title == "Connectivité"));
     }
 
     [Fact]

@@ -72,6 +72,8 @@ defaults:
 jobs:
   qualite-native:
     name: Tests de navigation et composants Avalonia natifs
+    env:
+      Scolia__Licence__AutomaticRegistration: 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -116,6 +118,10 @@ jobs:
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-fonctionnement http://127.0.0.1:1/ inutilise fonctionnement
       - name: Vérifier les cartes fixes et les clics confirmés sur mobile
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-contact-mobile http://127.0.0.1:1/ inutilise contact-mobile
+      - name: Vérifier les deux destinations Connectivité sur téléphone et ordinateur
+        run: |
+          SCOLIA_MOBILE=1 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-connectivite/mobile http://127.0.0.1:1/ inutilise connectivite
+          SCOLIA_MOBILE=0 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-connectivite/ordinateur http://127.0.0.1:1/ inutilise connectivite
       - name: Vérifier l’interligne et les espaces sur mobile et bureau
         env:
           XDG_CONFIG_HOME: ${{ runner.temp }}/scolia-lecture
@@ -137,6 +143,7 @@ jobs:
           path: |
             scolia-pro/artifacts/controle-fonctionnement/
             scolia-pro/artifacts/controle-contact-mobile/
+            scolia-pro/artifacts/controle-connectivite/
             scolia-pro/artifacts/controle-lecture/
             scolia-pro/artifacts/controle-icones-mobiles/
             scolia-pro/artifacts/controle-a-propos/

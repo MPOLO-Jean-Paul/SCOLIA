@@ -12,7 +12,7 @@ namespace Scolia.Api.Security;
 
 /// <summary>État commercial du serveur SCOLIA. Jamais de données scolaires
 /// ni d'identités individuelles dans le service propriétaire distant.</summary>
-public sealed class SchoolLicenseService : BackgroundService
+public sealed partial class SchoolLicenseService : BackgroundService
 {
     public const string ConsentVersion = "2026-11-08";
     public const int MaximumReportQueue = 1000;
@@ -29,9 +29,11 @@ public sealed class SchoolLicenseService : BackgroundService
     private sealed record Registration(string ServiceUrl, string SchoolId, string Token,
         string SchoolName, string DeviceName, DateTimeOffset AcceptedAt);
     private sealed record ReportEvent(string EventId, string Event, string InstallationId,
-        string ServerDeviceName, DateTimeOffset OccurredAt);
+        string ServerDeviceName, DateTimeOffset OccurredAt, string? AppVersion = null,
+        string? Platform = null, string DeviceRole = "server");
     private sealed record StoredLicense(string InstallationId, Registration? Registration,
-        LicensePolicy? Policy, DateTimeOffset? LastSuccessAt, List<ReportEvent> Outbox);
+        LicensePolicy? Policy, DateTimeOffset? LastSuccessAt, List<ReportEvent> Outbox,
+        PendingAutomaticRegistration? PendingRegistration = null);
     private sealed record RegistrationResponse(
         [property: JsonPropertyName("school_id")] string SchoolId,
         [property: JsonPropertyName("school_token")] string SchoolToken);
@@ -49,13 +51,23 @@ public sealed class SchoolLicenseService : BackgroundService
         [property: JsonPropertyName("cloud_requested")] bool CloudRequested = false);
     public sealed record Status(bool Managed, bool OwnerConfigured, bool ReadOnly,
         string LicenseStatus, int? DaysRemaining, long? ExpiresAt,
-        string Reason, bool BillingEnabled, DateTimeOffset? LastVerifiedAt);
+        string Reason, bool BillingEnabled, DateTimeOffset? LastVerifiedAt)
+    {
+        public bool RegistrationPending { get; init; }
+        public bool AutomaticRegistration { get; init; }
+        public string? SchoolId { get; init; }
+    }
 
     public SchoolLicenseService(IOptions<ScoliaStorageOptions> options,
         IDataProtectionProvider provider, IConfiguration configuration,
-        ILogger<SchoolLicenseService> logger)
+        ILogger<SchoolLicenseService> logger, IServiceScopeFactory? services = null,
+        IHostEnvironment? environment = null, TimeProvider? registrationTimeProvider = null)
     {
         this.logger = logger;
+        registrationServices = services;
+        registrationTime = registrationTimeProvider ?? TimeProvider.System;
+        automaticRegistration = configuration.GetValue<bool?>("Scolia:Licence:AutomaticRegistration")
+            ?? environment?.IsProduction() == true;
         protector = provider.CreateProtector("SCOLIA.Pro.OwnerLicensing.v1");
         var directory = options.Value.DataDirectory;
         Directory.CreateDirectory(directory);
@@ -64,7 +76,8 @@ public sealed class SchoolLicenseService : BackgroundService
         // est plus utile que le nom système générique ("localhost").
         deviceName = configuration["Scolia:Reseau:NomPoste"] is { Length: > 0 } schoolServerName
             ? schoolServerName.Trim() : Environment.MachineName;
-        var configured = configuration["Scolia:Licence:ServiceUrl"]?.Trim();
+        var configured = configuration["Scolia:Licence:ServiceUrl"]?.Trim()
+            ?? (automaticRegistration ? DefaultOwnerServiceUrl : null);
         configuredOwnerUrl = IsSecureServiceUrl(configured) ? new Uri(configured!).ToString() : null;
         try
         {
@@ -103,11 +116,14 @@ public sealed class SchoolLicenseService : BackgroundService
             var enrollment = state.Registration;
             if (enrollment is null)
                 return new Status(false, configuredOwnerUrl is not null, false, "non_activee",
-                    null, null, "facturation_inactive", false, null);
+                    null, null, "facturation_inactive", false, null)
+                { RegistrationPending = state.PendingRegistration is not null,
+                    AutomaticRegistration = automaticRegistration };
             var policy = state.Policy;
             if (policy is null)
                 return new Status(true, true, false, "verification_en_attente",
-                    null, null, "connexion_centrale_en_attente", false, null);
+                    null, null, "connexion_centrale_en_attente", false, null)
+                { AutomaticRegistration = automaticRegistration, SchoolId = enrollment.SchoolId };
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var grace = Math.Clamp(policy.OfflineGraceSeconds, 0, 7 * 86400) * 1000L;
             var previouslyAllowed = policy.ReadOnly == false && policy.BillingEnabled &&
@@ -120,7 +136,8 @@ public sealed class SchoolLicenseService : BackgroundService
                 locked && !policy.ReadOnly ? "expired" : policy.LicenseStatus,
                 days, policy.ExpiresAt, locked && !policy.ReadOnly
                     ? "grace_hors_ligne_terminee" : policy.Reason,
-                policy.BillingEnabled, state.LastSuccessAt);
+                policy.BillingEnabled, state.LastSuccessAt)
+            { AutomaticRegistration = automaticRegistration, SchoolId = enrollment.SchoolId };
         }
     }
 
@@ -221,8 +238,11 @@ public sealed class SchoolLicenseService : BackgroundService
         if (!await gate.WaitAsync(0, ct)) return;
         try
         {
+            if (corrupted) return;
+            if (state.Registration is null && !await EnsureAutomaticRegistrationAsync(ct)) return;
             var registration = state.Registration;
             if (registration is null || corrupted) return;
+            var identity = automaticRegistration ? await ReadSchoolIdentityAsync(ct) : null;
             var pending = state.Outbox.ToList();
             pending.Add(new ReportEvent(Guid.NewGuid().ToString(), "online", state.InstallationId,
                 registration.DeviceName, DateTimeOffset.UtcNow));
@@ -242,7 +262,12 @@ public sealed class SchoolLicenseService : BackgroundService
                         @event = item.Event,
                         installation_id = item.InstallationId,
                         server_device_name = item.ServerDeviceName,
-                        occurred_at = item.OccurredAt
+                        occurred_at = item.OccurredAt,
+                        app_version = item.DeviceRole == "client" ? item.AppVersion : item.AppVersion ?? ServerVersion,
+                        platform = item.Platform ?? ServerPlatform,
+                        device_role = item.DeviceRole,
+                        school_identity = item.DeviceRole == "server" && identity is not null
+                            ? SchoolIdentityPayload(identity) : null
                     }, ct);
                     if (!response.IsSuccessStatusCode) return;
                     var license = await response.Content.ReadFromJsonAsync<LicensePolicy>(JsonOptions, ct);
@@ -290,13 +315,15 @@ public sealed class SchoolLicenseService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Le service démarre même en l'absence de session Windows/Android ouverte :
-        // suivi du SERVEUR uniquement, jamais des comptes locaux.
+        // suivi de l'établissement et des versions des appareils, jamais des comptes locaux.
         try
         {
-            await RefreshAsync(stoppingToken);
-            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15));
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            while (!stoppingToken.IsCancellationRequested)
+            {
                 await RefreshAsync(stoppingToken);
+                await registrationWake.WaitAsync(automaticRegistration && state.Registration is null
+                    ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(15), stoppingToken);
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or CryptographicException

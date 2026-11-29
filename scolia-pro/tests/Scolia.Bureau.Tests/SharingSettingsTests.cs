@@ -37,6 +37,6 @@ public sealed class SharingSettingsTests
         var shell = new ShellViewModel(api, new Preferences());
         var hub = new NetworkHubPage(shell);
         Assert.False(hub.Connection.ShowTitle);
-        Assert.Equal("Réseau et postes", hub.Title);
+        Assert.Equal("Réseau", hub.Title);
     }
 }

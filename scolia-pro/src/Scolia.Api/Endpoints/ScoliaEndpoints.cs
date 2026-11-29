@@ -66,9 +66,13 @@ public static class ScoliaEndpoints
                 .Select(u => u.UserName).FirstOrDefaultAsync(ct);
             return Results.Ok(new { userName });
         });
-        api.MapPost("/installation", async (SetupRequest input, SetupService setup, ScoliaDbContext db, HttpContext http, CancellationToken ct) =>
+        api.MapPost("/installation", async (SetupRequest input, SetupService setup, ScoliaDbContext db,
+            SchoolLicenseService licenses, HttpContext http, CancellationToken ct) =>
         {
             var admin = await setup.InitializeAsync(input, ct);
+            var configuredSchool = await db.Schools.AsNoTracking().FirstAsync(ct);
+            await licenses.QueueAutomaticRegistrationAsync(
+                SchoolLicenseService.AutomaticSchoolIdentity.FromProfile(configuredSchool), ct);
             await SessionFactory.SignInAsync(http, admin);
             return Results.Ok(await SessionFactory.DescribeAsync(db, admin, ct));
         }).RequireRateLimiting("connexion");
