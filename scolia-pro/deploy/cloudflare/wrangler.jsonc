@@ -4,6 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
+  "routes": [{ "pattern": "relay.jp-services.org", "custom_domain": true }],
   "durable_objects": {
     "bindings": [{ "name": "SCOLIA_ROOMS", "class_name": "ScoliaRoom" }]
   },

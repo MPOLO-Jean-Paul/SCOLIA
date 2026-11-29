@@ -33,3 +33,8 @@ jobs:
         run: npm run typecheck
       - name: Verifier le bundle sans mettre le relais en ligne
         run: npx wrangler deploy --dry-run --outdir /tmp/scolia-cloudflare-check
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - name: Compiler le contrôle WSS chiffré (aucun appel de production)
+        run: dotnet build smoke/RelaySmoke.csproj -c Release

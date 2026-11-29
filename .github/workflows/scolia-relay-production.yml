@@ -1,0 +1,98 @@
+# Contrôleur de production à copier sur main avec une source immuable testée.
+name: SCOLIA relais Cloudflare - publication officielle
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: 'Déployer le relais 0.1.1 sur relay.jp-services.org et publier sa version'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: scolia-relay-production
+  cancel-in-progress: false
+env:
+  SOURCE_SHA: 68d12a215f90bcbd44481ef786e978687519a910
+  RELAY_VERSION: '0.1.1'
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.actor == 'MPOLO-Jean-Paul' && inputs.confirm_production == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: scolia-pro/deploy/cloudflare
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Vérifier la source immuable et la version
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          node -e 'if(JSON.parse(require("fs").readFileSync("package.json")).version!==process.env.RELAY_VERSION)process.exit(1)'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run typecheck
+      - run: npx wrangler deploy --dry-run --config wrangler.free.jsonc
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: scolia-owner-production
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: scolia-pro/deploy/cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - name: Vérifier les paramètres sans afficher les secrets
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          if gh release view "scolia-relay-v$RELAY_VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Cette version du relais existe déjà ; publier un nouveau numéro."
+            exit 1
+          fi
+      - run: npm ci --no-audit --no-fund
+      - name: Compiler le contrôle du protocole avant de déployer
+        run: dotnet build smoke/RelaySmoke.csproj -c Release
+      - name: Déployer le domaine officiel sans changer les salles ni les clés
+        run: npx wrangler deploy --config wrangler.free.jsonc
+      - name: Vérifier HTTPS et l’aller-retour WSS chiffré en production
+        run: dotnet run --no-build --project smoke/RelaySmoke.csproj -c Release -- wss://relay.jp-services.org/ "$RELAY_VERSION"
+      - name: Publier les sources de la version déployée
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/SCOLIA_Relais_${RELAY_VERSION}_Cloudflare.tar.gz"
+          tar -czf "$archive" src smoke/Program.cs smoke/RelaySmoke.csproj package.json package-lock.json wrangler.jsonc wrangler.free.jsonc README.md
+          (cd "$RUNNER_TEMP" && sha256sum "SCOLIA_Relais_${RELAY_VERSION}_Cloudflare.tar.gz" > "SCOLIA_Relais_${RELAY_VERSION}_Cloudflare.tar.gz.sha256")
+          cat > "$RUNNER_TEMP/relay-notes.md" <<'NOTES'
+          Relais officiel : wss://relay.jp-services.org/
+
+          Publication du routage sur le domaine JP-Services et identification de version dans /health.
+          HTTPS, ouverture des deux connexions WSS et échange AES-256-GCM testés après déploiement.
+          Le protocole 1, les salles et les clés des appareils existants sont conservés.
+          NOTES
+          gh release create "scolia-relay-v$RELAY_VERSION" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "SCOLIA Relais $RELAY_VERSION — domaine officiel JP-Services" --notes-file "$RUNNER_TEMP/relay-notes.md" --latest=false "$archive" "$archive.sha256"
+          echo "Relais publié : wss://relay.jp-services.org/ · version $RELAY_VERSION" >> "$GITHUB_STEP_SUMMARY"
