@@ -18,8 +18,7 @@ namespace JPServices.Owner;
 /// </summary>
 public sealed partial class OwnerShell : UserControl
 {
-    private const string ConsoleUrl =
-        "https://scolia-pro-owner.jeanpaulmpolo242.workers.dev/console";
+    private static readonly string ConsoleUrl = OwnerApi.ConsoleWeb.AbsoluteUri;
     private const string ReleasesApi =
         "https://api.github.com/repos/MPOLO-Jean-Paul/SCOLIA/releases?per_page=50";
     private const string Channel = "scolia-owner-v";
