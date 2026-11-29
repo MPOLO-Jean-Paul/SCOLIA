@@ -1,0 +1,98 @@
+name: SCOLIA domaines - routes publiques scolaires
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Créer uniquement les exceptions Access des API scolaires et vérifier les protections propriétaires'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: scolia-public-school-routes
+  cancel-in-progress: false
+jobs:
+  configure:
+    if: github.ref == 'refs/heads/main' && github.actor == 'MPOLO-Jean-Paul'
+    runs-on: ubuntu-latest
+    environment: scolia-owner-production
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      APPLY: ${{ inputs.apply }}
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Créer une exception étroite sans modifier les applications propriétaires
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const host='scolia-pro-owner.jp-services.org';
+          // La notice dispose déjà de sa règle. Aucune exception générale /api/*.
+          const paths=['/health','/api/v1/register','/api/v1/heartbeat','/api/v1/server/*','/api/v1/device/*'];
+          const name='SCOLIA - API scolaires publiques JP-Services';
+          const base='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID;
+          async function api(path,method='GET',body) {
+            const r=await fetch(base+path,{method,redirect:'error',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+            const data=await r.json();
+            if(!r.ok||!data.success) {
+              console.log(JSON.stringify({operation:method,path,status:r.status,errorCodes:(data.errors||[]).map(x=>x.code)}));
+              throw Error('Opération Access refusée : vérifier la permission Access: Apps and Policies Write.');
+            }
+            return data.result;
+          }
+          async function ownersProtected() {
+            for(const path of ['/console','/api/v1/owner/summary']) {
+              const r=await fetch('https://console.jp-services.org'+path,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+              const to=r.headers.get('Location');
+              if(![301,302,303,307,308].includes(r.status)||!to||!new URL(to).hostname.endsWith('.cloudflareaccess.com'))
+                throw Error('La protection Access propriétaire attendue ne peut pas être confirmée.');
+            }
+          }
+          await ownersProtected();
+          const destinations=paths.map(path=>({type:'public',uri:host+path}));
+          console.log(JSON.stringify({requestedDestinations:destinations,ownerRoutesIncluded:false,apply:process.env.APPLY==='true'}));
+          if(process.env.APPLY!=='true')process.exit(0);
+          const apps=await api('/access/apps?per_page=100');
+          const existing=apps.filter(x=>x.name===name);
+          if(existing.length>1)throw Error('Applications homonymes : aucune modification effectuée.');
+          let created=null;
+          try {
+            if(existing.length) {
+              const current=(existing[0].destinations||[]).map(x=>x.uri).sort();
+              if(JSON.stringify(current)!==JSON.stringify(destinations.map(x=>x.uri).sort()))
+                throw Error('La configuration existante diffère : elle est conservée.');
+            } else {
+              const app=await api('/access/apps','POST',{name,type:'self_hosted',domain:host+'/health',destinations,app_launcher_visible:false,
+                policies:[{name:'API scolaires - authentification assurée par SCOLIA',decision:'bypass',include:[{everyone:{}}]}]});
+              created=app.id;
+              console.log(JSON.stringify({createdApplication:created,destinations}));
+            }
+            let ready=false;
+            for(let attempt=0;attempt<12;attempt++) {
+              const r=await fetch('https://'+host+'/health',{redirect:'manual',signal:AbortSignal.timeout(15000)});
+              let value;try{value=await r.json()}catch{}
+              if(r.status===200&&value?.service==='SCOLIA Pro Owner'&&value?.version==='1.2.3'){ready=true;break;}
+              await new Promise(resolve=>setTimeout(resolve,5000));
+            }
+            if(!ready)throw Error('L’exception n’a pas rendu la santé du Worker accessible.');
+            for(const path of ['/api/v1/register','/api/v1/heartbeat','/api/v1/server/cloud/status','/api/v1/device/mailbox']) {
+              const r=await fetch('https://'+host+path,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+              let value;try{value=await r.json()}catch{}
+              if(![400,401,404,405].includes(r.status)||typeof value?.error!=='string')
+                throw Error('Une API scolaire est encore interceptée avant son authentification SCOLIA.');
+              console.log(JSON.stringify({path,status:r.status,workerReached:true}));
+            }
+            await ownersProtected();
+            console.log(JSON.stringify({schoolRoutesVerified:true,ownerAccessStillProtected:true}));
+          } catch(error) {
+            if(created) {
+              await api('/access/apps/'+encodeURIComponent(created),'DELETE');
+              console.log('L’application créée par cet essai a été retirée. Les règles préexistantes sont conservées.');
+            }
+            throw error;
+          }
+          JS
