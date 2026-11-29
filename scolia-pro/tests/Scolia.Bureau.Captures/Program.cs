@@ -32,7 +32,7 @@ if (args.Length > 3 && args[3] == "icones-scolia")
 
 if (args.Length > 3 && args[3] == "contact-mobile")
 {
-    MobileMotionCapture.Run(output);
+    MobileMotionCapture.Run(output, args.Length > 4 && args[4] == "defilement");
     return;
 }
 
@@ -564,11 +564,19 @@ int VerifyPayments(LayoutServer fixture, bool mobile)
             Reveal(pay);
             Check("Caisse : bouton Encaisser entièrement accessible", Reachable(pay));
             Check("Caisse : cible tactile et validation disponible", pay.Bounds.Height >= 44 && pay.IsEnabled && page.CanPay);
+            var presenter = pay.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First(control => control.Name == "PART_ContentPresenter");
+            var beforeHover = (presenter.Background as Avalonia.Media.ISolidColorBrush)?.Color;
             window.MouseMove(Bounds(pay).Center);
             Render();
-            var presenter = pay.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First(control => control.Name == "PART_ContentPresenter");
+            var touchLayout = mobile || shell.Phone;
             Check("Caisse : le bouton actif garde sa couleur au survol",
-                presenter.Background is Avalonia.Media.ISolidColorBrush actual && ThemeBrush.Get("AccentHoverBrush") is Avalonia.Media.ISolidColorBrush expected && actual.Color == expected.Color);
+                presenter.Background is Avalonia.Media.ISolidColorBrush actual
+                && ThemeBrush.Get(touchLayout ? "AccentBrush" : "AccentHoverBrush") is Avalonia.Media.ISolidColorBrush expected
+                && actual.Color == expected.Color && (!touchLayout || actual.Color == beforeHover));
+            Check("Caisse : le libellé du bouton reste lisible",
+                presenter.Foreground is Avalonia.Media.ISolidColorBrush foreground
+                && presenter.Background is Avalonia.Media.ISolidColorBrush background
+                && ThemeContrast.Ratio(foreground.Color, background.Color) >= 4.5);
             Save(window, $"paiement-{(mobile ? "mobile" : "bureau")}-{width}x{height}-{textScale:0.0}.png");
             var before = fixture.PaymentCount;
             fixture.HoldPayment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
