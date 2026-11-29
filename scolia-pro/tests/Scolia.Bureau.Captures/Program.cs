@@ -32,7 +32,7 @@ if (args.Length > 3 && args[3] == "icones-scolia")
 
 if (args.Length > 3 && args[3] == "contact-mobile")
 {
-    MobileMotionCapture.Run(output);
+    MobileMotionCapture.Run(output, args.Length > 4 && args[4] == "defilement");
     return;
 }
 

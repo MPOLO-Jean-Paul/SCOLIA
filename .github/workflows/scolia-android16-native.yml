@@ -1,0 +1,78 @@
+name: SCOLIA Android 16 - application native
+
+on:
+  pull_request:
+    paths:
+      - 'scolia-pro/src/Scolia.Mobile/**'
+      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/NativeInput.cs'
+      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/TouchFeedback.cs'
+      - 'scolia-pro/src/Scolia.Bureau/Views/MainView.axaml.cs'
+      - 'scolia-pro/scripts/android/smoke-native.sh'
+      - '.github/workflows/scolia-android16-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scolia-android16-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android16:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: scolia-pro
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Préparer .NET Android et les dépendances
+        run: |
+          dotnet workload install android --skip-manifest-update
+          dotnet build src/Scolia.Mobile/Scolia.Mobile.csproj -t:InstallAndroidDependencies -f net10.0-android \
+            -p:AcceptAndroidSDKLicenses=True "-p:AndroidSdkDirectory=$ANDROID_HOME" "-p:JavaSdkDirectory=$JAVA_HOME"
+      - name: Compiler un paquet de validation isolé sans clé de distribution
+        run: |
+          set -euo pipefail
+          dotnet publish src/Scolia.Mobile/Scolia.Mobile.csproj -c Release -f net10.0-android \
+            -r android-x64 -p:RuntimeIdentifiers=android-x64 \
+            -p:ApplicationId=com.jpservices.scolia.nativevalidation -p:AndroidKeyStore=false \
+            -p:AndroidPackageFormat=apk "-p:AndroidSdkDirectory=$ANDROID_HOME" "-p:JavaSdkDirectory=$JAVA_HOME" \
+            -o "$RUNNER_TEMP/scolia-android16"
+          mapfile -t apks < <(find "$RUNNER_TEMP/scolia-android16" -maxdepth 1 -type f -name '*-Signed.apk')
+          test "${#apks[@]}" -eq 1
+          test -s "${apks[0]}"
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
+          "$aapt" dump badging "${apks[0]}" | grep -E "^package: name='com.jpservices.scolia.nativevalidation'"
+          "$aapt" dump badging "${apks[0]}" | grep -E "^native-code:.*'x86_64'"
+          echo "SCOLIA_NATIVE_EMULATOR_APK=${apks[0]}" >> "$GITHUB_ENV"
+      - name: Activer KVM sur le runner de validation
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Lancer, faire défiler et reprendre l'application sous Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scolia-pro/scripts/android/smoke-native.sh "$SCOLIA_NATIVE_EMULATOR_APK" scolia-pro/artifacts/android16-native
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Android16_Natif
+          path: scolia-pro/artifacts/android16-native/
+          if-no-files-found: warn
+          retention-days: 14

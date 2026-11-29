@@ -46,6 +46,9 @@ public partial class MainView : UserControl
         copyHandler = CopyAsync;
         isTypingHandler = IsTypingInView;
         InitializeComponent();
+        // Le mode tactile est connu avant le shell et le premier rendu, y compris
+        // au démarrage et sur tablette. Il ne dépend pas d'une préférence chargée plus tard.
+        Scaler.Classes.Set("phone", Platform.IsMobile || PhoneLayout.Active);
         Keyboard = new KeyboardAvoidance(this, RootContent);
         StickyLayout.Track(DesktopStickyBar, PageHost, new Thickness(20, 8, 20, 16), 92);
         // Onde au toucher sur les boutons et les lignes, comme sur Android ; coupée avec les animations.
@@ -508,7 +511,7 @@ public partial class MainView : UserControl
                 Scaler.LayoutTransform = new ScaleTransform(k, k);
             shell.Narrow = size.Width / k < NarrowBelow;
             // L'application mobile garde sa forme sur une tablette aussi ; sur l'ordinateur, une fenêtre très étroite la prend.
-            var phone = Preferences.MobileLayout || size.Width / k < PhoneBelow;
+            var phone = Platform.IsMobile || Preferences.MobileLayout || size.Width / k < PhoneBelow;
             // Connue avant le changement de page : les vues construites ensuite prennent leur forme de téléphone.
             PhoneLayout.Set(phone);
             shell.PhoneWidth = size.Width / k;
