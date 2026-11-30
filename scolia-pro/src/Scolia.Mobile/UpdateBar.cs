@@ -36,7 +36,7 @@ internal sealed class UpdateBar : LinearLayout
         var theme = client?.Prefs.Theme ?? "system";
         var dark = theme == "dark" || theme == "system" && systemDark;
         blue = dark ? Color.Rgb(137, 187, 255) : Color.Rgb(0, 88, 184);
-        Orientation = Orientation.Vertical;
+        Orientation = Android.Widget.Orientation.Vertical;
         SetPadding(Dp(14), Dp(10), Dp(10), Dp(10));
         Elevation = Dp(5);
         ContentDescription = "Barre de mise à jour SCOLIA";
@@ -45,12 +45,12 @@ internal sealed class UpdateBar : LinearLayout
         surface.SetCornerRadius(Dp(16));
         surface.SetStroke(Dp(1), dark ? Color.Rgb(67, 82, 104) : Color.Rgb(220, 229, 242));
         Background = surface;
-        var row = new LinearLayout(activity) { Orientation = Orientation.Horizontal };
+        var row = new LinearLayout(activity) { Orientation = Android.Widget.Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
         var icon = new ImageView(activity) { ImportantForAccessibility = ImportantForAccessibility.No };
         icon.SetImageResource(Resource.Drawable.maj_progress);
         row.AddView(icon, new LinearLayout.LayoutParams(Dp(28), Dp(28)) { RightMargin = Dp(12) });
-        var copy = new LinearLayout(activity) { Orientation = Orientation.Vertical };
+        var copy = new LinearLayout(activity) { Orientation = Android.Widget.Orientation.Vertical };
         heading = new TextView(activity) { Text = title, TextSize = 15, AccessibilityLiveRegion = AccessibilityLiveRegion.Polite };
         heading.Typeface = Typeface.Create("sans-serif-medium", TypefaceStyle.Normal);
         heading.SetTextColor(dark ? Color.White : Color.Rgb(23, 39, 62));
@@ -73,7 +73,7 @@ internal sealed class UpdateBar : LinearLayout
             ProgressTintList = ColorStateList.ValueOf(blue), IndeterminateTintList = ColorStateList.ValueOf(blue),
         };
         AddView(progress, new LinearLayout.LayoutParams(LayoutParams.MatchParent, Dp(4)) { TopMargin = Dp(10), BottomMargin = Dp(4) });
-        actions = new LinearLayout(activity) { Orientation = Orientation.Horizontal };
+        actions = new LinearLayout(activity) { Orientation = Android.Widget.Orientation.Horizontal };
         actions.SetGravity(GravityFlags.End);
         AddView(actions, new LinearLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent) { TopMargin = Dp(6) });
     }
