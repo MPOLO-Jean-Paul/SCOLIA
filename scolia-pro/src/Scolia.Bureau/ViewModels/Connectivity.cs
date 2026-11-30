@@ -3,21 +3,29 @@ using Scolia.Bureau.Infrastructure;
 
 namespace Scolia.Bureau.ViewModels;
 
-/// <summary>Deux destinations distinctes : le réseau scolaire et la console JP-Services.</summary>
+/// <summary>Réseau scolaire et paramètres de liaison du client SCOLIA.</summary>
 public sealed class ConnectivityPage : PageViewModel
 {
-    public const string ConsoleUrl = "https://console.jp-services.org/console";
-
     public ConnectivityPage(ShellViewModel shell) : base(shell)
     {
         OpenNetwork = new AsyncCommand(() => shell.Run(() => shell.Open(() => new NetworkHubPage(shell))));
-        OpenConsole = new RelayCommand(() => Files.Open(ConsoleUrl));
+        OpenConsole = new AsyncCommand(() => shell.Run(() => shell.Open(() => new ClientAccessPage(shell))));
     }
 
     public override string Title => "Connectivité";
-    public override string Subtitle => "Réseau scolaire et administration";
+    public override string Subtitle => "Réseau scolaire et paramètres client";
     public override MaterialIconKind Glyph => MaterialIconKind.LanConnect;
     public AsyncCommand OpenNetwork { get; }
-    public RelayCommand OpenConsole { get; }
+    public AsyncCommand OpenConsole { get; }
     public override Task LoadAsync() => Task.CompletedTask;
+}
+
+/// <summary>L'établissement saisit son invitation ici, sans ouvrir l'administration JP-Services.</summary>
+public sealed class ClientAccessPage(ShellViewModel shell) : PageViewModel(shell)
+{
+    public override string Title => "Paramètres client";
+    public override string Subtitle => "Invitation et liaison de l’établissement à JP-Services";
+    public override MaterialIconKind Glyph => MaterialIconKind.ShieldAccountOutline;
+    public SchoolLicenseViewModel License => Shell.License;
+    public override Task LoadAsync() => License.RefreshAsync();
 }

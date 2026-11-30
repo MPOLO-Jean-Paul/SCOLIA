@@ -36,6 +36,30 @@ public sealed class AutomaticSchoolRegistrationTests
     }
 
     [Fact]
+    public async Task Une_invitation_manuelle_remplace_la_file_automatique_et_survit_au_redemarrage()
+    {
+        using var test = new RegistrationCase();
+        using (var service = test.Service())
+        {
+            await service.QueueAutomaticRegistrationAsync(test.Identity);
+            Assert.True(service.Current.RegistrationPending);
+            await service.EnrollAsync(test.Identity.Name, "invitation-fictive-longue-de-32-caracteres", true, CancellationToken.None);
+            Assert.True(service.Current.Managed);
+            Assert.False(service.Current.RegistrationPending);
+            Assert.Equal(test.Owner.SchoolId.ToString("D"), service.Current.SchoolId);
+        }
+        using var restarted = test.Service();
+        await restarted.RefreshAsync();
+        Assert.True(restarted.Current.Managed);
+        var registration = Assert.Single(test.Owner.Requests, item => item.Path.EndsWith("/register", StringComparison.Ordinal));
+        Assert.Equal("invitation-fictive-longue-de-32-caracteres", registration.Body.GetProperty("invite_code").GetString());
+        Assert.False(registration.Body.TryGetProperty("registration_key", out _));
+        using var saved = JsonDocument.Parse(test.Protector.CreateProtector("SCOLIA.Pro.OwnerLicensing.v1")
+            .Unprotect(File.ReadAllBytes(Path.Combine(test.Directory, "proprietaire-licence.sec"))));
+        Assert.Equal(JsonValueKind.Null, saved.RootElement.GetProperty("pendingRegistration").ValueKind);
+    }
+
+    [Fact]
     public async Task Une_reponse_perdue_puis_un_redemarrage_reprennent_la_meme_identite()
     {
         using var test = new RegistrationCase();
@@ -169,7 +193,8 @@ public sealed class AutomaticSchoolRegistrationTests
                     limited.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromHours(1));
                     return limited;
                 }
-                var key = body.GetProperty("registration_key").GetString()!;
+                var key = body.TryGetProperty("registration_key", out var registrationKey)
+                    ? registrationKey.GetString()! : "jeton-fictif-de-32-caracteres-pour-invitation";
                 RegisteredKeys.Add(key);
                 if (LoseFirstResponse) { LoseFirstResponse = false; throw new HttpRequestException("Réponse fictive perdue après inscription."); }
                 return new HttpResponseMessage(HttpStatusCode.Created)

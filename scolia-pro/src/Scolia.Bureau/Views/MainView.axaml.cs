@@ -100,7 +100,7 @@ public partial class MainView : UserControl
         shell.Prefs.PropertyChanged += OnPreferencesChanged;
         shell.PropertyChanged += OnShellChanged;
         // Premier affichage : l'écran de lancement est déjà là, son logo s'assemble tout de suite.
-        if (shell.ShowStartup) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (Shell == shell && shell.ShowStartup) PlayIntro(StartupLogo, StartupContent, shell); });
+        if (shell.ShowStartup) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (Shell == shell && shell.ShowStartup) PlayIntro(StartupLogo, StartupContent, shell, assemble: !shell.Phone && !Platform.IsMobile); });
         shell.HeaderSearch.PropertyChanged += OnContextSearchChanged;
         shell.HeaderFinderRequested += FocusHeaderFinder;
         shell.PickFileHandler = pickFileHandler;
@@ -195,7 +195,7 @@ public partial class MainView : UserControl
                 or nameof(ShellViewModel.BackstageOpen) or nameof(ShellViewModel.IsLocked) or nameof(ShellViewModel.IsLoggedIn))
             shell.CloseHeaderFinder();
         // Lancement et ouverture de session : le logo s'assemble, puis le nom, le message et les trois points suivent.
-        if (args.PropertyName == nameof(ShellViewModel.ShowStartup) && shell.ShowStartup) PlayIntro(StartupLogo, StartupContent, shell);
+        if (args.PropertyName == nameof(ShellViewModel.ShowStartup) && shell.ShowStartup) PlayIntro(StartupLogo, StartupContent, shell, assemble: !shell.Phone && !Platform.IsMobile);
         if (args.PropertyName == nameof(ShellViewModel.ShowLockScreen) && shell.ShowLockScreen)
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {

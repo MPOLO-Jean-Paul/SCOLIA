@@ -13,6 +13,9 @@ trap 'adb logcat -d -s AndroidRuntime:V DOTNET:V SCOLIA:V > "$output/logcat.txt"
 component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
 [[ "$component" == "$package"/* ]]
 adb shell am start -W -n "$component"
+adb exec-out screencap -p > "$output/lancement-neutre.png"
+sleep 0.35
+adb exec-out screencap -p > "$output/chargement.png"
 sleep 15
 pid="$(adb shell pidof "$package" | tr -d '\r ')"
 test -n "$pid"
@@ -36,3 +39,42 @@ grep -E '(mResumedActivity|topResumedActivity)' "$output/activites.txt" | grep -
 adb exec-out screencap -p > "$output/reprise.png"
 printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"systemAnimationsEnabled":true}\n' "$package" > "$output/resultat.json"
 echo 'SCOLIA native : démarrage, gestes et reprise validés sur Android 16.'
+
+# Les trois étapes restent dans une barre native en bas, sans fenêtre modale.
+for scenario in available downloading ready downloading-large; do
+  stage="${scenario%-large}"
+  if [[ "$scenario" == *-large ]]; then
+    adb shell settings put system font_scale 1.3
+    adb shell wm size 720x1440
+    adb shell wm density 360
+    height=1440
+  fi
+  adb shell am force-stop "$package"
+  adb shell am start -W -n "$component" --es scolia-validation-update "$stage"
+  found=0
+  for attempt in $(seq 1 16); do
+    sleep 1
+    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 || continue
+    adb pull /sdcard/scolia-update.xml "$output/maj-$scenario.xml" >/dev/null 2>&1
+    if python3 - "$output/maj-$scenario.xml" "$height" <<'PY'
+import sys,re,xml.etree.ElementTree as ET
+nodes=list(ET.parse(sys.argv[1]).getroot().iter('node'))
+bar=next((n for n in nodes if n.get('content-desc')=='Barre de mise à jour SCOLIA'),None)
+if bar is None:sys.exit(1)
+x1,y1,x2,y2=map(int,re.findall(r'\d+',bar.get('bounds')))
+height=int(sys.argv[2])
+assert y1 > height*.5,(y1,height)
+assert 0 < y2-y1 < height*.45,(y1,y2,height)
+for button in (n for n in bar.iter('node') if n.get('class')=='android.widget.Button'):
+    bx1,by1,bx2,by2=map(int,re.findall(r'\d+',button.get('bounds')))
+    assert x1<=bx1<bx2<=x2 and y1<=by1<by2<=y2,button.attrib
+print('Barre native en bas, zone compacte :',bar.get('bounds'))
+PY
+    then found=1; break; fi
+  done
+  test "$found" = 1
+  adb exec-out screencap -p > "$output/maj-$scenario.png"
+  adb shell dumpsys window > "$output/fenetres-$scenario.txt"
+  grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
+done
+echo 'Mises à jour : trois états compacts et non modaux validés sur Android 16.'

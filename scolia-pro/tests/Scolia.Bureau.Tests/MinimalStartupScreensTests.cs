@@ -4,7 +4,7 @@ using Xunit;
 namespace Scolia.Bureau.Tests;
 
 /// <summary>
-/// Anti-régression : les deux écrans de transition montrent uniquement le logo,
+/// Anti-régression : les écrans de chargement montrent uniquement le logo,
 /// le nom SCOLIA Pro et les trois points animés. Les messages restent disponibles
 /// dans l'état interne et les erreurs Android restent diagnostiquables.
 /// </summary>
@@ -68,26 +68,21 @@ public sealed class MinimalStartupScreensTests
     }
 
     [Fact]
-    public void Premier_splash_Android_conserve_le_fond_blanc_et_uniquement_le_symbole_Scolia()
+    public void Premier_splash_Android_est_neutre_sans_dupliquer_le_symbole()
     {
         var colors = XDocument.Load(Source("src/Scolia.Mobile/Resources/values/colors.xml"));
         Assert.Contains(colors.Descendants(), e => e.Name.LocalName == "color" &&
-            (string?)e.Attribute("name") == "fond_lancement" && e.Value.Trim() == "#FFFFFF");
-
+            (string?)e.Attribute("name") == "fond_lancement" && e.Value.Trim() == "#F6F8FC");
         var splash = XDocument.Load(Source("src/Scolia.Mobile/Resources/values-v31/styles.xml"));
         var launchTheme = Assert.Single(splash.Descendants(), e => e.Name.LocalName == "style" &&
             (string?)e.Attribute("name") == "ScoliaLaunchTheme");
-        var items = launchTheme.Elements().Where(e => e.Name.LocalName == "item").ToArray();
-        Assert.Contains(items, e => (string?)e.Attribute("name") == "android:windowSplashScreenBackground" &&
-            e.Value.Trim() == "@color/fond_lancement");
-        Assert.Contains(items, e => (string?)e.Attribute("name") == "android:windowSplashScreenAnimatedIcon" &&
-            e.Value.Trim() == "@drawable/scolia_mark");
-        Assert.DoesNotContain(items, e => ((string?)e.Attribute("name"))?.Contains("Branding", StringComparison.OrdinalIgnoreCase) == true);
-
-        var fallback = XDocument.Load(Source("src/Scolia.Mobile/Resources/drawable/lancement.xml"));
-        Assert.Contains(fallback.Descendants(), e =>
-            (string?)e.Attribute(XName.Get("drawable", "http://schemas.android.com/apk/res/android")) == "@drawable/scolia_mark");
-        Assert.DoesNotContain(fallback.Descendants(), e => e.Name.LocalName is "text" or "TextView");
+        Assert.Contains(launchTheme.Elements(), e => (string?)e.Attribute("name") == "android:windowSplashScreenAnimatedIcon" &&
+            e.Value.Trim() == "@drawable/lancement_vide");
+        var fallback = File.ReadAllText(Source("src/Scolia.Mobile/Resources/drawable/lancement.xml"));
+        Assert.DoesNotContain("scolia_mark", fallback);
+        Assert.DoesNotContain("icon", fallback);
+        var placeholder = File.ReadAllText(Source("src/Scolia.Mobile/Resources/drawable/lancement_vide.xml"));
+        Assert.Contains("@android:color/transparent", placeholder);
     }
 
     [Fact]
@@ -96,9 +91,9 @@ public sealed class MinimalStartupScreensTests
         var startup = File.ReadAllText(Source("src/Scolia.Mobile/StartupScreen.cs"));
         var assembly = File.ReadAllText(Source("src/Scolia.Mobile/LogoAssemblyView.cs"));
         Assert.Contains("SetBackgroundColor(Color.Rgb(246, 248, 252))", startup);
-        Assert.Contains("new LinearLayout.LayoutParams(Dp(118), Dp(118))", startup);
-        Assert.Contains("BottomMargin = Dp(19)", startup);
-        Assert.Contains("title.LetterSpacing = 0.012f", startup);
+        Assert.Contains("new LinearLayout.LayoutParams(Dp(88), Dp(88))", startup);
+        Assert.Contains("BottomMargin = Dp(22)", startup);
+        Assert.Contains("title.LetterSpacing = 0.015f", startup);
         Assert.Contains("Text = \"SCOLIA Pro\"", startup);
         Assert.Contains("intro.Add(dots)", startup);
         Assert.Contains("for (var i = 0; i < 3; i++)", startup);
@@ -106,7 +101,8 @@ public sealed class MinimalStartupScreensTests
         Assert.Contains("pulse.SetInterpolator(new Android.Views.Animations.AccelerateDecelerateInterpolator())", startup);
         Assert.Contains("status.Visibility = ViewStates.Gone", startup);
         Assert.Contains("retry.Visibility = ViewStates.Gone", startup);
-        Assert.Contains("canvas.Rotate(-16f", assembly);
+        Assert.DoesNotContain("logo.Progress = 0f", startup);
+        Assert.DoesNotContain("TranslationY", startup);
         Assert.Contains("PaintFlags.AntiAlias", assembly);
     }
 

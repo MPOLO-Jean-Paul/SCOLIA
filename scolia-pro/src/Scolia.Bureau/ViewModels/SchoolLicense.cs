@@ -55,13 +55,19 @@ public sealed class SchoolLicenseViewModel : Observable
     };
     public bool IsReadOnly => current?.ReadOnly == true;
     public bool IsManaged => current?.Managed == true;
-    public bool CanEnroll => shell.IsServerComputer &&
-        shell.Can(Perm.SettingsWrite) && !IsManaged && current?.OwnerConfigured == true
-        && current.AutomaticRegistration == false;
+    public bool CanManage => shell.IsServerComputer && shell.Can(Perm.SettingsWrite);
+    public bool InvitationEditable => CanManage && !IsManaged;
+    public bool CanEnroll => InvitationEditable && current?.OwnerConfigured == true;
+    public bool CanSubmitInvitation => CanEnroll && !Loading && Consent && Invitation.Trim().Length >= 20;
+    public string AccessHint => !shell.IsServerComputer
+        ? "L’invitation se saisit sur l’appareil principal de l’établissement. Ce poste consulte la même liaison."
+        : !CanManage ? "Le responsable de l’établissement peut renseigner l’invitation depuis son compte."
+        : IsManaged ? "L’établissement est déjà associé à JP-Services. Vous pouvez consulter son statut ci-dessous."
+        : "Saisissez l’invitation fournie par JP-Services pour associer cet établissement.";
     public string Message { get => message; private set => Set(ref message, value); }
-    public string Invitation { get => invitation; set => Set(ref invitation, value); }
-    public bool Consent { get => consent; set => Set(ref consent, value); }
-    public bool Loading { get => loading; private set => Set(ref loading, value); }
+    public string Invitation { get => invitation; set { if (Set(ref invitation, value)) Raise(nameof(CanSubmitInvitation)); } }
+    public bool Consent { get => consent; set { if (Set(ref consent, value)) Raise(nameof(CanSubmitInvitation)); } }
+    public bool Loading { get => loading; private set { if (Set(ref loading, value)) Raise(nameof(CanSubmitInvitation)); } }
     public AsyncCommand Refresh { get; }
     public AsyncCommand Enroll { get; }
     public AsyncCommand Open { get; }
@@ -87,7 +93,8 @@ public sealed class SchoolLicenseViewModel : Observable
             if (shell.Api.Offline is { } local && local.User.Length > 0)
                 local.SaveLicenseReadOnlyFor(local.User, status.ReadOnly);
             foreach (var property in new[] { nameof(Current), nameof(Badge),
-                nameof(Details), nameof(IsReadOnly), nameof(IsManaged), nameof(CanEnroll) })
+                nameof(Details), nameof(IsReadOnly), nameof(IsManaged), nameof(CanEnroll), nameof(CanManage),
+                nameof(InvitationEditable), nameof(CanSubmitInvitation), nameof(AccessHint) })
                 Raise(property);
             Message = Details;
         }
@@ -113,6 +120,7 @@ public sealed class SchoolLicenseViewModel : Observable
             return;
         }
         Loading = true;
+        var enrolled = false;
         try
         {
             var school = shell.SchoolLine.Split(" · ")[0];
@@ -121,6 +129,7 @@ public sealed class SchoolLicenseViewModel : Observable
                     SchoolName = school, InviteCode = Invitation.Trim(), Consent = true
                 });
             Invitation = string.Empty;
+            enrolled = true;
             lastCheckUtc = DateTime.MinValue;
             Message = "Enregistrement du serveur terminé. Les données scolaires ne sont pas transmises.";
         }
@@ -130,6 +139,6 @@ public sealed class SchoolLicenseViewModel : Observable
             Message = $"Inscription non terminée : {ex.Message}";
         }
         finally { Loading = false; }
-        await RefreshAsync();
+        if (enrolled) await RefreshAsync();
     }
 }

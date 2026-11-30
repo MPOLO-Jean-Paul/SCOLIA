@@ -54,6 +54,7 @@ public sealed class MainActivity : AvaloniaMainActivity
             var minimum = launchPresented ? TimeSpan.Zero : TimeSpan.FromMilliseconds(900);
             launchPresented = true;
             startup = new StartupScreen(this);
+            startup.Ready += () => AndroidAppUpdates.ShowValidationBar(this, Intent?.GetStringExtra("scolia-validation-update"));
 #if SCOLIA_FLUTTER_UI
             startup.Ready += OnNativeStartupReady;
 #endif
