@@ -39,6 +39,7 @@ internal sealed class UpdateBar : LinearLayout
         Orientation = Android.Widget.Orientation.Vertical;
         SetPadding(Dp(14), Dp(10), Dp(10), Dp(10));
         Elevation = Dp(5);
+        Clickable = true;
         ContentDescription = "Barre de mise à jour SCOLIA";
         var surface = new GradientDrawable();
         surface.SetColor(dark ? Color.Rgb(31, 39, 52) : Color.White);
@@ -65,7 +66,7 @@ internal sealed class UpdateBar : LinearLayout
         close.SetImageResource(Resource.Drawable.maj_close);
         close.SetPadding(Dp(12), Dp(12), Dp(12), Dp(12));
         close.Click += (_, _) => Close();
-        row.AddView(close, new LinearLayout.LayoutParams(Dp(44), Dp(44)) { Gravity = GravityFlags.Top });
+        row.AddView(close, new LinearLayout.LayoutParams(Dp(48), Dp(48)) { Gravity = GravityFlags.Top });
         AddView(row);
         progress = new ProgressBar(activity, null, Android.Resource.Attribute.ProgressBarStyleHorizontal)
         {
@@ -105,7 +106,7 @@ internal sealed class UpdateBar : LinearLayout
         if (label is null || action is null) return;
         var button = new Button(activity) { Text = label, TextSize = 13, StateListAnimator = null };
         button.SetAllCaps(false);
-        button.SetMinHeight(Dp(44)); button.SetMinimumHeight(Dp(44)); button.SetMinWidth(0);
+        button.SetMinHeight(Dp(48)); button.SetMinimumHeight(Dp(48)); button.SetMinWidth(0);
         button.SetPadding(Dp(10), Dp(5), Dp(10), Dp(5));
         var background = new GradientDrawable();
         background.SetCornerRadius(Dp(9));

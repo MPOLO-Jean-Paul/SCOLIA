@@ -13,6 +13,8 @@ trap 'adb logcat -d -s AndroidRuntime:V DOTNET:V SCOLIA:V > "$output/logcat.txt"
 component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
 [[ "$component" == "$package"/* ]]
 adb shell am start -W -n "$component"
+adb exec-out screencap -p > "$output/lancement-neutre.png"
+sleep 0.35
 adb exec-out screencap -p > "$output/chargement.png"
 sleep 15
 pid="$(adb shell pidof "$package" | tr -d '\r ')"
@@ -72,7 +74,7 @@ PY
   done
   test "$found" = 1
   adb exec-out screencap -p > "$output/maj-$scenario.png"
-  adb shell dumpsys window windows > "$output/fenetres-$scenario.txt"
+  adb shell dumpsys window > "$output/fenetres-$scenario.txt"
   grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
 done
 echo 'Mises à jour : trois états compacts et non modaux validés sur Android 16.'
