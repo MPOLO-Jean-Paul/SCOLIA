@@ -231,6 +231,21 @@ jobs:
           set -euo pipefail
           printf '%s' "$OWNER_ADMIN_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/owner-admin-signing.jks"
           chmod 600 "$RUNNER_TEMP/owner-admin-signing.jks"
+          # Comparer le certificat du keystore au pin avant toute compilation.
+          cert_file="$(mktemp "$RUNNER_TEMP/owner-cert.XXXXXX")"
+          trap 'rm -f "$cert_file"' EXIT
+          keytool -exportcert -storetype JKS \
+            -keystore "$RUNNER_TEMP/owner-admin-signing.jks" \
+            -alias "$OWNER_ADMIN_KEY_ALIAS" \
+            -storepass:env OWNER_ADMIN_KEYSTORE_PASSWORD -file "$cert_file"
+          keystore_cert="$(sha256sum "$cert_file" | cut -d' ' -f1)"
+          expected_cert="$(printf '%s' "$OWNER_ADMIN_CERT_SHA256" | tr '[:upper:]' '[:lower:]')"
+          echo "Certificat du keystore SHA-256 : $keystore_cert"
+          echo "Certificat attendu SHA-256 : $expected_cert"
+          if [[ "$keystore_cert" != "$expected_cert" ]]; then
+            echo '::error::Le certificat du keystore ne correspond pas a la variable OWNER_ADMIN_CERT_SHA256. Ne pas changer la cle.'
+            exit 1
+          fi
           echo "OWNER_ADMIN_KEYSTORE_FILE=$RUNNER_TEMP/owner-admin-signing.jks" >> "$GITHUB_ENV"
       - name: Compiler et signer l'APK officiel (Release, arm64 + arm)
         shell: bash
@@ -275,15 +290,21 @@ jobs:
             echo '::error::Configurer vars.OWNER_ADMIN_CERT_SHA256 (64 caracteres hexadecimaux) depuis le keystore Admin permanent.'
             exit 1
           fi
-          actual_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$certs" | head -n 1 | tr '[:upper:]' '[:lower:]')"
-          expected_cert="$(tr '[:upper:]' '[:lower:]' <<<"$OWNER_ADMIN_CERT_SHA256")"
-          if [[ -z "$actual_cert" || "$actual_cert" != "$expected_cert" ]]; then
-            echo '::error::La signature Android ne correspond pas au certificat officiel immuable de SCOLIA Console. Publication refusee.'
+          # Build-tools recents (37+) nomment les signataires par schema V2/V3.0 ;
+          # les versions precedentes utilisent Signer #1. Exclure le Source Stamp.
+          printf '%s\n' "$certs" | grep -i 'certificate SHA-256 digest:' || true
+          mapfile -t actual_certs < <(printf '%s\n' "$certs" | sed -nE 's/^[[:space:]]*(Signer #[0-9]+|Signer \([^)]*\)|V[0-9]+(\.[0-9]+)? Signer([[:space:]]*#[0-9]+)?):?[[:space:]]+certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64})[[:space:]]*$/\4/p' | tr '[:upper:]' '[:lower:]' | sort -u)
+          expected_cert="$(printf '%s' "$OWNER_ADMIN_CERT_SHA256" | tr '[:upper:]' '[:lower:]')"
+          echo "Certificat attendu SHA-256 : $expected_cert"
+          if [[ "${#actual_certs[@]}" -ne 1 ]]; then
+            echo '::error::Aucun certificat APK reconnu ou plusieurs certificats distincts. Publication refusee.'
             exit 1
           fi
-          # Seul le SHA-256 du certificat est affiche : il est public par nature et permet
-          # de controler que chaque future version provient de la meme cle.
-          grep -i 'certificate SHA-256' <<<"$certs" || true
+          if [[ "${actual_certs[0]}" != "$expected_cert" ]]; then
+            echo "::error::Certificat APK SHA-256 different : ${actual_certs[0]}. Publication refusee."
+            exit 1
+          fi
+          echo "Certificat APK officiel confirme : ${actual_certs[0]}"
           (cd "$RUNNER_TEMP/scolia-console-release" && sha256sum "SCOLIA_Console_${OWNER_VERSION}_Android.apk" > "SCOLIA_Console_${OWNER_VERSION}_Android.apk.sha256" && cat "SCOLIA_Console_${OWNER_VERSION}_Android.apk.sha256")
       - uses: actions/upload-artifact@v4
         with:
