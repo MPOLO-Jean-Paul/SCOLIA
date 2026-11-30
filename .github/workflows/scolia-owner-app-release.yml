@@ -1,11 +1,11 @@
-# Publication administrateur manuelle sur main, sources epinglees. Android permanent obligatoire ; Authenticode Windows facultatif comme SCOLIA Pro PR18.
+# Publication administrateur manuelle sur main, sources epinglees. Android permanent obligatoire ; Authenticode Windows de confiance obligatoire.
 name: JP-Services Admin - publication Android et Windows
 
 on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Publier SCOLIA Console 1.2.4 (APK signe et EXE Windows)'
+        description: 'Publier SCOLIA Console 1.2.5 (APK signe et EXE Windows)'
         type: boolean
         required: true
         default: false
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: ${{ inputs.publish_release != true }}
 
 env:
-  OWNER_VERSION: '1.2.4'
+  OWNER_VERSION: '1.2.5'
   ANDROID_PACKAGE: 'com.jpservices.scolia.owner'
   ANDROID_PREVIEW_PACKAGE: 'com.jpservices.scolia.owner.preview'
 
@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          for name in OWNER_ADMIN_KEYSTORE_B64 OWNER_ADMIN_KEYSTORE_PASSWORD OWNER_ADMIN_KEY_ALIAS OWNER_ADMIN_KEY_PASSWORD OWNER_ADMIN_CERT_SHA256; do
+          for name in OWNER_ADMIN_KEYSTORE_B64 OWNER_ADMIN_KEYSTORE_PASSWORD OWNER_ADMIN_KEY_ALIAS OWNER_ADMIN_KEY_PASSWORD OWNER_ADMIN_CERT_SHA256 SCOLIA_WINDOWS_SIGNING_PFX SCOLIA_WINDOWS_SIGNING_PASSWORD SCOLIA_WINDOWS_CERT_THUMBPRINT; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Configuration de signature absente : $name."
               missing=1
@@ -54,14 +54,6 @@ jobs:
           if [[ -n "${OWNER_ADMIN_CERT_SHA256:-}" && ! "$OWNER_ADMIN_CERT_SHA256" =~ ^[[:xdigit:]]{64}$ ]]; then
             echo '::error::OWNER_ADMIN_CERT_SHA256 doit contenir 64 caracteres hexadecimaux.'
             missing=1
-          fi
-          if [[ -n "$SCOLIA_WINDOWS_SIGNING_PFX" || -n "$SCOLIA_WINDOWS_SIGNING_PASSWORD" || -n "$SCOLIA_WINDOWS_CERT_THUMBPRINT" ]]; then
-            if [[ -z "$SCOLIA_WINDOWS_SIGNING_PFX" || -z "$SCOLIA_WINDOWS_SIGNING_PASSWORD" || -z "$SCOLIA_WINDOWS_CERT_THUMBPRINT" ]]; then
-              echo '::error::Configuration Authenticode partielle. Completer les trois valeurs ou les laisser toutes absentes.'
-              missing=1
-            fi
-          else
-            echo '::notice::Windows sera distribue sans Authenticode, selon le mecanisme SCOLIA Pro PR18.'
           fi
           if (( missing != 0 )); then
             echo '::error::Publication officielle bloquee avant compilation. Aucune signature de test ne remplace les certificats de production.'
@@ -77,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
+          ref: aefc13acbb4519998063a2a7d5e825eba18affd7
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
@@ -101,7 +93,7 @@ jobs:
           dotnet publish 'scolia-pro/owner-app/avalonia/Desktop/Scolia.Owner.Desktop.csproj' -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$env:RUNNER_TEMP/owner-avalonia-publish"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "$env:RUNNER_TEMP/owner-avalonia-publish/SCOLIA-Console.exe")) { throw "Fichier EXE Avalonia absent" }
-      - name: Signer l'executable (Authenticode si configure)
+      - name: Signer l'executable (Authenticode obligatoire)
         shell: pwsh
         working-directory: scolia-pro
         env:
@@ -112,8 +104,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:SCOLIA_WINDOWS_SIGNING_PFX -or -not $env:SCOLIA_WINDOWS_SIGNING_PASSWORD) {
-            Write-Host '::notice::EXE non signe Authenticode ; controle SHA-256 obligatoire.'
-            exit 0
+            throw 'Certificat Authenticode absent : publication refusee.'
           }
           if ($env:PUBLISH_OFFICIAL -eq 'true' -and -not $env:SCOLIA_WINDOWS_CERT_THUMBPRINT) { throw 'Production refusee : empreinte SCOLIA_WINDOWS_CERT_THUMBPRINT absente.' }
           & ./scripts/windows/signer-windows.ps1 -Files @("$env:RUNNER_TEMP/owner-avalonia-publish/SCOLIA-Console.exe")
@@ -138,7 +129,7 @@ jobs:
           $expected = "SCOLIA_Console_Setup_$($env:OWNER_VERSION)_Windows_x64.exe"
           $file = Get-Item "installer-output/$expected"
           if (-not $file -or $file.Length -lt 100000) { throw "Installateur invalide : $expected" }
-      - name: Signer l'installateur (Authenticode si configure)
+      - name: Signer l'installateur (Authenticode obligatoire)
         shell: pwsh
         working-directory: scolia-pro
         env:
@@ -149,7 +140,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:SCOLIA_WINDOWS_SIGNING_PFX -or -not $env:SCOLIA_WINDOWS_SIGNING_PASSWORD) {
-            exit 0
+            throw 'Certificat Authenticode absent : publication refusee.'
           }
           if ($env:PUBLISH_OFFICIAL -eq 'true' -and -not $env:SCOLIA_WINDOWS_CERT_THUMBPRINT) { throw 'Production refusee : empreinte du certificat Windows absente.' }
           & ./scripts/windows/signer-windows.ps1 -Files @("owner-app/avalonia/Desktop/installer-output/SCOLIA_Console_Setup_$($env:OWNER_VERSION)_Windows_x64.exe")
@@ -190,7 +181,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
+          ref: aefc13acbb4519998063a2a7d5e825eba18affd7
           persist-credentials: false
       - name: Verifier la presence du certificat Android Admin permanent
         id: signer
@@ -326,7 +317,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
+          ref: aefc13acbb4519998063a2a7d5e825eba18affd7
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -352,7 +343,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
+          ref: aefc13acbb4519998063a2a7d5e825eba18affd7
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -384,7 +375,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
+          ref: aefc13acbb4519998063a2a7d5e825eba18affd7
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
@@ -522,7 +513,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
+          SOURCE_SHA: aefc13acbb4519998063a2a7d5e825eba18affd7
         run: |
           set -euo pipefail
           RELEASE_TAG="scolia-owner-v${OWNER_VERSION}"
@@ -544,7 +535,7 @@ jobs:
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --draft \
             --title "SCOLIA Console ${OWNER_VERSION} - JP-Services Admin (Android et Windows)" \
-            --notes "Console administrateur JP-Services, canal autonome scolia-owner-v (independant des versions SCOLIA Pro des etablissements). Android : paquet ${ANDROID_PACKAGE}, signe avec le certificat Admin permanent ; les mises a jour futures exigent la meme cle. Windows : installateur SCOLIA Console autonome (x64), Authenticode uniquement si configure ; sinon non signe, avertissement SmartScreen possible. Authentification Cloudflare Access + MFA puis jeton proprietaire obligatoires : aucun secret n'est integre aux binaires. Verifier les empreintes .sha256 avant installation."
+            --notes "Console administrateur JP-Services, canal autonome scolia-owner-v (independant des versions SCOLIA Pro des etablissements). Android : paquet ${ANDROID_PACKAGE}, signe avec le certificat Admin permanent ; les mises a jour futures exigent la meme cle. Windows : installateur SCOLIA Console autonome (x64), signature Authenticode de confiance obligatoire. Authentification Cloudflare Access + MFA puis jeton proprietaire obligatoires : aucun secret n'est integre aux binaires. Verifier les empreintes .sha256 avant installation."
           state="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
           if [[ "$state" != "true" ]]; then
             echo "::error::Publication refusee : release non brouillon."
@@ -582,5 +573,5 @@ jobs:
         shell: bash
         run: |
           echo "## SCOLIA Console ${OWNER_VERSION} publiee" >> "$GITHUB_STEP_SUMMARY"
-          echo "Release : scolia-owner-v${OWNER_VERSION} (source 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release : scolia-owner-v${OWNER_VERSION} (source aefc13acbb4519998063a2a7d5e825eba18affd7)" >> "$GITHUB_STEP_SUMMARY"
           echo "Le controle de mise a jour integre a l'application detecte desormais cette version." >> "$GITHUB_STEP_SUMMARY"
