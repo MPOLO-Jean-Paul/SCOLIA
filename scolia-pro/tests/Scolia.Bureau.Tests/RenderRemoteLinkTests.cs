@@ -6,6 +6,30 @@ namespace Scolia.Bureau.Tests;
 public sealed class RenderRemoteLinkTests
 {
     [Fact]
+    public void Le_domaine_officiel_historique_migre_sans_perdre_les_appareils()
+    {
+        var current = RemoteLink.Create(RemoteLink.DefaultRelay);
+        var old = current with { Relay = "wss://" + RemoteLink.LegacyCloudflareHost + "/" };
+        var migrated = old.Validate();
+        Assert.Equal(RemoteLink.CloudflareRelay, migrated.Relay);
+        Assert.Equal(old.Room, migrated.Room);
+        Assert.Equal(old.HostToken, migrated.HostToken);
+        Assert.Equal(old.ClientToken, migrated.ClientToken);
+        Assert.Equal(old.Key, migrated.Key);
+        Assert.Equal(old.VirtualServer, migrated.VirtualServer);
+        Assert.Equal(RemoteLink.CloudflareRelay, RemoteLink.Parse(old.Invitation()).Relay);
+        Assert.Null(RemoteLink.Parse(old.Invitation()).HostToken);
+    }
+
+    [Fact]
+    public void La_migration_preserve_les_relais_prives_et_refuse_les_adresses_modifiees()
+    {
+        var current = RemoteLink.Create("wss://relais.ecole.example/");
+        Assert.Same(current, current.MigrateOfficialRelay());
+        Assert.Throws<FormatException>(() => (current with { Relay = "wss://" + RemoteLink.LegacyCloudflareHost + "/?token=interdit" }).Validate());
+    }
+
+    [Fact]
     public void Le_relais_Cloudflare_est_prioritaire_et_Render_secours_automatique()
     {
         var link = RemoteLink.Create(RemoteLink.DefaultRelay);

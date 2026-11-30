@@ -13,6 +13,22 @@ public sealed record RemoteLink(string Relay, string Room, string ClientToken, s
     /// <summary>Render reste disponible comme secours, sans base scolaire distante.</summary>
     public const string RenderRelay = "wss://scolia-pro-relay.onrender.com/";
     public const string DefaultRelay = CloudflareRelay;
+    public const string LegacyCloudflareHost = "scolia-pro-relay.jeanpaulmpolo242.workers.dev";
+
+    /// <summary>Migration du domaine officiel uniquement, sans changer la salle, les clés ou les appareils autorisés.</summary>
+    public RemoteLink MigrateOfficialRelay()
+    {
+        static string? Current(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var uri)
+            && uri.Scheme == "wss" && uri.IsDefaultPort
+            && uri.Host.Equals(LegacyCloudflareHost, StringComparison.OrdinalIgnoreCase)
+            && uri.AbsolutePath == "/" && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
+                ? CloudflareRelay : address;
+        var primary = Current(Relay)!;
+        var backup = Current(BackupRelay);
+        if (primary == Relay && backup == BackupRelay) return this;
+        if (string.Equals(primary, backup, StringComparison.OrdinalIgnoreCase)) backup = null;
+        return primary == Relay && backup == BackupRelay ? this : this with { Relay = primary, BackupRelay = backup };
+    }
     /// <summary>Durée historique des invitations (migration) ; les appareils restent liés jusqu'à révocation.</summary>
     public const int LinkValidityDays = 365;
     /// <summary>Second relais optionnel ; la salle et les clés de chiffrement restent identiques.</summary>
@@ -65,6 +81,8 @@ public sealed record RemoteLink(string Relay, string Room, string ClientToken, s
 
     public RemoteLink Validate()
     {
+        var migrated = MigrateOfficialRelay();
+        if (migrated != this) return migrated.Validate();
         if (!Uri.TryCreate(Relay, UriKind.Absolute, out var uri) ||
             (uri.Scheme != "wss" && !(uri.Scheme == "ws" && uri.IsLoopback)) ||
             uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.AbsolutePath != "/")

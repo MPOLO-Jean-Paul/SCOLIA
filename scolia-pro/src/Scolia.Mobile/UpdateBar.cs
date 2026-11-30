@@ -7,7 +7,11 @@ using Android.Text;
 using Android.Views;
 using Android.Widget;
 using AndroidX.Core.View;
+#if SCOLIA_OWNER
+using Resource = JPServices.Owner.Android.Resource;
+#else
 using Scolia.Bureau.ViewModels;
+#endif
 
 namespace Scolia.Mobile;
 
@@ -21,7 +25,9 @@ internal sealed class UpdateBar : LinearLayout
     private readonly LinearLayout actions;
     private readonly Action? dismissed;
     private readonly Color blue;
+#if !SCOLIA_OWNER
     private readonly ShellViewModel? client;
+#endif
     private FrameLayout? host;
     private bool closed;
 
@@ -30,11 +36,15 @@ internal sealed class UpdateBar : LinearLayout
         this.activity = activity;
         this.dismissed = dismissed;
         var systemDark = (activity.Resources?.Configuration?.UiMode & Android.Content.Res.UiMode.NightMask) == Android.Content.Res.UiMode.NightYes;
+#if !SCOLIA_OWNER
         client = (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime)
             ?.MainView?.DataContext as ShellViewModel;
         if (client is not null) client.PropertyChanged += ClientChanged;
         var theme = client?.Prefs.Theme ?? "system";
         var dark = theme == "dark" || theme == "system" && systemDark;
+#else
+        var dark = systemDark;
+#endif
         blue = dark ? Color.Rgb(137, 187, 255) : Color.Rgb(0, 88, 184);
         Orientation = Android.Widget.Orientation.Vertical;
         SetPadding(Dp(14), Dp(10), Dp(10), Dp(10));
@@ -92,8 +102,13 @@ internal sealed class UpdateBar : LinearLayout
         bar.host.AddView(bar, new FrameLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent)
         { Gravity = GravityFlags.Bottom | GravityFlags.CenterHorizontal, LeftMargin = bar.Dp(12), RightMargin = bar.Dp(12), BottomMargin = bar.Dp(12) });
         bar.Post(bar.PlaceAboveSystemBars);
-        if ((!OperatingSystem.IsAndroidVersionAtLeast(26) || ValueAnimator.AreAnimatorsEnabled())
-            && bar.client?.Prefs.Animations != false)
+        var animate = !OperatingSystem.IsAndroidVersionAtLeast(26) || ValueAnimator.AreAnimatorsEnabled();
+#if SCOLIA_OWNER
+        animate &= JPServices.Owner.OwnerShell.SystemAnimationsEnabled();
+#else
+        animate &= bar.client?.Prefs.Animations != false;
+#endif
+        if (animate)
         {
             bar.Alpha = 0;
             bar.Animate()?.Alpha(1f)?.SetDuration(150)?.Start();
@@ -145,7 +160,11 @@ internal sealed class UpdateBar : LinearLayout
         if (closed || host is null || LayoutParameters is not FrameLayout.LayoutParams layout) return;
         var insets = ViewCompat.GetRootWindowInsets(this)?.GetInsets(WindowInsetsCompat.Type.SystemBars());
         // Laisser les onglets de SCOLIA accessibles pendant le téléchargement.
+#if !SCOLIA_OWNER
         var tabs = client is { ShowApp: true, Phone: true } ? Dp((int)Math.Ceiling(68 * client.Prefs.Scale)) : 0;
+#else
+        var tabs = Dp(64);
+#endif
         var bottom = Dp(12) + (insets?.Bottom ?? 0) + tabs;
         var width = Math.Min(Dp(600), Math.Max(Dp(120), host.Width - Dp(24) - (insets?.Left ?? 0) - (insets?.Right ?? 0)));
         if (layout.BottomMargin == bottom && layout.Width == width) return;
@@ -157,15 +176,19 @@ internal sealed class UpdateBar : LinearLayout
     {
         if (closed) return;
         closed = true;
+#if !SCOLIA_OWNER
         if (client is not null) client.PropertyChanged -= ClientChanged;
+#endif
         host?.RemoveView(this); host = null;
         if (notifyDismiss) dismissed?.Invoke();
     }
 
+#if !SCOLIA_OWNER
     private void ClientChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(ShellViewModel.ShowApp) or nameof(ShellViewModel.Phone)) Post(PlaceAboveSystemBars);
     }
 
+#endif
     private int Dp(int value) => (int)Math.Round(value * (Resources?.DisplayMetrics?.Density ?? 1));
 }

@@ -8,6 +8,13 @@
 name: SCOLIA Console natif Avalonia - Android et Windows
 
 on:
+  pull_request:
+    paths:
+      - 'scolia-pro/owner-app/avalonia/**'
+      - 'scolia-pro/src/Scolia.Updates/**'
+      - 'scolia-pro/src/Scolia.Mobile/*Update*.cs'
+      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/TouchFeedback.cs'
+      - '.github/workflows/scolia-owner-avalonia.yml'
   push:
     # La branche de distribution compile aussi une PREVIEW de la console native.
     # Une release officielle exige toujours le workflow manuel et la signature permanente.
@@ -47,8 +54,8 @@ concurrency:
   cancel-in-progress: ${{ inputs.publish_release != true }}
 
 env:
-  OWNER_VERSION: '1.2.4'
-  RELEASE_TAG: 'scolia-owner-v1.2.4'
+  OWNER_VERSION: '1.2.5'
+  RELEASE_TAG: 'scolia-owner-v1.2.5'
   ANDROID_PACKAGE: 'com.jpservices.scolia.owner'
   ANDROID_PREVIEW_PACKAGE: 'com.jpservices.scolia.owner.preview'
 

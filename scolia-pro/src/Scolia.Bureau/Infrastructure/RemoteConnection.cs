@@ -26,6 +26,11 @@ public static class RemoteConnection
     {
         if (!File.Exists(FilePath)) return null;
         var saved = JsonSerializer.Deserialize<RemoteConfiguration>(SecretStore.Unprotect(File.ReadAllBytes(FilePath)));
+        if (saved is not null && saved.Link.MigrateOfficialRelay() is { } migrated && migrated != saved.Link)
+        {
+            saved = saved with { Link = migrated };
+            Save(saved);
+        }
         if (saved is { Host: false, Enabled: true } && saved.Link.ExpiresUtc <= DateTime.UtcNow &&
             DevicePairingStore.Read(saved.Link.VirtualServer) is not null)
         {

@@ -266,9 +266,9 @@ public sealed class ProfessionalAccessPagesTests
         // Une seule page animée, 160 ms : la nouvelle page répond au toucher aussitôt.
         var frame = File.ReadAllText(Source("Views/PhoneFrame.axaml.cs"));
         Assert.Contains("lightweight: true", frame, StringComparison.Ordinal);
-        Assert.Contains("Math.Clamp(160 * shell.Prefs.SpeedFactor, 110, 210)", frame, StringComparison.Ordinal);
+        Assert.Contains("Math.Clamp(200 * shell.Prefs.SpeedFactor, 140, 260)", frame, StringComparison.Ordinal);
         var desktop = File.ReadAllText(Source("Views/MainView.axaml.cs"));
-        Assert.Contains("160 * prefs.SpeedFactor, 110, 240", desktop, StringComparison.Ordinal);
+        Assert.Contains("200 * prefs.SpeedFactor, 140, 280", desktop, StringComparison.Ordinal);
         Assert.Contains("Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true", desktop, StringComparison.Ordinal);
         Assert.Contains("CenteredDialogPresenter.PageTransition = prefs.Animations", desktop, StringComparison.Ordinal);
         Assert.Contains("FullDialogPresenter.PageTransition = prefs.Animations", desktop, StringComparison.Ordinal);

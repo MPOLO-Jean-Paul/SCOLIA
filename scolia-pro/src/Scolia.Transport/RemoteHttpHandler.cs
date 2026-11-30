@@ -20,7 +20,7 @@ public sealed class RemoteHttpHandler(RemoteLink link, CookieContainer cookies,
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        link.Validate();
+        link = link.Validate();
         var backup = link.EffectiveBackupRelay;
         if (backup is null) return await SendViaAsync(link, request, false, cancellationToken);
         var identity = link.Room + ":" + link.Relay;

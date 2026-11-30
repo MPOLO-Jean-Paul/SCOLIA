@@ -26,21 +26,23 @@ public static class TouchFeedback
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, RippleAdorner> Active = new();
     private sealed record Contact(Point Origin);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Contact> Contacts = new();
-    private sealed class FeedbackSettings(Func<bool> enabled)
+    private sealed class FeedbackSettings(Func<bool> enabled, Action? haptic)
     {
         public Func<bool> Enabled { get; set; } = enabled;
+        public Action? Haptic { get; set; } = haptic;
     }
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, FeedbackSettings> Roots = new();
     private static bool installed;
 
-    public static void Attach(Control root, Func<bool> enabled)
+    public static void Attach(Control root, Func<bool> enabled, Action? haptic = null)
     {
         if (Roots.TryGetValue(root, out var settings))
         {
             settings.Enabled = enabled;
+            settings.Haptic = haptic;
             return;
         }
-        Roots.Add(root, new FeedbackSettings(enabled));
+        Roots.Add(root, new FeedbackSettings(enabled, haptic));
         if (!installed)
         {
             installed = true;
@@ -70,8 +72,8 @@ public static class TouchFeedback
             : new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
         Contacts.Remove(target);
         // La vibration suit les réglages du téléphone, pas ceux des animations ; l'onde suit les animations.
-        if (target.Classes.Contains("primary") || target.Classes.Contains("stickyaction"))
-            Platform.Haptic?.Invoke(HapticKind.Tap);
+        if (target.Classes.Contains("primary") || target.Classes.Contains("stickyaction") || target.Classes.Contains("ownerprimary"))
+            settings.Haptic?.Invoke();
         if (settings.Enabled()) Ripple(target, origin);
     }
 
@@ -90,7 +92,7 @@ public static class TouchFeedback
     private static void Ripple(Control target, Point origin)
     {
         if (AdornerLayer.GetAdornerLayer(target) is not { } layer) return;
-        var light = target.Classes.Contains("primary") || target.Classes.Contains("stickyaction") || target.Classes.Contains("danger");
+        var light = target.Classes.Contains("primary") || target.Classes.Contains("stickyaction") || target.Classes.Contains("danger") || target.Classes.Contains("ownerprimary");
         var color = light ? Color.FromArgb(70, 255, 255, 255)
             : target.TryFindResource("AccentBrush", target.ActualThemeVariant, out var res) && res is ISolidColorBrush brush
                 ? Color.FromArgb(44, brush.Color.R, brush.Color.G, brush.Color.B)

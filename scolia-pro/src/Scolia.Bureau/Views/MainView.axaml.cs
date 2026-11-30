@@ -52,7 +52,7 @@ public partial class MainView : UserControl
         Keyboard = new KeyboardAvoidance(this, RootContent);
         StickyLayout.Track(DesktopStickyBar, PageHost, new Thickness(20, 8, 20, 16), 92);
         // Onde au toucher sur les boutons et les lignes, comme sur Android ; coupée avec les animations.
-        TouchFeedback.Attach(this, () => Platform.IsMobile && (Shell?.Prefs.Animations ?? true));
+        TouchFeedback.Attach(this, () => Shell?.Prefs.Animations ?? true, () => Platform.Haptic?.Invoke(HapticKind.Tap));
         // Toute activité repousse la mise en veille : toucher, clic, molette, frappe.
         AddHandler(PointerPressedEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerWheelChangedEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -601,13 +601,13 @@ public partial class MainView : UserControl
     private void ApplyPageTransition(Preferences prefs)
     {
         PageHost.PageTransition = prefs.Animations && prefs.PageTransitions
-            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(Math.Clamp(160 * prefs.SpeedFactor, 110, 240)),
-                Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true, initialOpacity: 0.9)
+            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(Math.Clamp(200 * prefs.SpeedFactor, 140, 280)),
+                Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true, initialOpacity: 0.76)
             : null;
         CenteredDialogPresenter.PageTransition = prefs.Animations
-            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(160), 0, lightweight: true, initialOpacity: 0.9) : null;
+            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(190), 0, lightweight: true, initialOpacity: 0.76) : null;
         FullDialogPresenter.PageTransition = prefs.Animations
-            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(140), 0, lightweight: true, initialOpacity: 0.9) : null;
+            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(180), 0, lightweight: true, initialOpacity: 0.76) : null;
     }
 
     private ShellViewModel? Shell => DataContext as ShellViewModel;

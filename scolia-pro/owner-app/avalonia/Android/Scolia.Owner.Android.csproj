@@ -6,10 +6,12 @@
     <ApplicationId Condition="'$(Configuration)' != 'Release'">com.jpservices.scolia.owner.preview</ApplicationId>
     <ApplicationId Condition="'$(Configuration)' == 'Release'">com.jpservices.scolia.owner</ApplicationId>
     <ApplicationTitle>SCOLIA Console</ApplicationTitle>
-    <ApplicationVersion>8</ApplicationVersion>
-    <ApplicationDisplayVersion>1.2.4</ApplicationDisplayVersion>
+    <ApplicationVersion>9</ApplicationVersion>
+    <ApplicationDisplayVersion>1.2.5</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
+    <RootNamespace>JPServices.Owner.Android</RootNamespace>
+    <DefineConstants>$(DefineConstants);SCOLIA_OWNER</DefineConstants>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
@@ -24,9 +26,19 @@
     <AndroidSigningKeyPass Condition="'$(OWNER_ADMIN_KEYSTORE_FILE)' != ''">env:OWNER_ADMIN_KEY_PASSWORD</AndroidSigningKeyPass>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Xamarin.AndroidX.Work.Runtime" />
+    <PackageReference Include="Xamarin.AndroidX.Core.Core.Ktx" />
     <PackageReference Include="Avalonia"/>
     <PackageReference Include="Avalonia.Android"/>
     <PackageReference Include="Avalonia.Themes.Fluent"/>
     <ProjectReference Include="../Core/Scolia.Owner.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../../src/Scolia.Mobile/AndroidAppUpdates.cs" Link="Updates/AndroidAppUpdates.cs" />
+    <Compile Include="../../../src/Scolia.Mobile/AndroidUpdateProfile.cs" Link="Updates/AndroidUpdateProfile.cs" />
+    <Compile Include="../../../src/Scolia.Mobile/UpdateBar.cs" Link="Updates/UpdateBar.cs" />
+    <Compile Include="../../../src/Scolia.Mobile/UpdateCompletionPolicy.cs" Link="Updates/UpdateCompletionPolicy.cs" />
+    <Compile Include="../../../src/Scolia.Mobile/ScoliaUpdateDownloadReceiver.cs" Link="Updates/ScoliaUpdateDownloadReceiver.cs" />
+    <AndroidResource Include="../../../src/Scolia.Mobile/Resources/drawable/maj_*.xml" Link="Resources/drawable/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

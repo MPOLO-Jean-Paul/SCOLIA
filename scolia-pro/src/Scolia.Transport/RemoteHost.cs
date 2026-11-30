@@ -46,7 +46,8 @@ public sealed class RemoteHost : IDisposable
 
     public RemoteHost(RemoteLink link, Uri server)
     {
-        if (!link.Validate().CanHost || !server.IsLoopback) throw new ArgumentException("Hébergement distant réservé au serveur local.");
+        link = link.Validate();
+        if (!link.CanHost || !server.IsLoopback) throw new ArgumentException("Hébergement distant réservé au serveur local.");
         running = RunAsync(link, server, stop.Token);
     }
 

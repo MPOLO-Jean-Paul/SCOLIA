@@ -9,6 +9,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AndroidUri = Android.Net.Uri;
+#if SCOLIA_OWNER
+using Resource = JPServices.Owner.Android.Resource;
+#endif
 
 namespace Scolia.Mobile;
 
@@ -19,7 +22,7 @@ namespace Scolia.Mobile;
 /// </summary>
 public static class AndroidAppUpdates
 {
-    private const string LatestRelease = "https://api.github.com/repos/MPOLO-Jean-Paul/SCOLIA/releases/latest";
+    private const string LatestRelease = AndroidUpdateProfile.Api;
     private const string ReleasesPath = "/MPOLO-Jean-Paul/SCOLIA/releases/download/";
     private const string Store = "scolia-updates";
     private const string ReleaseKey = "release";
@@ -63,7 +66,7 @@ public static class AndroidAppUpdates
         context.GetSharedPreferences(Store, FileCreationMode.Private)!;
 
     private static bool IsOfficialPackage(Context context) =>
-        string.Equals(context.PackageName, "com.jpservices.scolia", StringComparison.Ordinal);
+        string.Equals(context.PackageName, AndroidUpdateProfile.Package, StringComparison.Ordinal);
 
     public static void Schedule(Context context)
     {
@@ -280,6 +283,7 @@ public static class AndroidAppUpdates
         {
             // Ne pas afficher les alertes pendant l'écran de lancement natif.
             // L'utilisateur ne les voyait pas lorsque le splash couvrait l'activité.
+#if !SCOLIA_OWNER
             if (Scolia.Bureau.Infrastructure.Platform.StartupTask is { } startup)
             {
                 try { await startup; }
@@ -298,6 +302,9 @@ public static class AndroidAppUpdates
                     await Task.Delay(140);
             }
             else await Task.Delay(250);
+#else
+            await Task.Delay(250);
+#endif
             if (!IsForeground(activity)) return;
             // Après l'autorisation « Installer des applications inconnues », reprendre
             // l'installation déjà consentie sans obliger à rechercher l'APK.
@@ -439,6 +446,10 @@ public static class AndroidAppUpdates
         await using var stream = await response.Content.ReadAsStreamAsync();
         using var document = await JsonDocument.ParseAsync(stream);
         var root = document.RootElement;
+#if SCOLIA_OWNER
+        var item = Scolia.Updates.OfficialUpdateFeed.Select(root, "scolia-owner-v", "SCOLIA_Console_", true, new Version(AndroidUpdateProfile.Version));
+        return item is null ? null : new Release(item.Version.ToString(), item.Url.AbsoluteUri, item.Sha256, item.Size);
+#else
         if (!root.TryGetProperty("tag_name", out var tagValue))
             throw new InvalidOperationException("La publication officielle n'indique pas sa version.");
         var tag = tagValue.GetString() ?? "";
@@ -464,6 +475,7 @@ public static class AndroidAppUpdates
         // Une release existe mais l'APK ou son empreinte n'est pas encore validé.
         // Un faux message « déjà à jour » masquerait cette anomalie.
         throw new InvalidOperationException($"La version {version.Value} n'a pas d'APK Android vérifiable.");
+#endif
     }
 
     private static bool TrustedDownload(string address) =>
@@ -480,7 +492,7 @@ public static class AndroidAppUpdates
         // versionName. L'assembly contient le bon numéro : ne jamais proposer
         // la même mise à jour en boucle lorsque le code installé est déjà récent.
         return UpdateCompletionPolicy.IsReleaseNewer(
-            candidate, installedName, Scolia.Bureau.Infrastructure.AboutInfo.Version);
+            candidate, installedName, AndroidUpdateProfile.Version);
     }
 
     private static Release? Deserialize(string? json)
@@ -587,7 +599,7 @@ public static class AndroidAppUpdates
             var progress = ReadDownloadProgress(activity, id) ?? new UpdateDownloadProgress(1, 0, 0, release.Size);
             if (progress.TotalBytes <= 0) progress = progress with { TotalBytes = release.Size };
             var bar = PresentBar(activity, $"Téléchargement SCOLIA {release.Version}", progress.Message,
-                "Masquer", () => { }, "Navigateur", () => OpenBrowserDownload(activity, release),
+                "Masquer", () => { }, AndroidUpdateProfile.BrowserLabel, () => OpenBrowserDownload(activity, release),
                 "Relancer", () => StartDownload(activity, release));
             bar.SetProgress(progress.Message, progress.Percent);
             progressDownloadId = id;
@@ -621,7 +633,7 @@ public static class AndroidAppUpdates
             promptedVersion = release.Version;
             PresentBar(activity, "Téléchargement interrompu", message,
                 "Relancer", () => { promptedVersion = null; StartDownload(activity, release); },
-                "Navigateur", () => { promptedVersion = null; OpenBrowserDownload(activity, release); },
+                AndroidUpdateProfile.BrowserLabel, () => { promptedVersion = null; OpenBrowserDownload(activity, release); },
                 onDismiss: () => promptedVersion = null);
         });
     }
@@ -645,6 +657,10 @@ public static class AndroidAppUpdates
 
     private static void OpenBrowserDownload(Activity activity, Release release)
     {
+#if SCOLIA_OWNER
+        CloseDownloadProgress();
+        return;
+#else
         if (!TrustedDownload(release.DownloadUrl)) return;
         try
         {
@@ -668,6 +684,7 @@ public static class AndroidAppUpdates
             PresentBar(activity, "Navigateur indisponible", "Android n’a pas pu ouvrir le lien officiel. Réessayez le téléchargement dans SCOLIA.",
                 "Réessayer", () => StartDownload(activity, release));
         }
+#endif
     }
 
     // Chaque tentative reçoit sa propre destination : un ancien téléchargement Android
@@ -701,9 +718,9 @@ public static class AndroidAppUpdates
             var downloadManager = (DownloadManager?)activity.GetSystemService(Context.DownloadService)
                 ?? throw new IOException("Le gestionnaire de téléchargement n'est pas disponible.");
             var request = new DownloadManager.Request(AndroidUri.Parse(FreshDownloadAddress(release)));
-            request.AddRequestHeader("User-Agent", "SCOLIA-Pro-Android/" + Scolia.Bureau.Infrastructure.AboutInfo.Version);
+            request.AddRequestHeader("User-Agent", "SCOLIA-Pro-Android/" + AndroidUpdateProfile.Version);
             request.AddRequestHeader("Cache-Control", "no-cache");
-            request.SetTitle($"SCOLIA Pro {release.Version}");
+            request.SetTitle($"{AndroidUpdateProfile.Product} {release.Version}");
             request.SetDescription("Mise à jour officielle — installation après vérification");
             request.SetMimeType("application/vnd.android.package-archive");
             request.SetNotificationVisibility(DownloadVisibility.VisibleNotifyCompleted);
@@ -751,7 +768,7 @@ public static class AndroidAppUpdates
         var pendingVersion = pref.GetString(DownloadVersionKey, null);
         var installedVersion = activity.PackageManager?.GetPackageInfo(activity.PackageName!, 0)?.VersionName;
         if (UpdateCompletionPolicy.AlreadyInstalled(pendingVersion, installedVersion,
-            Scolia.Bureau.Infrastructure.AboutInfo.Version))
+            AndroidUpdateProfile.Version))
         {
             var cachedFile = UpdatePath(activity, pref.GetString(FileNameKey, "") ?? "");
             if (cachedFile is not null)
@@ -845,7 +862,7 @@ public static class AndroidAppUpdates
                 }
                 try
                 {
-                    Report(activity, $"SCOLIA Pro {version} est vérifié et prêt à installer.");
+                    Report(activity, $"{AndroidUpdateProfile.Product} {version} est vérifié et prêt à installer.");
                     PresentBar(activity, $"SCOLIA {version} prêt à installer", "Téléchargement terminé · APK vérifié",
                         "Installer", () => { installDialogOpen = false; OpenSystemInstaller(activity, path); },
                         "Plus tard", () => { installDialogOpen = false; NotifyInstallReady(activity); },
@@ -940,7 +957,7 @@ public static class AndroidAppUpdates
             ? new Notification.Builder(context, InstallChannel)
             : new Notification.Builder(context);
         builder.SetSmallIcon(Resource.Mipmap.icon)
-            .SetContentTitle($"SCOLIA Pro {version} — téléchargement terminé")
+            .SetContentTitle($"{AndroidUpdateProfile.Product} {version} — téléchargement terminé")
             .SetContentText("Touchez pour vérifier l'APK et afficher le bouton Installer.")
             .SetContentIntent(action)
             .SetOnlyAlertOnce(true)
@@ -964,7 +981,7 @@ public static class AndroidAppUpdates
         if (context.GetSystemService(Context.NotificationService) is not NotificationManager manager) return;
         if (OperatingSystem.IsAndroidVersionAtLeast(26))
             manager.CreateNotificationChannel(new NotificationChannel(
-                Channel, "Mises à jour SCOLIA Pro", NotificationImportance.Default));
+                Channel, "Mises à jour " + AndroidUpdateProfile.Product, NotificationImportance.Default));
         var open = context.PackageManager?.GetLaunchIntentForPackage(context.PackageName ?? "");
         if (open is null) return;
         open.AddFlags(ActivityFlags.NewTask | ActivityFlags.SingleTop);
@@ -973,7 +990,7 @@ public static class AndroidAppUpdates
         var builder = OperatingSystem.IsAndroidVersionAtLeast(26)
             ? new Notification.Builder(context, Channel) : new Notification.Builder(context);
         builder.SetSmallIcon(Resource.Mipmap.icon)
-            .SetContentTitle($"SCOLIA Pro {release.Version} disponible")
+            .SetContentTitle($"{AndroidUpdateProfile.Product} {release.Version} disponible")
             .SetContentText("Touchez pour télécharger la mise à jour depuis SCOLIA.")
             .SetContentIntent(action)
             .SetOnlyAlertOnce(true)
@@ -984,7 +1001,11 @@ public static class AndroidAppUpdates
 }
 
 /// <summary>Vérifie les mises à jour à intervalles espacés lorsque le réseau est disponible.</summary>
+#if SCOLIA_OWNER
+[Android.Runtime.Register("com/jpservices/scolia/owner/AppUpdateWorker")]
+#else
 [Android.Runtime.Register("com/jpservices/scolia/AppUpdateWorker")]
+#endif
 public sealed class AndroidAppUpdateWorker : Worker
 {
     public AndroidAppUpdateWorker(Context context, WorkerParameters parameters) : base(context, parameters) { }
