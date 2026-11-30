@@ -440,6 +440,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
+      - name: Libérer les serveurs de compilation avant l'émulateur
+        run: dotnet build-server shutdown
       - name: Démarrer réellement la console sous Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -448,15 +450,40 @@ jobs:
           arch: x86_64
           profile: pixel_3a
           disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 2048 -cores 2
           script: |
+            adb shell wm size 720x1600
+            adb shell wm density 320
             bash scolia-pro/owner-app/avalonia/Android/scripts/smoke-emulateur.sh "$ANDROID_PACKAGE" "$RUNNER_TEMP/smoke/SCOLIA-Console-android-x64.apk"
             mkdir -p scolia-pro/artifacts/console-android16
             adb shell getprop ro.build.version.sdk > scolia-pro/artifacts/console-android16/api.txt
             test "$(tr -d '\r\n' < scolia-pro/artifacts/console-android16/api.txt)" = '36'
-            adb exec-out screencap -p > scolia-pro/artifacts/console-android16/01-acces.png
-            adb shell input swipe 540 1500 540 700 500
+            adb shell pidof "$ANDROID_PACKAGE" > scolia-pro/artifacts/console-android16/pid-avant.txt
+            adb shell screencap -p /data/local/tmp/scolia-console-acces.png
+            adb pull /data/local/tmp/scolia-console-acces.png scolia-pro/artifacts/console-android16/01-acces.png
+            adb shell input swipe 360 1200 360 500 500
             sleep 1
-            adb exec-out screencap -p > scolia-pro/artifacts/console-android16/02-defilement.png
+            adb shell pidof "$ANDROID_PACKAGE" > scolia-pro/artifacts/console-android16/pid-apres.txt
+            cmp scolia-pro/artifacts/console-android16/pid-avant.txt scolia-pro/artifacts/console-android16/pid-apres.txt
+            adb shell screencap -p /data/local/tmp/scolia-console-defilement.png
+            adb pull /data/local/tmp/scolia-console-defilement.png scolia-pro/artifacts/console-android16/02-defilement.png
+      - name: Vérifier que les captures PNG sont complètes
+        run: |
+          python3 - <<'PY'
+          import struct, zlib
+          from pathlib import Path
+          for path in Path('scolia-pro/artifacts/console-android16').glob('*.png'):
+              data = path.read_bytes()
+              assert data[:8] == b'\x89PNG\r\n\x1a\n', path
+              offset = 8
+              while offset < len(data):
+                  size = struct.unpack_from('>I', data, offset)[0]
+                  end = offset + 8 + size
+                  assert zlib.crc32(data[offset+4:end]) == struct.unpack_from('>I', data, end)[0], path
+                  offset = end + 4
+              assert data[-12:] == b'\x00\x00\x00\x00IEND\xaeB\x60\x82', path
+              print(path.name, 'PNG complet')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
