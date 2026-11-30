@@ -9,6 +9,11 @@ on:
         type: boolean
         required: true
         default: false
+      android_only:
+        description: 'Publier seulement Android avec le certificat permanent (Windows non distribue)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -42,10 +47,15 @@ jobs:
           SCOLIA_WINDOWS_SIGNING_PFX: ${{ secrets.SCOLIA_WINDOWS_SIGNING_PFX }}
           SCOLIA_WINDOWS_SIGNING_PASSWORD: ${{ secrets.SCOLIA_WINDOWS_SIGNING_PASSWORD }}
           SCOLIA_WINDOWS_CERT_THUMBPRINT: ${{ vars.SCOLIA_WINDOWS_CERT_THUMBPRINT }}
+          ANDROID_ONLY: ${{ inputs.android_only }}
         run: |
           set -euo pipefail
           missing=0
-          for name in OWNER_ADMIN_KEYSTORE_B64 OWNER_ADMIN_KEYSTORE_PASSWORD OWNER_ADMIN_KEY_ALIAS OWNER_ADMIN_KEY_PASSWORD OWNER_ADMIN_CERT_SHA256 SCOLIA_WINDOWS_SIGNING_PFX SCOLIA_WINDOWS_SIGNING_PASSWORD SCOLIA_WINDOWS_CERT_THUMBPRINT; do
+          required=(OWNER_ADMIN_KEYSTORE_B64 OWNER_ADMIN_KEYSTORE_PASSWORD OWNER_ADMIN_KEY_ALIAS OWNER_ADMIN_KEY_PASSWORD OWNER_ADMIN_CERT_SHA256)
+          if [[ "$ANDROID_ONLY" != true ]]; then
+            required+=(SCOLIA_WINDOWS_SIGNING_PFX SCOLIA_WINDOWS_SIGNING_PASSWORD SCOLIA_WINDOWS_CERT_THUMBPRINT)
+          fi
+          for name in "${required[@]}"; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Configuration de signature absente : $name."
               missing=1
@@ -63,6 +73,7 @@ jobs:
 
   windows:
     name: Windows - Executable et installateur Avalonia
+    if: inputs.android_only != true
     needs: release-readiness
     runs-on: windows-latest
     timeout-minutes: 40
@@ -484,8 +495,11 @@ jobs:
           retention-days: 14
 
   release:
-    name: Publier SCOLIA Console (Android signe + Windows)
-    if: inputs.publish_release == true
+    name: Publier SCOLIA Console officielle
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.actor == 'MPOLO-Jean-Paul' && inputs.publish_release == true &&
+      needs.android-release.result == 'success' && needs.smoke-android.result == 'success' && needs.console-tests.result == 'success' && needs.native-tests.result == 'success' &&
+      (inputs.android_only == true || needs.windows.result == 'success')
     needs: [windows, android-release, smoke-android, console-tests, native-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -502,6 +516,7 @@ jobs:
             exit 1
           fi
       - uses: actions/download-artifact@v4
+        if: inputs.android_only != true
         with:
           name: SCOLIA-Console-Windows
           path: distribution/windows
@@ -514,15 +529,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: aefc13acbb4519998063a2a7d5e825eba18affd7
+          ANDROID_ONLY: ${{ inputs.android_only }}
         run: |
           set -euo pipefail
           RELEASE_TAG="scolia-owner-v${OWNER_VERSION}"
           apk="distribution/android/SCOLIA_Console_${OWNER_VERSION}_Android.apk"
           setup="distribution/windows/SCOLIA_Console_Setup_${OWNER_VERSION}_Windows_x64.exe"
           test -s "$apk" && test -s "$apk.sha256"
-          test -s "$setup" && test -s "$setup.sha256"
           (cd distribution/android && sha256sum -c "SCOLIA_Console_${OWNER_VERSION}_Android.apk.sha256")
-          (cd distribution/windows && sha256sum -c "SCOLIA_Console_Setup_${OWNER_VERSION}_Windows_x64.exe.sha256")
+          assets=("$apk" "$apk.sha256")
+          platforms="Android"
+          windows_note="Windows non distribué dans cette release ; certificat Authenticode de confiance requis."
+          if [[ "$ANDROID_ONLY" != true ]]; then
+            test -s "$setup" && test -s "$setup.sha256"
+            (cd distribution/windows && sha256sum -c "SCOLIA_Console_Setup_${OWNER_VERSION}_Windows_x64.exe.sha256")
+            assets+=("$setup" "$setup.sha256")
+            platforms="Android et Windows"
+            windows_note="Windows : installateur x64 avec signature Authenticode de confiance obligatoire."
+          fi
           # Une version publiee est IMMUTABLE : incrementer OWNER_VERSION, ApplicationVersion,
           # Installer.Avalonia.iss et OwnerInfo.Version (Core/OwnerApi.cs) avant toute nouvelle publication.
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -534,14 +558,14 @@ jobs:
           # Une release existante est IMMUTABLE (et jamais ecrasee/clobber).
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --draft \
-            --title "SCOLIA Console ${OWNER_VERSION} - JP-Services Admin (Android et Windows)" \
-            --notes "Console administrateur JP-Services, canal autonome scolia-owner-v (independant des versions SCOLIA Pro des etablissements). Android : paquet ${ANDROID_PACKAGE}, signe avec le certificat Admin permanent ; les mises a jour futures exigent la meme cle. Windows : installateur SCOLIA Console autonome (x64), signature Authenticode de confiance obligatoire. Authentification Cloudflare Access + MFA puis jeton proprietaire obligatoires : aucun secret n'est integre aux binaires. Verifier les empreintes .sha256 avant installation."
+            --title "SCOLIA Console ${OWNER_VERSION} - JP-Services Admin ($platforms)" \
+            --notes "Console administrateur JP-Services, canal autonome scolia-owner-v (independant des versions SCOLIA Pro des etablissements). Android : paquet ${ANDROID_PACKAGE}, signe avec le certificat Admin permanent ; les mises a jour futures exigent la meme cle. $windows_note Authentification Cloudflare Access + MFA puis jeton proprietaire obligatoires : aucun secret n'est integre aux binaires. Verifier les empreintes .sha256 avant installation."
           state="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
           if [[ "$state" != "true" ]]; then
             echo "::error::Publication refusee : release non brouillon."
             exit 1
           fi
-          for file in "$apk" "$apk.sha256" "$setup" "$setup.sha256"; do
+          for file in "${assets[@]}"; do
             ok=false
             for attempt in 1 2 3; do
               if gh release upload "$RELEASE_TAG" "$file" --repo "$GITHUB_REPOSITORY"; then
@@ -557,11 +581,12 @@ jobs:
           done
           files="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
           count="$(printf '%s\n' "$files" | sed '/^$/d' | wc -l | tr -d ' ')"
-          if [[ "$count" != "4" ]]; then
-            echo "::error::La release doit comporter exactement quatre artefacts verifies."
+          if [[ "$count" != "${#assets[@]}" ]]; then
+            echo "::error::Nombre d artefacts verifies incorrect."
             exit 1
           fi
-          for expected in "$(basename "$apk")" "$(basename "$apk.sha256")" "$(basename "$setup")" "$(basename "$setup.sha256")"; do
+          for asset in "${assets[@]}"; do
+            expected="$(basename "$asset")"
             if ! grep -Fxq "$expected" <<< "$files"; then
               echo "::error::Artefact manquant : $expected."
               exit 1
