@@ -194,9 +194,9 @@ public sealed class PhoneSettingsSearchVm : Observable
         Add("Connectivité", "Connectivité", MaterialIconKind.LanConnect, "ToneGreen",
             "reseau wifi internet serveur console administrateur jp-services acces connexions",
             OpenPage(() => new ConnectivityPage(shell)));
-        Add("Accès à la console", "Connectivité", MaterialIconKind.ShieldAccountOutline, "ToneBlue",
-            "administrateur administration jp-services console ecoles etablissements",
-            new RelayCommand(() => Files.Open(ConnectivityPage.ConsoleUrl)));
+        Add("Accès client", "Connectivité", MaterialIconKind.ShieldAccountOutline, "ToneBlue",
+            "invitation code parametres client liaison jp-services console ecoles etablissements",
+            OpenPage(() => new ClientAccessPage(shell)));
         Add("Réseau", shell.Phone || Platform.IsMobile ? "Mon compte" : "Connectivité",
             MaterialIconKind.LanConnect, "ToneGreen",
             "tailscale vpn wifi internet serveur partage reseaux connexion poste magicdns",

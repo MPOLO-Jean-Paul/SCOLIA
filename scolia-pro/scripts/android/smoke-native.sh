@@ -13,6 +13,7 @@ trap 'adb logcat -d -s AndroidRuntime:V DOTNET:V SCOLIA:V > "$output/logcat.txt"
 component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
 [[ "$component" == "$package"/* ]]
 adb shell am start -W -n "$component"
+adb exec-out screencap -p > "$output/chargement.png"
 sleep 15
 pid="$(adb shell pidof "$package" | tr -d '\r ')"
 test -n "$pid"
@@ -36,3 +37,32 @@ grep -E '(mResumedActivity|topResumedActivity)' "$output/activites.txt" | grep -
 adb exec-out screencap -p > "$output/reprise.png"
 printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"systemAnimationsEnabled":true}\n' "$package" > "$output/resultat.json"
 echo 'SCOLIA native : démarrage, gestes et reprise validés sur Android 16.'
+
+# Les trois étapes restent dans une barre native en bas, sans fenêtre modale.
+for stage in available downloading ready; do
+  adb shell am force-stop "$package"
+  adb shell am start -W -n "$component" --es scolia-validation-update "$stage"
+  found=0
+  for attempt in $(seq 1 16); do
+    sleep 1
+    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 || continue
+    adb pull /sdcard/scolia-update.xml "$output/maj-$stage.xml" >/dev/null 2>&1
+    if python3 - "$output/maj-$stage.xml" "$height" <<'PY'
+import sys,re,xml.etree.ElementTree as ET
+nodes=ET.parse(sys.argv[1]).getroot().iter('node')
+bar=next((n for n in nodes if n.get('content-desc')=='Barre de mise à jour SCOLIA'),None)
+if bar is None:sys.exit(1)
+x1,y1,x2,y2=map(int,re.findall(r'\d+',bar.get('bounds')))
+height=int(sys.argv[2])
+assert y1 > height*.5,(y1,height)
+assert 0 < y2-y1 < height*.45,(y1,y2,height)
+print('Barre native en bas, zone compacte :',bar.get('bounds'))
+PY
+    then found=1; break; fi
+  done
+  test "$found" = 1
+  adb exec-out screencap -p > "$output/maj-$stage.png"
+  adb shell dumpsys window windows > "$output/fenetres-$stage.txt"
+  grep 'mCurrentFocus=' "$output/fenetres-$stage.txt" | grep -F "$package"
+done
+echo 'Mises à jour : trois états compacts et non modaux validés sur Android 16.'

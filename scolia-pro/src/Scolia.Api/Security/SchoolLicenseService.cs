@@ -224,7 +224,7 @@ public sealed partial class SchoolLicenseService : BackgroundService
                 throw new InvalidDataException("Réponse d'inscription du propriétaire invalide.");
             state = state with { Registration = new Registration(configuredOwnerUrl,
                 body.SchoolId, body.SchoolToken, schoolName.Trim(),
-                deviceName, DateTimeOffset.UtcNow) };
+                deviceName, DateTimeOffset.UtcNow), PendingRegistration = null };
             Save(); // Le token reste chiffré sur le serveur scolaire ; jamais côté client.
         }
         finally { gate.Release(); }

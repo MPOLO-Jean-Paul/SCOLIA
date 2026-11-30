@@ -12,7 +12,7 @@ using AndroidView = Android.Views.View;
 namespace Scolia.Mobile;
 
 /// <summary>
-/// Garde une continuité entre le logo du système et la première page Avalonia réellement prête.
+/// Présente un seul écran de chargement habillé avant la première page Avalonia prête.
 /// Les trois points ne changent que d'opacité : aucune mesure ni mise en page à chaque image.
 /// </summary>
 internal sealed class StartupScreen : FrameLayout
@@ -33,10 +33,9 @@ internal sealed class StartupScreen : FrameLayout
     private bool active = true;
 
     /// <summary>Temps où les trois points battent seuls avant le fondu, puis durée du fondu vers la page.</summary>
-    private const int AssemblyDuration = 1500;
-    private const int DescentDuration = 450;
-    private const int DotsHold = 550;
-    private const int FadeOut = 260;
+    private const int IntroFade = 220;
+    private const int DotsHold = 480;
+    private const int FadeOut = 180;
 
     public StartupScreen(Activity activity) : base(activity)
     {
@@ -60,24 +59,23 @@ internal sealed class StartupScreen : FrameLayout
         // Il n'appartient à aucun établissement et ne remplace jamais son logo configuré.
         var markBackground = new GradientDrawable();
         markBackground.SetShape(ShapeType.Rectangle);
-        markBackground.SetCornerRadius(Dp(29));
+        markBackground.SetCornerRadius(Dp(24));
         markBackground.SetColor(Color.White);
-        markBackground.SetStroke(Dp(1), Color.Rgb(224, 232, 245));
-        // Le logo est dessiné en quatre pièces qui s'assemblent en tournant au lancement.
-        logo = new LogoAssemblyView(activity, dark: false) { Background = markBackground };
-        logo.SetPadding(Dp(15), Dp(15), Dp(15), Dp(15));
-        // Un relief de seulement 1 dp donne de la profondeur sans transformer le logo en carte.
-        logo.Elevation = Dp(1);
-        content.AddView(logo, new LinearLayout.LayoutParams(Dp(118), Dp(118))
+        markBackground.SetStroke(Dp(1), Color.Rgb(219, 229, 243));
+        // Un seul symbole, posé et net : aucun assemblage ni déplacement de carte.
+        logo = new LogoAssemblyView(activity, dark: false) { Background = markBackground, Progress = 1f };
+        logo.SetPadding(Dp(17), Dp(17), Dp(17), Dp(17));
+        logo.Elevation = 0;
+        content.AddView(logo, new LinearLayout.LayoutParams(Dp(88), Dp(88))
         {
-            BottomMargin = Dp(19),
+            BottomMargin = Dp(22),
             Gravity = GravityFlags.CenterHorizontal,
         });
 
         var title = new TextView(activity) { Text = "SCOLIA Pro", TextSize = 26, Gravity = GravityFlags.Center };
         title.SetTextColor(Color.Rgb(15, 43, 107));
-        title.SetTypeface(null, TypefaceStyle.Bold);
-        title.LetterSpacing = 0.012f;
+        title.Typeface = Typeface.Create("sans-serif-medium", TypefaceStyle.Normal);
+        title.LetterSpacing = 0.015f;
         content.AddView(title, new LinearLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent));
         intro.Add(title);
 
@@ -103,7 +101,7 @@ internal sealed class StartupScreen : FrameLayout
         {
             var shape = new GradientDrawable();
             shape.SetShape(ShapeType.Oval);
-            shape.SetColor(i == 1 ? Color.Rgb(38, 120, 227) : Color.Rgb(159, 187, 229));
+            shape.SetColor(i == 2 ? Color.Rgb(22, 157, 132) : Color.Rgb(36, 103, 220));
             var dot = new AndroidView(activity) { Background = shape, Alpha = animationScale > 0 ? 0.25f : 1f };
             dots.AddView(dot, new LinearLayout.LayoutParams(Dp(7), Dp(7)) { LeftMargin = Dp(5), RightMargin = Dp(5) });
             if (animationScale <= 0) continue;
@@ -145,52 +143,25 @@ internal sealed class StartupScreen : FrameLayout
         _ = OpenAsync(startup, animationScale > 0 ? minimum : TimeSpan.Zero);
     }
 
-    /// <summary>
-    /// Ouverture : les pièces du logo arrivent en tournant et s'emboîtent, le logo descend à sa place, puis le nom,
-    /// le message et les trois points prennent la relève. Sans animations sur le téléphone, tout s'affiche aussitôt.
-    /// </summary>
+    /// <summary>Un fondu bref révèle l'identité ; seuls les trois points restent animés.</summary>
     private void PlayIntro()
     {
         if (introStarted) { StartPulses(); return; }
         introStarted = true;
+        logo.Progress = 1f;
         if (animationScale <= 0)
         {
-            logo.Progress = 1f;
-            StartPulses();
             introDone.TrySetResult();
             return;
         }
-        logo.Progress = 0f;
-        logo.ScaleX = logo.ScaleY = 1.12f;
-        logo.TranslationY = -Dp(16);
-        foreach (var view in intro)
+        foreach (var view in intro.Prepend(logo))
         {
             view.Alpha = 0f;
-            view.TranslationY = Dp(7);
+            view.Animate()?.Alpha(1f)?.SetDuration(IntroFade)
+                ?.SetInterpolator(new Android.Views.Animations.DecelerateInterpolator())?.Start();
         }
-        var assemble = ValueAnimator.OfFloat(0f, 1f)!;
-        assemble.SetDuration(AssemblyDuration);
-        assemble.SetInterpolator(new Android.Views.Animations.LinearInterpolator());
-        assemble.Update += (_, e) => logo.Progress = (float)(e.Animation.AnimatedValue ?? 1f);
-        assemble.AnimationEnd += (_, _) =>
-        {
-            if (closed) return;
-            // Le logo descend à sa place, en douceur.
-            logo.Animate()?.TranslationY(0f)?.ScaleX(1f)?.ScaleY(1f)?.SetDuration(DescentDuration)
-                ?.SetInterpolator(new Android.Views.Animations.DecelerateInterpolator(1.6f))?.Start();
-            // Seuls le nom SCOLIA Pro et les trois points apparaissent successivement.
-            for (var i = 0; i < intro.Count; i++)
-                intro[i].Animate()?.Alpha(1f)?.TranslationY(0f)?.SetStartDelay(180 + i * 100)?.SetDuration(270)
-                    ?.SetInterpolator(new Android.Views.Animations.DecelerateInterpolator())?.Start();
-            PostDelayed(() =>
-            {
-                if (closed) return;
-                StartPulses();
-                introDone.TrySetResult();
-            }, (long)((180 + intro.Count * 100 + 270) * animationScale));
-        };
-        assemble.Start();
-        if (!active) assemble.Pause();
+        StartPulses();
+        PostDelayed(() => introDone.TrySetResult(), (long)(IntroFade * animationScale));
     }
 
     public void SetActive(bool value)
@@ -223,10 +194,10 @@ internal sealed class StartupScreen : FrameLayout
             var ready = StartupReadiness.WaitAsync(startup, minimum, WaitForPageFrameAsync, token);
             var patience = Task.Delay(TimeSpan.FromSeconds(12), token);
             if (await Task.WhenAny(ready, patience).ConfigureAwait(false) != ready)
-                await OnUiAsync(() => { if (!closed) status.Text = "La préparation continue. Merci de patienter…"; }).ConfigureAwait(false);
+                await OnUiAsync(() => { if (!closed) { status.Text = "La préparation continue. Merci de patienter…"; status.Visibility = ViewStates.Visible; } }).ConfigureAwait(false);
             await ready.ConfigureAwait(false);
-            // L'ouverture du logo va jusqu'au bout : la page suivante ne coupe jamais l'animation en plein vol.
-            var introBudget = TimeSpan.FromMilliseconds(Math.Max(4000, (AssemblyDuration + DescentDuration + 1000) * Math.Max(1, animationScale)));
+            // Terminer le fondu avant de révéler la page déjà dessinée.
+            var introBudget = TimeSpan.FromMilliseconds(Math.Max(4000, (IntroFade + 1000) * Math.Max(1, animationScale)));
             await introDone.Task.WaitAsync(introBudget, token).ConfigureAwait(false);
             if (animationScale > 0)
             {

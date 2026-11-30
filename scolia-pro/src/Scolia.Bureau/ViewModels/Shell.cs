@@ -1863,6 +1863,7 @@ public sealed class ShellViewModel : Observable
             StudentDetailPage => typeof(StudentsPage),
             ReceiptDetailPage => typeof(ReceiptsPage),
             NetworkHubPage => typeof(ConnectivityPage),
+            ClientAccessPage => typeof(ConnectivityPage),
             _ => Current?.GetType(),
         };
         NavItemVm? match = null;

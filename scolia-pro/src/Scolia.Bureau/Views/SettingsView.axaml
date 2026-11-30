@@ -282,6 +282,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
               <CheckBox IsChecked="{Binding License.Consent, Mode=TwoWay}"
                         Content="J'autorise ce serveur à déclarer les seules métadonnées commerciales annoncées." />
               <Button Classes="primary" Command="{Binding License.Enroll}"
+                      IsEnabled="{Binding License.CanSubmitInvitation}"
                       Content="Enregistrer la licence" HorizontalAlignment="Stretch" MinHeight="45" />
             </StackPanel>
             <TextBlock Text="{Binding License.Message}" Classes="muted" TextWrapping="Wrap" />

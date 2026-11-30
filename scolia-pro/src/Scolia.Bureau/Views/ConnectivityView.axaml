@@ -16,14 +16,14 @@
         </Grid>
       </Button>
       <Button x:Name="ConnectivityConsole" Classes="workspacerow" Command="{Binding OpenConsole}"
-              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Accès à la console administrateur JP-Services">
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Accès client, code d’invitation">
         <Grid ColumnDefinitions="44,*,20" ColumnSpacing="12" Margin="2,8">
           <Border Classes="appicon medium" VerticalAlignment="Center"><Image Source="{DynamicResource FluentArtworkShield}" Width="28" Height="28" Stretch="Uniform" /></Border>
           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-            <TextBlock Text="Accès à la console" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="Administration JP-Services" Classes="muted" TextWrapping="Wrap" />
+            <TextBlock Text="Accès client" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Code d’invitation et liaison JP-Services" Classes="muted" TextWrapping="Wrap" />
           </StackPanel>
-          <mi:MaterialIcon Grid.Column="2" Kind="OpenInNew" Width="18" Height="18" VerticalAlignment="Center" />
+          <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" VerticalAlignment="Center" />
         </Grid>
       </Button>
     </StackPanel>

@@ -257,7 +257,7 @@ if (args.Length > 3 && args[3] == "connectivite")
     api.Retarget(fixture.Address);
     ShellViewModel.MinimumOpening = TimeSpan.Zero;
     Wait(shell.OpenSessionAsync(new SessionDto(Guid.NewGuid(), "connectivity-preview", "Compte de démonstration",
-        "Secretaire", "Secrétariat", [], false, "Institut de démonstration", "TEST", "2026-2027", "FC", "+243")));
+        "Secretaire", "Secrétariat", [Perm.SettingsWrite], false, "Institut de démonstration", "TEST", "2026-2027", "FC", "+243")));
     shell.Sync.Stop();
     Wait(shell.Open(() => new ConnectivityPage(shell)));
     foreach (var (width, height, scale) in Preferences.MobileLayout
@@ -276,10 +276,15 @@ if (args.Length > 3 && args[3] == "connectivite")
                 throw new InvalidOperationException("L’illustration Connectivité doit rester nette et visible.");
         var opened = "";
         Platform.OpenUri = uri => opened = uri;
-        console.Command!.Execute(null);
+        Wait(((ConnectivityPage)shell.Current!).OpenConsole.ExecuteAsync());
         Platform.OpenUri = null;
-        if (opened != ConnectivityPage.ConsoleUrl) throw new InvalidOperationException("L’accès doit ouvrir le domaine officiel de la console.");
-        Console.WriteLine($"OK Connectivité {width}×{height} texte {scale:P0} : Réseau et accès console distincts.");
+        if (opened.Length != 0 || shell.Current is not ClientAccessPage)
+            throw new InvalidOperationException("L’accès doit ouvrir les paramètres du client dans SCOLIA.");
+        Save(window, $"invitation-client-{width}x{height}-{scale:0.0}.png");
+        if (!window.GetVisualDescendants().OfType<TextBox>().Any(t => t.Name == "ClientInvitation" && t.IsEffectivelyVisible))
+            throw new InvalidOperationException("Le champ d’invitation doit être visible dans les paramètres client.");
+        Wait(shell.Open(() => new ConnectivityPage(shell)));
+        Console.WriteLine($"OK Connectivité {width}×{height} texte {scale:P0} : Réseau et invitation client accessibles dans SCOLIA.");
     }
     window.Close();
     return;
@@ -3983,6 +3988,9 @@ sealed class LayoutServer : IDisposable
                     ? new { status = "ok", version = "1.2.90", cardGenerator = Scolia.Domain.Students.CardGeneratorManifest.Id }
                     : (object)new { status = "ok" })
                 : null;
+            if (path == "/api/licence")
+                result = new SchoolLicenseStatus(false, true, false, "unregistered", null, null,
+                    "Invitation en attente", false, null, true, true);
             if (DemoHome && path == "/api/rapports/tableau-de-bord")
                 result = new DashboardDto("2026-2027", 186, 18, 8450000m, 2430000m, 125000m,
                     12500000m, 4050000m, 3250000m, 68m, 122, 64, 400000m,
