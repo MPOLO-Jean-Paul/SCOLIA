@@ -261,7 +261,11 @@ jobs:
         shell: bash
         env:
           SCOLIA_CACHE_HIT: ${{ steps.cache_pr18_1226.outputs.cache-hit }}
-        run: bash scripts/recuperer-cle-android-pr18-1226.sh "$HOME/.scolia-signature"
+        run: |
+          set -euo pipefail
+          bash scripts/recuperer-cle-android-pr18-1226.sh "$HOME/.scolia-signature"
+          # La récupération vérifiée a remplacé la clé temporaire : activer le contrôle de mise à niveau.
+          echo "SCOLIA_SIGNATURE_DELEGUEE_PR18=false" >> "$GITHUB_ENV"
       - name: Refuser un certificat different de la version Android deja installee
         shell: bash
         run: |
@@ -505,15 +509,15 @@ jobs:
   # distribuées uniquement après les compilations actuelles Android et Windows.
 
   android-publication-officielle:
-    name: Publier automatiquement les versions Android et Windows sur GitHub Releases
-    # Push officiel avec secrets, OU exception ponctuelle depuis la PR #18
-    # portant la cle historique (version actuelle autorisee, empreinte SHA-256 invariable).
+    name: Publier Android officiel et Windows uniquement si signé
+    # Android ne dépend pas du succès de la signature Windows. Les deux contextes historiques restent les seuls autorisés.
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/release/direct-apk-scolia-pro-20261103' && needs.android-natif.outputs.officiel == 'true') ||
+      always() && !cancelled() && needs.android-natif.result == 'success' && needs.android-natif.outputs.officiel == 'true' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/release/direct-apk-scolia-pro-20261103' && needs.android-natif.outputs.officiel == 'true') ||
       (github.event_name == 'pull_request' && github.event.pull_request.number == 18 &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'release/direct-apk-scolia-pro-20261103' &&
-       github.event.pull_request.base.ref == 'feature/scolia-recovery-login-lock-20261103')
+       github.event.pull_request.base.ref == 'feature/scolia-recovery-login-lock-20261103'))
     needs: [android-natif, windows-natif]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -530,6 +534,7 @@ jobs:
           name: SCOLIA_Natif_Android_APK
           path: scolia-pro/artifacts/ota-apk
       - uses: actions/download-artifact@v4
+        if: needs.windows-natif.result == 'success'
         with:
           name: SCOLIA_Pro_Windows_Installateur_EXE
           path: scolia-pro/artifacts/ota-setup
@@ -549,6 +554,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SCOLIA_ROLLOUT_APPROVED_SHA: ${{ vars.SCOLIA_FLUTTER_ROLLOUT_APPROVED_SHA }}
+          WINDOWS_VERIFIED: ${{ needs.windows-natif.result == 'success' }}
         run: |
           set -euo pipefail
           version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
@@ -578,8 +584,16 @@ jobs:
           (cd artifacts/ota-apk && sha256sum -c "SCOLIA_Pro_${version}_Android.apk.sha256")
           setup="artifacts/ota-setup/SCOLIA_Pro_Installation_${version}_Windows_x64.exe"
           setup_sha="$setup.sha256"
-          test -s "$setup" && test -s "$setup_sha"
-          (cd artifacts/ota-setup && sha256sum -c "SCOLIA_Pro_Installation_${version}_Windows_x64.exe.sha256")
+          files=("$apk" "$sha")
+          platform="Android"
+          if [[ "$WINDOWS_VERIFIED" == true ]]; then
+            test -s "$setup" && test -s "$setup_sha"
+            (cd artifacts/ota-setup && sha256sum -c "SCOLIA_Pro_Installation_${version}_Windows_x64.exe.sha256")
+            files+=("$setup" "$setup_sha")
+            platform="Android et Windows"
+          else
+            echo "::notice::Publication Android uniquement. Aucun EXE non signé ne sera publié."
+          fi
           tag="scolia-pro-v${version}"
           # Une version publiée est IMMUTABLE : ne jamais remplacer un APK/EXE sous le meme tag.
           # Incrementez Version et AndroidVersionCode dans les sources avant une nouvelle release.
@@ -599,9 +613,14 @@ jobs:
             echo "::error::Notes de version manquantes : $notes. Publication bloquee." >&2
             exit 1
           fi
-          gh release create "$tag" "$apk" "$sha" "$setup" "$setup_sha" \
+          if [[ "$WINDOWS_VERIFIED" != true ]]; then
+            cp "$notes" "$RUNNER_TEMP/scolia-release-notes.md"
+            notes="$RUNNER_TEMP/scolia-release-notes.md"
+            printf '\n\n**Distribution Android uniquement.** Windows reste bloqué tant que la signature Authenticode de confiance n’est pas disponible. Aucun EXE de cette version n’est distribué.\n' >> "$notes"
+          fi
+          gh release create "$tag" "${files[@]}" \
             --repo "$GH_REPO" --target "$SCOLIA_CHECKOUT_REF" --latest \
-            --title "SCOLIA Pro ${version} - Android et Windows" \
+            --title "SCOLIA Pro ${version} - ${platform}" \
             --notes-file "$notes"
           gh release view "$tag" --repo "$GH_REPO" --json url,assets \
             --jq '{url, fichiers: [.assets[] | select(.name | endswith(".apk") or endswith(".exe")) | {name,url,digest}]}'
