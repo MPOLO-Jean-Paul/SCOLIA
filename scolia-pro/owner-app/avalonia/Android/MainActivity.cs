@@ -17,6 +17,7 @@ public sealed class MainApplication : AvaloniaAndroidApplication<JPServices.Owne
         // Identifiants de la console : dossier privé de l'application, chiffrés par l'Android Keystore.
         OwnerVault.Current = new OwnerVault(new KeystoreProtector(), FilesDir!.AbsolutePath);
         base.OnCreate();
+        Scolia.Mobile.AndroidAppUpdates.Schedule(this);
     }
 }
 
@@ -28,4 +29,18 @@ public sealed class MainApplication : AvaloniaAndroidApplication<JPServices.Owne
     WindowSoftInputMode = global::Android.Views.SoftInput.AdjustResize)]
 public sealed class MainActivity : AvaloniaMainActivity
 {
+    protected override void OnResume()
+    {
+        base.OnResume();
+        OwnerShell.UpdateRequested = () => Scolia.Mobile.AndroidAppUpdates.CheckNowAsync(this);
+        OwnerShell.TapHaptic = () => Window?.DecorView?.PerformHapticFeedback(global::Android.Views.FeedbackConstants.VirtualKey);
+        Scolia.Mobile.AndroidAppUpdates.OnResume(this);
+    }
+    protected override void OnPause()
+    {
+        Scolia.Mobile.AndroidAppUpdates.OnPause(this);
+        OwnerShell.UpdateRequested = null;
+        OwnerShell.TapHaptic = null;
+        base.OnPause();
+    }
 }

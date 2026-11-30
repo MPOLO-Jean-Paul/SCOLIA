@@ -182,5 +182,5 @@ public sealed class OwnerApi : IDisposable
 
 public static class OwnerInfo
 {
-    public const string Version = "1.2.4";
+    public const string Version = "1.2.5";
 }

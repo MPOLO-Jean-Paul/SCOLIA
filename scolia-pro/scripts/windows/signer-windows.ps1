@@ -10,13 +10,14 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $IsWindows) { throw 'La signature Authenticode SCOLIA requiert Windows.' }
 if ([string]::IsNullOrWhiteSpace($env:SCOLIA_WINDOWS_SIGNING_PFX) -or
-    [string]::IsNullOrWhiteSpace($env:SCOLIA_WINDOWS_SIGNING_PASSWORD)) {
-    throw 'Secrets Authenticode absents : configurer SCOLIA_WINDOWS_SIGNING_PFX et SCOLIA_WINDOWS_SIGNING_PASSWORD. Publication bloquée.'
+    [string]::IsNullOrWhiteSpace($env:SCOLIA_WINDOWS_SIGNING_PASSWORD) -or
+    [string]::IsNullOrWhiteSpace($env:SCOLIA_WINDOWS_CERT_THUMBPRINT)) {
+    throw 'Signature Windows de confiance absente : configurer le fournisseur de signature, SCOLIA_WINDOWS_SIGNING_PFX, SCOLIA_WINDOWS_SIGNING_PASSWORD et SCOLIA_WINDOWS_CERT_THUMBPRINT. Publication Windows bloquée.'
 }
 if ($Files.Count -eq 0) { throw 'Aucun exécutable à signer.' }
 foreach ($file in $Files) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or
-        [IO.Path]::GetExtension($file) -ne '.exe') {
+        [IO.Path]::GetExtension($file) -notin @('.exe', '.dll')) {
         throw "Fichier Windows à signer introuvable ou non exécutable : $file"
     }
 }
@@ -50,6 +51,15 @@ try {
         $leaf.Thumbprint -ne $env:SCOLIA_WINDOWS_CERT_THUMBPRINT.Replace(':','').Replace(' ','').ToUpperInvariant()) {
         throw 'Empreinte de certificat Windows inattendue : publication refusée.'
     }
+    $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+    try {
+        $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+        $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(20)
+        $chain.ChainPolicy.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+        foreach ($certificate in $imported) { $chain.ChainPolicy.ExtraStore.Add($certificate) | Out-Null }
+        if (-not $chain.Build($leaf)) { throw 'Le certificat ne possède pas de chaîne de confiance Windows valide pour la signature de code. Un certificat autosigné ne convient pas à Smart App Control.' }
+    }
+    finally { $chain.Dispose() }
     Remove-Item -LiteralPath $temporaryPfx -Force
     $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue)?.Source
     if (-not $signtool) {

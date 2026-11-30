@@ -13,8 +13,8 @@
     <RootNamespace>Scolia.Mobile</RootNamespace>
     <ApplicationId>com.jpservices.scolia</ApplicationId>
     <ApplicationTitle>SCOLIA Phone</ApplicationTitle>
-    <ApplicationVersion>3636194</ApplicationVersion>
-    <ApplicationDisplayVersion>1.3.23</ApplicationDisplayVersion>
+    <ApplicationVersion>3636495</ApplicationVersion>
+    <ApplicationDisplayVersion>1.3.24</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
@@ -140,5 +140,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <Compile Include="../Scolia.Transport/*.cs" Link="Transport/%(Filename)%(Extension)" />
+    <Compile Include="../Scolia.Updates/OfficialUpdateFeed.cs" Link="Updates/OfficialUpdateFeed.cs" />
   </ItemGroup>
 </Project>

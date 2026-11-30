@@ -50,10 +50,12 @@
         <Grid ColumnDefinitions="Auto,*">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0" VerticalAlignment="Top"><mi:MaterialIcon Kind="CloudLockOutline" /></Border>
           <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock Text="Accès par Internet" FontWeight="SemiBold" />
-              <Ellipse Width="8" Height="8" Fill="{Binding Remote.StatusBrush}" VerticalAlignment="Center" />
-              <TextBlock Text="{Binding Remote.StatusTitle}" Classes="muted" FontSize="{DynamicResource FsSmall}" VerticalAlignment="Center" />
+            <StackPanel Spacing="4">
+              <TextBlock Text="Accès par Internet" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                <Ellipse Width="8" Height="8" Fill="{Binding Remote.StatusBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding Remote.StatusTitle}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              </Grid>
             </StackPanel>
             <TextBlock Text="{Binding Remote.StatusLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
           </StackPanel>

@@ -21,10 +21,7 @@ public sealed partial class OwnerShell : UserControl
 {
     private const string ConsoleUrl =
         "https://console.jp-services.org/console";
-    private const string ReleasesApi =
-        "https://api.github.com/repos/MPOLO-Jean-Paul/SCOLIA/releases?per_page=50";
-    private const string Channel = "scolia-owner-v";
-    private static readonly HttpClient Client = NewClient();
+    public static Func<Task>? UpdateRequested { get; set; }
 
     private enum Page { Home, Schools, Licenses, Servers, Relays, Activity, Backups, Storage, Turn, Netlify, Account, SchoolDetail, Menu }
     private static readonly (Page Page, string Icon, string Name)[] Sections =
@@ -62,6 +59,7 @@ public sealed partial class OwnerShell : UserControl
         VerticalContentAlignment = VerticalAlignment.Stretch
     };
     private bool _animationsEnabled = true;
+    public static Action? TapHaptic { get; set; }
     public static Func<bool> SystemAnimationsEnabled { get; set; } = () => true;
     private readonly TextBlock _heading = new()
     {
@@ -95,6 +93,7 @@ public sealed partial class OwnerShell : UserControl
     public OwnerShell()
     {
         Classes.Add("owner-root");
+        Scolia.Bureau.Infrastructure.TouchFeedback.Attach(this, () => _animationsEnabled && SystemAnimationsEnabled(), () => TapHaptic?.Invoke());
         Background = OwnerPalette.Background;
         Content = _layout;
 
@@ -150,14 +149,6 @@ public sealed partial class OwnerShell : UserControl
         ApplyResponsive();
         ShowPage();
         _ = LoadAsync(Page.Home);
-    }
-
-    private static HttpClient NewClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("SCOLIA-Console/" + OwnerInfo.Version);
-        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-        return client;
     }
 
     private static TextBlock Text(string text, double size = 14, bool bold = false, IBrush? color = null)
@@ -256,7 +247,7 @@ public sealed partial class OwnerShell : UserControl
             ? (_school is { } sc ? OwnerText.Str(OwnerText.Child(sc, "school"), "name") : "Établissement")
             : _page == Page.Menu ? "Menu" : Sections.First(x => x.Page == _page).Name;
         _pageContent.PageTransition = _animationsEnabled && SystemAnimationsEnabled()
-            ? new CrossFade(TimeSpan.FromMilliseconds(140)) : null;
+            ? new CrossFade(TimeSpan.FromMilliseconds(200)) : null;
         _scroll.Content = _pageContent;
         _pageContent.Content = _page switch
         {
@@ -784,61 +775,10 @@ public sealed partial class OwnerShell : UserControl
         ShowStatus();
     }
 
-    private async Task CheckUpdatesAsync(bool interactive)
+    internal async Task CheckUpdatesAsync(bool interactive)
     {
-        try
-        {
-            using var response = await Client.GetAsync(ReleasesApi);
-            response.EnsureSuccessStatusCode();
-            using var document = JsonDocument.Parse(
-                await response.Content.ReadAsStringAsync());
-            System.Version? best = null;
-            string? link = null;
-            foreach (var entry in document.RootElement.EnumerateArray())
-            {
-                if (entry.GetProperty("draft").GetBoolean() ||
-                    entry.GetProperty("prerelease").GetBoolean()) continue;
-                var tag = entry.GetProperty("tag_name").GetString() ?? "";
-                if (!tag.StartsWith(Channel, StringComparison.Ordinal)) continue;
-                if (!System.Version.TryParse(tag[Channel.Length..], out var candidate))
-                    continue;
-                if (best is null || candidate > best)
-                {
-                    best = candidate;
-                    link = entry.GetProperty("html_url").GetString();
-                }
-            }
-            string message = best is null ?
-                "Aucune version officielle de SCOLIA Console n’est encore publiée." :
-                best > new System.Version(OwnerInfo.Version) ?
-                    "Mise à jour administrative " + best + " disponible." :
-                    "La version administrateur est à jour sur le canal officiel.";
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                _message.Text = message;
-                if (best > new System.Version(OwnerInfo.Version) && link is not null && interactive)
-                    _ = OpenReleaseAsync(link);
-                else if (interactive && _page != Page.Account)
-                    Navigate(Page.Account);
-            });
-        }
-        catch (Exception)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                _message.Text = "Recherche indisponible : vérifier la connexion Internet.";
-                if (interactive && _page != Page.Account) Navigate(Page.Account);
-            });
-        }
-    }
-
-    private async Task OpenReleaseAsync(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            uri.Scheme != Uri.UriSchemeHttps || uri.Host != "github.com")
-            return;
-        try { await (TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(uri) ??
-            Task.FromResult(false)); }
-        catch (Exception) { _message.Text = "Lien de mise à jour indisponible."; }
+        if (UpdateRequested is { } update) { if (interactive) await update(); return; }
+        if (OperatingSystem.IsWindows() && TopLevel.GetTopLevel(this) is Window window)
+            _message.Text = await OwnerDesktopUpdates.CheckAsync(window, interactive);
     }
 }

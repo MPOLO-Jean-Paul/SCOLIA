@@ -14,6 +14,8 @@ public sealed class OwnerWindow : Window
         MinWidth = 720;
         MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Content = new OwnerShell();
+        var shell = new OwnerShell();
+        Content = shell;
+        Opened += (_, _) => _ = shell.CheckUpdatesAsync(false);
     }
 }
