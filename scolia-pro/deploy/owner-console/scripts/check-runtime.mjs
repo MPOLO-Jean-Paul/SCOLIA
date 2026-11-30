@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { ownerPushRequest } from "../src/owner-push.mjs";
+import { OWNER_SERVICE_VERSION } from "../src/version.mjs";
 const root = new URL("../", import.meta.url).pathname;
 const bundle = root + ".runtime-smoke";
 const sent = [];
@@ -43,7 +44,7 @@ try {
     registration_key: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url"),
     server_device_name: "Téléphone test", app_version: "1.3.21", platform: "Android" };
   const health = await (await runtime.dispatchFetch("https://school.example.org/health")).json();
-  assert.equal(health.version, "1.2.4");
+  assert.equal(health.version, OWNER_SERVICE_VERSION);
   const register = () => runtime.dispatchFetch("https://school.example.org/api/v1/register", { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(identity) });
   const first=await register(); assert.equal(first.status, 201); await first.text();
