@@ -331,8 +331,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Installer les dépendances du Worker et des notifications
+        run: npm ci --no-audit --no-fund
       - name: Exécuter les tests du Worker
         run: npm test
+      - name: Vérifier l'inscription et les notifications dans workerd
+        run: npm run test:runtime
       - name: Aucun secret ni base dans le repertoire
         run: |
           if find . -path './node_modules' -prune -o -type f \( -name '*.pem' -o -name '*.key' -o -name '.env' -o -name '*.db' -o -name '*.sqlite' -o -name '*.jks' -o -name '*.keystore' -o -name '*.pfx' \) -print | grep -q .; then
@@ -356,6 +360,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Installer les dépendances du service local de test
+        working-directory: scolia-pro/deploy/owner-console
+        run: npm ci --omit=dev --no-audit --no-fund
       - name: Tester le client propriétaire, le coffre, les écrans et le Worker SQLite
         working-directory: scolia-pro/owner-app/avalonia/Tests
         env:
