@@ -107,15 +107,16 @@ internal sealed class UpdateBar : LinearLayout
         var button = new Button(activity) { Text = label, TextSize = 13, StateListAnimator = null };
         button.SetAllCaps(false);
         button.SetMinHeight(Dp(48)); button.SetMinimumHeight(Dp(48)); button.SetMinWidth(0);
-        button.SetPadding(Dp(10), Dp(5), Dp(10), Dp(5));
+        button.SetPadding(Dp(8), Dp(5), Dp(8), Dp(5));
         var background = new GradientDrawable();
         background.SetCornerRadius(Dp(9));
         background.SetColor(primary ? Color.Rgb(15, 85, 210) : Color.Transparent);
         button.Background = background;
         button.SetTextColor(primary ? Color.White : blue);
         button.Click += (_, _) => { if (closed) return; Close(notifyDismiss: false); action(); };
-        // Les libellés peuvent revenir à la ligne avec les grands caractères Android.
-        actions.AddView(button, new LinearLayout.LayoutParams(0, LayoutParams.WrapContent, 1) { LeftMargin = Dp(3) });
+        // Répartir la largeur selon les libellés réels, y compris le zoom de texte Android.
+        var weight = Math.Max(1, (button.Paint?.MeasureText(label) ?? 1) + button.PaddingLeft + button.PaddingRight);
+        actions.AddView(button, new LinearLayout.LayoutParams(0, LayoutParams.WrapContent, weight) { LeftMargin = Dp(3) });
     }
 
     public void SetProgress(string message, int? percent)

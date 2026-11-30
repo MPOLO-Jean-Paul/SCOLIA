@@ -27,6 +27,8 @@ internal sealed class StartupScreen : FrameLayout
     private readonly LogoAssemblyView logo;
     private readonly List<AndroidView> intro = [];
     private readonly TaskCompletionSource introDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool firstFrameQueued;
     private bool introStarted;
     private ObjectAnimator? fade;
     private bool closed;
@@ -143,6 +145,14 @@ internal sealed class StartupScreen : FrameLayout
         _ = OpenAsync(startup, animationScale > 0 ? minimum : TimeSpan.Zero);
     }
 
+    protected override void DispatchDraw(Canvas? canvas)
+    {
+        base.DispatchDraw(canvas);
+        if (firstFrameQueued) return;
+        firstFrameQueued = true;
+        PostOnAnimation(new Java.Lang.Runnable(() => firstFrame.TrySetResult()));
+    }
+
     /// <summary>Un fondu bref révèle l'identité ; seuls les trois points restent animés.</summary>
     private void PlayIntro()
     {
@@ -191,7 +201,8 @@ internal sealed class StartupScreen : FrameLayout
         {
             // Une préparation de serveur peut durer : aucun texte supplémentaire ne surcharge le logo.
             // Ce délai ne relance pas un second serveur pendant que le premier démarre.
-            var ready = StartupReadiness.WaitAsync(startup, minimum, WaitForPageFrameAsync, token);
+            // La durée se compte après le premier dessin natif, pas pendant la préparation du moteur.
+            var ready = StartupReadiness.WaitAsync(startup, minimum, WaitForPageFrameAsync, token, firstFrame.Task);
             var patience = Task.Delay(TimeSpan.FromSeconds(12), token);
             if (await Task.WhenAny(ready, patience).ConfigureAwait(false) != ready)
                 await OnUiAsync(() => { if (!closed) { status.Text = "La préparation continue. Merci de patienter…"; status.Visibility = ViewStates.Visible; } }).ConfigureAwait(false);
