@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 564b880879ed80f272998652f9c4c50b5ba39f49
+          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
@@ -190,7 +190,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 564b880879ed80f272998652f9c4c50b5ba39f49
+          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
           persist-credentials: false
       - name: Verifier la presence du certificat Android Admin permanent
         id: signer
@@ -326,7 +326,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 564b880879ed80f272998652f9c4c50b5ba39f49
+          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -348,7 +348,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 564b880879ed80f272998652f9c4c50b5ba39f49
+          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -377,7 +377,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 564b880879ed80f272998652f9c4c50b5ba39f49
+          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
@@ -433,16 +433,30 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-      - name: Démarrer réellement l'application Android
+      - name: Démarrer réellement la console sous Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_3a
-          disable-animations: true
-          # L'action execute chaque ligne separement avec sh : une seule ligne, tout est dans le script.
-          script: bash scolia-pro/owner-app/avalonia/Android/scripts/smoke-emulateur.sh "$ANDROID_PACKAGE" "$RUNNER_TEMP/smoke/SCOLIA-Console-android-x64.apk"
+          disable-animations: false
+          script: |
+            bash scolia-pro/owner-app/avalonia/Android/scripts/smoke-emulateur.sh "$ANDROID_PACKAGE" "$RUNNER_TEMP/smoke/SCOLIA-Console-android-x64.apk"
+            mkdir -p scolia-pro/artifacts/console-android16
+            adb shell getprop ro.build.version.sdk > scolia-pro/artifacts/console-android16/api.txt
+            test "$(tr -d '\r\n' < scolia-pro/artifacts/console-android16/api.txt)" = '36'
+            adb exec-out screencap -p > scolia-pro/artifacts/console-android16/01-acces.png
+            adb shell input swipe 540 1500 540 700 500
+            sleep 1
+            adb exec-out screencap -p > scolia-pro/artifacts/console-android16/02-defilement.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA-Console-Android16
+          path: scolia-pro/artifacts/console-android16/
+          if-no-files-found: warn
+          retention-days: 14
 
   release:
     name: Publier SCOLIA Console (Android signe + Windows)
@@ -474,7 +488,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: 564b880879ed80f272998652f9c4c50b5ba39f49
+          SOURCE_SHA: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
         run: |
           set -euo pipefail
           RELEASE_TAG="scolia-owner-v${OWNER_VERSION}"
@@ -534,5 +548,5 @@ jobs:
         shell: bash
         run: |
           echo "## SCOLIA Console ${OWNER_VERSION} publiee" >> "$GITHUB_STEP_SUMMARY"
-          echo "Release : scolia-owner-v${OWNER_VERSION} (source 564b880879ed80f272998652f9c4c50b5ba39f49)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release : scolia-owner-v${OWNER_VERSION} (source 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8)" >> "$GITHUB_STEP_SUMMARY"
           echo "Le controle de mise a jour integre a l'application detecte desormais cette version." >> "$GITHUB_STEP_SUMMARY"

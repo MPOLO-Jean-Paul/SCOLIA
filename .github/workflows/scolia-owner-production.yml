@@ -32,10 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 564b880879ed80f272998652f9c4c50b5ba39f49
+          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
           persist-credentials: false
       - name: Verifier la revision
-        run: test "$(git rev-parse HEAD)" = '564b880879ed80f272998652f9c4c50b5ba39f49'
+        run: test "$(git rev-parse HEAD)" = '8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -72,10 +72,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 564b880879ed80f272998652f9c4c50b5ba39f49
+          ref: 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8
           persist-credentials: false
       - name: Verifier la revision
-        run: test "$(git rev-parse HEAD)" = '564b880879ed80f272998652f9c4c50b5ba39f49'
+        run: test "$(git rev-parse HEAD)" = '8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -168,4 +168,4 @@ jobs:
         run: |
           echo "Console SCOLIA deployee sur https://$CF_OWNER_DOMAIN/console" >> "$GITHUB_STEP_SUMMARY"
           echo "API publique : https://$CF_OWNER_PUBLIC_DOMAIN/api/v1/notice" >> "$GITHUB_STEP_SUMMARY"
-          echo "Source epinglee : 564b880879ed80f272998652f9c4c50b5ba39f49" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source epinglee : 8a50ba4536ac816ab15f3c3a4c8e2991e301d0c8" >> "$GITHUB_STEP_SUMMARY"
