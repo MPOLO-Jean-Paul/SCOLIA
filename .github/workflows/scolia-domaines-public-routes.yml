@@ -75,7 +75,7 @@ jobs:
             for(let attempt=0;attempt<12;attempt++) {
               const r=await fetch('https://'+host+'/health',{redirect:'manual',signal:AbortSignal.timeout(15000)});
               let value;try{value=await r.json()}catch{}
-              if(r.status===200&&value?.service==='SCOLIA Pro Owner'&&value?.version==='1.2.4'){ready=true;break;}
+              if(r.status===200&&value?.service==='SCOLIA Pro Owner'&&value?.version==='1.2.5'){ready=true;break;}
               await new Promise(resolve=>setTimeout(resolve,5000));
             }
             if(!ready)throw Error('L’exception n’a pas rendu la santé du Worker accessible.');
