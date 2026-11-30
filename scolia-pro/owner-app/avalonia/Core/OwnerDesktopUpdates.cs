@@ -128,6 +128,8 @@ internal static class OwnerDesktopUpdates
     private static Window Dialog(string title, out StackPanel body)
     {
         body = new StackPanel { Spacing = 16, Margin = new Thickness(24) };
+        Scolia.Bureau.Infrastructure.TouchFeedback.Attach(body,
+            () => OwnerShell.SystemAnimationsEnabled() && (OwnerVault.Current?.LoadTransitions() ?? true));
         body.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         return new Window { Title = title, Content = body, Width = 480, SizeToContent = SizeToContent.Height,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = OwnerPalette.Paper };
