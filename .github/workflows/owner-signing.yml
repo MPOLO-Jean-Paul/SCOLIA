@@ -1,0 +1,93 @@
+name: Generer la signature officielle SCOLIA Console
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirmer la creation de la premiere cle officielle"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: owner-signing-setup
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/main' && github.actor == 'MPOLO-Jean-Paul' && inputs.confirm == true
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generer et enregistrer la cle permanente
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.OWNER_SIGNING_SETUP_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "$GH_TOKEN"
+
+          existing=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/secrets" \
+            --jq '.secrets[].name')
+
+          if grep -q '^OWNER_ADMIN_' <<< "$existing"; then
+            echo "Des secrets de signature existent deja."
+            exit 1
+          fi
+
+          releases=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[].tag_name')
+
+          if grep -q '^scolia-owner-v' <<< "$releases"; then
+            echo "Une version officielle existe deja."
+            exit 1
+          fi
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          ALIAS="scolia-owner"
+          PASSWORD=$(openssl rand -hex 32)
+
+          echo "::add-mask::$PASSWORD"
+
+          export PASSWORD
+
+          keytool -genkeypair \
+            -storetype JKS \
+            -keystore "$work/owner-signing.jks" \
+            -alias "$ALIAS" \
+            -keyalg RSA \
+            -keysize 4096 \
+            -validity 10000 \
+            -storepass:env PASSWORD \
+            -keypass:env PASSWORD \
+            -dname "CN=JP-Services, O=JP-Services, C=CD"
+
+          base64 -w 0 "$work/owner-signing.jks" \
+            > "$work/keystore.b64"
+
+          gh secret set OWNER_ADMIN_KEYSTORE_B64 \
+            --repo "$GITHUB_REPOSITORY" \
+            < "$work/keystore.b64"
+
+          printf '%s' "$PASSWORD" | \
+            gh secret set OWNER_ADMIN_KEYSTORE_PASSWORD \
+            --repo "$GITHUB_REPOSITORY"
+
+          printf '%s' "$ALIAS" | \
+            gh secret set OWNER_ADMIN_KEY_ALIAS \
+            --repo "$GITHUB_REPOSITORY"
+
+          printf '%s' "$PASSWORD" | \
+            gh secret set OWNER_ADMIN_KEY_PASSWORD \
+            --repo "$GITHUB_REPOSITORY"
+
+          echo "Les quatre secrets sont configures."
