@@ -1,0 +1,81 @@
+name: SCOLIA Console - Sauvegarde Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main' && github.actor == 'MPOLO-Jean-Paul'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Sauvegarder la signature permanente
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.OWNER_ADMIN_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.OWNER_ADMIN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OWNER_ADMIN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.OWNER_ADMIN_KEY_PASSWORD }}
+          BACKUP_PASSWORD: ${{ secrets.OWNER_SIGNING_BACKUP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "$KEYSTORE"
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+          test "${#BACKUP_PASSWORD}" -ge 32
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+
+          printf '%s' "$KEYSTORE" | base64 --decode > scolia-owner.jks
+
+          keytool -exportcert \
+            -storetype JKS \
+            -keystore scolia-owner.jks \
+            -alias "$KEY_ALIAS" \
+            -storepass:env STORE_PASSWORD \
+            -file certificate.der
+
+          fingerprint=$(sha256sum certificate.der | cut -d' ' -f1)
+
+          printf '%s' "$STORE_PASSWORD" > store-password.txt
+          printf '%s' "$KEY_PASSWORD" > key-password.txt
+          printf '%s' "$KEY_ALIAS" > key-alias.txt
+          printf '%s\n' "$fingerprint" > certificate-sha256.txt
+
+          ZIP=$(command -v 7z || command -v 7zz)
+
+          mkdir -p "$RUNNER_TEMP/owner-backup"
+
+          archive="$RUNNER_TEMP/owner-backup/SCOLIA-Backup.7z"
+
+          "$ZIP" a -t7z -mhe=on \
+            "-p$BACKUP_PASSWORD" \
+            "$archive" \
+            scolia-owner.jks \
+            store-password.txt \
+            key-password.txt \
+            key-alias.txt \
+            certificate-sha256.txt \
+            certificate.der > /dev/null
+
+          "$ZIP" t "-p$BACKUP_PASSWORD" "$archive" > /dev/null
+
+          echo "## Empreinte officielle Android" >> "$GITHUB_STEP_SUMMARY"
+          echo "$fingerprint" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Sauvegarde chiffree verifiee."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SCOLIA-Console-Backup
+          path: ${{ runner.temp }}/owner-backup/SCOLIA-Backup.7z
+          retention-days: 1
+          if-no-files-found: error
