@@ -43,6 +43,39 @@ public sealed class OwnerUpdateTests
         Assert.Null(OfficialUpdateFeed.Select(json.RootElement, "scolia-owner-v", "SCOLIA_Console_", true, new Version(1, 2, 5)));
     }
 
+    [Fact]
+    public void Les_canaux_scolaire_et_console_restent_separes_et_le_fichier_correspond_au_tag()
+    {
+        using var json = JsonDocument.Parse("[" + string.Join(",", new[] {
+            Entry("scolia-owner-v9.0.0", "SCOLIA_Console_9.0.0_Android.apk"),
+            Entry("scolia-pro-v1.3.25", "SCOLIA_Pro_1.3.24_Android.apk"),
+            Entry("scolia-pro-v1.3.24", "SCOLIA_Pro_1.3.24_Android.apk") }) + "]");
+        var update = OfficialUpdateFeed.Select(json.RootElement, "scolia-pro-v", "SCOLIA_Pro_", true, new Version(1, 3, 23));
+        Assert.Equal(new Version(1, 3, 24), update!.Version);
+        Assert.Throws<InvalidOperationException>(() => OfficialUpdateFeed.Select(json.RootElement, "scolia-pro-v", "SCOLIA_Pro_", true, new Version(1, 3, 24)));
+    }
+
+    [Fact]
+    public void Un_asset_malforme_ne_masque_pas_un_asset_valide()
+    {
+        var entry = Entry("scolia-pro-v1.3.24", "SCOLIA_Pro_1.3.24_Android.apk");
+        using var json = JsonDocument.Parse(entry.Replace("\"assets\":[", "\"assets\":[null,{}, {\"name\":42},"));
+        Assert.NotNull(OfficialUpdateFeed.Select(json.RootElement, "scolia-pro-v", "SCOLIA_Pro_", true, new Version(1, 3, 23)));
+    }
+
+    [Fact]
+    public async Task Un_installateur_sans_signature_de_confiance_est_refuse()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".exe");
+        try
+        {
+            await File.WriteAllBytesAsync(file, new byte[] { 77, 90, 0, 0 });
+            await Assert.ThrowsAsync<IOException>(() => OwnerDesktopUpdates.EnsureTrustedInstallerAsync(file));
+        }
+        finally { File.Delete(file); }
+    }
+
     private sealed class BinaryHandler(byte[] bytes) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
