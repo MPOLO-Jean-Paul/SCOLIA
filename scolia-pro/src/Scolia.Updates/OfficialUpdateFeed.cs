@@ -8,8 +8,10 @@ public sealed record OfficialUpdate(Version Version, Uri Url, string Sha256, lon
 /// <summary>Canal et fichier exacts : la console ne reçoit jamais un paquet scolaire ou de prévisualisation.</summary>
 public static class OfficialUpdateFeed
 {
-    public static OfficialUpdate? Select(JsonElement root, string channel, string prefix, bool android, Version installed)
+    public static OfficialUpdate? Select(JsonElement root, string channel, string prefix, bool android, Version installed, long maximumBytes = 400L * 1024 * 1024)
     {
+        if (root.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object))
+            throw new InvalidOperationException("La réponse du service de mise à jour est invalide.");
         var entries = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToArray() : [root];
         OfficialUpdate? best = null;
         var incomplete = false;
@@ -18,7 +20,7 @@ public static class OfficialUpdateFeed
             if (entry.ValueKind != JsonValueKind.Object
                 || entry.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True
                 || entry.TryGetProperty("prerelease", out var preview) && preview.ValueKind == JsonValueKind.True
-                || !entry.TryGetProperty("tag_name", out var tagValue)) continue;
+                || !entry.TryGetProperty("tag_name", out var tagValue) || tagValue.ValueKind != JsonValueKind.String) continue;
             var tag = tagValue.GetString() ?? "";
             if (!tag.StartsWith(channel, StringComparison.Ordinal)
                 || !Version.TryParse(tag[channel.Length..], out var version)
@@ -29,16 +31,17 @@ public static class OfficialUpdateFeed
             var found = false;
             foreach (var asset in assets.EnumerateArray())
             {
-                if (!asset.TryGetProperty("name", out var n) || n.GetString() != name
-                    || !asset.TryGetProperty("browser_download_url", out var u)
+                if (asset.ValueKind != JsonValueKind.Object
+                    || !asset.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() != name
+                    || !asset.TryGetProperty("browser_download_url", out var u) || u.ValueKind != JsonValueKind.String
                     || !Uri.TryCreate(u.GetString(), UriKind.Absolute, out var url)
                     || url.Scheme != "https" || !url.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
                     || !url.IsDefaultPort || url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0
                     || url.AbsolutePath != path
-                    || !asset.TryGetProperty("digest", out var h)
+                    || !asset.TryGetProperty("digest", out var h) || h.ValueKind != JsonValueKind.String
                     || h.GetString() is not { } hash || !Regex.IsMatch(hash, "^sha256:[a-fA-F0-9]{64}$")
-                    || !asset.TryGetProperty("size", out var s) || !s.TryGetInt64(out var size)
-                    || size < 1024 * 1024 || size > 400L * 1024 * 1024) continue;
+                    || !asset.TryGetProperty("size", out var s) || s.ValueKind != JsonValueKind.Number || !s.TryGetInt64(out var size)
+                    || size < 1024 * 1024 || size > maximumBytes) continue;
                 found = true;
                 if (best is null || version > best.Version) best = new(version, url, hash[7..], size);
             }

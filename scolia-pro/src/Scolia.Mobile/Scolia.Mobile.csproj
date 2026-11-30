@@ -140,5 +140,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <Compile Include="../Scolia.Transport/*.cs" Link="Transport/%(Filename)%(Extension)" />
+    <Compile Include="../Scolia.Updates/OfficialUpdateFeed.cs" Link="Updates/OfficialUpdateFeed.cs" />
   </ItemGroup>
 </Project>
