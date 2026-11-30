@@ -107,7 +107,7 @@ internal sealed class UpdateBar : LinearLayout
         var button = new Button(activity) { Text = label, TextSize = 13, StateListAnimator = null };
         button.SetAllCaps(false);
         button.SetMinHeight(Dp(48)); button.SetMinimumHeight(Dp(48)); button.SetMinWidth(0);
-        button.SetPadding(Dp(8), Dp(5), Dp(8), Dp(5));
+        button.SetPadding(Dp(4), Dp(5), Dp(4), Dp(5));
         var background = new GradientDrawable();
         background.SetCornerRadius(Dp(9));
         background.SetColor(primary ? Color.Rgb(15, 85, 210) : Color.Transparent);
