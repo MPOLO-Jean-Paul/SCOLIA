@@ -25,6 +25,21 @@ public sealed class OwnerVault(ISecretProtector protector, string directory)
     public bool CanStore => protector.Available;
     private string FilePath => Path.Combine(directory, FileName);
 
+    // Préférence non sensible, conservée séparément du coffre des accès.
+    internal bool LoadTransitions()
+    {
+        try { return File.ReadAllText(Path.Combine(directory, "console-transitions.txt")) != "off"; }
+        catch (Exception) { return true; }
+    }
+
+    internal void SaveTransitions(bool enabled)
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "console-transitions.txt");
+        File.WriteAllText(path + ".tmp", enabled ? "on" : "off");
+        File.Move(path + ".tmp", path, overwrite: true);
+    }
+
     public OwnerCredentials? Load()
     {
         try

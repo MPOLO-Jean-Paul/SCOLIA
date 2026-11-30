@@ -398,7 +398,7 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #edf1f6;
 <main class="wrap"><section class="panel" id="auth">
 <h2>Accès réservé</h2><p>La console requiert le jeton administrateur secret de JP-Services.
 Il n'est ni stocké dans le navigateur ni transmis à une autre origine.</p>
-<div class="toolbar"><input id="token" type="password" placeholder="Jeton propriétaire" autocomplete="off">
+<div class="toolbar"><label for="token">Jeton propriétaire<input id="token" type="password" placeholder="Votre jeton JP-Services" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="512"></label>
 <button id="connect">Ouvrir la console</button></div><p class="error" id="error"></p></section>
 <section id="workspace" hidden><nav class="owner-navigation" aria-label="Navigation de la console"><a href="#metrics">${ownerIcon("home")}<span>Vue d’ensemble</span></a><a href="#schoolsPanel">${ownerIcon("schools")}<span>Établissements</span></a><a href="#serversPanel">${ownerIcon("servers")}<span>Appareils</span></a><a href="#notificationsPanel">${ownerIcon("notifications")}<span>Notifications</span></a><a href="#storagePanel">${ownerIcon("backups")}<span>Sauvegardes</span></a><a href="#relaysPanel">${ownerIcon("relays")}<span>Relais Internet</span></a><a href="#auditPanel">${ownerIcon("activity")}<span>Historique</span></a></nav>
 <p id="workspaceStatus" role="status" aria-live="polite"></p><div class="cards" id="metrics"><article class="card"><span class="owner-metric-icon">${ownerIcon("schools")}</span><small>Établissements</small><div class="metric" id="schools">—</div></article>

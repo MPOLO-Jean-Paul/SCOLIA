@@ -7,9 +7,9 @@ internal static class OwnerPalette
 {
     internal static readonly SolidColorBrush Navy = Brush("#112440");
     internal static readonly SolidColorBrush NavyLight = Brush("#1C3C67");
-    internal static readonly SolidColorBrush Blue = Brush("#005FB8");
+    internal static readonly SolidColorBrush Blue = Brush("#1D4ED8");
     internal static readonly SolidColorBrush BlueWash = Brush("#E5F0FF");
-    internal static readonly SolidColorBrush Background = Brush("#F4F6FA");
+    internal static readonly SolidColorBrush Background = Brush("#F5F7FC");
     internal static readonly SolidColorBrush Paper = Brush("#FFFFFF");
     internal static readonly SolidColorBrush Ink = Brush("#1D2735");
     internal static readonly SolidColorBrush Muted = Brush("#536278");
@@ -24,12 +24,12 @@ internal static class OwnerPalette
 
     internal static void Apply(bool dark)
     {
-        Set(Background, dark ? "#10141C" : "#F4F6FA");
+        Set(Background, dark ? "#10141C" : "#F5F7FC");
         Set(Paper, dark ? "#1A202B" : "#FFFFFF");
         Set(Ink, dark ? "#EEF3FA" : "#1D2735");
         Set(Muted, dark ? "#AEBBCD" : "#536278");
         Set(Border, dark ? "#303A4A" : "#DFE5EE");
-        Set(Blue, dark ? "#9ECAFF" : "#005FB8");
+        Set(Blue, dark ? "#9ECAFF" : "#1D4ED8");
         Set(BlueWash, dark ? "#173A58" : "#E5F0FF");
         Set(NavyLight, dark ? "#BBD8FA" : "#1C3C67");
         Set(OnBlue, dark ? "#062440" : "#FFFFFF");

@@ -6,8 +6,8 @@
     <ApplicationId Condition="'$(Configuration)' != 'Release'">com.jpservices.scolia.owner.preview</ApplicationId>
     <ApplicationId Condition="'$(Configuration)' == 'Release'">com.jpservices.scolia.owner</ApplicationId>
     <ApplicationTitle>SCOLIA Console</ApplicationTitle>
-    <ApplicationVersion>7</ApplicationVersion>
-    <ApplicationDisplayVersion>1.2.3</ApplicationDisplayVersion>
+    <ApplicationVersion>8</ApplicationVersion>
+    <ApplicationDisplayVersion>1.2.4</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
     <Nullable>enable</Nullable>

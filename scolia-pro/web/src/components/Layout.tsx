@@ -291,7 +291,7 @@ export function Layout() {
 
       <main className="content" id="contenu" style={{ zoom: zoom / 100 }}>
         <Suspense fallback={<Loading rows={5} />}>
-          <Outlet />
+          <div className="page-reveal" key={location.pathname}><Outlet /></div>
         </Suspense>
       </main>
 

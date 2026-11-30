@@ -78,7 +78,7 @@ public sealed class ProfessionalAccessPagesTests
     }
 
     [Fact]
-    public void Le_style_commun_suit_le_theme_et_reste_sans_carte_sur_grand_ecran()
+    public void Le_style_commun_suit_le_theme_et_adapte_la_carte_au_format()
     {
         var nodes = Elements("Themes/Auth.axaml");
         var field = StyleOf(nodes, "TextBox.authfield");
@@ -103,8 +103,8 @@ public sealed class ProfessionalAccessPagesTests
         // Téléphone : aucun cadre ; grand écran : carte blanche à filet fin.
         Assert.Equal("Transparent", Setting(StyleOf(nodes, "Border.authcard"), "Background"));
         var wide = StyleOf(nodes, "ScrollViewer.wide Border.authcard");
-        Assert.Equal("Transparent", Setting(wide, "Background"));
-        Assert.Equal("0", Setting(wide, "BorderThickness"));
+        Assert.Equal("{DynamicResource SurfaceBrush}", Setting(wide, "Background"));
+        Assert.Equal("1", Setting(wide, "BorderThickness"));
         Assert.Equal("False", Setting(StyleOf(nodes, "Border.authrail"), "IsVisible"));
         Assert.Equal("True", Setting(StyleOf(nodes, "ScrollViewer.wide Border.authrail"), "IsVisible"));
         Assert.Equal("{DynamicResource LineBrush}", Setting(wide, "BorderBrush"));
@@ -269,7 +269,9 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Contains("Math.Clamp(160 * shell.Prefs.SpeedFactor, 110, 210)", frame, StringComparison.Ordinal);
         var desktop = File.ReadAllText(Source("Views/MainView.axaml.cs"));
         Assert.Contains("160 * prefs.SpeedFactor, 110, 240", desktop, StringComparison.Ordinal);
-        Assert.Contains("8, lightweight: true", desktop, StringComparison.Ordinal);
+        Assert.Contains("Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true", desktop, StringComparison.Ordinal);
+        Assert.Contains("CenteredDialogPresenter.PageTransition = prefs.Animations", desktop, StringComparison.Ordinal);
+        Assert.Contains("FullDialogPresenter.PageTransition = prefs.Animations", desktop, StringComparison.Ordinal);
         Assert.Contains("if (resizeQueued) return;", desktop, StringComparison.Ordinal);
         var startPhone = File.ReadAllText(Source("Views/Phone/StartView.axaml"));
         Assert.DoesNotContain("<ScrollViewer", startPhone, StringComparison.Ordinal);

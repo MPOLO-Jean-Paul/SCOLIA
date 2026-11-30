@@ -9,8 +9,8 @@
        blanche centrée de 420 px. Toutes les couleurs suivent le thème (clair et sombre, Windows 11 et Material 3). -->
 
   <!-- Fond de page -->
-  <Style Selector="Border.authbackdrop"><Setter Property="Background" Value="{DynamicResource BgBrush}" /></Style>
-  <Style Selector="ScrollViewer.authpage"><Setter Property="Background" Value="{DynamicResource BgBrush}" /></Style>
+  <Style Selector="Border.authbackdrop"><Setter Property="Background" Value="{DynamicResource WelcomeBrush}" /></Style>
+  <Style Selector="ScrollViewer.authpage"><Setter Property="Background" Value="{DynamicResource WelcomeBrush}" /></Style>
 
   <!-- Colonne du formulaire : 400 px au plus, marges de téléphone -->
   <Style Selector="StackPanel.authbody">
@@ -25,7 +25,7 @@
   <Style Selector="ScrollViewer.micro StackPanel.authbody"><Setter Property="Margin" Value="12,8,12,8" /><Setter Property="Spacing" Value="8" /></Style>
   <Style Selector="ScrollViewer.wide StackPanel.authbody"><Setter Property="Margin" Value="24,32" /></Style>
 
-  <!-- Formulaire sans carte flottante, même sur le grand écran. -->
+  <!-- Téléphone sans cadre ; bureau avec une surface dédiée au formulaire. -->
   <Style Selector="Border.authcard">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -33,14 +33,15 @@
     <Setter Property="Padding" Value="0" />
   </Style>
   <Style Selector="ScrollViewer.wide Border.authcard">
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="0" />
-    <Setter Property="Padding" Value="8,12" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Padding" Value="28,28" />
+    <Setter Property="BoxShadow" Value="0 12 36 -12 #20152C4D" />
   </Style>
 
-  <!-- Composition commune Démarrer : volet informatif sur grand écran, formulaire sans cadre. -->
+  <!-- Composition commune Démarrer : volet informatif réservé au grand écran. -->
   <Style Selector="Grid.authworkspace">
     <Setter Property="MaxWidth" Value="820" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />

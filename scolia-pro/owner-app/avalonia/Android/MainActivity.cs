@@ -13,6 +13,7 @@ public sealed class MainApplication : AvaloniaAndroidApplication<JPServices.Owne
 
     public override void OnCreate()
     {
+        OwnerShell.SystemAnimationsEnabled = () => global::Android.Animation.ValueAnimator.AreAnimatorsEnabled();
         // Identifiants de la console : dossier privé de l'application, chiffrés par l'Android Keystore.
         OwnerVault.Current = new OwnerVault(new KeystoreProtector(), FilesDir!.AbsolutePath);
         base.OnCreate();

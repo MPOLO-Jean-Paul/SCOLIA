@@ -50,7 +50,7 @@
       <Setter Property="Margin" Value="10,8,10,0" />
     </Style>
     <!-- Fenêtre de dialogue sur le téléphone : presque tout l'écran, pour des champs lisibles -->
-    <Style Selector="LayoutTransformControl.phone Border.scrim > ContentControl"><Setter Property="Margin" Value="12" /></Style>
+    <Style Selector="LayoutTransformControl.phone Border.scrim > TransitioningContentControl"><Setter Property="Margin" Value="12" /></Style>
     <!-- Indicateur de traitement : l'icône tourne tant que le traitement dure -->
     <Style Selector="mi|MaterialIcon.spin">
       <Setter Property="RenderTransform"><RotateTransform /></Setter>
@@ -168,21 +168,12 @@
       </Style.Animations>
     </Style>
 
-    <!-- Boîtes de dialogue et indicateur : le voile se pose en fondu, la boîte arrive avec un léger zoom -->
+    <!-- Le voile et le contenu des dialogues apparaissent en fondu, sans changer leur géométrie. -->
     <Style Selector="LayoutTransformControl.anim Border.scrim[IsVisible=True]">
       <Style.Animations>
         <Animation Duration="0:0:0.18" Easing="{x:Static infra:Motion.Spring}" FillMode="Both">
           <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
           <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
-        </Animation>
-      </Style.Animations>
-    </Style>
-    <Style Selector="LayoutTransformControl.anim Border.scrim[IsVisible=True] > ContentControl">
-      <Style.Animations>
-        <!-- Feuille de macOS : la boîte se pose en 280 ms sur un ressort amorti, depuis 95 % de sa taille. -->
-        <Animation Duration="0:0:0.28" Easing="{x:Static infra:Motion.Spring}" FillMode="Both">
-          <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0.95" /><Setter Property="ScaleTransform.ScaleY" Value="0.95" /><Setter Property="Opacity" Value="0" /></KeyFrame>
-          <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /><Setter Property="Opacity" Value="1" /></KeyFrame>
         </Animation>
       </Style.Animations>
     </Style>
@@ -861,13 +852,11 @@
 
       <!-- Boîte de dialogue modale : elle couvre toute la fenêtre -->
       <Border Classes="scrim" IsVisible="{Binding CenteredDialog}">
-        <ContentControl Content="{Binding CenteredDialogContent}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" RenderTransformOrigin="50%,50%">
-          <ContentControl.RenderTransform><ScaleTransform /></ContentControl.RenderTransform>
-        </ContentControl>
+        <TransitioningContentControl x:Name="CenteredDialogPresenter" Content="{Binding CenteredDialogContent}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" RenderTransformOrigin="50%,50%" />
       </Border>
       <!-- Téléphone : la recherche prend tout l'écran, comme celle du Play Store -->
       <Border x:Name="FullScreenHost" Classes="fullscreendialog" Background="{DynamicResource BgBrush}" IsVisible="{Binding FullScreenDialog}">
-        <ContentControl Content="{Binding FullScreenDialogContent}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <TransitioningContentControl x:Name="FullDialogPresenter" Content="{Binding FullScreenDialogContent}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
       </Border>
 
       <!-- Mise en veille : au-dessus de tout, jusqu'au code ou à l'empreinte -->
