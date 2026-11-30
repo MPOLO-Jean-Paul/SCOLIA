@@ -598,10 +598,17 @@ public partial class MainView : UserControl
     }
 
     /// <summary>Fondu entre les pages, désactivé par la préférence « Animations ».</summary>
-    private void ApplyPageTransition(Preferences prefs) =>
+    private void ApplyPageTransition(Preferences prefs)
+    {
         PageHost.PageTransition = prefs.Animations && prefs.PageTransitions
-            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(Math.Clamp(160 * prefs.SpeedFactor, 110, 240)), 8, lightweight: true)
+            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(Math.Clamp(160 * prefs.SpeedFactor, 110, 240)),
+                Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true, initialOpacity: 0.9)
             : null;
+        CenteredDialogPresenter.PageTransition = prefs.Animations
+            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(160), 0, lightweight: true, initialOpacity: 0.9) : null;
+        FullDialogPresenter.PageTransition = prefs.Animations
+            ? new SharedAxisTransition(TimeSpan.FromMilliseconds(140), 0, lightweight: true, initialOpacity: 0.9) : null;
+    }
 
     private ShellViewModel? Shell => DataContext as ShellViewModel;
 

@@ -10,6 +10,7 @@ public sealed class OwnerApp : Application
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
+        Resources["OwnerAccentBrush"] = OwnerPalette.Blue;
         Resources["FontFamilyDefault"] = new Avalonia.Media.FontFamily("avares://Scolia.Owner.Core/Assets/Fonts#Inter");
         Resources.MergedDictionaries.Add(new ResourceInclude(new Uri("avares://Scolia.Owner.Core/"))
             { Source = new Uri("avares://Scolia.Owner.Core/Themes/FluentArtwork.axaml") });

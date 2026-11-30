@@ -1,1 +1,1 @@
-export const OWNER_SERVICE_VERSION = "1.2.4";
+export const OWNER_SERVICE_VERSION = "1.2.5";

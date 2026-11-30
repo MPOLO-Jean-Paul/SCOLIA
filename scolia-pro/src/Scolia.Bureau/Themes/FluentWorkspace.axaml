@@ -62,25 +62,25 @@
     <Setter Property="IsVisible" Value="False" />
   </Style>
 
-  <!-- Contrôles WinUI sobres : coins de 6 px, contour fin et état de focus déjà fourni par FluentTheme. -->
+  <!-- Contrôles cohérents : contours fins, courbes douces et focus stable. -->
   <Style Selector="Button, ToggleButton">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="Button.primary, Button.outline, Button.quiet, Button.ghost">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="TextBox.field, TextBox.w11:not(.onbrand), ComboBox, CalendarDatePicker, NumericUpDown">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="TextBox.field /template/ Border#PART_BorderElement, TextBox.w11:not(.onbrand) /template/ Border#PART_BorderElement">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="TextBlock.fieldlabel">
     <Setter Property="Foreground" Value="{DynamicResource Text2Brush}" />
     <Setter Property="FontWeight" Value="Medium" />
   </Style>
   <Style Selector="Border.card, Border.desktopgroup, Border.tile, Border.phonegroup">
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
@@ -89,7 +89,7 @@
     <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="Border.dialogsurface">
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="18" />
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />

@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.Animation;
 
 namespace JPServices.Owner;
 
@@ -55,6 +56,13 @@ public sealed partial class OwnerShell : UserControl
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
     };
+    private readonly TransitioningContentControl _pageContent = new()
+    {
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Stretch
+    };
+    private bool _animationsEnabled = true;
+    public static Func<bool> SystemAnimationsEnabled { get; set; } = () => true;
     private readonly TextBlock _heading = new()
     {
         FontSize = 20,
@@ -138,6 +146,7 @@ public sealed partial class OwnerShell : UserControl
             _backHost = null;
         };
         _credentials = _vault?.Load();
+        _animationsEnabled = _vault?.LoadTransitions() ?? true;
         ApplyResponsive();
         ShowPage();
         _ = LoadAsync(Page.Home);
@@ -170,9 +179,10 @@ public sealed partial class OwnerShell : UserControl
         var border = new Border
         {
             Background = fill ?? OwnerPalette.Paper, BorderBrush = OwnerPalette.Border,
-            BorderThickness = new Thickness(1), Padding = padding ?? new Thickness(16), Child = child
+            BorderThickness = new Thickness(1), Child = child
         };
         border.Classes.Add("ownercard");
+        if (padding is { } inset) border.Padding = inset;
         if (corner < 12) border.CornerRadius = new CornerRadius(corner);
         return border;
     }
@@ -245,7 +255,10 @@ public sealed partial class OwnerShell : UserControl
         _heading.Text = _page == Page.SchoolDetail
             ? (_school is { } sc ? OwnerText.Str(OwnerText.Child(sc, "school"), "name") : "Établissement")
             : _page == Page.Menu ? "Menu" : Sections.First(x => x.Page == _page).Name;
-        _scroll.Content = _page switch
+        _pageContent.PageTransition = _animationsEnabled && SystemAnimationsEnabled()
+            ? new CrossFade(TimeSpan.FromMilliseconds(140)) : null;
+        _scroll.Content = _pageContent;
+        _pageContent.Content = _page switch
         {
             Page.Home => HomePage(),
             Page.Account => AccountPage(),
@@ -677,7 +690,7 @@ public sealed partial class OwnerShell : UserControl
         var stack = PageContainer();
         stack.Children.Add(PageTitle("Compte et sécurité", "SCOLIA Console " + OwnerInfo.Version + " · JP-Services", false));
 
-        var access = new StackPanel { Spacing = 9 };
+        var access = new StackPanel { Spacing = 12, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Stretch };
         access.Children.Add(Text("Accès sécurisé de cet appareil", 16, true));
         if (_vault is not { CanStore: true })
         {
@@ -705,9 +718,14 @@ public sealed partial class OwnerShell : UserControl
         }
         else
         {
-            access.Children.Add(Text("Dans Cloudflare Zero Trust, créez un jeton de service et ajoutez à l'application Access de la console " +
-                "une règle « Service Auth » qui l'autorise. Saisissez ici son identifiant, son secret et le jeton propriétaire.",
-                12, false, OwnerPalette.Muted));
+            access.Children.Add(Text("Reliez cet appareil à votre espace JP-Services. Vos accès sont conservés dans le coffre chiffré de l'appareil.",
+                14, false, OwnerPalette.Muted));
+            access.Children.Add(new Expander
+            {
+                Header = "Où trouver ces accès ?",
+                Content = Text("Dans Cloudflare Zero Trust, créez un jeton de service autorisé par une règle « Service Auth » sur la console. " +
+                    "Utilisez son identifiant et son secret, ainsi que le jeton propriétaire JP-Services.", 13, color: OwnerPalette.Muted)
+            });
             var id = new TextBox { PlaceholderText = "Identifiant du jeton de service", MaxLength = 200 };
             var secret = new TextBox { PlaceholderText = "Secret du jeton de service", PasswordChar = '•', MaxLength = 200 };
             var owner = new TextBox { PlaceholderText = "Jeton propriétaire", PasswordChar = '•', MaxLength = 400 };
@@ -722,7 +740,7 @@ public sealed partial class OwnerShell : UserControl
             access.Children.Add(owner);
             var save = Button("Enregistrer et vérifier", () => _ = SaveCredentialsAsync(
                 new OwnerCredentials(id.Text ?? "", secret.Text ?? "", owner.Text ?? "")), primary: true);
-            save.HorizontalAlignment = HorizontalAlignment.Left;
+            save.HorizontalAlignment = HorizontalAlignment.Stretch;
             access.Children.Add(save);
         }
         stack.Children.Add(Box(access));

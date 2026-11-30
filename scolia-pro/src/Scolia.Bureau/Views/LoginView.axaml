@@ -415,8 +415,14 @@
                 <!-- Le symbole du compte est désormais intégré au logo dans l'en-tête. -->
                 <StackPanel x:Name="IosAccountAvatar" HorizontalAlignment="Center"
                             IsVisible="{Binding HasRememberedAccount}">
-                  <TextBlock Text="{Binding UserName}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
-                             TextWrapping="Wrap" TextAlignment="Center" />
+                  <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}"
+                          BorderThickness="1" CornerRadius="12" Padding="18,10">
+                    <StackPanel Spacing="4">
+                      <TextBlock Classes="authhint" Text="Compte sélectionné" TextAlignment="Center" />
+                      <TextBlock Text="{Binding UserName}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                 TextWrapping="Wrap" TextAlignment="Center" />
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
 
                 <Expander Header="Comptes de cet appareil" IsExpanded="False" IsVisible="{Binding ShowRememberedChoices}"

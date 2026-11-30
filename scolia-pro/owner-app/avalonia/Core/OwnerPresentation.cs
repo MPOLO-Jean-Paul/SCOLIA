@@ -183,6 +183,15 @@ public sealed partial class OwnerShell
             options.Children.Add(option);
         }
         pane.Children.Add(options);
+        var transitions = new CheckBox { Content = "Transitions discrètes à l'ouverture", IsChecked = _animationsEnabled, MinHeight = 44 };
+        transitions.IsCheckedChanged += (_, _) =>
+        {
+            _animationsEnabled = transitions.IsChecked == true;
+            if (!_animationsEnabled) _pageContent.PageTransition = null;
+            try { _vault?.SaveTransitions(_animationsEnabled); }
+            catch (Exception) { _error = "La préférence n'a pas pu être enregistrée sur cet appareil."; ShowStatus(); }
+        };
+        pane.Children.Add(transitions);
         return Box(pane);
     }
 }
