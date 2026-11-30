@@ -91,7 +91,8 @@ internal sealed class UpdateBar : LinearLayout
         bar.host.AddView(bar, new FrameLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent)
         { Gravity = GravityFlags.Bottom | GravityFlags.CenterHorizontal, LeftMargin = bar.Dp(12), RightMargin = bar.Dp(12), BottomMargin = bar.Dp(12) });
         bar.Post(bar.PlaceAboveSystemBars);
-        if (ValueAnimator.AreAnimatorsEnabled() && bar.client?.Prefs.Animations != false)
+        if ((!OperatingSystem.IsAndroidVersionAtLeast(26) || ValueAnimator.AreAnimatorsEnabled())
+            && bar.client?.Prefs.Animations != false)
         {
             bar.Alpha = 0;
             bar.Animate()?.Alpha(1f)?.SetDuration(150)?.Start();

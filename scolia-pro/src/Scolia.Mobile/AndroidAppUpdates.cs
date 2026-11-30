@@ -329,7 +329,8 @@ public static class AndroidAppUpdates
             var activeId = Preferences(activity).GetLong(DownloadIdKey, 0);
             var activeStatus = activeId > 0 ? DownloadStatus(activity, activeId) : null;
             if (activeId > 0 && activeStatus is not DownloadSuccessStatus and not DownloadFailureStatus
-                && Deserialize(Preferences(activity).GetString(ReleaseKey, null)) is { } downloading)
+                && Deserialize(Preferences(activity).GetString(ReleaseKey, null)) is { } downloading
+                && downloading.Version == Preferences(activity).GetString(DownloadVersionKey, null))
                 ShowDownloadProgress(activity, downloading);
             try { await CheckLatestAsync(activity, showDialog: !pending); }
             catch (Exception ex) when (ex is IOException or HttpRequestException or
@@ -581,7 +582,7 @@ public static class AndroidAppUpdates
     {
         activity.RunOnUiThread(() =>
         {
-            if (activity.IsFinishing || activity.IsDestroyed) return;
+            if (!IsForeground(activity)) return;
             var id = Preferences(activity).GetLong(DownloadIdKey, 0);
             var progress = ReadDownloadProgress(activity, id) ?? new UpdateDownloadProgress(1, 0, 0, release.Size);
             if (progress.TotalBytes <= 0) progress = progress with { TotalBytes = release.Size };
