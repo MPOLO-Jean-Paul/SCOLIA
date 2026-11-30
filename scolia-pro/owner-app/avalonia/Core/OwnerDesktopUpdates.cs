@@ -103,8 +103,9 @@ internal static class OwnerDesktopUpdates
                     received => { bar.Value = received * 100d / update.Size; status.Text = $"{received / 1048576d:F1} / {update.Size / 1048576d:F1} Mo"; }, cancellation.Token);
             }
             finally { dialog.Close(); }
-            if (!await Ask(owner, "Mise à jour prête", "Le programme a été vérifié (SHA-256). La console va se fermer pour permettre son installation.", "Installer"))
+            if (!await Ask(owner, "Mise à jour prête", "L’intégrité du programme a été vérifiée (SHA-256). Sa signature Windows sera contrôlée avant l’ouverture de l’assistant.", "Installer"))
                 return "Mise à jour téléchargée. Relancez la recherche pour l'installer.";
+            await EnsureTrustedInstallerAsync(path);
             using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })
                 ?? throw new IOException("Windows n'a pas pu ouvrir le programme d'installation.");
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.Shutdown();
@@ -114,6 +115,27 @@ internal static class OwnerDesktopUpdates
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { return "Mise à jour indisponible. Vérifiez Internet puis réessayez. " + (ex is IOException ? ex.Message : ""); }
         finally { Interlocked.Exchange(ref running, 0); }
+    }
+
+    internal static async Task EnsureTrustedInstallerAsync(string path)
+    {
+        if (!OperatingSystem.IsWindows()) throw new IOException("La signature de cet installateur doit être vérifiée sous Windows.");
+        // Utiliser uniquement Windows PowerShell fourni par le système, jamais le PATH.
+        var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference = 'Stop'; $s = Get-AuthenticodeSignature -LiteralPath $env:SCOLIA_UPDATE_PATH; if ($s.Status -eq 'Valid' -and $null -ne $s.SignerCertificate) { exit 0 }; exit 1" })
+            info.ArgumentList.Add(argument);
+        info.Environment["SCOLIA_UPDATE_PATH"] = Path.GetFullPath(path);
+        using var process = Process.Start(info) ?? throw new IOException("Impossible de vérifier la signature Windows.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
+            throw new IOException("La vérification de la signature Windows a expiré. Installation refusée.");
+        }
+        if (process.ExitCode != 0) throw new IOException("La signature Authenticode de l’installateur n’est pas approuvée par Windows. Installation refusée.");
     }
 
     private static Button ActionButton(string label, Action action, bool primary)
