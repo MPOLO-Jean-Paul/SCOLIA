@@ -106,12 +106,12 @@ export function LoginPage() {
     <div className="signin-screen">
       <main className="signin">
         <ScoliaMark className="signin-avatar" size={64} />
-        <h1 className="signin-title">SCOLIA</h1>
-        <p className="signin-sub">Connectez-vous pour continuer</p>
+        <h1 className="signin-title">Bienvenue dans SCOLIA</h1>
+        <p className="signin-sub">Votre établissement, votre espace de travail.</p>
         <form className="signin-form" onSubmit={submit} aria-busy={busy}>
-          <label className="sr-only" htmlFor="login-user">Identifiant</label>
+          <label className="signin-label" htmlFor="login-user">Identifiant</label>
           <input id="login-user" className="signin-input" placeholder="Identifiant" autoComplete="username" autoCapitalize="none" spellCheck={false} disabled={busy || lockout.locked} value={userName} onChange={(e) => setUserName(e.target.value)} required />
-          <label className="sr-only" htmlFor="login-pwd">Mot de passe</label>
+          <label className="signin-label" htmlFor="login-pwd">Mot de passe</label>
           <div className="signin-pass">
             <input id="login-pwd" ref={passwordRef} disabled={busy || lockout.locked} className="signin-input" type={show ? 'text' : 'password'} placeholder="Mot de passe" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             <button type="button" className="signin-icon" onClick={() => setShow((v) => !v)} aria-label={show ? 'Masquer la saisie' : 'Afficher la saisie'} title={show ? 'Masquer la saisie' : 'Afficher la saisie'}>
@@ -136,7 +136,7 @@ export function LoginPage() {
         </form>
         <p className="signin-help">Après 5 erreurs, l’accès est verrouillé 2 minutes. Mot de passe oublié : contactez le secrétariat.</p>
       </main>
-      <footer className="signin-foot">SCOLIA Pro 1.1.0</footer>
+      <footer className="signin-foot">SCOLIA Pro · JP-Services</footer>
     </div>
   );
 }

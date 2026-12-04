@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- Android 12+ dessine son propre lancement avant la création de l'activité : même logo, même fond. -->
+  <!-- Android impose une fenêtre système : fond neutre, sans seconde présentation du symbole. -->
   <style name="ScoliaLaunchTheme" parent="@style/ScoliaTheme">
     <item name="android:windowSplashScreenBackground">@color/fond_lancement</item>
-    <item name="android:windowSplashScreenAnimatedIcon">@drawable/scolia_mark</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/lancement_vide</item>
+    <item name="android:windowSplashScreenAnimationDuration">0</item>
     <item name="android:windowSplashScreenIconBackgroundColor">@color/fond_lancement</item>
   </style>
 </resources>
