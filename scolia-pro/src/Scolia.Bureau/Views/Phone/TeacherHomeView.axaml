@@ -5,7 +5,7 @@
              xmlns:c="using:Scolia.Bureau.Controls"
              x:Class="Scolia.Bureau.Views.Phone.TeacherHomeView">
   <StackPanel x:Name="TeacherPhoneSections" Spacing="{DynamicResource ContentGap22}" Margin="0,0,0,8">
-    <Border Classes="mobilecard" Background="{DynamicResource WelcomeBrush}">
+    <Border Classes="mobilecard" Background="{DynamicResource PhoneSurfaceBrush}">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
         <Border Classes="mobileicon" VerticalAlignment="Top">
           <Image Source="{Binding Glyph, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" />
@@ -29,7 +29,7 @@
             <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
           </Grid>
         </Button>
-        <Border Height="1" Background="{DynamicResource LineBrush}" Margin="66,0,12,0" />
+        <Border Height="1" Background="{DynamicResource PhoneDividerBrush}" Margin="66,0,12,0" />
         <Button Classes="mobileactionrow" Command="{Binding ChooseCode}" AutomationProperties.Name="Mon code d'accès">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="ShieldLockOutline" /></Border>
