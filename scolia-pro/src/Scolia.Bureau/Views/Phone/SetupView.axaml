@@ -13,17 +13,17 @@
     </Style>
     <Style Selector="TextBox.w11">
       <Setter Property="MinHeight" Value="52" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="16" />
       <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}" />
       <Setter Property="SelectionBrush" Value="{DynamicResource AccentSoftBrush}" />
     </Style>
-    <Style Selector="ComboBox"><Setter Property="MinHeight" Value="46" /><Setter Property="CornerRadius" Value="6" /></Style>
+    <Style Selector="ComboBox"><Setter Property="MinHeight" Value="48" /><Setter Property="CornerRadius" Value="16" /></Style>
     <Style Selector="CheckBox TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
     <Style Selector="Button.iossetupprimary">
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="26" />
       <Setter Property="MinHeight" Value="52" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -41,7 +41,7 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="26" />
       <Setter Property="MinHeight" Value="52" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -76,11 +76,11 @@
       <Setter Property="FontSize" Value="{DynamicResource FsSmall}" />
     </Style>
     <Style Selector="Button.profileChoice">
-      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="20" />
       <Setter Property="Padding" Value="14,12" />
       <Setter Property="MinHeight" Value="92" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -94,9 +94,9 @@
   </UserControl.Styles>
 
   <!-- Configuration sur le téléphone : il devient le serveur de l'établissement. Une colonne, au doigt, mêmes étapes que l'ordinateur. -->
-  <Grid x:Name="SetupRoot" RowDefinitions="Auto,*,Auto" Background="{DynamicResource SurfaceBrush}">
+  <Grid x:Name="SetupRoot" RowDefinitions="Auto,*,Auto" Background="{DynamicResource PhoneBgBrush}">
     
-    <Border Background="{DynamicResource GroupBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
+    <Border Background="{DynamicResource PhoneSurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
       <Grid Classes="iossetupheader" ColumnDefinitions="Auto,*" Margin="16,18,16,14">
         <Border Classes="iossetupbrand" CornerRadius="6" Background="Transparent" BorderThickness="0"
                 VerticalAlignment="Center">
@@ -353,7 +353,7 @@
     </ScrollViewer>
 
     <!-- Boutons toujours visibles, en bas, au pouce : deux colonnes égales, aucun chevauchement sur petit écran. -->
-    <Border Grid.Row="2" Classes="iossetupfooter" Background="{DynamicResource GroupBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+    <Border Grid.Row="2" Classes="iossetupfooter" Background="{DynamicResource PhoneSurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,10">
       <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
         <Button Classes="iossetupsecondary" Command="{Binding Back}" IsVisible="{Binding CanGoBack}" IsEnabled="{Binding !Busy}">
           <DockPanel>

@@ -27,6 +27,9 @@ public partial class PhoneFrame : UserControl
         }, RoutingStrategies.Bubble);
         Tabs.AddHandler(Button.ClickEvent, (_, _) => CloseMenu(), RoutingStrategies.Bubble);
         RailPanel.AddHandler(Button.ClickEvent, (_, e) => { if (e.Source is Button button && button.Command is not null && !button.Classes.Contains("phonecategory")) CloseMenu(); }, RoutingStrategies.Bubble);
+        // Une actualisation asynchrone ne doit pas ramener le lecteur vers une position ancienne après un nouveau geste.
+        PhoneScroll.AddHandler(InputElement.PointerPressedEvent, (_, _) => scrollInteractionRevision++, RoutingStrategies.Tunnel, handledEventsToo: true);
+        PhoneScroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => scrollInteractionRevision++, RoutingStrategies.Tunnel, handledEventsToo: true);
         DataContextChanged += (_, _) => AttachShell();
         AttachedToVisualTree += (_, _) => AttachShell();
         DetachedFromVisualTree += (_, _) => ReleaseShell();
@@ -34,7 +37,9 @@ public partial class PhoneFrame : UserControl
         {
             ActionSheet.MaxHeight = Math.Max(0, e.NewSize.Height - 24);
             // Le clavier et le paysage réservent la place à la saisie ; le titre redevient compact.
-            Classes.Set("shortphone", e.NewSize.Height < 520);
+            Classes.Set("lowphone", e.NewSize.Height < 520);
+            // Sur un téléphone étroit, même avec le clavier ouvert, ne pas comprimer le titre entre cinq commandes.
+            Classes.Set("shortphone", e.NewSize.Height < 520 && e.NewSize.Width >= 420);
         };
         // Le bouton Menu occupe la même largeur qu'un onglet ordinaire, quel que
         // soit le nombre d'outils visibles pour le rôle (enseignant/secrétariat).
@@ -47,6 +52,7 @@ public partial class PhoneFrame : UserControl
     private ShellViewModel? subscribedShell;
     private Func<Action>? captureScroll;
     private long navigationRevision;
+    private long scrollInteractionRevision;
 
     private void AttachShell()
     {
@@ -65,13 +71,15 @@ public partial class PhoneFrame : UserControl
             if (!shell.Phone) return () => { };
             var page = shell.PhonePage;
             var revision = navigationRevision;
+            var interaction = scrollInteractionRevision;
             var offset = PhoneScroll.Offset;
             return () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 // Même si l'utilisateur revient à la même page, une ancienne actualisation
                 // ne doit pas lui imposer la position d'une visite précédente.
                 if (ReferenceEquals(subscribedShell, shell) && ReferenceEquals(Shell, shell)
-                    && navigationRevision == revision && shell.PhonePage == page && shell.Phone
+                    && navigationRevision == revision && scrollInteractionRevision == interaction
+                    && shell.PhonePage == page && shell.Phone
                     && PhoneScroll.Offset != offset) PhoneScroll.Offset = offset;
             }, Avalonia.Threading.DispatcherPriority.Loaded);
         };

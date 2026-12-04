@@ -11,7 +11,7 @@
         <StackPanel Spacing="0">
                   <Button Classes="phonecategory" IsVisible="{Binding HasTitle}" Command="{Binding Toggle}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                      <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="{Binding Icon}" /></Border>
+                      <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
                       <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
@@ -24,9 +24,7 @@
                           <DataTemplate>
                             <Button Classes="phonerow" Classes.selected="{Binding IsSelected}" Command="{Binding Open}">
                               <Grid ColumnDefinitions="Auto,*,Auto">
-                                <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0">
-                                  <mi:MaterialIcon Kind="{Binding Icon}" />
-                                </Border>
+                                <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
                                 <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource MutedBrush}" />
                               </Grid>
@@ -40,9 +38,7 @@
                           <DataTemplate>
                             <Button Classes="phonerow" Command="{Binding Command}">
                               <Grid ColumnDefinitions="Auto,*,Auto">
-                                <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0">
-                                  <mi:MaterialIcon Kind="{Binding Icon}" />
-                                </Border>
+                                <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
                                 <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 <mi:MaterialIcon Grid.Column="2" Kind="Check" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False"
                                                  Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsOn}" />
@@ -67,7 +63,7 @@
         <StackPanel Spacing="0">
           <Button Classes="phonecategory" Command="{Binding Toggle}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="{Binding Icon}" /></Border>
+              <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
               <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
@@ -79,9 +75,7 @@
                 <DataTemplate>
                   <Button Classes="phonerow" Command="{Binding Command}">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                      <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0">
-                        <mi:MaterialIcon Kind="{Binding Icon}" />
-                      </Border>
+                      <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
                       <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <mi:MaterialIcon Grid.Column="2" Kind="Check" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False"
                                        Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsOn}" />
@@ -114,7 +108,7 @@
     </DataTemplate>
   </UserControl.Resources>
 
-  <Grid ColumnDefinitions="Auto,*">
+  <Grid ColumnDefinitions="Auto,*" Background="{DynamicResource PhoneBgBrush}">
   <Border Grid.Column="0" Classes="phonerail" IsVisible="{Binding PhoneRail}">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="RailPanel" Margin="12,14,12,20">
@@ -161,11 +155,11 @@
         <Button x:Name="PhoneBack" Classes="phoneicon" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" ToolTip.Tip="Retour" AutomationProperties.Name="Page précédente">
           <mi:MaterialIcon Kind="ArrowLeft" />
         </Button>
-        <Panel Width="44" Height="44" IsVisible="{Binding !CanGoBack}">
+        <Panel Width="48" Height="48" IsVisible="{Binding !CanGoBack}">
           <Image Source="{DynamicResource ScoliaMark}" Width="26" Height="26" />
         </Panel>
         <TextBlock x:Name="PhonePageHeading" Text="{Binding PhonePage.Heading}"
-                   FontWeight="SemiBold" TextWrapping="Wrap" />
+                   FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
         <!-- Présence : les autres postes connectés ; le point vert bat quand l'un d'eux enregistre quelque chose -->
         <Button x:Name="PhoneNetwork" Grid.Column="2" Classes="phoneicon" Command="{Binding NetworkCommand}" ToolTip.Tip="Réseau et activité" AutomationProperties.Name="{Binding Sync.StatusText}">
           <Panel>
@@ -180,7 +174,7 @@
           </Panel>
         </Button>
         <Button Grid.Column="3" Classes="phoneicon" Command="{Binding HeaderSearch.Toggle}"
-                IsVisible="{Binding HeaderSearch.IsVisible}" ToolTip.Tip="{Binding HeaderSearch.SearchHint}">
+                IsVisible="{Binding HeaderSearch.IsVisible}" ToolTip.Tip="{Binding HeaderSearch.SearchHint}" AutomationProperties.Name="{Binding HeaderSearch.SearchHint}">
           <mi:MaterialIcon Kind="Magnify" />
         </Button>
         <!-- Action principale de la page, toujours visible (style barre de navigation iOS) -->
@@ -189,7 +183,7 @@
                 AutomationProperties.Name="{Binding PhonePage.PrimaryAction.Label}">
           <mi:MaterialIcon Kind="{Binding PhonePage.PrimaryAction.Icon, Converter={x:Static infra:Icons.LineConverter}}" Foreground="{DynamicResource AccentBrush}" />
         </Button>
-        <Button Grid.Column="5" Classes="phoneicon" Click="OnActionsClick" IsVisible="{Binding PhonePage.HasHeaderActions}" ToolTip.Tip="Actions de la page">
+        <Button Grid.Column="5" Classes="phoneicon" Click="OnActionsClick" IsVisible="{Binding PhonePage.HasHeaderActions}" ToolTip.Tip="Actions de la page" AutomationProperties.Name="Actions de la page">
           <mi:MaterialIcon Kind="DotsHorizontalCircleOutline" />
         </Button>
         <!-- Le contexte dispose de toute la largeur, même lorsque les commandes sont nombreuses. -->
@@ -201,16 +195,16 @@
       <!-- Filtre de la page active : la barre de la recherche de l'accueil, façon Google, à la place de l'en-tête.
            Retour pour fermer, champ, croix, micro. Aucun mélange avec la recherche du menu. -->
       <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding HeaderSearch.IsOpen}" MinHeight="48">
-        <Button Classes="baricon" Command="{Binding HeaderSearch.Close}" ToolTip.Tip="Fermer le filtre">
+        <Button Classes="baricon" Command="{Binding HeaderSearch.Close}" ToolTip.Tip="Fermer le filtre" AutomationProperties.Name="Fermer le filtre">
           <mi:MaterialIcon Kind="ArrowLeft" />
         </Button>
         <TextBox x:Name="ContextSearchBox" Grid.Column="1" Classes="searchfield" MinWidth="0" AutomationProperties.Name="{Binding HeaderSearch.Placeholder}" Text="{Binding HeaderSearch.Query, Mode=TwoWay}"
                  PlaceholderText="{Binding HeaderSearch.Placeholder}" KeyDown="OnContextSearchKeyDown" TextInputOptions.ReturnKeyType="Search" />
-        <Button Grid.Column="2" Classes="baricon" Command="{Binding HeaderSearch.Clear}" IsVisible="{Binding HeaderSearch.HasQuery}" ToolTip.Tip="Effacer">
+        <Button Grid.Column="2" Classes="baricon" Command="{Binding HeaderSearch.Clear}" IsVisible="{Binding HeaderSearch.HasQuery}" ToolTip.Tip="Effacer" AutomationProperties.Name="Effacer la recherche">
           <mi:MaterialIcon Kind="Close" />
         </Button>
         <Button Grid.Column="3" Classes="baricon mic" Classes.listening="{Binding HeaderSearch.Listening}" Command="{Binding HeaderSearch.Listen}"
-                IsVisible="{Binding HeaderSearch.VoiceAvailable}" ToolTip.Tip="{Binding HeaderSearch.VoiceTip}">
+                IsVisible="{Binding HeaderSearch.VoiceAvailable}" ToolTip.Tip="{Binding HeaderSearch.VoiceTip}" AutomationProperties.Name="{Binding HeaderSearch.VoiceTip}">
           <Grid>
                   <mi:MaterialIcon Kind="MicrophoneOutline" IsVisible="{Binding !HeaderSearch.Listening}" />
                   <mi:MaterialIcon Kind="StopOutline" IsVisible="{Binding HeaderSearch.Listening}" />
@@ -236,7 +230,7 @@
                                    Classes.withsticky="{Binding PhonePage.Sticky.IsVisible, FallbackValue=False}" />
     </ScrollViewer>
     <!-- Premier chargement un peu long : silhouettes à la place d'une page vide -->
-    <views:SkeletonView Classes.anim="{Binding Prefs.Animations}" Grid.Row="1" Background="{DynamicResource BgBrush}" VerticalAlignment="Stretch"
+    <views:SkeletonView Classes.anim="{Binding Prefs.Animations}" Grid.Row="1" Background="{DynamicResource PhoneBgBrush}" VerticalAlignment="Stretch"
                         IsVisible="{Binding PhonePage.ShowSkeleton, FallbackValue=False}" />
     <!-- Barre d'action fixe de la page : le total et le bouton qui valide, toujours visibles en bas -->
     <Border x:Name="PhoneStickyBar" Grid.Row="1" Classes="stickybar" VerticalAlignment="Bottom" IsVisible="{Binding PhonePage.Sticky.IsVisible, FallbackValue=False}">
@@ -268,26 +262,24 @@
     </Button>
 
     <!-- Menu : tous les outils, le compte et la déconnexion -->
-    <Border Grid.Row="0" Grid.RowSpan="2" Classes="phonemenu" Background="{DynamicResource BgBrush}" IsVisible="{Binding PhoneMenuOpen}">
+    <Border Grid.Row="0" Grid.RowSpan="2" Classes="phonemenu" Background="{DynamicResource PhoneBgBrush}" IsVisible="{Binding PhoneMenuOpen}">
       <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
       <ScrollViewer x:Name="MenuScroll" HorizontalScrollBarVisibility="Disabled">
         <StackPanel x:Name="MenuPanel" Margin="12,12,12,20">
           <!-- Recherche du menu : la barre de la recherche de l'accueil, façon Google. Fermée, l'en-tête montre l'école et la loupe ;
                ouverte, il devient retour, champ, croix et micro, sans nouvelle page. -->
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,4,2,6" MinHeight="52" IsVisible="{Binding !SettingsSearch.IsOpen}">
-            <Panel Width="42" Height="42" VerticalAlignment="Center">
-              <Image Source="{DynamicResource ScoliaMark}" Width="34" Height="34" />
-            </Panel>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
-              <TextBlock Text="{Binding SchoolHeaderTitle}" ToolTip.Tip="{Binding SchoolHeaderTitle}" FontSize="{DynamicResource FsPageHeading}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" />
-              <TextBlock Text="{Binding SchoolYearLine}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Button Grid.Column="2" Classes="baricon settingssearchcontrol" Command="{Binding SettingsSearch.Toggle}"
-                    ToolTip.Tip="Trouver une fonctionnalité ou un réglage">
-              <mi:MaterialIcon Kind="Magnify" />
+          <StackPanel Spacing="12" Margin="4,16,4,8" IsVisible="{Binding !SettingsSearch.IsOpen}">
+            <TextBlock Text="Menu" Classes="phonemenutitle" />
+            <TextBlock Text="{Binding SchoolHeaderTitle}" ToolTip.Tip="{Binding SchoolHeaderTitle}" Classes="mobilebody" FontWeight="Medium" TextTrimming="CharacterEllipsis" MaxLines="2" />
+            <Button Classes="phonesearchcapsule settingssearchcontrol" Command="{Binding SettingsSearch.Toggle}"
+                    AutomationProperties.Name="Rechercher une fonctionnalité ou un réglage" ToolTip.Tip="Trouver une fonctionnalité ou un réglage">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <mi:MaterialIcon Kind="Magnify" Width="24" Height="24" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="Rechercher" Classes="mobilebody" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+              </Grid>
             </Button>
-          </Grid>
-          <Border Classes="googlebar" Margin="-12,-12,-12,0" IsVisible="{Binding SettingsSearch.IsOpen}">
+          </StackPanel>
+          <Border Classes="phonesearchopen" Margin="0,4,0,8" IsVisible="{Binding SettingsSearch.IsOpen}">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto">
               <Button Classes="baricon settingssearchcontrol" Command="{Binding SettingsSearch.Toggle}" ToolTip.Tip="Fermer la recherche">
                 <mi:MaterialIcon Kind="ArrowLeft" />
@@ -311,7 +303,7 @@
             <StackPanel>
               <Button Classes="phonerow" Click="OnAccountClick">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Border Width="36" Height="36" CornerRadius="18" Background="{DynamicResource ToneNeutral}" Margin="0,0,12,0">
+                  <Border Width="52" Height="52" CornerRadius="26" Background="{DynamicResource ToneNeutral}" Margin="0,0,16,0">
                     <TextBlock Text="{Binding UserInitials}" FontWeight="SemiBold" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Border>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -435,7 +427,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-          <Button x:Name="CancelSheetButton" AutomationProperties.Name="Annuler" Grid.Row="4" Classes="sheetitem" Click="OnSheetCancel" HorizontalContentAlignment="Center" Margin="0,6,0,0" Background="{DynamicResource GroupBrush}">
+          <Button x:Name="CancelSheetButton" AutomationProperties.Name="Annuler" Grid.Row="4" Classes="sheetitem" Click="OnSheetCancel" HorizontalContentAlignment="Center" Margin="0,6,0,0" Background="{DynamicResource PhoneCapsuleBrush}">
             <TextBlock Text="Annuler" FontWeight="SemiBold" />
           </Button>
         </Grid>

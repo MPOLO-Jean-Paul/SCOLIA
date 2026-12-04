@@ -16,7 +16,7 @@
     <Style Selector="Button.connectmain">
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
-      <Setter Property="CornerRadius" Value="{DynamicResource RadiusField}" />
+      <Setter Property="CornerRadius" Value="24" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="MinHeight" Value="48" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -38,7 +38,7 @@
     <Style Selector="Button.connectsecondary">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-      <Setter Property="CornerRadius" Value="{DynamicResource RadiusField}" />
+      <Setter Property="CornerRadius" Value="24" />
       <Setter Property="BorderBrush" Value="{DynamicResource ButtonLineBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="MinHeight" Value="48" />
@@ -143,7 +143,7 @@
     <Style Selector="Grid.micro Button.connectnav"><Setter Property="MinHeight" Value="40" /></Style>
   </UserControl.Styles>
 
-  <Grid x:Name="CompactRoot" RowDefinitions="Auto,*,Auto" ClipToBounds="True" Background="{DynamicResource BgBrush}">
+  <Grid x:Name="CompactRoot" RowDefinitions="Auto,*,Auto" ClipToBounds="True" Background="{DynamicResource PhoneBgBrush}">
     <Grid x:Name="CompactHeader" Classes="connectheader" Grid.Row="0"
           ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10" Margin="14,12,14,6">
       <Button Classes="connectnav" Command="{Binding Back}" IsVisible="{Binding CanGoBack}"
@@ -309,7 +309,7 @@
     <!-- Navigation en bas : trois destinations fixes et un accès direct au mode serveur. -->
     <Grid x:Name="CompactFooter" Grid.Row="2" RowDefinitions="Auto,Auto"
           Margin="14,4,14,10" RowSpacing="{DynamicResource ContentGap8}" IsVisible="{Binding !PairingInProgress}">
-      <Grid x:Name="CompactNavbar" Classes="connectnavbar" Grid.Row="0" ColumnDefinitions="*,*,*" ColumnSpacing="4" Background="{DynamicResource GroupBrush}">
+      <Grid x:Name="CompactNavbar" Classes="connectnavbar" Grid.Row="0" ColumnDefinitions="*,*,*" ColumnSpacing="4" Background="{DynamicResource PhoneSurfaceBrush}">
         <Button x:Name="TabQr" AutomationProperties.Name="Jumelage par QR code" Classes="connectnav selected" Content="QR" />
         <Button x:Name="TabCode" AutomationProperties.Name="Jumelage par code d’invitation" Classes="connectnav" Grid.Column="1" Content="Code" />
         <Button x:Name="TabWifi" AutomationProperties.Name="Connexion par Wi-Fi" Classes="connectnav" Grid.Column="2" Content="Wi-Fi" />

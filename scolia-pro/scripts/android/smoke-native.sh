@@ -12,14 +12,87 @@ adb logcat -c
 trap 'adb logcat -d -s AndroidRuntime:V DOTNET:V SCOLIA:V > "$output/logcat.txt" || true' EXIT
 component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
 [[ "$component" == "$package"/* ]]
+# Ne jamais confondre le logo de démarrage avec une page réellement utilisable.
+wait_for_connection() {
+  local label="$1" found=0
+  for attempt in $(seq 1 25); do
+    sleep 1
+    adb shell uiautomator dump /sdcard/scolia-ready.xml >/dev/null 2>&1 || continue
+    adb pull /sdcard/scolia-ready.xml "$output/$label.xml" >/dev/null 2>&1 || continue
+    if python3 - "$output/$label.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).getroot().iter("node"))
+assert any(n.get("resource-id") == "CompactRoot" for n in nodes)
+assert any(n.get("text") == "Scanner le code QR de jumelage" and n.get("enabled") == "true" for n in nodes)
+PY
+    then found=1; break; fi
+  done
+  test "$found" = 1
+}
+
+# Un arbre d'accessibilité valide ne garantit pas que le GPU a dessiné la page.
+# Contrôler la capture elle-même, sans dépendance Python extérieure.
+capture_rendered() {
+  local label="$1" mode="$2" found=0 stable=0
+  for attempt in $(seq 1 18); do
+    sleep 1
+    adb exec-out screencap -p > "$output/$label.png"
+    if python3 - "$output/$label.png" "$mode" <<'PY'
+import struct, sys, zlib
+from pathlib import Path
+p, mode = sys.argv[1:3]
+data = Path(p).read_bytes()
+assert data[:8] == b'\x89PNG\r\n\x1a\n'
+w,h,depth,kind,compression,filter_method,interlace = struct.unpack('>IIBBBBB',data[16:29])
+assert (depth,kind,compression,filter_method,interlace) in [(8,2,0,0,0),(8,6,0,0,0)]
+bpp = 4 if kind == 6 else 3
+pos=8; chunks=[]
+while pos+12 <= len(data):
+    n=struct.unpack_from('>I',data,pos)[0]
+    if data[pos+4:pos+8]==b'IDAT': chunks.append(data[pos+8:pos+8+n])
+    pos+=12+n
+raw=zlib.decompress(b''.join(chunks)); stride=w*bpp
+assert len(raw)==h*(stride+1)
+def paeth(a,b,c):
+    p=a+b-c; da,db,dc=abs(p-a),abs(p-b),abs(p-c)
+    return a if da<=db and da<=dc else b if db<=dc else c
+prev=bytearray(stride); dark=light=blue=total=0
+for y in range(h):
+    start=y*(stride+1); f=raw[start]; row=bytearray(raw[start+1:start+1+stride]); assert f in range(5)
+    for i in range(stride):
+        a=row[i-bpp] if i>=bpp else 0; b=prev[i]; c=prev[i-bpp] if i>=bpp else 0
+        row[i]=(row[i]+(0 if f==0 else a if f==1 else b if f==2 else (a+b)//2 if f==3 else paeth(a,b,c)))&255
+    prev=row
+    if h*.12<=y<h*.85 and y%3==0:
+        for x in range(int(w*.08),int(w*.92),3):
+            r,g,b=row[x*bpp:x*bpp+3]; lum=(54*r+183*g+19*b)//256
+            dark+=lum<75; light+=lum>180; blue+=b>r+35 and b>g+20; total+=1
+assert total>0
+print(f'{p}: dark={dark/total:.3f}, light={light/total:.3f}, blue={blue/total:.3f}')
+# Le bouton QR occupe plus de 10 % de cette zone sur les captures utilisables.
+# Un logo en fondu peut dépasser 0,3 %, mais ne doit pas valider la page.
+assert blue/total>.04, 'Action button not fully rendered'
+if mode=='yes': assert dark/total>.45, 'Dark theme not rendered'
+if mode=='no': assert light/total>.45, 'Light theme not rendered'
+PY
+    then
+      stable=$((stable+1))
+      if [[ "$stable" -ge 2 ]]; then found=1; break; fi
+    else
+      stable=0
+    fi
+  done
+  test "$found" = 1
+}
+
 adb shell am start -W -n "$component"
 adb exec-out screencap -p > "$output/lancement-neutre.png"
 sleep 0.35
 adb exec-out screencap -p > "$output/chargement.png"
-sleep 15
+wait_for_connection ouverture
 pid="$(adb shell pidof "$package" | tr -d '\r ')"
 test -n "$pid"
-adb exec-out screencap -p > "$output/ouverture.png"
+capture_rendered ouverture any
 size="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -1)"
 read -r width height <<< "$size"
 test "$width" -gt 0 && test "$height" -gt 0
@@ -39,6 +112,29 @@ grep -E '(mResumedActivity|topResumedActivity)' "$output/activites.txt" | grep -
 adb exec-out screencap -p > "$output/reprise.png"
 printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"systemAnimationsEnabled":true}\n' "$package" > "$output/resultat.json"
 echo 'SCOLIA native : démarrage, gestes et reprise validés sur Android 16.'
+
+# Variantes système : mêmes données de validation, sans toucher au paquet officiel.
+# Les captures attestent de l'affichage réel ; elles ne prouvent pas à elles seules la conformité visuelle.
+for mode in yes no; do
+  adb shell cmd uimode night "$mode"
+  adb shell am force-stop "$package"
+  adb shell am start -W -n "$component"
+  wait_for_connection "theme-$mode"
+  test -n "$(adb shell pidof "$package" | tr -d '\r ')"
+  capture_rendered "theme-$mode" "$mode"
+done
+adb shell cmd uimode night auto
+adb shell settings put system font_scale 1.3
+adb shell wm size 720x1440
+adb shell wm density 360
+adb shell am force-stop "$package"
+adb shell am start -W -n "$component"
+wait_for_connection compact-grands-textes
+test -n "$(adb shell pidof "$package" | tr -d '\r ')"
+capture_rendered compact-grands-textes any
+adb shell settings put system font_scale 1.0
+adb shell wm size reset
+adb shell wm density reset
 
 # Les trois étapes restent dans une barre native en bas, sans fenêtre modale.
 for scenario in available downloading ready downloading-large; do
@@ -78,3 +174,26 @@ PY
   grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
 done
 echo 'Mises à jour : trois états compacts et non modaux validés sur Android 16.'
+# Refuser les captures tronquées ou corrompues, y compris celles des variantes de thème.
+python3 - "$output" <<'PY'
+import pathlib, struct, sys, zlib
+files = list(pathlib.Path(sys.argv[1]).glob("*.png"))
+assert len(files) >= 12, len(files)
+for path in files:
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", path
+    pos, ended = 8, False
+    while pos + 12 <= len(data):
+        length = struct.unpack_from(">I", data, pos)[0]
+        end = pos + 12 + length
+        assert end <= len(data), path
+        body = data[pos + 4:end - 4]
+        assert zlib.crc32(body) == struct.unpack_from(">I", data, end - 4)[0], path
+        if body[:4] == b"IEND":
+            ended = True
+            assert end == len(data), path
+            break
+        pos = end
+    assert ended, path
+print(f"{len(files)} captures PNG intègres.")
+PY

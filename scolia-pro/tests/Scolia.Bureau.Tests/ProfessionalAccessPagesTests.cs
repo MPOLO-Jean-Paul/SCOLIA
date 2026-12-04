@@ -234,7 +234,7 @@ public sealed class ProfessionalAccessPagesTests
         var nodes = Elements("Views/Phone/ConnectionCompactView.axaml");
         var xml = File.ReadAllText(Source("Views/Phone/ConnectionCompactView.axaml"));
         Assert.DoesNotMatch(new Regex("#[0-9A-Fa-f]{6}"), xml);
-        Assert.Equal("{DynamicResource BgBrush}", Attr(Named(nodes, "CompactRoot"), "Background"));
+        Assert.Equal("{DynamicResource PhoneBgBrush}", Attr(Named(nodes, "CompactRoot"), "Background"));
         var field = StyleOf(nodes, "TextBox.connectfield");
         Assert.Equal("{DynamicResource FieldBrush}", Setting(field, "Background"));
         Assert.Equal("{DynamicResource TextBrush}", Setting(field, "Foreground"));
@@ -343,4 +343,100 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Contains("TextRenderingMode.Antialias", main, StringComparison.Ordinal);
         Assert.Contains("TextHintingMode.Light", main, StringComparison.Ordinal);
     }
+    [Fact]
+    public void Android16_commandes_tactiles_et_navigation_adaptative()
+    {
+        var styles = Elements("Themes/PhonePremium.axaml");
+        var header = StyleOf(styles, "LayoutTransformControl.phone Button.phoneicon");
+        Assert.Equal("48", Setting(header, "Width"));
+        Assert.Equal("48", Setting(header, "Height"));
+        var more = StyleOf(styles, "LayoutTransformControl.phone Button.phonemore");
+        Assert.Equal("48", Setting(more, "MinWidth"));
+        Assert.Equal("48", Setting(more, "MinHeight"));
+        var indicator = StyleOf(styles, "LayoutTransformControl.phone Border.tabicon");
+        Assert.Equal("16", Setting(indicator, "CornerRadius"));
+        var compact = StyleOf(styles, "LayoutTransformControl.phone :is(UserControl).shortphone TextBlock#PhonePageHeading");
+        Assert.Equal("2", Setting(compact, "MaxLines"));
+        Assert.Equal("CharacterEllipsis", Setting(compact, "TextTrimming"));
+        var frame = File.ReadAllText(Source("Views/PhoneFrame.axaml.cs"));
+        Assert.Contains("e.NewSize.Height < 520 && e.NewSize.Width >= 420", frame, StringComparison.Ordinal);
+        Assert.Contains("scrollInteractionRevision == interaction", frame, StringComparison.Ordinal);
+        Assert.Contains("PointerWheelChangedEvent", frame, StringComparison.Ordinal);
+        var view = Elements("Views/PhoneFrame.axaml");
+        Assert.Equal("{Binding PhonePage.Heading}", Attr(Named(view, "PhonePageHeading"), "ToolTip.Tip"));
+        foreach (var label in new[] { "Actions de la page", "Fermer le filtre", "Effacer la recherche" })
+            Assert.Contains(view, node => Attr(node, "AutomationProperties.Name") == label);
+    }
+
+    [Fact]
+    public void Le_style_Tecno_reste_mobile_et_conserve_les_commandes()
+    {
+        var palette = Elements("Themes/Palette.axaml");
+        var bg = palette.Where(e => Attr(e, "Key") == "PhoneBgBrush").ToArray();
+        Assert.Equal(2, bg.Length);
+        Assert.Contains(bg, e => Attr(e, "Color") == "#000000");
+        var surface = palette.Where(e => Attr(e, "Key") == "PhoneSurfaceBrush").ToArray();
+        Assert.Contains(surface, e => Attr(e, "Color") == "#1B1B1B");
+        var styles = Elements("Themes/PhonePremium.axaml");
+        var capsule = StyleOf(styles, "LayoutTransformControl.phone Button.phonesearchcapsule");
+        Assert.Equal("26", Setting(capsule, "CornerRadius"));
+        Assert.Equal("52", Setting(capsule, "MinHeight"));
+        var groups = StyleOf(styles, "LayoutTransformControl.phone Border.phonegroup, LayoutTransformControl.phone Border.phoneblockcard, LayoutTransformControl.phone Border.workpanel, LayoutTransformControl.phone Border.mobilecard, LayoutTransformControl.phone Border.card, LayoutTransformControl.phone Border.tile");
+        Assert.Equal("20", Setting(groups, "CornerRadius"));
+        Assert.Equal("0", Setting(groups, "BorderThickness"));
+        var view = Elements("Views/PhoneFrame.axaml");
+        Assert.Contains(view, e => Attr(e, "Classes") == "phonesearchcapsule settingssearchcontrol" &&
+            Attr(e, "Command") == "{Binding SettingsSearch.Toggle}");
+        Assert.Contains(view, e => Attr(e, "Click") == "OnAccountClick");
+        Assert.Contains(view, e => Attr(e, "Click") == "OnLogoutClick");
+        Assert.Contains(view, e => Attr(e, "ItemsSource") == "{Binding PhoneMenuBlocks}");
+        Assert.Contains(view, e => Attr(e, "Classes") == "tecnoicon");
+    }
+
+    [Fact]
+    public void Les_acces_mobiles_utilisent_le_theme_Tecno_sans_carte_ni_changement_des_commandes()
+    {
+        var styles = Elements("Themes/PhonePremium.axaml");
+        Assert.Equal("{DynamicResource PhoneBgBrush}",
+            Setting(StyleOf(styles, "LayoutTransformControl.phone ScrollViewer.authpage"), "Background"));
+        Assert.Equal("16", Setting(StyleOf(styles, "LayoutTransformControl.phone ScrollViewer.fluentaccess TextBox.authfield"), "CornerRadius"));
+        var compact = Elements("Views/Phone/ConnectionCompactView.axaml");
+        Assert.Equal("24", Setting(StyleOf(compact, "Button.connectmain"), "CornerRadius"));
+        Assert.Equal("24", Setting(StyleOf(compact, "Button.connectsecondary"), "CornerRadius"));
+        Assert.Equal("Transparent", Setting(StyleOf(compact, "Border.connectcard"), "Background"));
+    }
+
+    [Fact]
+    public void Android16_configuration_et_actions_fixes_harmonisees()
+    {
+        var setup = Elements("Views/Phone/SetupView.axaml");
+        Assert.Equal("{DynamicResource PhoneBgBrush}", Attr(Named(setup, "SetupRoot"), "Background"));
+        Assert.Equal("20", Setting(StyleOf(setup, "Button.profileChoice"), "CornerRadius"));
+        Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupprimary"), "CornerRadius"));
+        Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupsecondary"), "CornerRadius"));
+        var styles = Elements("Themes/PhonePremium.axaml");
+        Assert.Equal("28,28,0,0", Setting(StyleOf(styles, "LayoutTransformControl.phone Border.phonesheet"), "CornerRadius"));
+        Assert.Equal("48", Setting(StyleOf(styles, "LayoutTransformControl.phone Button.stickyaction"), "MinHeight"));
+        var view = Elements("Views/PhoneFrame.axaml");
+        Assert.Equal("{DynamicResource PhoneCapsuleBrush}", Attr(Named(view, "CancelSheetButton"), "Background"));
+        var network = Elements("Views/Phone/PosteView.axaml");
+        Assert.DoesNotContain(network, e => e.Name.LocalName == "Button" && Attr(e, "Height") is "42" or "44" or "46");
+    }
+
+    [Fact]
+    public void Le_suivi_mensuel_mobile_ne_tronque_pas_la_selection_des_exports()
+    {
+        var view = Elements("Views/MonthlyView.axaml");
+        Assert.Contains(view, e => e.Name.LocalName == "DataGrid" && Attr(e, "IsVisible") == "{Binding NotPhone}" && Attr(e, "ItemsSource") == "{Binding Items}");
+        Assert.Contains(view, e => e.Name.LocalName == "ItemsControl" && Attr(e, "ItemsSource") == "{Binding MobileRows}");
+        Assert.Contains(view, e => Attr(e, "Command") == "{Binding $parent[ItemsControl].DataContext.MobileRowActions}");
+        var vm = File.ReadAllText(Source("ViewModels/Monthly.cs"));
+        Assert.Contains("MobilePageSize = 20", vm, StringComparison.Ordinal);
+        Assert.Contains("Items.Skip((mobilePage - 1) * MobilePageSize).Take(MobilePageSize)", vm, StringComparison.Ordinal);
+        Assert.Contains("MonthlyExportSelection.Fingerprint(Items.Select", vm, StringComparison.Ordinal);
+        Assert.Contains("string.Equals(scope, loadedFilters, StringComparison.Ordinal)", vm, StringComparison.Ordinal);
+        foreach (var name in new[] { "ExportExcel", "ExportPdf", "ExportWord" })
+            Assert.Contains(view, e => Attr(e, "Command") == "{Binding " + name + "}");
+    }
+
 }
