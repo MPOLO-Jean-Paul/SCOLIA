@@ -7,6 +7,9 @@ on:
       - 'scolia-pro/src/Scolia.Bureau/Infrastructure/NativeInput.cs'
       - 'scolia-pro/src/Scolia.Bureau/Infrastructure/TouchFeedback.cs'
       - 'scolia-pro/src/Scolia.Bureau/Views/MainView.axaml.cs'
+      - 'scolia-pro/src/Scolia.Bureau/Views/PhoneFrame.axaml*'
+      - 'scolia-pro/src/Scolia.Bureau/Themes/**'
+      - 'scolia-pro/src/Scolia.Bureau/Views/Phone/**'
       - 'scolia-pro/scripts/android/smoke-native.sh'
       - '.github/workflows/scolia-android16-native.yml'
   workflow_dispatch:
