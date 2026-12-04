@@ -406,4 +406,21 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Equal("Transparent", Setting(StyleOf(compact, "Border.connectcard"), "Background"));
     }
 
+    [Fact]
+    public void Android16_configuration_et_actions_fixes_harmonisees()
+    {
+        var setup = Elements("Views/Phone/SetupView.axaml");
+        Assert.Equal("{DynamicResource PhoneBgBrush}", Attr(Named(setup, "SetupRoot"), "Background"));
+        Assert.Equal("20", Setting(StyleOf(setup, "Button.profileChoice"), "CornerRadius"));
+        Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupprimary"), "CornerRadius"));
+        Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupsecondary"), "CornerRadius"));
+        var styles = Elements("Themes/PhonePremium.axaml");
+        Assert.Equal("28,28,0,0", Setting(StyleOf(styles, "LayoutTransformControl.phone Border.phonesheet"), "CornerRadius"));
+        Assert.Equal("48", Setting(StyleOf(styles, "LayoutTransformControl.phone Button.stickyaction"), "MinHeight"));
+        var view = Elements("Views/PhoneFrame.axaml");
+        Assert.Equal("{DynamicResource PhoneCapsuleBrush}", Attr(Named(view, "CancelSheetButton"), "Background"));
+        var network = Elements("Views/Phone/PosteView.axaml");
+        Assert.DoesNotContain(network, e => e.Name.LocalName == "Button" && Attr(e, "Height") is "42" or "44" or "46");
+    }
+
 }
