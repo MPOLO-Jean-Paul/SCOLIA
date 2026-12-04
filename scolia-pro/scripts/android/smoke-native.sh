@@ -12,11 +12,29 @@ adb logcat -c
 trap 'adb logcat -d -s AndroidRuntime:V DOTNET:V SCOLIA:V > "$output/logcat.txt" || true' EXIT
 component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
 [[ "$component" == "$package"/* ]]
+# Ne jamais confondre le logo de démarrage avec une page réellement utilisable.
+wait_for_connection() {
+  local label="$1" found=0
+  for attempt in $(seq 1 25); do
+    sleep 1
+    adb shell uiautomator dump /sdcard/scolia-ready.xml >/dev/null 2>&1 || continue
+    adb pull /sdcard/scolia-ready.xml "$output/$label.xml" >/dev/null 2>&1 || continue
+    if python3 - "$output/$label.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).getroot().iter("node"))
+assert any(n.get("resource-id") == "CompactRoot" for n in nodes)
+assert any(n.get("text") == "Scanner le code QR de jumelage" and n.get("enabled") == "true" for n in nodes)
+PY
+    then found=1; break; fi
+  done
+  test "$found" = 1
+}
+
 adb shell am start -W -n "$component"
 adb exec-out screencap -p > "$output/lancement-neutre.png"
 sleep 0.35
 adb exec-out screencap -p > "$output/chargement.png"
-sleep 15
+wait_for_connection ouverture
 pid="$(adb shell pidof "$package" | tr -d '\r ')"
 test -n "$pid"
 adb exec-out screencap -p > "$output/ouverture.png"
@@ -44,9 +62,9 @@ echo 'SCOLIA native : démarrage, gestes et reprise validés sur Android 16.'
 # Les captures attestent de l'affichage réel ; elles ne prouvent pas à elles seules la conformité visuelle.
 for mode in yes no; do
   adb shell cmd uimode night "$mode"
-  sleep 2
+  adb shell am force-stop "$package"
   adb shell am start -W -n "$component"
-  sleep 2
+  wait_for_connection "theme-$mode"
   test -n "$(adb shell pidof "$package" | tr -d '\r ')"
   adb exec-out screencap -p > "$output/theme-$mode.png"
 done
@@ -56,7 +74,7 @@ adb shell wm size 720x1440
 adb shell wm density 360
 adb shell am force-stop "$package"
 adb shell am start -W -n "$component"
-sleep 5
+wait_for_connection compact-grands-textes
 test -n "$(adb shell pidof "$package" | tr -d '\r ')"
 adb exec-out screencap -p > "$output/compact-grands-textes.png"
 adb shell settings put system font_scale 1.0
