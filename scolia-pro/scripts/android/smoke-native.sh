@@ -30,6 +30,54 @@ PY
   test "$found" = 1
 }
 
+# Un arbre d'accessibilité valide ne garantit pas que le GPU a dessiné la page.
+# Contrôler la capture elle-même, sans dépendance Python extérieure.
+capture_rendered() {
+  local label="$1" mode="$2" found=0
+  for attempt in $(seq 1 18); do
+    sleep 1
+    adb exec-out screencap -p > "$output/$label.png"
+    if python3 - "$output/$label.png" "$mode" <<'PY'
+import struct, sys, zlib
+from pathlib import Path
+p, mode = sys.argv[1:3]
+data = Path(p).read_bytes()
+assert data[:8] == b'\x89PNG\r\n\x1a\n'
+w,h,depth,kind,compression,filter_method,interlace = struct.unpack('>IIBBBBB',data[16:29])
+assert (depth,kind,compression,filter_method,interlace) in [(8,2,0,0,0),(8,6,0,0,0)]
+bpp = 4 if kind == 6 else 3
+pos=8; chunks=[]
+while pos+12 <= len(data):
+    n=struct.unpack_from('>I',data,pos)[0]
+    if data[pos+4:pos+8]==b'IDAT': chunks.append(data[pos+8:pos+8+n])
+    pos+=12+n
+raw=zlib.decompress(b''.join(chunks)); stride=w*bpp
+assert len(raw)==h*(stride+1)
+def paeth(a,b,c):
+    p=a+b-c; da,db,dc=abs(p-a),abs(p-b),abs(p-c)
+    return a if da<=db and da<=dc else b if db<=dc else c
+prev=bytearray(stride); dark=light=blue=total=0
+for y in range(h):
+    start=y*(stride+1); f=raw[start]; row=bytearray(raw[start+1:start+1+stride]); assert f in range(5)
+    for i in range(stride):
+        a=row[i-bpp] if i>=bpp else 0; b=prev[i]; c=prev[i-bpp] if i>=bpp else 0
+        row[i]=(row[i]+(0 if f==0 else a if f==1 else b if f==2 else (a+b)//2 if f==3 else paeth(a,b,c)))&255
+    prev=row
+    if h*.12<=y<h*.85 and y%3==0:
+        for x in range(int(w*.08),int(w*.92),3):
+            r,g,b=row[x*bpp:x*bpp+3]; lum=(54*r+183*g+19*b)//256
+            dark+=lum<75; light+=lum>180; blue+=b>r+35 and b>g+20; total+=1
+assert total>0
+print(f'{p}: dark={dark/total:.3f}, light={light/total:.3f}, blue={blue/total:.3f}')
+assert blue/total>.003, 'No visible blue action button'
+if mode=='yes': assert dark/total>.45, 'Dark theme not rendered'
+if mode=='no': assert light/total>.45, 'Light theme not rendered'
+PY
+    then found=1; break; fi
+  done
+  test "$found" = 1
+}
+
 adb shell am start -W -n "$component"
 adb exec-out screencap -p > "$output/lancement-neutre.png"
 sleep 0.35
@@ -37,7 +85,7 @@ adb exec-out screencap -p > "$output/chargement.png"
 wait_for_connection ouverture
 pid="$(adb shell pidof "$package" | tr -d '\r ')"
 test -n "$pid"
-adb exec-out screencap -p > "$output/ouverture.png"
+capture_rendered ouverture any
 size="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -1)"
 read -r width height <<< "$size"
 test "$width" -gt 0 && test "$height" -gt 0
@@ -66,7 +114,7 @@ for mode in yes no; do
   adb shell am start -W -n "$component"
   wait_for_connection "theme-$mode"
   test -n "$(adb shell pidof "$package" | tr -d '\r ')"
-  adb exec-out screencap -p > "$output/theme-$mode.png"
+  capture_rendered "theme-$mode" "$mode"
 done
 adb shell cmd uimode night auto
 adb shell settings put system font_scale 1.3
@@ -76,7 +124,7 @@ adb shell am force-stop "$package"
 adb shell am start -W -n "$component"
 wait_for_connection compact-grands-textes
 test -n "$(adb shell pidof "$package" | tr -d '\r ')"
-adb exec-out screencap -p > "$output/compact-grands-textes.png"
+capture_rendered compact-grands-textes any
 adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
