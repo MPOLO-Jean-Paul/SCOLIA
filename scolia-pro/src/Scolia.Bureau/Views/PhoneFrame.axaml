@@ -161,11 +161,11 @@
         <Button x:Name="PhoneBack" Classes="phoneicon" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" ToolTip.Tip="Retour" AutomationProperties.Name="Page précédente">
           <mi:MaterialIcon Kind="ArrowLeft" />
         </Button>
-        <Panel Width="44" Height="44" IsVisible="{Binding !CanGoBack}">
+        <Panel Width="48" Height="48" IsVisible="{Binding !CanGoBack}">
           <Image Source="{DynamicResource ScoliaMark}" Width="26" Height="26" />
         </Panel>
         <TextBlock x:Name="PhonePageHeading" Text="{Binding PhonePage.Heading}"
-                   FontWeight="SemiBold" TextWrapping="Wrap" />
+                   FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
         <!-- Présence : les autres postes connectés ; le point vert bat quand l'un d'eux enregistre quelque chose -->
         <Button x:Name="PhoneNetwork" Grid.Column="2" Classes="phoneicon" Command="{Binding NetworkCommand}" ToolTip.Tip="Réseau et activité" AutomationProperties.Name="{Binding Sync.StatusText}">
           <Panel>
@@ -180,7 +180,7 @@
           </Panel>
         </Button>
         <Button Grid.Column="3" Classes="phoneicon" Command="{Binding HeaderSearch.Toggle}"
-                IsVisible="{Binding HeaderSearch.IsVisible}" ToolTip.Tip="{Binding HeaderSearch.SearchHint}">
+                IsVisible="{Binding HeaderSearch.IsVisible}" ToolTip.Tip="{Binding HeaderSearch.SearchHint}" AutomationProperties.Name="{Binding HeaderSearch.SearchHint}">
           <mi:MaterialIcon Kind="Magnify" />
         </Button>
         <!-- Action principale de la page, toujours visible (style barre de navigation iOS) -->
@@ -189,7 +189,7 @@
                 AutomationProperties.Name="{Binding PhonePage.PrimaryAction.Label}">
           <mi:MaterialIcon Kind="{Binding PhonePage.PrimaryAction.Icon, Converter={x:Static infra:Icons.LineConverter}}" Foreground="{DynamicResource AccentBrush}" />
         </Button>
-        <Button Grid.Column="5" Classes="phoneicon" Click="OnActionsClick" IsVisible="{Binding PhonePage.HasHeaderActions}" ToolTip.Tip="Actions de la page">
+        <Button Grid.Column="5" Classes="phoneicon" Click="OnActionsClick" IsVisible="{Binding PhonePage.HasHeaderActions}" ToolTip.Tip="Actions de la page" AutomationProperties.Name="Actions de la page">
           <mi:MaterialIcon Kind="DotsHorizontalCircleOutline" />
         </Button>
         <!-- Le contexte dispose de toute la largeur, même lorsque les commandes sont nombreuses. -->
@@ -201,16 +201,16 @@
       <!-- Filtre de la page active : la barre de la recherche de l'accueil, façon Google, à la place de l'en-tête.
            Retour pour fermer, champ, croix, micro. Aucun mélange avec la recherche du menu. -->
       <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding HeaderSearch.IsOpen}" MinHeight="48">
-        <Button Classes="baricon" Command="{Binding HeaderSearch.Close}" ToolTip.Tip="Fermer le filtre">
+        <Button Classes="baricon" Command="{Binding HeaderSearch.Close}" ToolTip.Tip="Fermer le filtre" AutomationProperties.Name="Fermer le filtre">
           <mi:MaterialIcon Kind="ArrowLeft" />
         </Button>
         <TextBox x:Name="ContextSearchBox" Grid.Column="1" Classes="searchfield" MinWidth="0" AutomationProperties.Name="{Binding HeaderSearch.Placeholder}" Text="{Binding HeaderSearch.Query, Mode=TwoWay}"
                  PlaceholderText="{Binding HeaderSearch.Placeholder}" KeyDown="OnContextSearchKeyDown" TextInputOptions.ReturnKeyType="Search" />
-        <Button Grid.Column="2" Classes="baricon" Command="{Binding HeaderSearch.Clear}" IsVisible="{Binding HeaderSearch.HasQuery}" ToolTip.Tip="Effacer">
+        <Button Grid.Column="2" Classes="baricon" Command="{Binding HeaderSearch.Clear}" IsVisible="{Binding HeaderSearch.HasQuery}" ToolTip.Tip="Effacer" AutomationProperties.Name="Effacer la recherche">
           <mi:MaterialIcon Kind="Close" />
         </Button>
         <Button Grid.Column="3" Classes="baricon mic" Classes.listening="{Binding HeaderSearch.Listening}" Command="{Binding HeaderSearch.Listen}"
-                IsVisible="{Binding HeaderSearch.VoiceAvailable}" ToolTip.Tip="{Binding HeaderSearch.VoiceTip}">
+                IsVisible="{Binding HeaderSearch.VoiceAvailable}" ToolTip.Tip="{Binding HeaderSearch.VoiceTip}" AutomationProperties.Name="{Binding HeaderSearch.VoiceTip}">
           <Grid>
                   <mi:MaterialIcon Kind="MicrophoneOutline" IsVisible="{Binding !HeaderSearch.Listening}" />
                   <mi:MaterialIcon Kind="StopOutline" IsVisible="{Binding HeaderSearch.Listening}" />
