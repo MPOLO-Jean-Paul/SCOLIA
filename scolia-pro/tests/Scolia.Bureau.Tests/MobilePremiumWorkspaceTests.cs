@@ -60,7 +60,7 @@ public sealed class MobilePremiumWorkspaceTests
         var fields = Assert.Single(doc.Descendants(), x => Attr(x, "Selector") ==
             "LayoutTransformControl.phone Border.sheet TextBox.w11, LayoutTransformControl.phone Border.sheet ComboBox.w11, LayoutTransformControl.phone Border.sheet CalendarDatePicker.w11");
         Assert.Contains(fields.Elements(), x => Attr(x, "Property") == "MinHeight" && Attr(x, "Value") == "48");
-        Assert.Contains(fields.Elements(), x => Attr(x, "Property") == "CornerRadius" && Attr(x, "Value") == "{DynamicResource RadiusInput}");
+        Assert.Contains(fields.Elements(), x => Attr(x, "Property") == "CornerRadius" && Attr(x, "Value") == "16");
         Assert.Contains(doc.Descendants(), x => Attr(x, "RevealPassword") == "{Binding ShowSecret}" &&
             Attr(x, "Padding") == "14,8,52,8");
     }
