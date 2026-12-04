@@ -423,4 +423,20 @@ public sealed class ProfessionalAccessPagesTests
         Assert.DoesNotContain(network, e => e.Name.LocalName == "Button" && Attr(e, "Height") is "42" or "44" or "46");
     }
 
+    [Fact]
+    public void Le_suivi_mensuel_mobile_ne_tronque_pas_la_selection_des_exports()
+    {
+        var view = Elements("Views/MonthlyView.axaml");
+        Assert.Contains(view, e => e.Name.LocalName == "DataGrid" && Attr(e, "IsVisible") == "{Binding NotPhone}" && Attr(e, "ItemsSource") == "{Binding Items}");
+        Assert.Contains(view, e => e.Name.LocalName == "ItemsControl" && Attr(e, "ItemsSource") == "{Binding MobileRows}");
+        Assert.Contains(view, e => Attr(e, "Command") == "{Binding $parent[ItemsControl].DataContext.MobileRowActions}");
+        var vm = File.ReadAllText(Source("ViewModels/Monthly.cs"));
+        Assert.Contains("MobilePageSize = 20", vm, StringComparison.Ordinal);
+        Assert.Contains("Items.Skip((mobilePage - 1) * MobilePageSize).Take(MobilePageSize)", vm, StringComparison.Ordinal);
+        Assert.Contains("MonthlyExportSelection.Fingerprint(Items.Select", vm, StringComparison.Ordinal);
+        Assert.Contains("string.Equals(scope, loadedFilters, StringComparison.Ordinal)", vm, StringComparison.Ordinal);
+        foreach (var name in new[] { "ExportExcel", "ExportPdf", "ExportWord" })
+            Assert.Contains(view, e => Attr(e, "Command") == "{Binding " + name + "}");
+    }
+
 }

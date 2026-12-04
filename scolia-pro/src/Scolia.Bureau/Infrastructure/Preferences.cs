@@ -105,7 +105,8 @@ public sealed class Preferences : Observable
         new("doux", "Doux"), new("clair", "Clochette"), new("systeme", "Sons de Windows"),
     ];
 
-    private string theme = "light";
+    private static string DefaultTheme => Platform.IsMobile ? "system" : "light";
+    private string theme = DefaultTheme;
     private string accent = "bleu";
     private double scale = 1.0;
     private double fit = 1.0;
@@ -503,7 +504,7 @@ public sealed class Preferences : Observable
 
         public void ApplyTo(Preferences p)
         {
-            p.Theme = Theme is "light" or "dark" or "system" ? Theme : "light";
+            p.Theme = Theme is "light" or "dark" or "system" ? Theme : DefaultTheme;
             p.Accent = Accent ?? "bleu";
             p.Scale = Scale;
             p.LineSpacing = LineSpacing;

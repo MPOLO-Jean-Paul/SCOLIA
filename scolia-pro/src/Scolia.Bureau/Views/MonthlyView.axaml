@@ -9,7 +9,7 @@
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,10">
       <StackPanel Spacing="{DynamicResource ContentGap8}">
       <TextBlock Text="Filtres du suivi mensuel" Classes="heading" TextWrapping="Wrap" />
-      <WrapPanel>
+      <WrapPanel IsVisible="{Binding NotPhone}">
         <StackPanel Classes="field">
           <TextBlock Text="Mois" Classes="fieldlabel" TextWrapping="Wrap" />
           <ComboBox Width="200" ItemsSource="{Binding Months}" SelectedItem="{Binding Month, Mode=TwoWay}" AutomationProperties.Name="Mois" />
@@ -27,6 +27,19 @@
           <TextBox Classes="search clearButton" Width="240" Text="{Binding Search, Mode=TwoWay}" PlaceholderText="Nom ou matricule" AutomationProperties.Name="Rechercher par nom ou matricule" />
         </StackPanel>
       </WrapPanel>
+      <Expander Header="Mois, promotion et filtres" Classes="mobileexpander" IsVisible="{Binding Phone}" IsExpanded="False"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <StackPanel Spacing="12" Margin="12,8,12,12">
+          <TextBlock Text="Mois" Classes="fieldlabel" />
+          <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Months}" SelectedItem="{Binding Month, Mode=TwoWay}" AutomationProperties.Name="Mois" />
+          <TextBlock Text="Promotion" Classes="fieldlabel" />
+          <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion, Mode=TwoWay}" AutomationProperties.Name="Promotion" />
+          <TextBlock Text="État" Classes="fieldlabel" />
+          <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding StateChoices}" SelectedItem="{Binding State, Mode=TwoWay}" AutomationProperties.Name="État du paiement" />
+          <TextBlock Text="Rechercher" Classes="fieldlabel" />
+          <TextBox Classes="search clearButton" Text="{Binding Search, Mode=TwoWay}" PlaceholderText="Nom ou matricule" AutomationProperties.Name="Rechercher par nom ou matricule" />
+        </StackPanel>
+      </Expander>
       <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="620">
           <TextBlock Text="{Binding ExportScope}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -53,7 +66,7 @@
     </Border>
     </StackPanel>
 
-    <DataGrid Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" Margin="0,4,0,0" AutomationProperties.Name="Suivi mensuel des paiements">
+    <DataGrid Grid.Row="2" IsVisible="{Binding NotPhone}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" Margin="0,4,0,0" AutomationProperties.Name="Suivi mensuel des paiements">
       <DataGrid.Columns>
         <!-- Toujours visibles : qui, quelle promotion, ce qui reste, l'état et le reçu. Le détail des montants vient quand la place le permet. -->
         <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" Width="Auto" MinWidth="96" />
@@ -76,6 +89,51 @@
         <DataGridTextColumn infra:GridPriority.Level="3" Header="Payé le" Binding="{Binding PaidOn}" Width="Auto" MinWidth="112" />
       </DataGrid.Columns>
     </DataGrid>
+    <!-- Mobile : la même sélection complète alimente les exports, seules 20 cartes sont rendues à la fois. -->
+    <StackPanel Grid.Row="2" IsVisible="{Binding Phone}" Spacing="12" Margin="0,8,0,0">
+      <TextBlock Text="Actualisation de la sélection…" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !MobileRowsReady}" />
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" IsVisible="{Binding HasMobilePages}">
+        <Button Classes="phoneicon" Command="{Binding PreviousMobilePage}" IsEnabled="{Binding CanMobilePrevious}" AutomationProperties.Name="Page précédente"><mi:MaterialIcon Kind="ChevronLeft" /></Button>
+        <TextBlock Grid.Column="1" Text="{Binding MobilePageText}" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Grid.Column="2" Classes="phoneicon" Command="{Binding NextMobilePage}" IsEnabled="{Binding CanMobileNext}" AutomationProperties.Name="Page suivante"><mi:MaterialIcon Kind="ChevronRight" /></Button>
+      </Grid>
+      <ItemsControl ItemsSource="{Binding MobileRows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Classes="studentcard" AutomationProperties.Name="{Binding Name}" Command="{Binding $parent[ItemsControl].DataContext.MobileRowActions}" CommandParameter="{Binding}">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="{Binding Name}" Classes="mobilebody" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Promotion}" Classes="mobiledetail" />
+                    <TextBlock Text="{Binding Matricule}" Classes="mobiledetail" />
+                  </StackPanel>
+                  <mi:MaterialIcon Grid.Column="1" Kind="DotsHorizontalCircleOutline" Width="24" Height="24" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Top" />
+                </Grid>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
+                  <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="mobilebody" />
+                </Grid>
+                <Border Height="1" Background="{DynamicResource PhoneDividerBrush}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" infra:Adaptive.StackBelow="240">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="Payé" Classes="mobiledetail" />
+                    <TextBlock Text="{Binding Paid}" Classes="mobilebody" FontWeight="SemiBold" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="Reste dû" Classes="mobiledetail" />
+                    <TextBlock Text="{Binding Remaining}" Classes="mobilebody" FontWeight="SemiBold" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="{Binding Amount, StringFormat='Mensualité : {0}'}" Classes="mobiledetail" />
+                <TextBlock Text="{Binding Receipt, StringFormat='Reçu : {0}'}" Classes="mobiledetail" />
+                <TextBlock Text="{Binding PaidOn, StringFormat='Payé le : {0}'}" Classes="mobiledetail" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
     <c:EmptyState Grid.Row="2" Icon="CalendarCheck" Title="{infra:Terms 'Aucun apprenant pour ces critères'}"
                   Hint="Changez de mois, de promotion ou d'état." IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
   </Grid>

@@ -316,4 +316,14 @@
     <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
+  <Style Selector="LayoutTransformControl.phone Button.studentcard">
+    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Padding" Value="16" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Margin" Value="0,0,0,12" />
+    <Setter Property="MinHeight" Value="88" />
+  </Style>
 </Styles>

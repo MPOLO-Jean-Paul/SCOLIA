@@ -16,7 +16,8 @@
     <!-- Sur Android : présentation des configurations, sans minimum desktop ni débordement horizontal. -->
     <Style Selector="LayoutTransformControl.phone Border.sheet">
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="CornerRadius" Value="24" />
+      <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
       <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
     </Style>
     <Style Selector="LayoutTransformControl.phone Border.sheet Grid.formheader">
@@ -33,11 +34,11 @@
     </Style>
     <Style Selector="LayoutTransformControl.phone Border.sheet TextBox.w11, LayoutTransformControl.phone Border.sheet ComboBox.w11, LayoutTransformControl.phone Border.sheet CalendarDatePicker.w11">
       <Setter Property="MinHeight" Value="48" />
-      <Setter Property="CornerRadius" Value="{DynamicResource RadiusInput}" />
+      <Setter Property="CornerRadius" Value="16" />
     </Style>
     <Style Selector="LayoutTransformControl.phone Border.sheet Button.formaction">
       <Setter Property="MinHeight" Value="48" />
-      <Setter Property="CornerRadius" Value="{DynamicResource RadiusInput}" />
+      <Setter Property="CornerRadius" Value="24" />
     </Style>
     <Style Selector="LayoutTransformControl.phone Border.sheet StackPanel.formentry">
       <Setter Property="Margin" Value="0,0,0,14" />
