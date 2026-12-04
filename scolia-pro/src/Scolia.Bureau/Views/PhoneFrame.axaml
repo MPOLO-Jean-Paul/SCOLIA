@@ -427,7 +427,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-          <Button x:Name="CancelSheetButton" AutomationProperties.Name="Annuler" Grid.Row="4" Classes="sheetitem" Click="OnSheetCancel" HorizontalContentAlignment="Center" Margin="0,6,0,0" Background="{DynamicResource GroupBrush}">
+          <Button x:Name="CancelSheetButton" AutomationProperties.Name="Annuler" Grid.Row="4" Classes="sheetitem" Click="OnSheetCancel" HorizontalContentAlignment="Center" Margin="0,6,0,0" Background="{DynamicResource PhoneCapsuleBrush}">
             <TextBlock Text="Annuler" FontWeight="SemiBold" />
           </Button>
         </Grid>
