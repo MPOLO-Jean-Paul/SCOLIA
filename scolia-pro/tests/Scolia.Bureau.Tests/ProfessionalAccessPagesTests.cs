@@ -234,7 +234,7 @@ public sealed class ProfessionalAccessPagesTests
         var nodes = Elements("Views/Phone/ConnectionCompactView.axaml");
         var xml = File.ReadAllText(Source("Views/Phone/ConnectionCompactView.axaml"));
         Assert.DoesNotMatch(new Regex("#[0-9A-Fa-f]{6}"), xml);
-        Assert.Equal("{DynamicResource BgBrush}", Attr(Named(nodes, "CompactRoot"), "Background"));
+        Assert.Equal("{DynamicResource PhoneBgBrush}", Attr(Named(nodes, "CompactRoot"), "Background"));
         var field = StyleOf(nodes, "TextBox.connectfield");
         Assert.Equal("{DynamicResource FieldBrush}", Setting(field, "Background"));
         Assert.Equal("{DynamicResource TextBrush}", Setting(field, "Foreground"));
@@ -391,6 +391,19 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Contains(view, e => Attr(e, "Click") == "OnLogoutClick");
         Assert.Contains(view, e => Attr(e, "ItemsSource") == "{Binding PhoneMenuBlocks}");
         Assert.Contains(view, e => Attr(e, "Classes") == "tecnoicon");
+    }
+
+    [Fact]
+    public void Les_acces_mobiles_utilisent_le_theme_Tecno_sans_carte_ni_changement_des_commandes()
+    {
+        var styles = Elements("Themes/PhonePremium.axaml");
+        Assert.Equal("{DynamicResource PhoneBgBrush}",
+            Setting(StyleOf(styles, "LayoutTransformControl.phone ScrollViewer.authpage"), "Background"));
+        Assert.Equal("16", Setting(StyleOf(styles, "LayoutTransformControl.phone ScrollViewer.fluentaccess TextBox.authfield"), "CornerRadius"));
+        var compact = Elements("Views/Phone/ConnectionCompactView.axaml");
+        Assert.Equal("24", Setting(StyleOf(compact, "Button.connectmain"), "CornerRadius"));
+        Assert.Equal("24", Setting(StyleOf(compact, "Button.connectsecondary"), "CornerRadius"));
+        Assert.Equal("Transparent", Setting(StyleOf(compact, "Border.connectcard"), "Background"));
     }
 
 }
