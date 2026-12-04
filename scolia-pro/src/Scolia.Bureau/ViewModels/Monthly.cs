@@ -35,6 +35,8 @@ public sealed class MonthlyPage : PageViewModel
     private bool ready;
     private string? loadedFilters;
     private DispatcherTimer? timer;
+    private const int MobilePageSize = 20;
+    private int mobilePage = 1;
 
     public MonthlyPage(ShellViewModel shell, string? initialState = null) : base(shell)
     {
@@ -47,6 +49,9 @@ public sealed class MonthlyPage : PageViewModel
         Action("PDF", MaterialIconKind.FilePdfBox, () => ExportAsync("pdf"));
         Action("Word", MaterialIconKind.FileDocumentOutline, () => ExportAsync("docx"));
         ActionRefresh();
+        PreviousMobilePage = new RelayCommand(() => ChangeMobilePage(-1));
+        NextMobilePage = new RelayCommand(() => ChangeMobilePage(1));
+        MobileRowActions = new RelayCommand<MonthlyRowVm>(ShowMobileRowActions);
         MenuAction("Aperçu rapide", MaterialIconKind.Eye, () =>
         {
             if (Selected is not null) return QuickView.StudentAsync(Shell, Selected.StudentId);
@@ -62,6 +67,61 @@ public sealed class MonthlyPage : PageViewModel
     public override MaterialIconKind Glyph => MaterialIconKind.CalendarCheck;
 
     public ObservableCollection<MonthlyRowVm> Items { get; } = [];
+    // Pagination de présentation uniquement : les totaux et exports gardent la sélection intégrale.
+    public bool MobileRowsReady => loadedFilters is not null && string.Equals(loadedFilters, Filters(), StringComparison.Ordinal);
+    public int MobilePageCount => MobileRowsReady ? Math.Max(1, (int)Math.Ceiling(Items.Count / (double)MobilePageSize)) : 1;
+    public bool HasMobilePages => MobilePageCount > 1;
+    public bool CanMobilePrevious => mobilePage > 1 && MobileRowsReady;
+    public bool CanMobileNext => mobilePage < MobilePageCount && MobileRowsReady;
+    public string MobilePageText => $"Page {mobilePage} sur {MobilePageCount}";
+    public IReadOnlyList<MonthlyRowVm> MobileRows => MobileRowsReady
+        ? Items.Skip((mobilePage - 1) * MobilePageSize).Take(MobilePageSize).ToArray()
+        : [];
+    public RelayCommand PreviousMobilePage { get; }
+    public RelayCommand NextMobilePage { get; }
+    public RelayCommand<MonthlyRowVm> MobileRowActions { get; }
+
+    private void ChangeMobilePage(int delta)
+    {
+        if (!MobileRowsReady) return;
+        var next = Math.Clamp(mobilePage + delta, 1, MobilePageCount);
+        if (next == mobilePage) return;
+        mobilePage = next;
+        Selected = null;
+        RaiseMobileRows();
+    }
+
+    private void RaiseMobileRows(bool reset = false)
+    {
+        mobilePage = reset ? 1 : Math.Clamp(mobilePage, 1, MobilePageCount);
+        Raise(nameof(MobileRowsReady));
+        Raise(nameof(MobilePageCount));
+        Raise(nameof(HasMobilePages));
+        Raise(nameof(CanMobilePrevious));
+        Raise(nameof(CanMobileNext));
+        Raise(nameof(MobilePageText));
+        Raise(nameof(MobileRows));
+    }
+
+    private void ShowMobileRowActions(MonthlyRowVm? row)
+    {
+        if (row is null || !MobileRowsReady || !Items.Contains(row)) return;
+        var scope = loadedFilters;
+        Selected = row;
+        Shell.ShowSheet(row.Name, $"{row.Promotion} · {row.Matricule}", RowActions.Select(a =>
+            (a.Label, a.Icon, (System.Windows.Input.ICommand)new RelayCommand(() =>
+            {
+                // Une actualisation ou un filtre changé ne doit pas agir sur une ancienne mensualité.
+                var current = Items.FirstOrDefault(r => r.StudentId == row.StudentId && r.FeeItemId == row.FeeItemId);
+                if (!MobileRowsReady || !string.Equals(scope, loadedFilters, StringComparison.Ordinal) || current is null)
+                {
+                    Shell.Notify("La sélection a changé. Choisissez à nouveau la ligne.");
+                    return;
+                }
+                Selected = current;
+                if (a.Command.CanExecute(null)) a.Command.Execute(null);
+            }), a.Danger, a.IsPrimary)));
+    }
     public ObservableCollection<KpiVm> Totals { get; } = [];
     public IReadOnlyList<ChoiceItem> Months { get; private set; } = [];
     public IReadOnlyList<ChoiceItem> Promotions { get; private set; } = [];
@@ -79,6 +139,7 @@ public sealed class MonthlyPage : PageViewModel
     private void FilterChanged()
     {
         loadedFilters = null;
+        RaiseMobileRows(reset: true);
         Raise(nameof(ExportScope));
         if (ready) _ = Shell.Run(RefreshAsync);
     }
@@ -91,6 +152,7 @@ public sealed class MonthlyPage : PageViewModel
         {
             if (!Set(ref search, value)) return;
             loadedFilters = null;
+            RaiseMobileRows(reset: true);
             Raise(nameof(ExportScope));
             timer?.Stop();
             var scheduled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
@@ -175,6 +237,7 @@ public sealed class MonthlyPage : PageViewModel
         subtitle = $"{d.Period}{scope} · {Format.Count(d.Rows.Count, Shell.StudentTerms.Singular, Shell.StudentTerms.Plural)}";
         Raise(nameof(Subtitle));
         loadedFilters = Filters();
+        RaiseMobileRows();
         Raise(nameof(ExportScope));
     }
 
