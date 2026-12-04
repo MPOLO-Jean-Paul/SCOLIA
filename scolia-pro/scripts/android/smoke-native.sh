@@ -33,7 +33,7 @@ PY
 # Un arbre d'accessibilité valide ne garantit pas que le GPU a dessiné la page.
 # Contrôler la capture elle-même, sans dépendance Python extérieure.
 capture_rendered() {
-  local label="$1" mode="$2" found=0
+  local label="$1" mode="$2" found=0 stable=0
   for attempt in $(seq 1 18); do
     sleep 1
     adb exec-out screencap -p > "$output/$label.png"
@@ -69,11 +69,18 @@ for y in range(h):
             dark+=lum<75; light+=lum>180; blue+=b>r+35 and b>g+20; total+=1
 assert total>0
 print(f'{p}: dark={dark/total:.3f}, light={light/total:.3f}, blue={blue/total:.3f}')
-assert blue/total>.003, 'No visible blue action button'
+# Le bouton QR occupe plus de 10 % de cette zone sur les captures utilisables.
+# Un logo en fondu peut dépasser 0,3 %, mais ne doit pas valider la page.
+assert blue/total>.04, 'Action button not fully rendered'
 if mode=='yes': assert dark/total>.45, 'Dark theme not rendered'
 if mode=='no': assert light/total>.45, 'Light theme not rendered'
 PY
-    then found=1; break; fi
+    then
+      stable=$((stable+1))
+      if [[ "$stable" -ge 2 ]]; then found=1; break; fi
+    else
+      stable=0
+    fi
   done
   test "$found" = 1
 }
