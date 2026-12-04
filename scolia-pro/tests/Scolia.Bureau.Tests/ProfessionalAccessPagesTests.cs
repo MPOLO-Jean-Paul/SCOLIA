@@ -343,4 +343,29 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Contains("TextRenderingMode.Antialias", main, StringComparison.Ordinal);
         Assert.Contains("TextHintingMode.Light", main, StringComparison.Ordinal);
     }
+    [Fact]
+    public void Android16_commandes_tactiles_et_navigation_adaptative()
+    {
+        var styles = Elements("Themes/PhonePremium.axaml");
+        var header = StyleOf(styles, "LayoutTransformControl.phone Button.phoneicon");
+        Assert.Equal("48", Setting(header, "Width"));
+        Assert.Equal("48", Setting(header, "Height"));
+        var more = StyleOf(styles, "LayoutTransformControl.phone Button.phonemore");
+        Assert.Equal("48", Setting(more, "MinWidth"));
+        Assert.Equal("48", Setting(more, "MinHeight"));
+        var indicator = StyleOf(styles, "LayoutTransformControl.phone Border.tabicon");
+        Assert.Equal("16", Setting(indicator, "CornerRadius"));
+        var compact = StyleOf(styles, "LayoutTransformControl.phone :is(UserControl).shortphone TextBlock#PhonePageHeading");
+        Assert.Equal("2", Setting(compact, "MaxLines"));
+        Assert.Equal("CharacterEllipsis", Setting(compact, "TextTrimming"));
+        var frame = File.ReadAllText(Source("Views/PhoneFrame.axaml.cs"));
+        Assert.Contains("e.NewSize.Height < 520 && e.NewSize.Width >= 420", frame, StringComparison.Ordinal);
+        Assert.Contains("scrollInteractionRevision == interaction", frame, StringComparison.Ordinal);
+        Assert.Contains("PointerWheelChangedEvent", frame, StringComparison.Ordinal);
+        var view = Elements("Views/PhoneFrame.axaml");
+        Assert.Equal("{Binding PhonePage.Heading}", Attr(Named(view, "PhonePageHeading"), "ToolTip.Tip"));
+        foreach (var label in new[] { "Actions de la page", "Fermer le filtre", "Effacer la recherche" })
+            Assert.Contains(view, node => Attr(node, "AutomationProperties.Name") == label);
+    }
+
 }
