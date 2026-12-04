@@ -34,13 +34,13 @@
         </Grid>
         <TextBlock Text="{Binding BackgroundDiagnostic}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
         <Button Classes="primary" Command="{Binding VerifyBackgroundServer}"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="46"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48"
                 Content="Vérifier et relancer le serveur local" />
         <Button Classes="primary" Command="{Binding AllowBackground}" IsVisible="{Binding BackgroundBlocked}"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="46" Content="Autoriser l'arrière-plan" />
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" Content="Autoriser l'arrière-plan" />
         <TextBlock Text="{Binding BackgroundHint}" IsVisible="{Binding HasBackgroundHint}" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
         <Button Command="{Binding OpenAppSettings}" IsVisible="{Binding HasBackgroundHint}"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="44" Content="Ouvrir les réglages de SCOLIA" />
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" Content="Ouvrir les réglages de SCOLIA" />
       </StackPanel>
     </Border>
 
@@ -61,9 +61,9 @@
           </StackPanel>
         </Grid>
         <Button infra:Icons.Lead="CloudCheckOutline" Classes="primary" Content="Activer l’accès Internet" Command="{Binding Remote.Enable}" IsVisible="{Binding Remote.IsInactive}"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="46" />
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
         <Button infra:Icons.Lead="CloudOffOutline" Classes="ghost" Content="Désactiver l'accès par Internet" Command="{Binding Remote.Disable}" IsVisible="{Binding Remote.IsActive}"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44" />
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
         <TextBlock Text="{Binding Remote.Message}" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
         <TextBlock Text="Fournisseur de relais sécurisé administré par JP-Services. Le Wi-Fi local fonctionne indépendamment."
                    Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
@@ -82,7 +82,7 @@
                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
                 <Button infra:Icons.Lead="CellphoneRemove" Classes="danger" Content="Retirer l'accès" Command="{Binding Revoke}" IsVisible="{Binding Active}"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="42" />
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
               </StackPanel>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -95,7 +95,7 @@
         <TextBlock Text="Mises à jour de SCOLIA Pro" FontWeight="SemiBold" />
         <TextBlock Text="Une nouvelle version est recherchée automatiquement à l'ouverture. Vous pouvez aussi vérifier maintenant, sans attendre le contrôle périodique." Classes="muted" TextWrapping="Wrap" />
         <TextBlock Text="{Binding MobileUpdateStatus}" Classes="muted" TextWrapping="Wrap" />
-        <Button infra:Icons.Lead="Update" Classes="primary" Command="{Binding CheckMobileUpdates}" Content="Vérifier les mises à jour" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="46" />
+        <Button infra:Icons.Lead="Update" Classes="primary" Command="{Binding CheckMobileUpdates}" Content="Vérifier les mises à jour" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
       </StackPanel>
     </Border>
 
@@ -107,7 +107,7 @@
     </Border>
 
     <Button infra:Icons.Lead="Magnify" Content="Rechercher SCOLIA sur le réseau" Command="{Binding Search}" IsEnabled="{Binding NotSearching}"
-            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="46" />
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
     <ProgressBar AutomationProperties.Name="Recherche des serveurs" IsIndeterminate="True" IsVisible="{Binding Searching}" Height="2" MinHeight="2" />
     <TextBlock Text="{Binding SearchLine}" IsVisible="{Binding HasSearchLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
 
@@ -129,27 +129,27 @@
     </Border>
 
     <!-- Code QR : le téléphone serveur le montre, le téléphone relié le scanne -->
-    <Button x:Name="ShowCodeButton" Classes="primary" Command="{Binding ShowCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="46" IsVisible="{Binding IsPhoneServer}">
+    <Button x:Name="ShowCodeButton" Classes="primary" Command="{Binding ShowCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneServer}">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <mi:MaterialIcon Kind="QrcodeScan" Width="18" Height="18" />
         <TextBlock Text="Relier un autre appareil : code QR" TextWrapping="Wrap" />
       </StackPanel>
     </Button>
-    <Button Classes="primary" Command="{Binding ScanCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="46" IsVisible="{Binding IsPhoneClient}">
+    <Button Classes="primary" Command="{Binding ScanCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneClient}">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <mi:MaterialIcon Kind="QrcodeScan" Width="18" Height="18" />
         <TextBlock Text="{Binding ScanLabel}" TextWrapping="Wrap" />
       </StackPanel>
     </Button>
-    <Button infra:Icons.Lead="ImageSearchOutline" Classes="ghost" Command="{Binding ImportQrImage}" Content="Lire un QR depuis une photo" Height="46"
+    <Button infra:Icons.Lead="ImageSearchOutline" Classes="ghost" Command="{Binding ImportQrImage}" Content="Lire un QR depuis une photo" MinHeight="48"
             IsVisible="{Binding IsPhoneClient}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-    <Button Classes="ghost" Command="{Binding ChangeServer}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="46" IsVisible="{Binding IsPhoneClient}">
+    <Button Classes="ghost" Command="{Binding ChangeServer}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneClient}">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <mi:MaterialIcon Kind="SwapHorizontal" Width="18" Height="18" />
         <TextBlock Text="Changer de serveur" />
       </StackPanel>
     </Button>
-    <Button Classes="ghost" Command="{Binding UseThisComputer}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="46" IsVisible="{Binding CanBecomeServer}">
+    <Button Classes="ghost" Command="{Binding UseThisComputer}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding CanBecomeServer}">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <mi:MaterialIcon Kind="CellphoneLink" Width="18" Height="18" />
         <TextBlock Text="Faire de ce téléphone le serveur" TextWrapping="Wrap" />
