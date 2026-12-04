@@ -2860,6 +2860,12 @@ if (args.Length > 3 && args[3] == "finitions-roles")
             var marks = new MarksPage(shell, course.PromotionId, course.CourseId);
             ShowRole(() => marks, "cotes");
             CheckRole("La feuille enseignant conserve l'anonymat", marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            if (Preferences.MobileLayout)
+            {
+                var picker = window.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.Name == "MobileCoursePicker");
+                CheckRole("Encodage mobile : choix du cours accessible", picker is { IsEffectivelyVisible: true });
+                CheckRole("Encodage mobile : le cours sélectionné est conservé", picker?.SelectedItem == marks.Course);
+            }
         }
     }
     else if (roleSession.Role == "Promoteur")
@@ -2985,6 +2991,32 @@ if (args.Length > 3 && args[3] == "finitions-roles")
                 Wait(cashier.PreviewAsync());
             }
             RenderRole("encaissement");
+        }
+        if (allowed.Contains(typeof(MonthlyPage)))
+        {
+            var monthly = new MonthlyPage(shell);
+            ShowRole(() => monthly, "suivi-mensuel");
+            if (Preferences.MobileLayout)
+            {
+                var allRows = monthly.Items.Count;
+                CheckRole("Suivi mensuel : les lignes sont chargées", monthly.MobileRowsReady && allRows > 0);
+                CheckRole("Suivi mensuel : rendu limité à vingt cartes", monthly.MobileRows.Count == Math.Min(20, allRows));
+                if (monthly.MobileRows.FirstOrDefault() is { } row)
+                {
+                    monthly.MobileRowActions.Execute(row);
+                    CheckRole("Suivi mensuel : les actions ouvrent la bonne ligne", shell.HasSheet && monthly.Selected == row);
+                    RenderRole("suivi-mensuel-actions");
+                    shell.CloseSheet();
+                }
+                if (monthly.CanMobileNext)
+                {
+                    monthly.NextMobilePage.Execute(null);
+                    CheckRole("Suivi mensuel : page suivante sans réduire les données d'export",
+                        monthly.Items.Count == allRows && monthly.MobileRows.SequenceEqual(monthly.Items.Skip(20).Take(20)));
+                    monthly.PreviousMobilePage.Execute(null);
+                    CheckRole("Suivi mensuel : retour à la première page", monthly.MobileRows.SequenceEqual(monthly.Items.Take(20)));
+                }
+            }
         }
         if (allowed.Contains(typeof(ReceiptsPage))) ShowRole(() => new ReceiptsPage(shell), "recus");
         if (allowed.Contains(typeof(CashPage))) ShowRole(() => new CashPage(shell), "caisse");
