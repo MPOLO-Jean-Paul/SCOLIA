@@ -21,6 +21,11 @@
       <SolidColorBrush x:Key="DangerBrush" Color="#A8201A" />
       <SolidColorBrush x:Key="OnDangerBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="BgBrush" Color="#F5F7FC" />
+      <!-- Surfaces propres au téléphone : référence TECNO, sans changer le thème Windows. -->
+      <SolidColorBrush x:Key="PhoneBgBrush" Color="#F4F4F5" />
+      <SolidColorBrush x:Key="PhoneSurfaceBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="PhoneDividerBrush" Color="#E4E4E7" />
+      <SolidColorBrush x:Key="PhoneCapsuleBrush" Color="#E8E8EB" />
       <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="Surface2Brush" Color="#EAEFF6" />
       <SolidColorBrush x:Key="GroupBrush" Color="#FFFFFF" />
@@ -103,6 +108,11 @@
       <SolidColorBrush x:Key="DangerBrush" Color="#FFB4AB" />
       <SolidColorBrush x:Key="OnDangerBrush" Color="#111111" />
       <SolidColorBrush x:Key="BgBrush" Color="#131316" />
+      <!-- Surfaces propres au téléphone : référence TECNO, sans changer le thème Windows. -->
+      <SolidColorBrush x:Key="PhoneBgBrush" Color="#000000" />
+      <SolidColorBrush x:Key="PhoneSurfaceBrush" Color="#1B1B1B" />
+      <SolidColorBrush x:Key="PhoneDividerBrush" Color="#383838" />
+      <SolidColorBrush x:Key="PhoneCapsuleBrush" Color="#292929" />
       <SolidColorBrush x:Key="SurfaceBrush" Color="#1C1C21" />
       <SolidColorBrush x:Key="Surface2Brush" Color="#2E2E34" />
       <SolidColorBrush x:Key="GroupBrush" Color="#212126" />
