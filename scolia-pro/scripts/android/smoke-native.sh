@@ -40,6 +40,29 @@ adb exec-out screencap -p > "$output/reprise.png"
 printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"systemAnimationsEnabled":true}\n' "$package" > "$output/resultat.json"
 echo 'SCOLIA native : démarrage, gestes et reprise validés sur Android 16.'
 
+# Variantes système : mêmes données de validation, sans toucher au paquet officiel.
+# Les captures attestent de l'affichage réel ; elles ne prouvent pas à elles seules la conformité visuelle.
+for mode in yes no; do
+  adb shell cmd uimode night "$mode"
+  sleep 2
+  adb shell am start -W -n "$component"
+  sleep 2
+  test -n "$(adb shell pidof "$package" | tr -d '\r ')"
+  adb exec-out screencap -p > "$output/theme-$mode.png"
+done
+adb shell cmd uimode night auto
+adb shell settings put system font_scale 1.3
+adb shell wm size 720x1440
+adb shell wm density 360
+adb shell am force-stop "$package"
+adb shell am start -W -n "$component"
+sleep 5
+test -n "$(adb shell pidof "$package" | tr -d '\r ')"
+adb exec-out screencap -p > "$output/compact-grands-textes.png"
+adb shell settings put system font_scale 1.0
+adb shell wm size reset
+adb shell wm density reset
+
 # Les trois étapes restent dans une barre native en bas, sans fenêtre modale.
 for scenario in available downloading ready downloading-large; do
   stage="${scenario%-large}"
@@ -78,3 +101,26 @@ PY
   grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
 done
 echo 'Mises à jour : trois états compacts et non modaux validés sur Android 16.'
+# Refuser les captures tronquées ou corrompues, y compris celles des variantes de thème.
+python3 - "$output" <<'PY'
+import pathlib, struct, sys, zlib
+files = list(pathlib.Path(sys.argv[1]).glob("*.png"))
+assert len(files) >= 12, len(files)
+for path in files:
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", path
+    pos, ended = 8, False
+    while pos + 12 <= len(data):
+        length = struct.unpack_from(">I", data, pos)[0]
+        end = pos + 12 + length
+        assert end <= len(data), path
+        body = data[pos + 4:end - 4]
+        assert zlib.crc32(body) == struct.unpack_from(">I", data, end - 4)[0], path
+        if body[:4] == b"IEND":
+            ended = True
+            assert end == len(data), path
+            break
+        pos = end
+    assert ended, path
+print(f"{len(files)} captures PNG intègres.")
+PY
