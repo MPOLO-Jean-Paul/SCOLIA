@@ -53,7 +53,7 @@ jobs:
           if (-not $iscc) { throw 'ISCC.exe introuvable.' }
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
           & $iscc "/DAppVersion=$version" scripts/windows/SCOLIA-Pro.iss
-          if ($LASTEXITCODE -ne 0) { throw 'Échec de la création de l’installateur.' }
+          if ($LASTEXITCODE -ne 0) { throw "Échec de la création de l’installateur." }
           $setup = Get-Item "artifacts/installer/SCOLIA_Pro_Installation_${version}_Windows_x64.exe"
           if ($setup.Length -lt 1MB) { throw 'Installateur incomplet.' }
           "SCOLIA_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
