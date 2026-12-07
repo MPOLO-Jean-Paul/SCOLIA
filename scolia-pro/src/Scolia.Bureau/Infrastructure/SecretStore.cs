@@ -27,7 +27,7 @@ public static class SecretStore
     // Cette solution ne prétend pas offrir un Keystore matériel sur Linux.
     private static byte[] Portable(byte[] data, bool encrypt)
     {
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "protection.key");
+        var path = Path.Combine(Platform.UserDataDirectory, "protection.key");
         byte[] key;
         lock (Gate)
         {

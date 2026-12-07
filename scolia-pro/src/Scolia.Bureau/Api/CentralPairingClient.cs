@@ -20,8 +20,7 @@ public sealed class CentralPairingClient : IDisposable
     public CentralPairingClient(HttpMessageHandler? handler = null, string? keyFolder = null)
     {
         this.keyFolder = keyFolder ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "SCOLIA", "central-keys");
+            Platform.UserDataDirectory, "central-keys");
         http = new HttpClient(handler ?? new SocketsHttpHandler
         {
             UseCookies = false,

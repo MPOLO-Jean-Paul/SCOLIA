@@ -8,7 +8,7 @@ public sealed record RemoteConfiguration(RemoteLink Link, bool Host, string Scho
 /// <summary>Configuration privée, séparée des paramètres LAN. Désactiver Internet ne coupe pas le Wi-Fi.</summary>
 public static class RemoteConnection
 {
-    private static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "liaison-distante.enc");
+    private static readonly string FilePath = Path.Combine(Platform.UserDataDirectory, "liaison-distante.enc");
     private static RemoteHost? host;
     private static RemoteHost? backupHost;
     private static readonly object HostGate = new();

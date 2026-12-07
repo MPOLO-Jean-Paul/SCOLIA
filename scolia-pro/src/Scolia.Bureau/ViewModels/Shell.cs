@@ -328,7 +328,7 @@ public sealed class ShellViewModel : Observable
     public bool ChoosingServer { get => choosingServer; private set { if (Set(ref choosingServer, value)) RaiseLogin(); } }
 
     /// <summary>Vrai quand cet ordinateur est le serveur de l'établissement, faux quand il est relié à un autre.</summary>
-    public bool IsServerComputer => api.Server.IsLoopback;
+    public bool IsServerComputer => !Platform.IsStoreBuild && api.Server.IsLoopback;
 
     public SetupViewModel Setup { get; }
 
@@ -562,7 +562,7 @@ public sealed class ShellViewModel : Observable
             else if (!OfferOfflineEntry(remote.School)) ShowChooser([], "L'appareil principal est indisponible sur Internet. Vos données locales restent conservées. Vérifiez sa connexion ou rejoignez-le sur le Wi-Fi.");
             return;
         }
-        if (RemoteConnection.Load() is { Host: true } && saved?.Mode == ConnectionSettings.Local)
+        if (!Platform.IsStoreBuild && RemoteConnection.Load() is { Host: true } && saved?.Mode == ConnectionSettings.Local)
             RemoteConnection.StartHost(ConnectionStore.LocalAddress);
         if (saved is { IsRemote: true })
         {
@@ -621,7 +621,7 @@ public sealed class ShellViewModel : Observable
             return;
         }
 
-        if (saved?.Mode == ConnectionSettings.Local || ConnectionStore.HasLocalData())
+        if (!Platform.IsStoreBuild && (saved?.Mode == ConnectionSettings.Local || ConnectionStore.HasLocalData()))
         {
             await ShowEntryAsync();
             return;
@@ -652,6 +652,12 @@ public sealed class ShellViewModel : Observable
             ShowChooser(found, "Plusieurs SCOLIA répondent sur ce réseau : choisissez celui de votre établissement.");
             return;
         }
+        if (Platform.IsStoreBuild)
+        {
+            ShowChooser([], "Aucun serveur SCOLIA trouvé. Saisissez l’adresse du serveur de l’établissement ou utilisez son code de liaison.");
+            return;
+        }
+
         // Aucun serveur sur le réseau : cet ordinateur devient celui de l'établissement.
         ConnectionStore.Save(new ConnectionSettings(ConnectionSettings.Local));
         await ShowEntryAsync();
@@ -929,6 +935,12 @@ public sealed class ShellViewModel : Observable
     /// <summary>Cet ordinateur, ou ce téléphone, devient (ou redevient) le serveur de l'établissement.</summary>
     public async Task UseThisComputerAsync()
     {
+        if (Platform.IsStoreBuild)
+        {
+            ShowChooser([], "Cette édition se connecte au serveur de l’établissement.");
+            return;
+        }
+
         var previous = ConnectionStore.Load();
         if (!ConnectionStore.TrySave(new ConnectionSettings(ConnectionSettings.Local,
             LanPromptDone: previous?.LanPromptDone ?? false)))
@@ -1045,6 +1057,11 @@ public sealed class ShellViewModel : Observable
             var status = await api.GetAsync<SetupStatusDto>("api/installation");
             Login.SchoolName = status.SchoolName ?? string.Empty;
             // La proposition d’année et le logo sont accessoires : ils ne bloquent plus la première page.
+            if (!status.IsConfigured && Platform.IsStoreBuild)
+            {
+                ShowChooser([], "Demandez au responsable de terminer la configuration sur le poste principal.");
+                return;
+            }
             if (!status.IsConfigured)
             {
                 SchoolLogo = null;
