@@ -86,8 +86,14 @@ jobs:
             WorkDirectory = $validation.FullName
           }
           ./scripts/windows/msix/test-client.ps1 @test
+          $certificate = Join-Path $validation.FullName 'SCOLIA-Pro-Validation.cer'
+          $checksums = Join-Path $validation.FullName 'SHA256SUMS.txt'
+          Get-FileHash -Path $first, $certificate -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)"
+          } | Set-Content -Encoding ascii $checksums
           "package=$first" >> $env:GITHUB_OUTPUT
-          "certificate=$($validation.FullName)/SCOLIA-Pro-Validation.cer" >> $env:GITHUB_OUTPUT
+          "certificate=$certificate" >> $env:GITHUB_OUTPUT
+          "checksums=$checksums" >> $env:GITHUB_OUTPUT
         id: validation
       - name: Archiver le MSIX de validation et son certificat public
         uses: actions/upload-artifact@v6
@@ -96,11 +102,12 @@ jobs:
           path: |
             ${{ steps.validation.outputs.package }}
             ${{ steps.validation.outputs.certificate }}
+            ${{ steps.validation.outputs.checksums }}
           if-no-files-found: error
           retention-days: 30
       - name: Générer le MSIX destiné à Partner Center
         id: store
-        if: github.event_name == 'workflow_dispatch' && (env.STORE_PACKAGE_NAME != '' || env.STORE_PUBLISHER != '' || env.STORE_PUBLISHER_DISPLAY_NAME != '')
+        if: env.STORE_PACKAGE_NAME != '' || env.STORE_PUBLISHER != '' || env.STORE_PUBLISHER_DISPLAY_NAME != ''
         run: |
           if (-not $env:STORE_PACKAGE_NAME -or -not $env:STORE_PUBLISHER -or -not $env:STORE_PUBLISHER_DISPLAY_NAME) {
             throw 'Renseignez les trois valeurs exactes de l’identité Partner Center.'

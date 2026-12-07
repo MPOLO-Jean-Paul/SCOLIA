@@ -73,7 +73,7 @@ function Test-InstalledClient($package, [version]$version, [int]$previousRequest
 }
 
 try {
-    $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject $Publisher -CertStoreLocation 'Cert:\CurrentUser\My' -NotAfter (Get-Date).AddDays(2)
+    $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject $Publisher -CertStoreLocation 'Cert:\CurrentUser\My' -NotAfter (Get-Date).AddDays(30)
     Export-Certificate -Cert $certificate -FilePath $cer | Out-Null
     $trustedCertificate = Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople'
     foreach ($msix in $InitialPackage, $UpdatePackage) {
