@@ -146,6 +146,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Le relevé de diagnostic a échoué.' }
             $report = Get-Content (Join-Path $env:TEMP 'Diagnostic-SCOLIA-Pro.txt') -Raw
             if ($report -notmatch 'HTTP 200' -or $report -notmatch 'SCOLIA-Serveur.exe, version' -or $report -notmatch 'SCOLIA est prêt') {
+              Write-Host $report
               throw 'Le relevé de diagnostic est incomplet.'
             }
             Write-Host 'Le relevé contient les exécutables, le test HTTP et le journal local.'

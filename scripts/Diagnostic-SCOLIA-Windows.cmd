@@ -42,7 +42,7 @@ $scheme = 'http'
 
     if (Test-Path -LiteralPath $configPath -PathType Leaf) {
         try {
-            $config = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).Scolia
+            $config = (Get-Content -LiteralPath $configPath -Raw -Encoding utf8 | ConvertFrom-Json).Scolia
             if ($config.Reseau.Port) { $port = [int]$config.Reseau.Port }
             if ($config.Reseau.Https.Actif) { $scheme = 'https' }
             if ($config.Stockage.DataDirectory) {
@@ -83,7 +83,7 @@ $scheme = 'http'
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($latest) {
         $latest.Name
-        Get-Content -LiteralPath $latest.FullName -Tail 20
+        Get-Content -LiteralPath $latest.FullName -Tail 20 -Encoding utf8
     } else {
         'Aucun journal dans le dossier de donnees configure.'
     }
