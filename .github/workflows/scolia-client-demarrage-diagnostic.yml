@@ -77,13 +77,67 @@ jobs:
               $names = @($element.FindAll([Windows.Automation.TreeScope]::Descendants,
                   [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } |
                 Where-Object { $_ } | Select-Object -Unique)
-              if ($names -match 'Bienvenue|Configurer|établissement|installation') { break }
+              if ($names -contains 'Bienvenue dans SCOLIA Pro') { break }
               Start-Sleep -Milliseconds 300
             } while ([DateTime]::UtcNow -lt $uiDeadline)
             Write-Host ("Éléments visibles : " + ($names -join ' | '))
-            if (-not ($names -match 'Bienvenue|Configurer|établissement|installation')) {
+            if (-not ($names -contains 'Bienvenue dans SCOLIA Pro')) {
               throw "Le premier paramétrage n’apparaît pas dans la fenêtre."
             }
+          } finally {
+            if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue }
+            Get-Process SCOLIA-Serveur -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+      - name: Tester le bouton Configurer cet ordinateur comme serveur
+        run: |
+          $app = $env:SCOLIA_DIAGNOSTIC_INSTALL
+          $preferences = New-Item -ItemType Directory -Path (Join-Path $env:APPDATA 'SCOLIA') -Force
+          @{ Mode='distant'; Url='http://127.0.0.1:5281/'; School='Ancien serveur de test' } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $preferences.FullName 'connexion.json')
+
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+          $window = Start-Process (Join-Path $app 'SCOLIA.exe') -WorkingDirectory $app -PassThru
+          $buttonName = 'Configurer cet ordinateur comme serveur'
+          $buttonFilter = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, $buttonName)
+          $deadline = [DateTime]::UtcNow.AddSeconds(30)
+          try {
+            $button = $null
+            do {
+              $window.Refresh()
+              if ($window.HasExited) { throw "SCOLIA.exe arrêté avec le code $($window.ExitCode)." }
+              if ($window.MainWindowHandle -ne 0) {
+                $root = [Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle)
+                $matches = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $buttonFilter)
+                foreach ($match in $matches) {
+                  $candidate = $match
+                  while ($candidate -and $candidate.Current.ControlType -ne [Windows.Automation.ControlType]::Button) {
+                    $candidate = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($candidate)
+                  }
+                  if ($candidate -and $candidate.Current.IsEnabled -and -not $candidate.Current.IsOffscreen) {
+                    $button = $candidate
+                    break
+                  }
+                }
+              }
+              if (-not $button) { Start-Sleep -Milliseconds 300 }
+            } while (-not $button -and [DateTime]::UtcNow -lt $deadline)
+            if (-not $button) { throw 'Bouton de configuration introuvable.' }
+
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $setupTitle = [Windows.Automation.PropertyCondition]::new(
+              [Windows.Automation.AutomationElement]::NameProperty, 'Bienvenue dans SCOLIA Pro')
+            do {
+              $window.Refresh()
+              if ($window.HasExited) { throw "SCOLIA.exe arrêté après avoir cliqué. Code $($window.ExitCode)." }
+              $screen = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $setupTitle)
+              if (-not $screen) { Start-Sleep -Milliseconds 300 }
+            } while (-not $screen -and $clock.Elapsed.TotalSeconds -lt 55)
+            if (-not $screen) { throw 'Assistant de première configuration absent après le clic.' }
+            $status = Invoke-RestMethod 'http://localhost:5080/api/installation' -TimeoutSec 3
+            if ($status.isConfigured -ne $false) { throw 'Le serveur ne présente pas le statut attendu.' }
+            Write-Host "Assistant ouvert après le clic en $([math]::Round($clock.Elapsed.TotalSeconds, 1)) secondes."
           } finally {
             if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue }
             Get-Process SCOLIA-Serveur -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
