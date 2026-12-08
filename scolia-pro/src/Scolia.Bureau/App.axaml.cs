@@ -29,12 +29,12 @@ public partial class App : Avalonia.Application
             DataTemplates.Add(new ViewLocator());
             // Le serveur réel (ce poste ou celui de l'établissement) est choisi au démarrage du shell.
             var api = new ScoliaClient(ConnectionStore.LocalAddress);
-            var server = new ServerProcess(ConnectionStore.LocalAddress.Port);
+            var server = Platform.IsStoreBuild ? null : new ServerProcess(ConnectionStore.LocalAddress.Port);
             // Le poste principal héberge le serveur dès l'ouverture, avant les
             // appels réseau et la page de connexion. Minimiser la fenêtre ne
             // suspend ni le processus SCOLIA-Serveur ni son superviseur.
             var savedConnection = OperatingSystem.IsWindows() ? ConnectionStore.Load() : null;
-            if (OperatingSystem.IsWindows() &&
+            if (server is not null && OperatingSystem.IsWindows() &&
                 (savedConnection?.Mode == ConnectionSettings.Local ||
                  (savedConnection is null && ConnectionStore.HasLocalData())))
             {
@@ -53,7 +53,7 @@ public partial class App : Avalonia.Application
             desktop.ShutdownRequested += (_, _) =>
             {
                 shell.Prefs.Save();
-                server.Stop();
+                server?.Stop();
             };
             _ = shell.StartAsync(server);
         }

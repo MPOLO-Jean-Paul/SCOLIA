@@ -101,7 +101,7 @@ public sealed class ConnectionViewModel : Observable
     public bool CanBeServer => Platform.CanHostServer;
     public bool IsPhone => Platform.IsMobile;
     public bool PhoneCanBeServer => Platform.IsMobile && Platform.CanHostServer;
-    public bool DesktopCanBeServer => !Platform.IsMobile;
+    public bool DesktopCanBeServer => !Platform.IsMobile && Platform.CanHostServer;
 
     public string AddressTitle => Platform.IsMobile ? "Ou saisir l'adresse du serveur" : "Ou saisir l'adresse de l'ordinateur principal";
     public string AddressHint => Platform.IsMobile

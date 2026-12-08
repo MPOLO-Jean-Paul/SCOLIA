@@ -1,0 +1,149 @@
+name: SCOLIA Pro Client - MSIX Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/scolia-client-msix]
+    paths:
+      - '.github/workflows/scolia-client-msix.yml'
+      - 'scolia-pro/scripts/windows/msix/**'
+      - 'scolia-pro/src/Scolia.Bureau/**'
+      - 'scolia-pro/Directory.Build.props'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scolia-client-msix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  msix:
+    name: Construire et valider le client MSIX x64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: scolia-pro
+    env:
+      VALIDATION_NAME: JPServices.ScoliaPro.Validation
+      VALIDATION_PUBLISHER: CN=SCOLIA Pro Validation
+      STORE_PACKAGE_NAME: JP-Services.SCOLIAPro
+      STORE_PUBLISHER: CN=6C5CF732-4B43-4331-AEA0-C2C356776955
+      STORE_PUBLISHER_DISPLAY_NAME: JP-Services
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - name: Compiler le client Windows autonome
+        run: |
+          $sdkPath = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits/10/bin'
+          $sdk = Get-ChildItem $sdkPath -Directory | Where-Object {
+            $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and
+            (Test-Path (Join-Path $_.FullName 'x64/MakeAppx.exe')) -and
+            (Test-Path (Join-Path $_.FullName 'x64/SignTool.exe'))
+          } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (-not $sdk) { throw 'Windows SDK avec MakeAppx et SignTool introuvable.' }
+          $version = [version](([xml](Get-Content -Raw Directory.Build.props)).Project.PropertyGroup.Version |
+            Where-Object { $_ } | Select-Object -First 1)
+          $packageVersion = [version]::new($version.Major, $version.Minor, $version.Build, 0)
+          $updateVersion = [version]::new($version.Major, $version.Minor, ($version.Build + 1), 0)
+          "SCOLIA_SDK=$($sdk.FullName)/x64" >> $env:GITHUB_ENV
+          "SCOLIA_PACKAGE_VERSION=$packageVersion" >> $env:GITHUB_ENV
+          "SCOLIA_UPDATE_VERSION=$updateVersion" >> $env:GITHUB_ENV
+
+          $stage = Join-Path $env:RUNNER_TEMP 'scolia-msix-client'
+          dotnet publish src/Scolia.Bureau/Scolia.Bureau.csproj -c Release -r win-x64 --self-contained -p:ScoliaStoreBuild=true -p:DebugType=None -p:DebugSymbols=false -o $stage
+          if ($LASTEXITCODE -ne 0) { throw 'Échec de la compilation du client.' }
+          "SCOLIA_STAGE=$stage" >> $env:GITHUB_ENV
+      - name: Générer et tester deux versions du package sur Windows
+        run: |
+          $validation = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'scolia-msix-validation')
+          $first = Join-Path $validation.FullName "SCOLIA_Pro_Client_$($env:SCOLIA_PACKAGE_VERSION)_Validation_x64.msix"
+          $next = Join-Path $validation.FullName 'SCOLIA_Pro_Client_MAJ_Test_x64.msix'
+          $packaging = @{
+            MakeAppx = "$env:SCOLIA_SDK/MakeAppx.exe"
+            Staging = $env:SCOLIA_STAGE
+            PackageName = $env:VALIDATION_NAME
+            Publisher = $env:VALIDATION_PUBLISHER
+            PublisherDisplayName = 'JP-Services - Validation'
+            Validation = $true
+          }
+          ./scripts/windows/msix/pack-client.ps1 @packaging -Version $env:SCOLIA_PACKAGE_VERSION -Output $first
+          ./scripts/windows/msix/pack-client.ps1 @packaging -Version $env:SCOLIA_UPDATE_VERSION -Output $next
+          $test = @{
+            SignTool = "$env:SCOLIA_SDK/SignTool.exe"
+            InitialPackage = $first
+            UpdatePackage = $next
+            PackageName = $env:VALIDATION_NAME
+            Publisher = $env:VALIDATION_PUBLISHER
+            InitialVersion = $env:SCOLIA_PACKAGE_VERSION
+            UpdateVersion = $env:SCOLIA_UPDATE_VERSION
+            WorkDirectory = $validation.FullName
+          }
+          ./scripts/windows/msix/test-client.ps1 @test
+          $certificate = Join-Path $validation.FullName 'SCOLIA-Pro-Validation.cer'
+          $checksums = Join-Path $validation.FullName 'SHA256SUMS.txt'
+          Get-FileHash -Path $first, $certificate -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)"
+          } | Set-Content -Encoding ascii $checksums
+          "package=$first" >> $env:GITHUB_OUTPUT
+          "certificate=$certificate" >> $env:GITHUB_OUTPUT
+          "checksums=$checksums" >> $env:GITHUB_OUTPUT
+        id: validation
+      - name: Archiver le MSIX de validation et son certificat public
+        uses: actions/upload-artifact@v6
+        with:
+          name: SCOLIA_Pro_Client_MSIX_Validation_x64
+          path: |
+            ${{ steps.validation.outputs.package }}
+            ${{ steps.validation.outputs.certificate }}
+            ${{ steps.validation.outputs.checksums }}
+          if-no-files-found: error
+          retention-days: 30
+      - name: Générer le MSIX destiné à Partner Center
+        id: store
+        run: |
+          $destination = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'scolia-msix-store')
+          $package = Join-Path $destination.FullName "SCOLIA_Pro_Client_$($env:SCOLIA_PACKAGE_VERSION)_Store_x64.msix"
+          $options = @{
+            MakeAppx = "$env:SCOLIA_SDK/MakeAppx.exe"
+            Staging = $env:SCOLIA_STAGE
+            Output = $package
+            PackageName = $env:STORE_PACKAGE_NAME
+            Publisher = $env:STORE_PUBLISHER
+            PublisherDisplayName = $env:STORE_PUBLISHER_DISPLAY_NAME
+            Version = $env:SCOLIA_PACKAGE_VERSION
+          }
+          ./scripts/windows/msix/pack-client.ps1 @options
+
+          $archive = [IO.Compression.ZipFile]::OpenRead($package)
+          try {
+            $reader = [IO.StreamReader]::new($archive.GetEntry('AppxManifest.xml').Open())
+            try { [xml]$manifest = $reader.ReadToEnd() }
+            finally { $reader.Dispose() }
+          } finally { $archive.Dispose() }
+
+          $identity = $manifest.Package.Identity
+          if ($identity.Name -cne $env:STORE_PACKAGE_NAME -or
+              $identity.Publisher -cne $env:STORE_PUBLISHER -or
+              $identity.Version -cne $env:SCOLIA_PACKAGE_VERSION -or
+              $identity.ProcessorArchitecture -cne 'x64' -or
+              $manifest.Package.Properties.PublisherDisplayName -cne $env:STORE_PUBLISHER_DISPLAY_NAME) {
+            throw 'Le manifeste du MSIX diffère des paramètres Partner Center.'
+          }
+          Write-Host "Manifeste Store vérifié : $($identity.Name) $($identity.Version) $($identity.ProcessorArchitecture)"
+          $hash = (Get-FileHash -Path $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $package)" | Set-Content -Encoding ascii "$package.sha256"
+          "directory=$($destination.FullName)" >> $env:GITHUB_OUTPUT
+      - name: Archiver le package à soumettre
+        if: steps.store.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SCOLIA_Pro_Client_MSIX_Partner_Center_x64
+          path: ${{ steps.store.outputs.directory }}
+          if-no-files-found: error

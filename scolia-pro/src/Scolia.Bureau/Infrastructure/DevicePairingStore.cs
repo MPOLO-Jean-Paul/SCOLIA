@@ -15,8 +15,7 @@ public static class DevicePairingStore
     private static string PathFor(Uri server)
     {
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(server.AbsoluteUri)));
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "SCOLIA", "postes-autorises", key + ".enc");
+        return Path.Combine(Platform.UserDataDirectory, "postes-autorises", key + ".enc");
     }
 
     public static Credential? Read(Uri server)
