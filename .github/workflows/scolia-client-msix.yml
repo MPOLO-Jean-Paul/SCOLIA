@@ -29,9 +29,9 @@ jobs:
     env:
       VALIDATION_NAME: JPServices.ScoliaPro.Validation
       VALIDATION_PUBLISHER: CN=SCOLIA Pro Validation
-      STORE_PACKAGE_NAME: ${{ vars.SCOLIA_STORE_PACKAGE_NAME }}
-      STORE_PUBLISHER: ${{ vars.SCOLIA_STORE_PUBLISHER }}
-      STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.SCOLIA_STORE_PUBLISHER_DISPLAY_NAME }}
+      STORE_PACKAGE_NAME: JP-Services.SCOLIAPro
+      STORE_PUBLISHER: CN=6C5CF732-4B43-4331-AEA0-C2C356776955
+      STORE_PUBLISHER_DISPLAY_NAME: JP-Services
     steps:
       - uses: actions/checkout@v5
         with:
@@ -107,12 +107,9 @@ jobs:
           retention-days: 30
       - name: Générer le MSIX destiné à Partner Center
         id: store
-        if: env.STORE_PACKAGE_NAME != '' || env.STORE_PUBLISHER != '' || env.STORE_PUBLISHER_DISPLAY_NAME != ''
         run: |
-          if (-not $env:STORE_PACKAGE_NAME -or -not $env:STORE_PUBLISHER -or -not $env:STORE_PUBLISHER_DISPLAY_NAME) {
-            throw 'Renseignez les trois valeurs exactes de l’identité Partner Center.'
-          }
-          $package = Join-Path $env:RUNNER_TEMP "SCOLIA_Pro_Client_$($env:SCOLIA_PACKAGE_VERSION)_Store_x64.msix"
+          $destination = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'scolia-msix-store')
+          $package = Join-Path $destination.FullName "SCOLIA_Pro_Client_$($env:SCOLIA_PACKAGE_VERSION)_Store_x64.msix"
           $options = @{
             MakeAppx = "$env:SCOLIA_SDK/MakeAppx.exe"
             Staging = $env:SCOLIA_STAGE
@@ -123,11 +120,30 @@ jobs:
             Version = $env:SCOLIA_PACKAGE_VERSION
           }
           ./scripts/windows/msix/pack-client.ps1 @options
-          "package=$package" >> $env:GITHUB_OUTPUT
+
+          $archive = [IO.Compression.ZipFile]::OpenRead($package)
+          try {
+            $reader = [IO.StreamReader]::new($archive.GetEntry('AppxManifest.xml').Open())
+            try { [xml]$manifest = $reader.ReadToEnd() }
+            finally { $reader.Dispose() }
+          } finally { $archive.Dispose() }
+
+          $identity = $manifest.Package.Identity
+          if ($identity.Name -cne $env:STORE_PACKAGE_NAME -or
+              $identity.Publisher -cne $env:STORE_PUBLISHER -or
+              $identity.Version -cne $env:SCOLIA_PACKAGE_VERSION -or
+              $identity.ProcessorArchitecture -cne 'x64' -or
+              $manifest.Package.Properties.PublisherDisplayName -cne $env:STORE_PUBLISHER_DISPLAY_NAME) {
+            throw 'Le manifeste du MSIX diffère des paramètres Partner Center.'
+          }
+          Write-Host "Manifeste Store vérifié : $($identity.Name) $($identity.Version) $($identity.ProcessorArchitecture)"
+          $hash = (Get-FileHash -Path $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $package)" | Set-Content -Encoding ascii "$package.sha256"
+          "directory=$($destination.FullName)" >> $env:GITHUB_OUTPUT
       - name: Archiver le package à soumettre
         if: steps.store.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: SCOLIA_Pro_Client_MSIX_Partner_Center_x64
-          path: ${{ steps.store.outputs.package }}
+          path: ${{ steps.store.outputs.directory }}
           if-no-files-found: error
