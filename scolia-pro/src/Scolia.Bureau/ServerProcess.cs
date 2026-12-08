@@ -81,6 +81,7 @@ public sealed class ServerProcess(int port, string? executablePath = null, Func<
             return;
         }
         process?.Dispose();
+        process = null;
         var info = new ProcessStartInfo(exe)
         {
             UseShellExecute = false,
@@ -111,7 +112,8 @@ public sealed class ServerProcess(int port, string? executablePath = null, Func<
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception
                 or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                Trace.WriteLine($"SCOLIA : serveur Windows non rétabli : {ex.Message}");
+                startError = $"Impossible de relancer SCOLIA-Serveur.exe ({ex.GetType().Name}).";
+                Trace.WriteLine($"SCOLIA : {startError}");
             }
         }
     }
