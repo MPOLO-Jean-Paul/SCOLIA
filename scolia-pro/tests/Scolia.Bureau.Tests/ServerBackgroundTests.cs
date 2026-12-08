@@ -23,6 +23,34 @@ public sealed class ServerBackgroundTests
     }
 
     [Fact]
+    public void Installateur_sans_executable_serveur_donne_un_echec_immediat()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "SCOLIA-Serveur.exe");
+        var server = new ServerProcess(5080, missing, () => false);
+        try
+        {
+            server.Start();
+            Assert.Contains("introuvable", server.StartFailure);
+            Assert.Contains("installation Windows complète", server.Diagnostic);
+        }
+        finally { server.Stop(); }
+    }
+
+    [Fact]
+    public void Service_windows_installe_ne_lance_pas_un_deuxieme_serveur()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "SCOLIA-Serveur.exe");
+        var server = new ServerProcess(5080, missing, () => true);
+        try
+        {
+            server.Start();
+            Assert.Null(server.StartFailure);
+            Assert.Contains("services.msc", server.Diagnostic);
+        }
+        finally { server.Stop(); }
+    }
+
+    [Fact]
     public void Mode_serveur_et_fenetre_reduite_n_impliquent_jamais_un_arret()
     {
         // Le watchdog ne lit aucun état de fenêtre ; l'hébergement continue

@@ -3,12 +3,36 @@ using System.Diagnostics;
 namespace Scolia.Bureau;
 
 /// <summary>Serveur SCOLIA livré dans le même dossier que l'application native. Démarré seulement s'il n'est pas déjà actif.</summary>
-public sealed class ServerProcess(int port) : Infrastructure.ILocalServer
+public sealed class ServerProcess(int port, string? executablePath = null, Func<bool>? serviceInstalled = null) : Infrastructure.ILocalServer
 {
     private readonly object gate = new();
     private Process? process;
     private System.Threading.Timer? watchdog;
     private bool keepServing;
+    private string? startError;
+    private string? serviceDiagnostic;
+    private string Executable => executablePath ?? Infrastructure.PosteAdmin.ServerExecutable;
+    private bool ManagedByService() => serviceInstalled?.Invoke() ??
+        (OperatingSystem.IsWindows() && Infrastructure.PosteAdmin.ServiceInstalled());
+
+    public string? StartFailure
+    {
+        get
+        {
+            lock (gate)
+            {
+                if (startError is not null) return startError;
+                if (keepServing && process is { HasExited: true })
+                    return $"SCOLIA-Serveur.exe s'est arrêté (code {process.ExitCode}). Vérifiez les journaux Windows.";
+                return null;
+            }
+        }
+    }
+
+    public string? Diagnostic
+    {
+        get { lock (gate) return StartFailure ?? serviceDiagnostic; }
+    }
 
     /// <summary>La disponibilité du serveur ne dépend pas de l'état visuel de la fenêtre.</summary>
     public static bool ShouldRestore(bool configuredAsServer, bool intentionalStop, bool processAlive)
@@ -19,7 +43,26 @@ public sealed class ServerProcess(int port) : Infrastructure.ILocalServer
         lock (gate)
         {
             keepServing = true;
-            LaunchIfMissing();
+            startError = null;
+            serviceDiagnostic = null;
+            try
+            {
+                // Le service installé doit rester l'unique propriétaire de la base.
+                if (ManagedByService())
+                {
+                    serviceDiagnostic = "Le service Windows SCOLIA est installé. Vérifiez son état dans Services (services.msc).";
+                    return;
+                }
+                LaunchIfMissing();
+                if (startError is not null) return;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception
+                or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                startError = $"Impossible de lancer SCOLIA-Serveur.exe ({ex.GetType().Name}). Vérifiez l'installation et les autorisations.";
+                Trace.WriteLine($"SCOLIA : {startError}");
+                return;
+            }
             // Le contrôleur est indépendant de la fenêtre : réduire SCOLIA ne suspend
             // pas la supervision du serveur. Un service Windows installé assure lui-même
             // sa reprise via le gestionnaire de services.
@@ -30,8 +73,13 @@ public sealed class ServerProcess(int port) : Infrastructure.ILocalServer
 
     private void LaunchIfMissing()
     {
-        var exe = Path.Combine(AppContext.BaseDirectory, "SCOLIA-Serveur.exe");
-        if (!File.Exists(exe) || process is { HasExited: false }) return;
+        var exe = Executable;
+        if (process is { HasExited: false }) return;
+        if (!File.Exists(exe))
+        {
+            startError = "SCOLIA-Serveur.exe est introuvable. Utilisez l'installation Windows complète du poste principal, pas le client seul.";
+            return;
+        }
         process?.Dispose();
         var info = new ProcessStartInfo(exe)
         {
@@ -43,6 +91,7 @@ public sealed class ServerProcess(int port) : Infrastructure.ILocalServer
         info.Environment["Scolia__OuvrirNavigateur"] = "false";
         info.Environment["Scolia__Icone"] = "false";
         process = Process.Start(info);
+        startError = process is null ? "Windows n'a pas créé le processus SCOLIA-Serveur.exe." : null;
     }
 
     private void CheckInBackground()
@@ -56,7 +105,7 @@ public sealed class ServerProcess(int port) : Infrastructure.ILocalServer
             try
             {
                 // Ne pas démarrer un second hébergeur si Windows supervise le service.
-                if (OperatingSystem.IsWindows() && Infrastructure.PosteAdmin.ServiceInstalled()) return;
+                if (ManagedByService()) return;
                 LaunchIfMissing();
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception
@@ -74,7 +123,7 @@ public sealed class ServerProcess(int port) : Infrastructure.ILocalServer
     public void Restart()
     {
         Stop();
-        var exe = Path.Combine(AppContext.BaseDirectory, "SCOLIA-Serveur.exe");
+        var exe = Executable;
         foreach (var other in Process.GetProcessesByName("SCOLIA-Serveur"))
         {
             try
