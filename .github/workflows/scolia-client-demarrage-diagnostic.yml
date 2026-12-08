@@ -1,0 +1,100 @@
+name: SCOLIA Pro Client - Diagnostic premier démarrage Windows
+
+on:
+  push:
+    branches: [diagnostic/scolia-windows-demarrage]
+    paths: ['.github/workflows/scolia-client-demarrage-diagnostic.yml']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  premier-demarrage:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Télécharger et vérifier l'installateur de validation 1.3.25
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Join-Path $env:RUNNER_TEMP 'scolia-setup'
+          gh run download 47668031334 --repo $env:GITHUB_REPOSITORY --name SCOLIA_Pro_Client_Windows_Validation --dir $files
+          if ($LASTEXITCODE -ne 0) { throw "Téléchargement de l’installateur impossible." }
+          $setup = Get-Item (Join-Path $files 'SCOLIA_Pro_Installation_1.3.25_Windows_x64.exe')
+          $expected = (Get-Content "$($setup.FullName).sha256" -Raw).Split(' ')[0]
+          if ((Get-FileHash $setup.FullName -Algorithm SHA256).Hash -ine $expected) {
+            throw 'Empreinte SHA-256 inattendue.'
+          }
+          "SCOLIA_DIAGNOSTIC_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
+      - name: Installer SCOLIA sur un poste vide et lancer son interface
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'scolia-installation.log'
+          $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/LOG="{0}"' -f $log))
+          $installer = Start-Process $env:SCOLIA_DIAGNOSTIC_SETUP -ArgumentList $args -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installation terminée avec le code $($installer.ExitCode)." }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/SCOLIA Pro'
+          "SCOLIA_DIAGNOSTIC_INSTALL=$app" >> $env:GITHUB_ENV
+
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $window = Start-Process (Join-Path $app 'SCOLIA.exe') -WorkingDirectory $app -PassThru
+          try {
+            $ready = $null
+            $visible = $false
+            $serverObserved = $false
+            do {
+              $window.Refresh()
+              if ($window.HasExited) { throw "SCOLIA.exe arrêté avec le code $($window.ExitCode)." }
+              if (-not $visible -and $window.MainWindowHandle -ne 0) {
+                Write-Host "Fenêtre SCOLIA visible après $([math]::Round($clock.Elapsed.TotalSeconds, 1)) secondes."
+                $visible = $true
+              }
+              if (-not $serverObserved -and (Get-Process SCOLIA-Serveur -ErrorAction SilentlyContinue)) {
+                Write-Host "Serveur lancé par SCOLIA.exe après $([math]::Round($clock.Elapsed.TotalSeconds, 1)) secondes."
+                $serverObserved = $true
+              }
+              try {
+                $status = Invoke-RestMethod 'http://localhost:5080/api/installation' -TimeoutSec 2
+                if ($null -ne $status.isConfigured) { $ready = $status }
+              } catch { }
+              if (-not ($visible -and $ready)) { Start-Sleep -Milliseconds 300 }
+            } while ($clock.Elapsed.TotalSeconds -lt 65 -and -not ($visible -and $ready))
+
+            if (-not $visible -or -not $serverObserved -or -not $ready) {
+              throw 'La fenêtre, le serveur ou le statut de la première installation manque.'
+            }
+            if ($ready.isConfigured) { throw 'Le serveur de test devait commencer sans établissement.' }
+            Write-Host "Serveur prêt pour le premier paramétrage après $([math]::Round($clock.Elapsed.TotalSeconds, 1)) secondes."
+
+            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+            $element = [Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle)
+            $uiDeadline = [DateTime]::UtcNow.AddSeconds(30)
+            do {
+              $names = @($element.FindAll([Windows.Automation.TreeScope]::Descendants,
+                  [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } |
+                Where-Object { $_ } | Select-Object -Unique)
+              if ($names -match 'Bienvenue|Configurer|établissement|installation') { break }
+              Start-Sleep -Milliseconds 300
+            } while ([DateTime]::UtcNow -lt $uiDeadline)
+            Write-Host ("Éléments visibles : " + ($names -join ' | '))
+            if (-not ($names -match 'Bienvenue|Configurer|établissement|installation')) {
+              throw "Le premier paramétrage n’apparaît pas dans la fenêtre."
+            }
+          } finally {
+            if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue }
+            Get-Process SCOLIA-Serveur -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+      - name: Lire les journaux du premier lancement
+        if: always()
+        run: |
+          if ($env:SCOLIA_DIAGNOSTIC_INSTALL) {
+            Get-ChildItem (Join-Path $env:SCOLIA_DIAGNOSTIC_INSTALL 'donnees/journaux') -Filter '*.log' -ErrorAction SilentlyContinue |
+              ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 45 }
+          }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-8)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' -and $_.Message -match 'SCOLIA' } |
+            Select-Object -First 5 | Format-List TimeCreated,ProviderName,Message
