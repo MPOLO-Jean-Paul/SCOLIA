@@ -64,3 +64,11 @@ Accès Render : espace de travail non sélectionné ; aucun journal de productio
 - Survol des menus mobiles concernés neutralisé, retour à l'appui conservé. Validation visuelle réelle encore nécessaire.
 - Les copies locales ne contiennent que les ressources déjà obtenues. Un compte créé mais jamais authentifié sur cet appareil ne bénéficie pas automatiquement d'une session hors ligne. Le service Cloudflare central de sections et la boîte de dépôt ne constituent pas une réplique complète des données métiers : les nouvelles opérations des autres postes ne sont pas toutes consultables lorsque le serveur principal est éteint.
 - Recette indispensable : première connexion autorisée, préparation, arrêt complet du serveur, redémarrage de l'application cliente, lecture et saisies autorisées, restauration du serveur et contrôle des conflits. Pas de publication avant validation.
+
+## Lots 11 à 13 — validation des copies hors ligne
+- Préchargement des chemins exacts des tableaux de bord et de leurs filtres par défaut, avec actualisation des ressources de synthèse à la reconnexion.
+- Préparation manuelle alignée sur les droits des comptes mixtes.
+- Test central simulé : deux appareils partagent les modifications de sections ; les suites API centrale, contraintes D1 et relais ont réussi sur 4f2f0e7. Aucun déploiement central.
+- Séparation des lectures d'affichage (cache de secours) et des lectures de préparation (confirmation effective HTTP du serveur). Une limitation 429 ou redirection 302 ne confirme plus une ancienne copie comme fraîche. Le cache déjà disponible reste intact.
+- Deux cas de non-régression ajoutés ; validation du dernier commit nécessaire.
+- Restent notamment les règles métier et les migrations centrales des apprenants, paiements et notes, les tests physiques et la signature APK. Ne pas présenter le prototype de sections comme une base scolaire centrale complète.
