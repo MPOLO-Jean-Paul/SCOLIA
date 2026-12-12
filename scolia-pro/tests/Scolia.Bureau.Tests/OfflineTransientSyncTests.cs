@@ -230,7 +230,7 @@ public sealed class OfflineTransientSyncTests
             store.Enqueue(pending);
             using var api = new ScoliaClient(server) { Offline = store };
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var reply = RespondOnceAsync(listener, 200, timeout.Token, truncated: true);
+            var reply = RespondOnceAsync(listener, 200, true, timeout.Token);
             var result = await api.FlushAsync(timeout.Token);
             await reply;
             Assert.Equal(0, result.Sent);
@@ -246,8 +246,12 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
-    [Fact]
-    public async Task Sonde_initiale_courte_permets_la_lecture_locale_sans_serveur()
+    [Theory]
+    [InlineData("api/rapports/tableau-de-bord?sort=code")]
+    [InlineData("api/pilotage/synthese?sort=code")]
+    [InlineData("api/pilotage/filtres")]
+    [InlineData("api/rapports/tableau-de-bord/filtres")]
+    public async Task Sonde_initiale_courte_permet_la_lecture_locale_sans_serveur(string path)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -257,7 +261,6 @@ public sealed class OfflineTransientSyncTests
         try
         {
             var store = new OfflineStore(server, root) { User = "secretariat" };
-            const string path = "api/rapports/tableau-de-bord";
             store.SavePage(path, """{"count":131}""");
             using var api = new ScoliaClient(server) { Offline = store };
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -276,7 +279,10 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
-    private static async Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken, bool truncated = false)
+    private static Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken) =>
+        RespondOnceAsync(listener, status, false, cancellationToken);
+
+    private static async Task RespondOnceAsync(TcpListener listener, int status, bool truncated, CancellationToken cancellationToken)
     {
         using var client = await listener.AcceptTcpClientAsync(cancellationToken);
         using var stream = client.GetStream();
