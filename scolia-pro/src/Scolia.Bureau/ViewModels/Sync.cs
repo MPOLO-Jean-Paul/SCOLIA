@@ -346,7 +346,8 @@ public sealed class SyncCenter : Observable, IDisposable
     private async Task AutoReplicateAsync(CancellationToken ct)
     {
         if (ct.IsCancellationRequested || !shell.IsLoggedIn || !api.IsOnline || api.Server.IsLoopback ||
-            (!shell.Can(Perm.StudentsRead) && !shell.TeacherOnly) || Syncing || preparing ||
+            (!shell.Can(Perm.StudentsRead) && !shell.Can(Perm.MarksEncode) &&
+                !shell.Can(Perm.JuryEncode)) || Syncing || preparing ||
             DateTime.UtcNow < nextReplicaAttemptUtc || api.Offline is not { } store ||
             string.IsNullOrWhiteSpace(store.User)) return;
         if (!await backgroundReplicaGate.WaitAsync(0, ct)) return;
@@ -357,11 +358,12 @@ public sealed class SyncCenter : Observable, IDisposable
             var current = OfflinePreparation.RevisionLabel(revision);
             // Une installation plus ancienne peut posséder un curseur de dossiers,
             // mais pas encore les feuilles enseignants. Ne jamais les confondre.
-            var financial = shell.Can(Perm.PaymentsRead);
-            // Un droit financier ajouté à un compte doit déclencher une nouvelle
-            // préparation même si la révision des données est inchangée.
-            var checkpoint = current + (shell.TeacherOnly ? "|enseignant-v2" :
-                financial ? "|dossiers-finances-v2" : "|dossiers-v2");
+            var records = shell.Can(Perm.StudentsRead);
+            var teaching = shell.Can(Perm.MarksEncode) || shell.Can(Perm.JuryEncode);
+            var financial = records && shell.Can(Perm.PaymentsRead);
+            // Un compte mixte doit préparer ses deux espaces, sans substituer
+            // les feuilles anonymes au registre ou inversement.
+            var checkpoint = current + $"|v3:{records}:{financial}:{teaching}";
             if (string.Equals(store.ReadSyncCheckpointFor(user), checkpoint, StringComparison.Ordinal)) return;
             if (api.Offline != store || store.User != user || !shell.IsLoggedIn) return;
             preparing = true;
@@ -371,19 +373,30 @@ public sealed class SyncCenter : Observable, IDisposable
             // lorsqu'une opération attend encore sa validation.
             // Toujours réconcilier le journal d'opérations avant de lire la version du serveur.
             // Une reconnexion concurrente est traitée par SyncAsync et sera reprise au prochain tour.
-            var result = await OfflinePreparation.RunAsync(api,
-                includeFinancialAccounts: shell.Can(Perm.PaymentsRead),
-                includeTeacherSheets: shell.TeacherOnly,
-                progress: stage => Dispatcher.UIThread.Post(() =>
-                    PreparationText = $"{stage.Stage} · {stage.Completed}/{stage.Expected}"),
-                ct: ct, snapshotRevision: current);
-            if (result.Complete && ReferenceEquals(api.Offline, store) && store.User == user &&
+            void Progress(OfflinePreparationProgress stage) => Dispatcher.UIThread.Post(() =>
+                PreparationText = $"{stage.Stage} · {stage.Completed}/{stage.Expected}");
+            var complete = true;
+            if (records)
+            {
+                var result = await OfflinePreparation.RunAsync(api,
+                    includeFinancialAccounts: financial, progress: Progress,
+                    ct: ct, snapshotRevision: current);
+                complete &= result.Complete;
+            }
+            if (teaching && ReferenceEquals(api.Offline, store) && store.User == user &&
+                shell.IsLoggedIn && api.IsOnline)
+            {
+                var result = await OfflinePreparation.RunAsync(api,
+                    includeTeacherSheets: true, progress: Progress,
+                    ct: ct, snapshotRevision: current);
+                complete &= result.Complete;
+            }
+            else if (teaching) complete = false;
+            if (complete && ReferenceEquals(api.Offline, store) && store.User == user &&
                 shell.IsLoggedIn && api.IsOnline)
             {
                 store.SaveSyncCheckpointFor(user, checkpoint);
-                PreparationText = shell.TeacherOnly
-                    ? $"Cours à jour : {result.Indexed} cours, {result.Details} feuilles anonymes."
-                    : $"Copie locale à jour : {result.Indexed} dossiers autorisés.";
+                PreparationText = "Copie locale à jour : espaces autorisés préparés pour le mode hors ligne.";
                 nextReplicaAttemptUtc = DateTime.UtcNow.AddSeconds(20);
             }
             else
