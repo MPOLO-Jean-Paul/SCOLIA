@@ -30,22 +30,7 @@ public partial class App : Avalonia.Application
             // Le serveur réel (ce poste ou celui de l'établissement) est choisi au démarrage du shell.
             var api = new ScoliaClient(ConnectionStore.LocalAddress);
             var server = new ServerProcess(ConnectionStore.LocalAddress.Port);
-            // Le poste principal héberge le serveur dès l'ouverture, avant les
-            // appels réseau et la page de connexion. Minimiser la fenêtre ne
-            // suspend ni le processus SCOLIA-Serveur ni son superviseur.
-            var savedConnection = OperatingSystem.IsWindows() ? ConnectionStore.Load() : null;
-            if (OperatingSystem.IsWindows() &&
-                (savedConnection?.Mode == ConnectionSettings.Local ||
-                 (savedConnection is null && ConnectionStore.HasLocalData())))
-            {
-                try
-                {
-                    if (!PosteAdmin.ServiceInstalled()) server.Start();
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception
-                    or IOException or UnauthorizedAccessException or InvalidOperationException)
-                { System.Diagnostics.Trace.WriteLine($"Démarrage anticipé du serveur reporté : {ex.Message}"); }
-            }
+            // Le shell vérifie et démarre le serveur après l'affichage de la fenêtre.
             var shell = new ShellViewModel(api, Preferences.Load());
             var mainWindow = new MainWindow { DataContext = shell };
             DesktopAppUpdates.Attach(mainWindow);
@@ -55,7 +40,16 @@ public partial class App : Avalonia.Application
                 shell.Prefs.Save();
                 server.Stop();
             };
-            _ = shell.StartAsync(server);
+            // Laisser Avalonia afficher la fenêtre avant toute opération serveur.
+            mainWindow.Opened += async (_, _) =>
+            {
+                try { await shell.StartAsync(server); }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.WriteLine($"SCOLIA : échec du démarrage ({ex.GetType().Name}).");
+                    shell.ReturnToPairingChooser("Le démarrage de SCOLIA a échoué. Réessayez la configuration ou vérifiez le service SCOLIA dans Windows.");
+                }
+            };
         }
         else if (ApplicationLifetime is ISingleViewApplicationLifetime phone)
         {

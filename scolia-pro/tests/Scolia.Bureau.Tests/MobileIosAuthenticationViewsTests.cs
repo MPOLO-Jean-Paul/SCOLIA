@@ -104,7 +104,19 @@ public sealed class MobileIosAuthenticationViewsTests
         // Le démarrage est suivi sur l'écran de choix ; l'échec y reste affiché avec son détail.
         Assert.True(body.IndexOf("Connection.BeginProgress", StringComparison.Ordinal)
             < body.IndexOf("ChoosingServer = false", StringComparison.Ordinal));
-        Assert.Contains("localServer.Diagnostic", body);
-        Assert.Contains("ChoosingServer = true", body);
+        Assert.Contains("var ready = await EnsureServerReadyAsync()", body);
+        var failure = body.IndexOf("if (!ready)", StringComparison.Ordinal);
+        var show = body.IndexOf("ChoosingServer = false", StringComparison.Ordinal);
+        Assert.True(failure >= 0 && show > failure);
+        var failureBody = body[failure..show];
+        Assert.Contains("Connection.EndProgress(LocalServerFailureMessage())", failureBody);
+        Assert.Contains("ChoosingServer = true", failureBody);
+        Assert.Contains("return;", failureBody);
+        Assert.Contains("await ShowEntryAsync(serverReady: true)", body);
+        var diagnosticStart = shell.IndexOf("private string LocalServerFailureMessage()", StringComparison.Ordinal);
+        Assert.True(diagnosticStart >= 0);
+        var diagnosticEnd = shell.IndexOf("private async Task<bool> EnsureServerReadyAsync()", diagnosticStart, StringComparison.Ordinal);
+        Assert.True(diagnosticEnd > diagnosticStart);
+        Assert.Contains("localServer?.Diagnostic", shell[diagnosticStart..diagnosticEnd]);
     }
 }

@@ -17,4 +17,7 @@ public interface ILocalServer
 
     /// <summary>Dernier état connu du serveur (erreur de démarrage comprise), affiché si le démarrage échoue.</summary>
     string? Diagnostic => null;
+
+    /// <summary>Échec certain du lancement : inutile d'attendre la fin du délai réseau.</summary>
+    string? StartFailure => null;
 }

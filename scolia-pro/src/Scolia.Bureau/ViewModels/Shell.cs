@@ -562,7 +562,7 @@ public sealed class ShellViewModel : Observable
             else if (!OfferOfflineEntry(remote.School)) ShowChooser([], "L'appareil principal est indisponible sur Internet. Vos données locales restent conservées. Vérifiez sa connexion ou rejoignez-le sur le Wi-Fi.");
             return;
         }
-        if (RemoteConnection.Load() is { Host: true } && saved?.Mode == ConnectionSettings.Local)
+        if (Platform.IsMobile && RemoteConnection.Load() is { Host: true } && saved?.Mode == ConnectionSettings.Local)
             RemoteConnection.StartHost(ConnectionStore.LocalAddress);
         if (saved is { IsRemote: true })
         {
@@ -929,39 +929,40 @@ public sealed class ShellViewModel : Observable
     /// <summary>Cet ordinateur, ou ce téléphone, devient (ou redevient) le serveur de l'établissement.</summary>
     public async Task UseThisComputerAsync()
     {
-        var previous = ConnectionStore.Load();
-        if (!ConnectionStore.TrySave(new ConnectionSettings(ConnectionSettings.Local,
-            LanPromptDone: previous?.LanPromptDone ?? false)))
-            throw new IOException("Impossible de mémoriser ce téléphone comme serveur SCOLIA. Vérifiez son stockage.");
-        if (IsLoggedIn) await LogoutAsync();
-        api.Retarget(ConnectionStore.LocalAddress);
-        RemoteConnection.StartHost(ConnectionStore.LocalAddress);
-        // L'écran de choix reste affiché pendant le démarrage : la connexion ne doit pas apparaître avant
-        // que le serveur de ce poste réponde (sinon l'utilisateur croit être renvoyé à la connexion).
-        if (localServer is not null && !await api.IsRunningAsync())
+        Connection.BeginProgress(Platform.IsMobile
+            ? "Démarrage du serveur SCOLIA sur ce téléphone… La première fois, la préparation de la base peut prendre jusqu'à deux minutes."
+            : "Démarrage du serveur SCOLIA sur cet ordinateur…");
+        Status = Connection.Message;
+        try
         {
-            Connection.BeginProgress(Platform.IsMobile
-                ? "Démarrage du serveur SCOLIA sur ce téléphone… La première fois, la préparation de la base peut prendre jusqu'à deux minutes."
-                : "Démarrage du serveur SCOLIA sur cet ordinateur…");
-            Status = Connection.Message;
-            localServer.Start();
-            var limit = DateTime.UtcNow + (LocalServerStartLimit ?? (Platform.IsMobile ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(40)));
-            var ready = false;
-            while (!(ready = await api.IsRunningAsync()) && DateTime.UtcNow < limit) await Task.Delay(400);
+            var previous = ConnectionStore.Load();
+            if (!ConnectionStore.TrySave(new ConnectionSettings(ConnectionSettings.Local,
+                LanPromptDone: previous?.LanPromptDone ?? false)))
+                throw new IOException("Impossible de mémoriser ce poste comme serveur SCOLIA.");
+            if (IsLoggedIn) await LogoutAsync();
+            api.Retarget(ConnectionStore.LocalAddress);
+            if (Platform.IsMobile) RemoteConnection.StartHost(ConnectionStore.LocalAddress);
+            var ready = await EnsureServerReadyAsync();
             if (!ready)
             {
-                var detail = localServer.Diagnostic is { Length: > 0 } d ? $" Détail : {d}" : string.Empty;
-                Connection.EndProgress((Platform.IsMobile
-                    ? "Le serveur de ce téléphone n'a pas démarré. Vérifiez l'espace de stockage et autorisez les notifications de SCOLIA, puis touchez à nouveau « Configurer ce téléphone comme serveur »."
-                    : "Le serveur de cet ordinateur n'a pas démarré. Réessayez ou redémarrez SCOLIA.") + detail);
+                Connection.EndProgress(LocalServerFailureMessage());
                 Status = "Le serveur SCOLIA ne répond pas.";
                 ChoosingServer = true;
                 return;
             }
             Connection.EndProgress("Serveur prêt. Ouverture de la configuration de l'établissement…");
+            ChoosingServer = false;
+            await ShowEntryAsync(serverReady: true);
         }
-        ChoosingServer = false;
-        await ShowEntryAsync();
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or ApiException or HttpRequestException or OperationCanceledException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : configuration du serveur impossible ({ex.GetType().Name}).");
+            Connection.EndProgress("Impossible de configurer ce poste comme serveur. Vérifiez l'installation, le stockage et le service SCOLIA, puis réessayez.");
+            Status = "Configuration du serveur impossible.";
+            ChoosingServer = true;
+            return;
+        }
         // Déjà configuré (ce poste a déjà été le serveur) : la connexion s'affiche, avec une explication claire.
         if (!ChoosingServer && !IsSetupRequired && IsServerComputer)
             Login.Notice = Platform.IsMobile
@@ -1010,34 +1011,60 @@ public sealed class ShellViewModel : Observable
         if (accepted) await Run(() => SetNetworkAsync(true));
     }
 
+    private string LocalServerFailureMessage()
+    {
+        var detail = localServer?.Diagnostic is { Length: > 0 } d ? $" Détail : {d}" : string.Empty;
+        return (Platform.IsMobile
+            ? "Le serveur de ce téléphone ne répond pas. Vérifiez le stockage et réessayez."
+            : "Le serveur de cet ordinateur ne répond pas. Vérifiez l'installation et le service Windows SCOLIA, puis réessayez.") + detail;
+    }
+
+    private async Task<bool> EnsureServerReadyAsync()
+    {
+        if (await api.IsRunningAsync()) return true;
+        if (!IsServerComputer || localServer is null) return false;
+        Status = Platform.IsMobile ? "Démarrage du serveur SCOLIA sur ce téléphone…" : "Démarrage du serveur SCOLIA…";
+        localServer.Start();
+        using var budget = new CancellationTokenSource(LocalServerStartLimit ??
+            (Platform.IsMobile ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(40)));
+        try
+        {
+            while (!budget.IsCancellationRequested)
+            {
+                if (localServer.StartFailure is not null) return false;
+                if (await api.IsRunningAsync(budget.Token)) return true;
+                await Task.Delay(400, budget.Token);
+            }
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested) { }
+        return false;
+    }
+
     /// <summary>Serveur choisi : le démarre s'il est sur ce poste, puis affiche la connexion ou l'installation.</summary>
-    private async Task ShowEntryAsync()
+    private async Task ShowEntryAsync(bool serverReady = false)
     {
         Raise(nameof(IsServerComputer));
         Raise(nameof(ServerLine));
-        if (!await api.IsRunningAsync() && IsServerComputer && localServer is not null)
-        {
-            Status = Platform.IsMobile ? "Démarrage du serveur SCOLIA sur ce téléphone…" : "Démarrage du serveur SCOLIA…";
-            localServer.Start();
-            // Un téléphone met plus de temps qu'un ordinateur à préparer le serveur, surtout la première fois.
-            var tries = Platform.IsMobile ? 240 : 80;
-            for (var i = 0; i < tries && !await api.IsRunningAsync(); i++) await Task.Delay(250);
-        }
-        var ready = await api.IsRunningAsync();
+        var ready = serverReady || await EnsureServerReadyAsync();
         Status = ready ? $"Serveur prêt : {api.Server}" : "Le serveur SCOLIA ne répond pas.";
         if (!ready)
         {
             if (IsServerComputer)
             {
                 // Jamais une page de connexion muette : le choix du serveur explique l'échec et permet de réessayer.
-                var detail = localServer?.Diagnostic is { Length: > 0 } d ? $" Détail : {d}" : string.Empty;
-                ShowChooser([], (Platform.IsMobile
-                    ? "Le serveur SCOLIA de ce téléphone ne répond pas. Touchez « Configurer ce téléphone comme serveur » pour le relancer."
-                    : "Le serveur SCOLIA de cet ordinateur ne répond pas. Touchez « Configurer cet ordinateur comme serveur » pour le relancer.") + detail);
+                ShowChooser([], LocalServerFailureMessage());
             }
             else if (!OfferOfflineEntry(Login.SchoolName))
                 ShowChooser([], "Le serveur de l'établissement ne répond pas. Vérifiez que l'ordinateur principal est allumé, puis recherchez à nouveau.");
             return;
+        }
+        // Une panne du relais Internet ne doit pas empêcher la configuration locale Windows.
+        if (!Platform.IsMobile && IsServerComputer)
+        {
+            try { RemoteConnection.StartHostIfMissing(ConnectionStore.LocalAddress); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                or System.Security.Cryptography.CryptographicException or ArgumentException or System.Text.Json.JsonException)
+            { System.Diagnostics.Trace.WriteLine($"SCOLIA : relais différé ({ex.GetType().Name})."); }
         }
         // Configuration reconnue : la connexion s'affiche directement. Sinon, l'assistant de première installation.
         try
