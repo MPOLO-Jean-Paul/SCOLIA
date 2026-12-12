@@ -4,12 +4,16 @@ on:
   pull_request:
     paths:
       - 'scolia-pro/src/Scolia.Mobile/**'
-      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/NativeInput.cs'
-      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/TouchFeedback.cs'
-      - 'scolia-pro/src/Scolia.Bureau/Views/MainView.axaml.cs'
-      - 'scolia-pro/src/Scolia.Bureau/Views/PhoneFrame.axaml*'
-      - 'scolia-pro/src/Scolia.Bureau/Themes/**'
-      - 'scolia-pro/src/Scolia.Bureau/Views/Phone/**'
+      - 'scolia-pro/src/Scolia.Bureau/**'
+      - 'scolia-pro/src/Scolia.Application/**'
+      - 'scolia-pro/src/Scolia.Domain/**'
+      - 'scolia-pro/src/Scolia.Infrastructure/**'
+      - 'scolia-pro/src/Scolia.Api/**'
+      - 'scolia-pro/src/Scolia.Flutter.AndroidBinding/**'
+      - 'scolia-pro/src/Scolia.Flutter/**'
+      - 'scolia-pro/Directory.Build.props'
+      - 'scolia-pro/Directory.Packages.props'
+      - 'scolia-pro/global.json'
       - 'scolia-pro/scripts/android/smoke-native.sh'
       - '.github/workflows/scolia-android16-native.yml'
   workflow_dispatch:
