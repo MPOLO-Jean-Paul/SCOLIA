@@ -263,7 +263,7 @@ public sealed class OfflineTransientSyncTests
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             // Le serveur accepte TCP, mais ne répond à aucune requête HTTP.
             var pendingConnection = listener.AcceptTcpClientAsync(deadline.Token).AsTask();
-            Assert.False(await api.IsRunningAsync(deadline.Token, TimeSpan.FromMilliseconds(200)));
+            Assert.False(await api.IsRunningAsync(TimeSpan.FromMilliseconds(200), deadline.Token));
             using var silent = await pendingConnection;
             Assert.False(api.IsOnline);
             var result = await api.GetAsync<System.Text.Json.JsonElement>(path, deadline.Token);
