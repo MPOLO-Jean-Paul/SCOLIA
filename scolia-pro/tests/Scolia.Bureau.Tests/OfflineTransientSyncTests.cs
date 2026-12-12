@@ -246,6 +246,36 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
+    [Fact]
+    public async Task Sonde_initiale_courte_permets_la_lecture_locale_sans_serveur()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = new Uri($"http://127.0.0.1:{port}/");
+        var root = Path.Combine(Path.GetTempPath(), "scolia-offline-start", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new OfflineStore(server, root) { User = "secretariat" };
+            const string path = "api/rapports/tableau-de-bord";
+            store.SavePage(path, """{"count":131}""");
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            // Le serveur accepte TCP, mais ne répond à aucune requête HTTP.
+            var pendingConnection = listener.AcceptTcpClientAsync(deadline.Token).AsTask();
+            Assert.False(await api.IsRunningAsync(deadline.Token, TimeSpan.FromMilliseconds(200)));
+            using var silent = await pendingConnection;
+            Assert.False(api.IsOnline);
+            var result = await api.GetAsync<System.Text.Json.JsonElement>(path, deadline.Token);
+            Assert.Equal(131, result.GetProperty("count").GetInt32());
+        }
+        finally
+        {
+            listener.Stop();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static async Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken, bool truncated = false)
     {
         using var client = await listener.AcceptTcpClientAsync(cancellationToken);
