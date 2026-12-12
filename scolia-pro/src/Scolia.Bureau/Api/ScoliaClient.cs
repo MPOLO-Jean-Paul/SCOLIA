@@ -540,10 +540,13 @@ public sealed partial class ScoliaClient : IDisposable
         int sent = 0, refused = 0;
         var connectionLost = false;
         var flushingStore = Offline;
+        if (flushingStore is null) return (0, 0);
         var flushingUser = flushingStore.User;
-        foreach (var item in flushingStore.Outbox())
+        if (string.IsNullOrWhiteSpace(flushingUser)) return (0, 0);
+        foreach (var item in flushingStore.OutboxFor(flushingUser))
         {
-            if (!string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))
+            if (!ReferenceEquals(Offline, flushingStore) ||
+                !string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))
                 break; // Un autre compte a pris l'interface pendant l'envoi.
             try
             {
@@ -592,8 +595,9 @@ public sealed partial class ScoliaClient : IDisposable
     /// <summary>Coupure de l'ordinateur principal ou du Wi-Fi, par opposition à un refus du serveur.</summary>
     private static bool IsDisconnected(Exception ex, CancellationToken ct) => ex switch
     {
-        HttpRequestException => true,
-        TaskCanceledException when !ct.IsCancellationRequested => true,
+        HttpRequestException when !ct.IsCancellationRequested => true,
+        IOException when !ct.IsCancellationRequested => true,
+        OperationCanceledException when !ct.IsCancellationRequested => true,
         ApiException { Status: 502 or 503 or 504 } => true,
         _ => false,
     };
