@@ -558,7 +558,10 @@ public sealed class ShellViewModel : Observable
                 return;
             }
             api.UseRemote(remote.Link);
-            if (await api.IsRunningAsync()) await ShowEntryAsync();
+            // Un compte déjà connu peut ouvrir sa copie locale sans attendre
+            // le réveil des deux relais. La reprise normale garde ses délais.
+            var known = Platform.IsMobile && new OfflineStore(ConnectionStore.CacheAddress(api.Server)).HasCredential;
+            if (await api.IsRunningAsync(maximumWait: known ? TimeSpan.FromSeconds(4) : null)) await ShowEntryAsync();
             else if (!OfferOfflineEntry(remote.School)) ShowChooser([], "L'appareil principal est indisponible sur Internet. Vos données locales restent conservées. Vérifiez sa connexion ou rejoignez-le sur le Wi-Fi.");
             return;
         }
@@ -587,6 +590,10 @@ public sealed class ShellViewModel : Observable
                 await ShowEntryAsync();
                 return;
             }
+            // Ne pas bloquer l'ouverture de la session locale par une découverte
+            // réseau si cet appareil possède déjà un compte vérifié.
+            // La boucle de reconnexion retrouvera ensuite le serveur authentifié.
+            if (Platform.IsMobile && OfferOfflineEntry(saved.School ?? string.Empty)) return;
             Status = $"Recherche du serveur de {saved.School}…";
             var servers = await LanDiscovery.FindAsync();
             if (servers.Count > 0 && await TryReconnectPairedLanAsync()) return;
