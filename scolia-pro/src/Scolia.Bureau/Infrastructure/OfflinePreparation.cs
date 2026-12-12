@@ -94,7 +94,7 @@ public static class OfflinePreparation
         // La révision est liée au serveur, aux autorisations et au mode financier.
         // Elle ne se confond jamais avec le checkpoint des événements en direct.
         var revision = snapshotRevision ?? RevisionLabel(
-            await client.GetAsync<JsonElement>("api/revision", ct));
+            await client.GetFreshAsync<JsonElement>("api/revision", ct));
         Guard();
         var marker = revision + (includeTeacherSheets ? "|enseignant" :
             includeFinancialAccounts ? "|finances" : "|dossiers");
@@ -116,7 +116,7 @@ public static class OfflinePreparation
                 catch (JsonException) { /* Ancien cache invalide : reprendre sur le serveur. */ }
             }
 
-            var value = await client.GetAsync<T>(path, ct);
+            var value = await client.GetFreshAsync<T>(path, ct);
             Guard();
             // GetAsync écrit d'abord la copie dans SQLite. Sans copie complète,
             // on ne déclare jamais un élément "fait" pour une future reprise.
@@ -183,7 +183,7 @@ public static class OfflinePreparation
                         $"Cours et feuilles anonymes : {copied} copiée(s)"));
                 }
             }
-            var latestTeacherRevision = RevisionLabel(await client.GetAsync<JsonElement>("api/revision", ct));
+            var latestTeacherRevision = RevisionLabel(await client.GetFreshAsync<JsonElement>("api/revision", ct));
             Guard();
             var teacherComplete = errorsTeacher == 0 && latestTeacherRevision == revision;
             progress?.Invoke(new OfflinePreparationProgress(plannedTeacher, plannedTeacher,
@@ -254,7 +254,7 @@ public static class OfflinePreparation
 
         // Une écriture provenant d'un autre poste pendant le téléchargement
         // invalide le snapshot ; on recommence seulement pour la NOUVELLE révision.
-        var latestRevision = RevisionLabel(await client.GetAsync<JsonElement>("api/revision", ct));
+        var latestRevision = RevisionLabel(await client.GetFreshAsync<JsonElement>("api/revision", ct));
         Guard();
         var complete = latestRevision == revision && expected <= MaximumStudents
             && indexed >= expected && details == indexed && errors == 0;
