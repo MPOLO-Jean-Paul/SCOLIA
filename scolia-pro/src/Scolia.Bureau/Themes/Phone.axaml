@@ -24,7 +24,7 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.phoneicon:pointerover">
-      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.phoneicon mi|MaterialIcon">
       <Setter Property="Width" Value="24" />
@@ -87,7 +87,6 @@
       <Setter Property="Transitions">
         <Transitions>
           <BrushTransition Property="Foreground" Duration="0:0:0.16" Easing="{x:Static infra:Motion.Smooth}" />
-          <BrushTransition Property="Background" Duration="0:0:0.12" Easing="{x:Static infra:Motion.Smooth}" />
         </Transitions>
       </Setter>
     </Style>
@@ -165,7 +164,7 @@
       <Setter Property="Margin" Value="0" />
     </Style>
     <Style Selector="Button.phonecategory:pointerover">
-      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.phonecategory:pressed">
       <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -184,7 +183,7 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="Button.settingsentry:pointerover">
-      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.settingsentry:pressed">
       <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -208,7 +207,10 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="Button.phonerow:pointerover">
-      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.phonerow:pressed, Button.sheetitem:pressed">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
     </Style>
     <Style Selector="Button.phonerow.selected">
       <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -248,7 +250,7 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="Button.sheetitem:pointerover">
-      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.sheetitem.danger">
       <Setter Property="Foreground" Value="{DynamicResource ToneRed}" />
@@ -256,7 +258,11 @@
     <Style Selector="Button.sheetitem.danger TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource ToneRed}" />
     </Style>
-    <Style Selector="Button.sheetitem.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.sheetitem.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.sheetitem.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource ToneRed}" />
+    </Style>
+    <Style Selector="Button.sheetitem.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource ToneRed}" />
     </Style>
