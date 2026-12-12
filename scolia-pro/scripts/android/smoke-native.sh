@@ -5,6 +5,7 @@ apk="${1:?APK de validation requis}"
 output="${2:?Dossier de résultats requis}"
 package=com.jpservices.scolia.nativevalidation
 mkdir -p "$output"
+rm -f "$output/resultat.json"
 test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36
 adb install -r "$apk"
 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
@@ -109,9 +110,10 @@ sleep 3
 test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
 adb shell dumpsys activity activities > "$output/activites.txt"
 grep -E '(mResumedActivity|topResumedActivity)' "$output/activites.txt" | grep -F "$package"
-adb exec-out screencap -p > "$output/reprise.png"
-printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"systemAnimationsEnabled":true}\n' "$package" > "$output/resultat.json"
-echo 'SCOLIA native : démarrage, gestes et reprise validés sur Android 16.'
+wait_for_connection reprise
+test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
+capture_rendered reprise any
+echo 'SCOLIA native : démarrage, gestes et reprise utilisable validés sur Android 16.'
 
 # Variantes système : mêmes données de validation, sans toucher au paquet officiel.
 # Les captures attestent de l'affichage réel ; elles ne prouvent pas à elles seules la conformité visuelle.
@@ -197,3 +199,6 @@ for path in files:
     assert ended, path
 print(f"{len(files)} captures PNG intègres.")
 PY
+
+# Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
+printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"updateStates":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"
