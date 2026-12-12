@@ -248,7 +248,29 @@ public static class OfflinePreparation
         if (includeFinancialAccounts)
         {
             var journal = "api/paiements" + ScoliaClient.Query(("page", 1), ("pageSize", 200));
-            try { await RetrieveAsync<PagedResult<ReceiptRowDto>>(journal); }
+            try
+            {
+                var receipts = await RetrieveAsync<PagedResult<ReceiptRowDto>>(journal);
+                // Préparer également le détail des reçus de la page que
+                // l'application affiche hors connexion. Une liste seule ne
+                // permet pas d'ouvrir un reçu. Réutiliser les étapes durables.
+                var recent = receipts.Items.Select(row => row.Id).Distinct().Take(200).ToArray();
+                var copied = 0;
+                planned += recent.Length;
+                foreach (var receipt in recent)
+                {
+                    Guard();
+                    try
+                    {
+                        await RetrieveAsync<ReceiptDto>($"api/paiements/{receipt}");
+                        copied++;
+                    }
+                    catch (ApiException ex) when (ex.Status is 403 or 404) { errors++; }
+                    completed++;
+                    progress?.Invoke(new OfflinePreparationProgress(completed, planned,
+                        $"Détails des reçus récents : {copied}/{recent.Length}"));
+                }
+            }
             catch (ApiException ex) when (ex.Status is 403 or 404) { errors++; }
         }
 
