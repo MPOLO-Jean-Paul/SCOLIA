@@ -41,3 +41,10 @@ Accès Render : espace de travail non sélectionné ; aucun journal de productio
 - Test loopback : réponse HTTP 200 tronquée avant la fin du corps, conservation de l'opération et de sa clé après réouverture du journal.
 - Les transactions SQLite chiffrées, les conflits distincts et l'idempotence financière existaient déjà ; aucune modification du calcul des montants ou de la politique de révocation.
 - Tous les nouveaux changements restent à compiler et tester sur le dernier SHA. La charge prolongée, les conflits multi-postes et les essais de perte d'accusé financier restent à vérifier.
+
+## Lot 4 — doublons locaux et conflits
+- Le service d'encaissement dispose déjà d'une sérialisation des écritures et d'une vérification métier de la clé d'idempotence. Aucun changement des montants, autorisations ou règles d'affectation.
+- Déduplication atomique des tentatives locales strictement identiques (compte, clé, méthode, chemin, corps), en conservant l'identifiant du journal existant.
+- Une clé vide, un autre compte ou un contenu différent ne sont pas assimilés à la même opération.
+- Test de deux instances concurrentes du journal, conservation d'un contenu différent et isolation des comptes.
+- Les tests de concurrence entre deux appareils physiques, de conflit de paiement et de disponibilité prolongée ne sont pas encore validés. Ne pas publier avant les contrôles du dernier commit.
