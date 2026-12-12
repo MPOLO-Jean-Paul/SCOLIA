@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'scolia-pro/src/Scolia.Mobile/**'
+      - 'scolia-pro/src/Scolia.Transport/**'
       - 'scolia-pro/src/Scolia.Bureau/**'
       - 'scolia-pro/src/Scolia.Application/**'
       - 'scolia-pro/src/Scolia.Domain/**'
