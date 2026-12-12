@@ -160,9 +160,17 @@ public sealed class SyncCenter : Observable, IDisposable
             shell.Notify("Reconnectez le téléphone au serveur pour télécharger les données nécessaires.");
             return;
         }
-        if (!shell.Can(Perm.StudentsRead) && !shell.TeacherOnly)
+        var records = shell.Can(Perm.StudentsRead);
+        var teaching = shell.Can(Perm.MarksEncode) || shell.Can(Perm.JuryEncode);
+        if (!records && !teaching)
         {
-            shell.Notify("Ce compte n'a pas accès aux données pédagogiques ou au registre des apprenants.");
+            if (shell.Can(Perm.PilotageRead) || shell.Can(Perm.ReportsRead))
+            {
+                await WarmOfflinePagesAsync(running?.Token ?? CancellationToken.None);
+                shell.Notify("Vérifiez les tableaux de bord disponibles sur cet appareil avant de couper la connexion.");
+                return;
+            }
+            shell.Notify("Ce compte n'a pas accès aux espaces pouvant être préparés hors ligne.");
             return;
         }
         preparing = true;
@@ -171,20 +179,40 @@ public sealed class SyncCenter : Observable, IDisposable
         try
         {
             var token = running?.Token ?? CancellationToken.None;
-            var result = await OfflinePreparation.RunAsync(api,
-                includeFinancialAccounts: shell.Can(Perm.PaymentsRead),
-                includeTeacherSheets: shell.TeacherOnly,
-                progress: state => Dispatcher.UIThread.Post(() =>
-                    PreparationText = $"{state.Stage} · {state.Completed}/{state.Expected}"),
-                ct: token);
-            PreparationText = shell.TeacherOnly
-                ? result.Complete
-                    ? $"{result.Indexed} cours et {result.Details} feuilles anonymes disponibles hors ligne."
-                    : $"Cours partiellement copiés : {result.Errors} erreurs, reprise au prochain réseau."
-                : result.Complete
-                    ? $"{result.Indexed} {shell.StudentTerms.Plural} et {result.Accounts} comptes préparés sur cet appareil."
-                    : $"Copie partielle : {result.Details} dossiers et {result.Accounts} comptes, {result.Errors} erreurs. Réessayez en ligne.";
-            shell.Notify(result.Complete
+            var store = api.Offline;
+            var user = store?.User;
+            var server = api.Server;
+            var revision = OfflinePreparation.RevisionLabel(await api.GetAsync<JsonElement>("api/revision", token));
+            void Guard()
+            {
+                token.ThrowIfCancellationRequested();
+                if (store is null || !ReferenceEquals(store, api.Offline) || store.User != user ||
+                    api.Server != server || !shell.IsLoggedIn || !api.IsOnline)
+                    throw new OperationCanceledException("Compte ou connexion modifié.");
+            }
+            void Progress(OfflinePreparationProgress state) => Dispatcher.UIThread.Post(() =>
+                PreparationText = $"{state.Stage} · {state.Completed}/{state.Expected}");
+            Guard();
+            var complete = true;
+            if (records)
+            {
+                var result = await OfflinePreparation.RunAsync(api,
+                    includeFinancialAccounts: shell.Can(Perm.PaymentsRead),
+                    progress: Progress, ct: token, snapshotRevision: revision);
+                complete &= result.Complete;
+            }
+            Guard();
+            if (teaching)
+            {
+                var result = await OfflinePreparation.RunAsync(api, includeTeacherSheets: true,
+                    progress: Progress, ct: token, snapshotRevision: revision);
+                complete &= result.Complete;
+            }
+            Guard();
+            PreparationText = complete
+                ? "Espaces autorisés préparés pour le mode hors ligne."
+                : "Copie partielle : reprise nécessaire lorsque le serveur est disponible.";
+            shell.Notify(complete
                 ? "Les données autorisées sont préparées pour une utilisation hors ligne."
                 : "Préparation partielle. Vérifiez les droits, l'espace libre et la connexion.");
         }
