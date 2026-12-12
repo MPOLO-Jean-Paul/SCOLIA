@@ -357,12 +357,18 @@ public sealed class SyncCenter : Observable, IDisposable
             var current = OfflinePreparation.RevisionLabel(revision);
             // Une installation plus ancienne peut posséder un curseur de dossiers,
             // mais pas encore les feuilles enseignants. Ne jamais les confondre.
-            var checkpoint = current + (shell.TeacherOnly ? "|enseignant-v1" : "|dossiers-v1");
+            var financial = shell.Can(Perm.PaymentsRead);
+            // Un droit financier ajouté à un compte doit déclencher une nouvelle
+            // préparation même si la révision des données est inchangée.
+            var checkpoint = current + (shell.TeacherOnly ? "|enseignant-v2" :
+                financial ? "|dossiers-finances-v2" : "|dossiers-v2");
             if (string.Equals(store.ReadSyncCheckpointFor(user), checkpoint, StringComparison.Ordinal)) return;
             if (api.Offline != store || store.User != user || !shell.IsLoggedIn) return;
             preparing = true;
             Raise(nameof(Preparing));
             PreparationText = "Actualisation automatique des données locales…";
+            // Le journal reste prioritaire sur la copie locale ; ne pas le perdre
+            // lorsqu'une opération attend encore sa validation.
             // Toujours réconcilier le journal d'opérations avant de lire la version du serveur.
             // Une reconnexion concurrente est traitée par SyncAsync et sera reprise au prochain tour.
             var result = await OfflinePreparation.RunAsync(api,
