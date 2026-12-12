@@ -26,23 +26,25 @@ public static class TouchFeedback
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, RippleAdorner> Active = new();
     private sealed record Contact(Point Origin);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Contact> Contacts = new();
-    private sealed class FeedbackSettings(Func<bool> enabled, Action? haptic)
+    private sealed class FeedbackSettings(Func<bool> enabled, Action? haptic, bool allButtons)
     {
         public Func<bool> Enabled { get; set; } = enabled;
         public Action? Haptic { get; set; } = haptic;
+        public bool AllButtons { get; set; } = allButtons;
     }
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, FeedbackSettings> Roots = new();
     private static bool installed;
 
-    public static void Attach(Control root, Func<bool> enabled, Action? haptic = null)
+    public static void Attach(Control root, Func<bool> enabled, Action? haptic = null, bool allButtons = false)
     {
         if (Roots.TryGetValue(root, out var settings))
         {
             settings.Enabled = enabled;
             settings.Haptic = haptic;
+            settings.AllButtons = allButtons;
             return;
         }
-        Roots.Add(root, new FeedbackSettings(enabled, haptic));
+        Roots.Add(root, new FeedbackSettings(enabled, haptic, allButtons));
         if (!installed)
         {
             installed = true;
@@ -72,7 +74,7 @@ public static class TouchFeedback
             : new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
         Contacts.Remove(target);
         // La vibration suit les réglages du téléphone, pas ceux des animations ; l'onde suit les animations.
-        if (Platform.IsMobile || target.Classes.Contains("primary") ||
+        if (settings.AllButtons || target.Classes.Contains("primary") ||
             target.Classes.Contains("stickyaction") || target.Classes.Contains("ownerprimary"))
             settings.Haptic?.Invoke();
         if (settings.Enabled()) Ripple(target, origin);
