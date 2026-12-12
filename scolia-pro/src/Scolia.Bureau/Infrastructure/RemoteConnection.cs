@@ -96,6 +96,16 @@ public static class RemoteConnection
         }
     }
 
+    /// <summary>Le changement de réseau accélère les reprises, sans remplacer les connexions saines.</summary>
+    public static void NotifyNetworkAvailable()
+    {
+        lock (HostGate)
+        {
+            host?.RequestReconnect();
+            backupHost?.RequestReconnect();
+        }
+    }
+
     public static void StopHost()
     {
         lock (HostGate)
