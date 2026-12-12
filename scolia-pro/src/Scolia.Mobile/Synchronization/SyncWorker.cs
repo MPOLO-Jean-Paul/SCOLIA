@@ -294,7 +294,9 @@ public sealed class SyncWorker : Worker
             try { await api.GetAsync<JsonElement>(path, timeout.Token); }
             catch (ApiException ex) when (ex.Status is 400 or 403 or 404) { }
         }
-        return store.Outbox().Count > 0 || centralNeedsRetry
+        // Un lot interrompu par Android ou par le budget de temps n'est pas terminé.
+        return IsStopped || timeout.IsCancellationRequested ||
+            store.OutboxFor(active.UserName).Count > 0 || centralNeedsRetry
             ? Result.InvokeRetry() : Result.InvokeSuccess();
     }
 
