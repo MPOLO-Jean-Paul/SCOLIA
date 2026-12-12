@@ -223,6 +223,10 @@ public sealed class OfflineStore
         {
             System.Threading.Interlocked.Increment(ref readGeneration);
             database.DeletePrefix(PagePrefixFor(account));
+            // Une révision déjà synchronisée ne suffit plus après la suppression
+            // des copies : même si le serveur n'a pas changé, il faut les préparer
+            // de nouveau avec les permissions actuelles de ce compte.
+            database.Delete(SyncKeyFor(account));
             foreach (var scope in new[] { "droits|dossiers", "droits|finances", "droits|enseignant" })
                 database.DeletePrefix(PreparedPrefixFor(account, scope));
             var legacy = Path.Combine(root, "pages", Safe(account));
