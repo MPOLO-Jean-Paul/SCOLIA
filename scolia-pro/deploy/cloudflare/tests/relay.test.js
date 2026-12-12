@@ -112,6 +112,31 @@ test('caps concurrent clients, prevents request collisions and backpressure', as
   assert.equal(host.closedWith, 1013);
 });
 
+test('capacity becomes available again after disconnects without disturbing active clients', async () => {
+  const { ctx, host, pairHash } = await setup();
+  const headers = new Headers({ 'X-Relay-Client-Hash': pairHash });
+  for (let i = 0; i < 16; i++) {
+    assert.equal((await connectRoom(ctx, 'client', headers)).status, 101);
+  }
+  assert.equal((await connectRoom(ctx, 'client', headers)).status, 429);
+  const [departing, remaining] = ctx.getWebSockets('client');
+  const firstFrame = new Uint8Array(40);
+  firstFrame[0] = 1;
+  routeFrame(ctx, departing, firstFrame.buffer);
+  const activeFrame = new Uint8Array(40);
+  activeFrame[0] = 2;
+  routeFrame(ctx, remaining, activeFrame.buffer);
+  departing.close(1000);
+  disconnectRoom(ctx, departing);
+  assert.deepEqual(host.sent.at(-1), firstFrame.slice(0, 16));
+  assert.equal((await connectRoom(ctx, 'client', headers)).status, 101);
+  routeFrame(ctx, host, activeFrame.buffer);
+  assert.deepEqual(remaining.sent.at(-1), activeFrame);
+  assert.equal(host.readyState, 1);
+  assert.equal(remaining.readyState, 1);
+  assert.equal((await connectRoom(ctx, 'client', headers)).status, 429);
+});
+
 test('a new host session replaces a stale one without closing the new clients later', async () => {
   const { ctx, host, headers, pairHash } = await setup();
   await connectRoom(ctx, 'client', new Headers({ 'X-Relay-Client-Hash': pairHash }));
