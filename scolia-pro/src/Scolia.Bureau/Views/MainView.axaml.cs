@@ -52,7 +52,7 @@ public partial class MainView : UserControl
         Keyboard = new KeyboardAvoidance(this, RootContent);
         StickyLayout.Track(DesktopStickyBar, PageHost, new Thickness(20, 8, 20, 16), 92);
         // Onde au toucher sur les boutons et les lignes, comme sur Android ; coupée avec les animations.
-        TouchFeedback.Attach(this, () => Shell?.Prefs.Animations ?? true, () => Platform.Haptic?.Invoke(HapticKind.Tap));
+        TouchFeedback.Attach(this, () => Shell?.Prefs.Animations ?? true, () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: Platform.IsMobile);
         // Toute activité repousse la mise en veille : toucher, clic, molette, frappe.
         AddHandler(PointerPressedEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerWheelChangedEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
