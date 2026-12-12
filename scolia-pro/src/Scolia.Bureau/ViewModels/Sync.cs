@@ -756,7 +756,12 @@ public sealed class SyncCenter : Observable, IDisposable
             try
             {
                 using var client = api.CreateStreamClient();
-                using var response = await client.GetAsync("api/direct", HttpCompletionOption.ResponseHeadersRead, ct);
+                // Seule l'ouverture a une échéance. Un flux établi conserve
+                // sa durée de vie normale et le jeton de la session.
+                using var opening = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                opening.CancelAfter(TimeSpan.FromSeconds(api.IsLongDistance ? 45 : 8));
+                using var response = await client.GetAsync("api/direct", HttpCompletionOption.ResponseHeadersRead, opening.Token);
+                opening.CancelAfter(Timeout.InfiniteTimeSpan);
                 if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Direct indisponible ({(int)response.StatusCode}).");
                 using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
                 wait = TimeSpan.FromSeconds(2);
