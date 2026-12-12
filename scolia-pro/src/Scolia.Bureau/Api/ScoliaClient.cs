@@ -301,7 +301,15 @@ public sealed partial class ScoliaClient : IDisposable
     /// Lit une ressource JSON. En ligne, la réponse est gardée sur l'appareil ; hors ligne, la dernière version
     /// gardée est rendue, ce qui permet de consulter les fiches, les reçus et les listes sans réseau.
     /// </summary>
-    public async Task<T> GetAsync<T>(string path, CancellationToken ct = default)
+    public Task<T> GetAsync<T>(string path, CancellationToken ct = default) =>
+        ReadAsync<T>(path, requireFresh: false, ct);
+
+    /// <summary>Préparation durable : seule une réponse du serveur confirme la révision.
+    /// Une ancienne copie reste utilisable pour l'affichage, mais ne confirme pas le téléchargement.</summary>
+    public Task<T> GetFreshAsync<T>(string path, CancellationToken ct = default) =>
+        ReadAsync<T>(path, requireFresh: true, ct);
+
+    private async Task<T> ReadAsync<T>(string path, bool requireFresh, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var sourceStore = Offline;
@@ -311,7 +319,7 @@ public sealed partial class ScoliaClient : IDisposable
 
         // Un accusé provisoire appartient uniquement à cet appareil. Il n'a
         // jamais été émis par l'API et ne doit pas générer un GET/404 réseau.
-        if (path.StartsWith("api/paiements/", StringComparison.Ordinal) &&
+        if (!requireFresh && path.StartsWith("api/paiements/", StringComparison.Ordinal) &&
             sourceStore is not null &&
             Guid.TryParse(path["api/paiements/".Length..], out var localId) &&
             Infrastructure.OfflineFinance.PendingReceipt(sourceStore, localId) is { } pendingReceipt)
@@ -320,6 +328,8 @@ public sealed partial class ScoliaClient : IDisposable
         // CIRCUIT HORS LIGNE : une fois la coupure connue, aucun écran n'attend de
         // nouveau le DNS, un VPN ou un serveur absent. La boucle de synchronisation
         // contrôle la reprise indépendamment, toutes les 5 secondes.
+        if (requireFresh && !IsOnline)
+            throw new OfflineException("La préparation reprendra au retour du serveur.");
         if (!IsOnline && CanUseOfflineCache)
         {
             // Lire la dernière copie plus les écritures en attente, sans attendre
@@ -387,6 +397,7 @@ public sealed partial class ScoliaClient : IDisposable
         catch (Exception ex) when (IsDisconnected(ex, ct))
         {
             SetOnline(false);
+            if (requireFresh) throw new OfflineException("Le serveur n'a pas confirmé cette ressource.");
             var cached = canCache ? sourceStore?.ReadPage(path)?.Json : null;
             text = sourceStore is null ? null! : Infrastructure.OfflineReplica.Project(path, cached, sourceStore)!;
             if (text is null)
@@ -396,6 +407,7 @@ public sealed partial class ScoliaClient : IDisposable
         {
             // Réponse temporaire du cloud : conserver les copies locales déjà
             // autorisées ; aucune modification du cache sur ce simple incident.
+            if (requireFresh) throw;
             var cached = canCache ? sourceStore?.ReadPage(path)?.Json : null;
             text = sourceStore is null ? null! : Infrastructure.OfflineReplica.Project(path, cached, sourceStore)!;
             if (text is null)
@@ -411,7 +423,10 @@ public sealed partial class ScoliaClient : IDisposable
         }
         // Une réponse réseau plus ancienne que les écritures encore en file
         // ne doit pas faire disparaître la saisie locale de l'utilisateur.
-        if (canCache && sourceStore is not null)
+        if (requireFresh && (sourceStore != Offline || sourceUser != (sourceStore?.User ?? string.Empty) ||
+            sourceGeneration != (sourceStore?.ReadGeneration ?? 0)))
+            throw new OfflineException("Le compte ou ses autorisations ont changé pendant la lecture.");
+        if (!requireFresh && canCache && sourceStore is not null)
             text = Infrastructure.OfflineReplica.Project(path, text, sourceStore) ?? text;
         return JsonSerializer.Deserialize<T>(text, Json.Options)!;
     }
