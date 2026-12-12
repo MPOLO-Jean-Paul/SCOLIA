@@ -14,13 +14,13 @@ public enum HapticKind { Tap, Success, Error }
 
 /// <summary>
 /// Retour au clic confirmé : une onde part du point de contact sur le bouton, puis s'efface.
-/// Les boutons principaux donnent aussi une légère vibration sur le téléphone. L'onde ne gêne jamais le clic :
+/// Chaque bouton mobile éligible donne aussi une légère vibration selon les réglages système. L'onde ne gêne jamais le clic :
 /// elle est dessinée au-dessus, sans capter le pointeur, et disparaît seule.
 /// </summary>
 public static class TouchFeedback
 {
     /// <summary>Durée de l'onde : assez longue pour être vue, assez courte pour ne jamais retenir l'œil.</summary>
-    public static readonly TimeSpan RippleTime = TimeSpan.FromMilliseconds(200);
+    public static readonly TimeSpan RippleTime = TimeSpan.FromMilliseconds(160);
 
     /// <summary>Branche l'onde sur tout l'écran ; <paramref name="enabled"/> suit le réglage « Animations ».</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, RippleAdorner> Active = new();
@@ -72,7 +72,8 @@ public static class TouchFeedback
             : new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
         Contacts.Remove(target);
         // La vibration suit les réglages du téléphone, pas ceux des animations ; l'onde suit les animations.
-        if (target.Classes.Contains("primary") || target.Classes.Contains("stickyaction") || target.Classes.Contains("ownerprimary"))
+        if (Platform.IsMobile || target.Classes.Contains("primary") ||
+            target.Classes.Contains("stickyaction") || target.Classes.Contains("ownerprimary"))
             settings.Haptic?.Invoke();
         if (settings.Enabled()) Ripple(target, origin);
     }
