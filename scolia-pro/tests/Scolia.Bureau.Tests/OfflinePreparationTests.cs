@@ -196,6 +196,41 @@ public sealed class OfflinePreparationTests
     }
 
     [Fact]
+    public void Modification_des_droits_reinitialise_la_preparation_sans_perdre_les_operations()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "scolia-offline-permissions", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new OfflineStore(new Uri("https://school.example:5080/"), folder) { User = "secretariat" };
+            var path = OfflinePreparation.PagePath(1);
+            const string revision = "epoch:21";
+            store.SavePage(path, "{}");
+            store.SaveSyncCheckpointFor(store.User, revision);
+            store.BeginPreparationFor(store.User, revision + "|dossiers");
+            store.MarkPreparedFor(store.User, revision + "|dossiers", path);
+            store.Enqueue(new OutboxItem { Key = "LOCAL-TEST", Path = "api/apprenants", Body = "{}" });
+            store.User = "comptabilite";
+            store.SavePage(path, "{}");
+            store.SaveSyncCheckpointFor(store.User, revision);
+
+            store.InvalidateReadSnapshotsFor("secretariat");
+
+            Assert.Equal(revision, store.ReadSyncCheckpointFor("comptabilite"));
+            Assert.NotNull(store.ReadPage(path));
+            store.User = "secretariat";
+            Assert.Null(store.ReadSyncCheckpointFor(store.User));
+            Assert.Null(store.ReadPage(path));
+            Assert.False(store.WasPreparedFor(store.User, revision + "|dossiers", path));
+            Assert.Equal("LOCAL-TEST", Assert.Single(store.Outbox()).Key);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void La_revision_et_les_pages_locales_restent_separees_par_compte()
     {
         var folder = Path.Combine(Path.GetTempPath(), "scolia-incremental-" + Guid.NewGuid().ToString("N"));
