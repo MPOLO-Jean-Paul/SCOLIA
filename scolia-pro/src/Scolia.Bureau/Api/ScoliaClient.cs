@@ -256,13 +256,13 @@ public sealed partial class ScoliaClient : IDisposable
         }
     }
 
-    public async Task<bool> IsRunningAsync(CancellationToken ct = default)
+    public async Task<bool> IsRunningAsync(CancellationToken ct = default, TimeSpan? maximumWait = null)
     {
         try
         {
             // Une sonde ne doit jamais attendre les 60 secondes du délai d'une écriture.
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            probe.CancelAfter(ProbeTimeout);
+            probe.CancelAfter(maximumWait is { } limit && limit < ProbeTimeout ? limit : ProbeTimeout);
             using var response = await http.GetAsync("api/sante", probe.Token);
             // Une sonde négative doit être annoncée à la synchronisation :
             // autrement le poste reste affiché « en ligne » après une coupure VPN.
