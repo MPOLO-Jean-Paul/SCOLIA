@@ -285,3 +285,11 @@ sans improviser les règles de validation des paiements, notes ou inscriptions.
 
 **Aucun vrai établissement ni domaine `api.jp-services.org` n'est
 modifié ; ce pilote ne constitue pas une synchronisation scolaire complète.**
+
+### Catalogue des années scolaires (branche de développement)
+
+- Migration `0006_academic_catalog.sql` : années scolaires et périodes cloisonnées par établissement, unicité de l'année courante, contraintes de dates et de mois.
+- `GET /v1/catalog/academic-years?after=<uuid>&limit=20` : consultation paginée par identifiant, limitée aux rôles de gestion (secrétariat, administration, direction). Le JWT et les droits actuels de l'appareil sont revérifiés ; l'école vient exclusivement de la session. Une année et ses périodes sont lues dans la même instruction SQL. Une page contient au plus 50 années.
+- Aucun POST/PUT de calendrier, aucun calcul de frais ni validation d'encaissement. L'import atomique du calendrier depuis SchoolService, la gestion des versions, les permissions fines et la consommation de l'API par les applications restent à implémenter.
+- Tests : `test_cloudflare_academic_schema.py` et `tests/auth-sync.test.mjs`. Un résultat vide signifie qu'aucune année n'est disponible dans le catalogue, et ne doit jamais effacer automatiquement une base scolaire locale.
+- Aucun déploiement ni import de données réelles.
