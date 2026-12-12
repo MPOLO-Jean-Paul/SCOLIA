@@ -55,3 +55,12 @@ Accès Render : espace de travail non sélectionné ; aucun journal de productio
 - Ouverture du flux direct limitée à 45 secondes par Internet et 8 secondes en local ; le flux établi reste soumis au jeton de session.
 - Limites conservées : 16 clients simultanés par salle sur le relais Render et 120 nouvelles requêtes/minute par IP. Aucun assouplissement des protections ni changement d'infrastructure.
 - Le débit réel, la consommation de batterie et la charge multi-postes restent à mesurer ; aucune économie réelle chiffrée n'a été observée. Les tests de saturation et de flux prolongés restent à réaliser. Pas de publication.
+
+## Lots 6 à 10 — autonomie mobile et validation
+- Tests Cloudflare de récupération de capacité après déconnexion réussis sur 2ec5637 ; simulation, sans déploiement.
+- Démarrage Internet : pour un mobile disposant d'un compte local mémorisé, limiter la sonde initiale à quatre secondes. En LAN, proposer la connexion locale avant une recherche supplémentaire si le serveur ne répond pas.
+- Correction CA1068 constatée par GitHub Actions : préserver la surcharge historique de IsRunningAsync et placer CancellationToken en dernier. Test adapté.
+- Préparation automatique des dossiers, des comptes financiers autorisés et des feuilles anonymes : distinguer les droits et préparer les deux espaces des comptes mixtes, sans déclarer la copie complète si une partie manque.
+- Survol des menus mobiles concernés neutralisé, retour à l'appui conservé. Validation visuelle réelle encore nécessaire.
+- Les copies locales ne contiennent que les ressources déjà obtenues. Un compte créé mais jamais authentifié sur cet appareil ne bénéficie pas automatiquement d'une session hors ligne. Le service Cloudflare central de sections et la boîte de dépôt ne constituent pas une réplique complète des données métiers : les nouvelles opérations des autres postes ne sont pas toutes consultables lorsque le serveur principal est éteint.
+- Recette indispensable : première connexion autorisée, préparation, arrêt complet du serveur, redémarrage de l'application cliente, lecture et saisies autorisées, restauration du serveur et contrôle des conflits. Pas de publication avant validation.
