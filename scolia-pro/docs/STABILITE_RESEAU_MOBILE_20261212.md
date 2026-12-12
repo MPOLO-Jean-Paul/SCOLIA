@@ -28,3 +28,16 @@ PR de travail : #248. Aucun déploiement ni changement de signature ou de donné
 ## Portes de validation
 CI du dernier commit ; essais isolés avec données fictives ; deux clients et rôles distincts, coupure et retour des deux relais, session sans nouveau QR, révocation effective, absence de doublon et perte de données, Wi-Fi/4G, veille et redémarrage sur Android physique, test prolongé. Aucun secret ou donnée réelle dans les journaux. Les services gratuits ne garantissent pas une disponibilité permanente ; la continuité locale est indispensable.
 Accès Render : espace de travail non sélectionné ; aucun journal de production vérifié. Aucun accès Cloudflare connecté identifié. Ne pas considérer la cause de la rupture initiale comme confirmée.
+
+## Lot 2 — service Android et reprise réseau
+- Restauration d'une instance locale arrêtée, sans conserver un objet d'hébergement obsolète.
+- Signal de reprise WSS lors du retour du réseau Android, sans interrompre une voie déjà connectée.
+- Test spécifique de notifications répétées non ajouté (écriture bloquée) ; validation Android physique encore requise.
+
+## Lot 3 — continuité hors connexion
+- La reprise de l'outbox utilise un instantané du compte et s'arrête si le cache ou le compte change.
+- Une rupture de flux réseau ou un délai interne est traité comme une coupure, sans solder l'écriture ; l'annulation explicite reste distincte.
+- Le worker Android ne déclare plus réussi un lot interrompu par Android ou par son budget de temps.
+- Test loopback : réponse HTTP 200 tronquée avant la fin du corps, conservation de l'opération et de sa clé après réouverture du journal.
+- Les transactions SQLite chiffrées, les conflits distincts et l'idempotence financière existaient déjà ; aucune modification du calcul des montants ou de la politique de révocation.
+- Tous les nouveaux changements restent à compiler et tester sur le dernier SHA. La charge prolongée, les conflits multi-postes et les essais de perte d'accusé financier restent à vérifier.
