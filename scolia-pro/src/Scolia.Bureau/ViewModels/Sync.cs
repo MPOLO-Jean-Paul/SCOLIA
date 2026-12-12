@@ -55,6 +55,9 @@ public sealed class SyncCenter : Observable, IDisposable
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan OnlineHealthInterval = TimeSpan.FromSeconds(3);
+    // Le relais WSS ouvre une liaison par requête. Ne pas le solliciter toutes
+    // les trois secondes en plus du direct et des annonces de présence.
+    private static readonly TimeSpan RemoteHealthInterval = TimeSpan.FromSeconds(12);
 
     private readonly ShellViewModel shell;
     private readonly ScoliaClient api;
@@ -663,7 +666,7 @@ public sealed class SyncCenter : Observable, IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(OnlineHealthInterval, ct); }
+            try { await Task.Delay(api.IsLongDistance ? RemoteHealthInterval : OnlineHealthInterval, ct); }
             catch (OperationCanceledException) { return; }
 
             if (!shell.IsLoggedIn || Offline) continue;
