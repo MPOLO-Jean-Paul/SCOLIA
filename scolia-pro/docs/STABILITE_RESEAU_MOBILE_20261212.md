@@ -48,3 +48,10 @@ Accès Render : espace de travail non sélectionné ; aucun journal de productio
 - Une clé vide, un autre compte ou un contenu différent ne sont pas assimilés à la même opération.
 - Test de deux instances concurrentes du journal, conservation d'un contenu différent et isolation des comptes.
 - Les tests de concurrence entre deux appareils physiques, de conflit de paiement et de disponibilité prolongée ne sont pas encore validés. Ne pas publier avant les contrôles du dernier commit.
+
+## Lot 5 — charge réseau et flux direct
+- Sonde de santé des postes distants espacée de 3 à 12 secondes : 20 à 5 sondes par minute en régime idéal, hors autres échanges. Le LAN garde 3 secondes ; la boucle de reprise hors ligne garde 5 secondes.
+- Lorsque l'hôte atteint sa limite de 16 traitements simultanés, retour chiffré HTTP 503 au lieu d'ignorer silencieusement la demande ; aucune écriture métier exécutée pour cette demande.
+- Ouverture du flux direct limitée à 45 secondes par Internet et 8 secondes en local ; le flux établi reste soumis au jeton de session.
+- Limites conservées : 16 clients simultanés par salle sur le relais Render et 120 nouvelles requêtes/minute par IP. Aucun assouplissement des protections ni changement d'infrastructure.
+- Le débit réel, la consommation de batterie et la charge multi-postes restent à mesurer ; aucune économie réelle chiffrée n'a été observée. Les tests de saturation et de flux prolongés restent à réaliser. Pas de publication.
