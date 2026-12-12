@@ -446,7 +446,22 @@ public sealed class OfflineStore
     public void Enqueue(OutboxItem item)
     {
         if (string.IsNullOrEmpty(item.User)) item.User = User;
-        Change((pending, _) => { if (pending.All(i => i.Id != item.Id)) pending.Add(item); });
+        Change((pending, _) =>
+        {
+            if (pending.Any(i => i.Id == item.Id)) return;
+            // Deux tentatives locales de la même opération doivent conserver
+            // le même identifiant de journal et le même reçu provisoire.
+            // Ne jamais assimiler deux comptes ou deux contenus différents.
+            var existing = string.IsNullOrWhiteSpace(item.Key) ? null :
+                pending.FirstOrDefault(i => i.User == item.User && i.Key == item.Key &&
+                    i.Method == item.Method && i.Path == item.Path && i.Body == item.Body);
+            if (existing is not null)
+            {
+                item.Id = existing.Id;
+                return;
+            }
+            pending.Add(item);
+        });
     }
 
     public void Sent(string id) => SentFor(User, id);
