@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Scolia.Bureau.Infrastructure;
 
 /// <summary>
@@ -6,6 +8,33 @@ namespace Scolia.Bureau.Infrastructure;
 /// </summary>
 public static class Platform
 {
+#if SCOLIA_STORE
+    public static bool IsStoreBuild => true;
+#else
+    public static bool IsStoreBuild => false;
+#endif
+
+    private static readonly Lazy<string> UserData = new(ResolveUserDataDirectory);
+
+    public static string UserDataDirectory => UserData.Value;
+
+    private static string ResolveUserDataDirectory()
+    {
+        if (!IsStoreBuild)
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA");
+
+        var name = new char[128];
+        var length = name.Length;
+        if (GetCurrentPackageFamilyName(ref length, name) != 0)
+            throw new InvalidOperationException("Installez et ouvrez SCOLIA Pro depuis son package Windows.");
+
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Packages", new string(name, 0, length - 1), "LocalState", "SCOLIA");
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetCurrentPackageFamilyName(ref int length, [Out] char[] name);
+
     /// <summary>Vrai dans l'application du téléphone : pas de serveur sur l'appareil, il se connecte à celui de l'établissement.</summary>
     public static bool IsMobile { get; set; }
 
@@ -69,7 +98,7 @@ public static class Platform
     /// Plateforme dont SCOLIA peut télécharger et installer lui-même le paquet officiel de Tailscale :
     /// « android » (APK universel) ou « windows » (installateur). Rien ailleurs (iPhone : App Store seulement).
     /// </summary>
-    public static string? TailscalePackageKind { get; set; } = OperatingSystem.IsWindows() ? "windows" : null;
+    public static string? TailscalePackageKind { get; set; } = OperatingSystem.IsWindows() && !IsStoreBuild ? "windows" : null;
 
     /// <summary>Dossier où SCOLIA range le paquet téléchargé avant son installation.</summary>
     public static string? DownloadFolder { get; set; }
@@ -178,7 +207,7 @@ public static class Platform
     public static Func<Task<byte[]?>>? PickQrImageAsync { get; set; }
 
     /// <summary>Vrai quand ce poste peut être le serveur de l'établissement : tout ordinateur, et le téléphone qui en a les moyens.</summary>
-    public static bool CanHostServer => !IsMobile || LocalServer is not null;
+    public static bool CanHostServer => !IsStoreBuild && (!IsMobile || LocalServer is not null);
 
     /// <summary>Nom de l'appareil, affiché au serveur lors de la demande d'accès.</summary>
     public static string? DeviceName { get; set; }
