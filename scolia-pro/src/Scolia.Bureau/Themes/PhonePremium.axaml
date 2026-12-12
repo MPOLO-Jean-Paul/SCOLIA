@@ -164,7 +164,18 @@
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
   </Style>
+  <!-- Le survol seul ne change pas la surface des cartes mobiles. Le
+       retour de couleur est réservé à l'appui, sans modifier leur taille. -->
+  <Style Selector="LayoutTransformControl.phone Button.mobileactionrow:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter, LayoutTransformControl.phone Button.workspacerow:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone Button.mobilemetriccard:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter, LayoutTransformControl.phone Button.mobilecourse:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+  </Style>
   <Style Selector="LayoutTransformControl.phone Button.mobileactionrow:pressed /template/ ContentPresenter#PART_ContentPresenter, LayoutTransformControl.phone Button.mobilemetriccard:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone Button.workspacerow:pressed /template/ ContentPresenter#PART_ContentPresenter, LayoutTransformControl.phone Button.mobilecourse:pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.mobilecourse">
