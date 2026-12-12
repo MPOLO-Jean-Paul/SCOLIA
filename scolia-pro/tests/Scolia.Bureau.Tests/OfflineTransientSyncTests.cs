@@ -143,6 +143,38 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
+    [Theory]
+    [InlineData(302)]
+    [InlineData(429)]
+    public async Task Preparation_ne_confirme_pas_une_ancienne_copie_sur_reponse_temporaire(int status)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = new Uri($"http://127.0.0.1:{port}/");
+        var root = Path.Combine(Path.GetTempPath(), "scolia-fresh-cache", Guid.NewGuid().ToString("N"));
+        const string path = "api/rapports/tableau-de-bord";
+        try
+        {
+            var store = new OfflineStore(server, root) { User = "secretariat" };
+            store.SavePage(path, """{"count":131}""");
+            var before = store.ReadPage(path);
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var reply = RespondOnceAsync(listener, status, timeout.Token);
+            await Assert.ThrowsAsync<ApiException>(() =>
+                api.GetFreshAsync<System.Text.Json.JsonElement>(path, timeout.Token));
+            await reply;
+            Assert.Equal(before, store.ReadPage(path));
+        }
+        finally
+        {
+            listener.Stop();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Interdiction_expresse_ne_doit_pas_restituer_le_cache_perime()
     {
