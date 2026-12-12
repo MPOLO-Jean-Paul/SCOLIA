@@ -120,6 +120,27 @@ test("lecture du catalogue par école, y compris enseignant en lecture seule", a
   assert.equal(events.length, 1);
 });
 
+test("deux appareils retrouvent les modifications centrales sans serveur scolaire local", async () => {
+  const { DB, events } = fakeD1();
+  const phone = { ...user, device_id: "phone-2" };
+  assert.equal((await call(DB, "POST", "/v1/catalog/sections", post)).status, 201);
+  const first = await (await call(DB, "GET", "/v1/catalog/sections?after=0", undefined, phone)).json();
+  assert.equal(first.events.length, 1);
+  const update = { ...post, operation_id: "91e36a53-69b0-41f1-8b25-e9e99bdf77a1",
+    name: "Section actualisée", expected_revision: first.next };
+  const changed = await call(DB, "POST", "/v1/catalog/sections", update, phone);
+  assert.equal(changed.status, 201);
+  const received = await (await call(DB, "GET",
+    "/v1/catalog/sections?after=" + first.next, undefined, user)).json();
+  assert.equal(received.events.length, 1);
+  assert.equal(received.events[0].name, update.name);
+  assert.equal(received.next, 2);
+  const replay = await call(DB, "POST", "/v1/catalog/sections", update, phone);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).replayed, true);
+  assert.equal(events.length, 2);
+});
+
 test("un enseignant ne peut jamais créer ou modifier une section", async () => {
   const { DB, calls } = fakeD1();
   const response = await call(DB, "POST", "/v1/catalog/sections", post, {
