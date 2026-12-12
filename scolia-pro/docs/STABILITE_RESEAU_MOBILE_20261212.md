@@ -1,0 +1,30 @@
+# SCOLIA Pro mobile — stabilité réseau, rapport de chantier
+Date : 12 décembre 2026. Base de distribution 1.3.25, commit d72821c.
+PR de travail : #248. Aucun déploiement ni changement de signature ou de données scolaires.
+
+## Lot 1 : transport et continuité
+- HTTP 101 ne masque plus une erreur postérieure à la négociation WebSocket.
+- Renouvellement des connexions décalé aléatoirement entre 50 et 55 minutes, sans garantie de non-coïncidence.
+- Une vérification de la configuration inchangée ne redémarre plus les voies déjà en reprise.
+- Le watchdog existant peut restaurer une tâche de transport terminée indépendamment de l'autre voie.
+- Une requête ne bascule qu'une fois vers l'autre relais ; la préférence est mémorisée seulement après une réponse non identifiée comme panne de transport.
+- Le statut réseau est placé dans une grille à largeur contrainte, avec retour à la ligne.
+- Nouveau test local avec deux vrais relais, session authentifiée, coupure du principal, retour au principal et conservation de l'autorisation.
+
+## Matrice de suivi (les corrections ne sont pas encore validées sur le dernier SHA)
+1. Diagnostic et mesures : diagnostic corrigé ; mesures de production à obtenir.
+2. WebSocket et heartbeat : mécanismes présents ; test de liaison prolongée à réaliser.
+3. Reconnexion : corrections de renouvellement et de watchdog ; CI à confirmer.
+4. Redondance Cloudflare/Render : deux voies existantes, basculement corrigé ; test réel ajouté, CI à confirmer.
+5. Continuité Wi-Fi/4G : observateur Android existant ; test physique à faire.
+6. Service Android en arrière-plan : watchdog existant ; test veille/Doze à faire.
+7. Sessions et jumelage : test de conservation ajouté ; révocation doit rester effective.
+8. Cache local chiffré : mécanismes existants ; inventaire des écrans et tests par rôle à faire.
+9. File d'opérations hors connexion : tests existants ; essais de redémarrage et reprise à étendre.
+10. Synchronisation et conflits : vérifier reconnexion, opérations en attente et conflits sans écraser les données.
+11. Idempotence des écritures financières : tests existants ; vérifier accusé perdu et panne des deux voies, sans doublon.
+12. Ergonomie et recette finale : statut corrigé ; valider les écrans, APK ARM signé, mise à niveau et fonctionnement prolongé.
+
+## Portes de validation
+CI du dernier commit ; essais isolés avec données fictives ; deux clients et rôles distincts, coupure et retour des deux relais, session sans nouveau QR, révocation effective, absence de doublon et perte de données, Wi-Fi/4G, veille et redémarrage sur Android physique, test prolongé. Aucun secret ou donnée réelle dans les journaux. Les services gratuits ne garantissent pas une disponibilité permanente ; la continuité locale est indispensable.
+Accès Render : espace de travail non sélectionné ; aucun journal de production vérifié. Aucun accès Cloudflare connecté identifié. Ne pas considérer la cause de la rupture initiale comme confirmée.
