@@ -256,7 +256,9 @@ public sealed partial class ScoliaClient : IDisposable
         }
     }
 
-    public async Task<bool> IsRunningAsync(CancellationToken ct = default, TimeSpan? maximumWait = null)
+    public Task<bool> IsRunningAsync(CancellationToken ct = default) => IsRunningAsync(null, ct);
+
+    public async Task<bool> IsRunningAsync(TimeSpan? maximumWait, CancellationToken ct = default)
     {
         try
         {
