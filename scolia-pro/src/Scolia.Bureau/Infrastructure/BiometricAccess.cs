@@ -12,8 +12,7 @@ public static class BiometricAccess
 {
     private sealed record Enrollment(string Server, string UserName);
     private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "SCOLIA", "biometrie.compte");
+        Platform.UserDataDirectory, "biometrie.compte");
 
     private sealed record Sealed(string UserName, string Secret);
 

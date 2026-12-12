@@ -29,7 +29,7 @@ public partial class App : Avalonia.Application
             DataTemplates.Add(new ViewLocator());
             // Le serveur réel (ce poste ou celui de l'établissement) est choisi au démarrage du shell.
             var api = new ScoliaClient(ConnectionStore.LocalAddress);
-            var server = new ServerProcess(ConnectionStore.LocalAddress.Port);
+            var server = Platform.IsStoreBuild ? null : new ServerProcess(ConnectionStore.LocalAddress.Port);
             // Le shell vérifie et démarre le serveur après l'affichage de la fenêtre.
             var shell = new ShellViewModel(api, Preferences.Load());
             var mainWindow = new MainWindow { DataContext = shell };
@@ -38,7 +38,7 @@ public partial class App : Avalonia.Application
             desktop.ShutdownRequested += (_, _) =>
             {
                 shell.Prefs.Save();
-                server.Stop();
+                server?.Stop();
             };
             // Laisser Avalonia afficher la fenêtre avant toute opération serveur.
             mainWindow.Opened += async (_, _) =>
@@ -47,7 +47,9 @@ public partial class App : Avalonia.Application
                 catch (Exception ex)
                 {
                     System.Diagnostics.Trace.WriteLine($"SCOLIA : échec du démarrage ({ex.GetType().Name}).");
-                    shell.ReturnToPairingChooser("Le démarrage de SCOLIA a échoué. Réessayez la configuration ou vérifiez le service SCOLIA dans Windows.");
+                    shell.ReturnToPairingChooser(Platform.IsStoreBuild
+                        ? "Le démarrage de SCOLIA a échoué. Vérifiez la connexion au serveur de l’établissement, puis réessayez."
+                        : "Le démarrage de SCOLIA a échoué. Réessayez la configuration ou vérifiez le service SCOLIA dans Windows.");
                 }
             };
         }
