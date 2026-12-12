@@ -401,7 +401,7 @@ public sealed class SyncCenter : Observable, IDisposable
             var financial = records && shell.Can(Perm.PaymentsRead);
             // Un compte mixte doit préparer ses deux espaces, sans substituer
             // les feuilles anonymes au registre ou inversement.
-            var checkpoint = current + $"|v3:{records}:{financial}:{teaching}";
+            var checkpoint = current + $"|v4:{records}:{financial}:{teaching}";
             if (string.Equals(store.ReadSyncCheckpointFor(user), checkpoint, StringComparison.Ordinal)) return;
             if (api.Offline != store || store.User != user || !shell.IsLoggedIn) return;
             preparing = true;
