@@ -63,6 +63,25 @@ public sealed class OfflineDatabaseTests : IDisposable
     }
 
     [Fact]
+    public async Task Identical_local_retries_share_one_operation_without_merging_other_accounts()
+    {
+        var one = Store();
+        var two = Store();
+        var first = new OutboxItem { Key = "same-operation", Path = "api/paiements", Body = "{}" };
+        var second = new OutboxItem { Key = first.Key, Path = first.Path, Body = first.Body };
+        await Task.WhenAll(Task.Run(() => one.Enqueue(first)), Task.Run(() => two.Enqueue(second)));
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal(first.Id, Assert.Single(Store().Outbox()).Id);
+
+        var different = new OutboxItem { Key = first.Key, Path = first.Path, Body = "{\"amount\":42}" };
+        Store().Enqueue(different);
+        var other = new OutboxItem { Key = first.Key, Path = first.Path, Body = first.Body };
+        Store("comptabilite").Enqueue(other);
+        Assert.Equal(2, Store().Outbox().Count);
+        Assert.Equal(other.Id, Assert.Single(Store("comptabilite").Outbox()).Id);
+    }
+
+    [Fact]
     public void Legacy_queue_is_migrated_once_and_original_is_backed_up_encrypted()
     {
         var root = Path.Combine(folder, "journal-test_5080");
