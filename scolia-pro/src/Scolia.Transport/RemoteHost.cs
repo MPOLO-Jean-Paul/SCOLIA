@@ -127,7 +127,22 @@ public sealed class RemoteHost : IDisposable
                     seen.Add(id);
                     // Une nouvelle époque renouvelle les clés et borne la mémoire de l'anti-rejeu.
                     if (seen.Count > 10000) break;
-                    if (calls.Count >= 16) continue;
+                    if (calls.Count >= 16)
+                    {
+                        // Ne jamais laisser un poste attendre une réponse qui n'arrivera pas.
+                        // Le refus temporaire est chiffré et n'exécute aucune écriture métier.
+                        var busy = JsonSerializer.SerializeToUtf8Bytes(new RemoteResponse(503, []));
+                        await send.WaitAsync(session.Token);
+                        try
+                        {
+                            await socket.SendAsync(RelayWire.Seal(link, epoch, id, 0, true, busy).AsMemory(),
+                                WebSocketMessageType.Binary, true, session.Token);
+                            await socket.SendAsync(RelayWire.Seal(link, epoch, id, 1, true, ReadOnlySpan<byte>.Empty).AsMemory(),
+                                WebSocketMessageType.Binary, true, session.Token);
+                        }
+                        finally { send.Release(); }
+                        continue;
+                    }
                     var callStop = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
                     cancellations[id] = callStop;
                     var task = ForwardAsync(clear, id, link, epoch, http, socket, send, callStop.Token);
