@@ -28,40 +28,36 @@ public sealed class RemoteHttpHandler(RemoteLink link, CookieContainer cookies,
             until > DateTimeOffset.UtcNow;
         var first = backupFirst ? link.Via(backup) : link.Via(link.Relay);
         var second = backupFirst ? link.Via(link.Relay) : link.Via(backup);
+        HttpResponseMessage? response = null;
         try
         {
-            var response = await SendViaAsync(first, request, !backupFirst, cancellationToken);
-            // Le relais peut être accessible, mais ne plus avoir de serveur hébergé :
-            // HTTP 502/503/504 est aussi une panne de transport, pas un refus métier.
-            if (response.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable
-                or HttpStatusCode.GatewayTimeout)
-            {
-                response.Dispose();
-                var fallback = await SendViaAsync(second, request, backupFirst, cancellationToken);
-                if (fallback.StatusCode is not (HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable
-                    or HttpStatusCode.GatewayTimeout))
-                {
-                    if (backupFirst) PreferredBackupUntil.TryRemove(identity, out _);
-                    else PreferredBackupUntil[identity] = DateTimeOffset.UtcNow.AddSeconds(30);
-                }
-                return fallback;
-            }
-            if (!backupFirst) PreferredBackupUntil.TryRemove(identity, out _);
-            return response;
+            response = await SendViaAsync(first, request, !backupFirst, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
             ex is HttpRequestException or System.Net.WebSockets.WebSocketException or IOException or OperationCanceledException)
         {
-            // La requête conserve sa clé Idempotency-Key lors du changement de voie :
-            // un encaissement dont l'accusé a été perdu ne doit pas être enregistré deux fois.
-            var result = await SendViaAsync(second, request, backupFirst, cancellationToken);
-            if (!backupFirst)
-                PreferredBackupUntil[identity] = DateTimeOffset.UtcNow.AddSeconds(30);
-            else
-                PreferredBackupUntil.TryRemove(identity, out _);
-            return result;
+            // Une seule bascule : ne pas relancer le secours si son propre essai échoue.
         }
+        if (response is not null && !IsTransportFailure(response.StatusCode))
+        {
+            if (!backupFirst) PreferredBackupUntil.TryRemove(identity, out _);
+            return response;
+        }
+
+        response?.Dispose();
+        cancellationToken.ThrowIfCancellationRequested();
+        // Conserver l'identité de la requête et sa clé d'idempotence lors du changement de voie.
+        var fallback = await SendViaAsync(second, request, backupFirst, cancellationToken);
+        if (!IsTransportFailure(fallback.StatusCode))
+        {
+            if (backupFirst) PreferredBackupUntil.TryRemove(identity, out _);
+            else PreferredBackupUntil[identity] = DateTimeOffset.UtcNow.AddSeconds(30);
+        }
+        return fallback;
     }
+
+    private static bool IsTransportFailure(HttpStatusCode status) =>
+        status is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
 
     private async Task<HttpResponseMessage> SendViaAsync(RemoteLink route, HttpRequestMessage request,
         bool shortConnect, CancellationToken cancellationToken)
