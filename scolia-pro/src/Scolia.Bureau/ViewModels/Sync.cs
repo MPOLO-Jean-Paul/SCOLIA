@@ -284,23 +284,33 @@ public sealed class SyncCenter : Observable, IDisposable
                     shell.IsLoggedIn && ReferenceEquals(api.Offline, store) &&
                     string.Equals(store.User, user, StringComparison.Ordinal);
 
-                // Aucun lot d'import à chaque ouverture : un compte retrouve immédiatement
-                // ses instantanés locaux. L'option « Préparer hors ligne » télécharge,
-                // elle seule, l'ensemble des dossiers lorsque l'utilisateur le demande.
-                async Task SeedIfMissingAsync<T>(string path)
+                // Actualiser les petites ressources au démarrage et à la reconnexion,
+                // sans recharger chaque page du registre ni bloquer la navigation.
+                async Task SeedIfMissingAsync<T>(string path, bool refresh = false)
                 {
-                    if (!StillAllowed() || store.ReadPage(path) is not null) return;
+                    if (!StillAllowed()) return;
+                    if (!refresh && store.ReadPage(path) is not null) return;
                     try { await api.GetAsync<T>(path, ct); }
                     catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or OfflineException) { }
                 }
 
+                // Les écrans de pilotage demandent d'abord les filtres, puis
+                // la synthèse avec sort=code. Garder exactement ces deux clés
+                // de cache (et l'ancienne synthèse sans filtre pour compatibilité).
+                var defaultQuery = ScoliaClient.Query(("sort", "code"));
                 if (shell.Can(Perm.PilotageRead))
+                {
+                    await SeedIfMissingAsync<DashboardFilterOptions>("api/pilotage/filtres", refresh: true);
+                    await SeedIfMissingAsync<PromoterDashboardDto>("api/pilotage/synthese" + defaultQuery, refresh: true);
                     await SeedIfMissingAsync<PromoterDashboardDto>("api/pilotage/synthese");
+                }
 
                 if (shell.Can(Perm.ReportsRead))
                 {
+                    await SeedIfMissingAsync<DashboardFilterOptions>("api/rapports/tableau-de-bord/filtres", refresh: true);
+                    await SeedIfMissingAsync<DashboardDto>("api/rapports/tableau-de-bord" + defaultQuery, refresh: true);
                     await SeedIfMissingAsync<DashboardDto>("api/rapports/tableau-de-bord");
-                    await SeedIfMissingAsync<TodayDto>("api/rapports/aujourdhui");
+                    await SeedIfMissingAsync<TodayDto>("api/rapports/aujourdhui", refresh: true);
                 }
 
                 if (shell.TeacherOnly)
