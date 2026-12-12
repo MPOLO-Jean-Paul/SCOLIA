@@ -215,7 +215,38 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
-    private static async Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken)
+    [Fact]
+    public async Task Reponse_tronquee_ne_solde_pas_une_operation_locale()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = new Uri($"http://127.0.0.1:{port}/");
+        var root = Path.Combine(Path.GetTempPath(), "scolia-interrupted-response", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new OfflineStore(server, root) { User = "secretariat" };
+            var pending = new OutboxItem { User = store.User, Key = Guid.NewGuid().ToString("N"), Path = "api/depenses", Body = "{}" };
+            store.Enqueue(pending);
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var reply = RespondOnceAsync(listener, 200, timeout.Token, truncated: true);
+            var result = await api.FlushAsync(timeout.Token);
+            await reply;
+            Assert.Equal(0, result.Sent);
+            Assert.Equal(0, result.Refused);
+            Assert.Empty(store.Conflicts());
+            var reopened = new OfflineStore(server, root) { User = store.User };
+            Assert.Equal(pending.Key, Assert.Single(reopened.Outbox()).Key);
+        }
+        finally
+        {
+            listener.Stop();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static async Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken, bool truncated = false)
     {
         using var client = await listener.AcceptTcpClientAsync(cancellationToken);
         using var stream = client.GetStream();
@@ -224,7 +255,7 @@ public sealed class OfflineTransientSyncTests
 
         var location = status == 302 ? "Location: /access/login\r\n" : string.Empty;
         var response = Encoding.ASCII.GetBytes(
-            $"HTTP/1.1 {status} Test\r\n{location}Content-Length: 0\r\nConnection: close\r\n\r\n");
+            $"HTTP/1.1 {status} Test\r\n{location}Content-Length: {(truncated ? 32 : 0)}\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(response, cancellationToken);
     }
 }
