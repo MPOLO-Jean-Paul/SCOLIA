@@ -9,6 +9,7 @@ namespace Scolia.Transport;
 public sealed class RemoteHost : IDisposable
 {
     private readonly CancellationTokenSource stop = new();
+    private readonly SemaphoreSlim retrySignal = new(0, 1);
     private readonly Task running;
     private int connected;
     private int disposed;
@@ -56,6 +57,15 @@ public sealed class RemoteHost : IDisposable
     }
 
     public Task Completion => running;
+
+    /// <summary>Un réseau revient : raccourcir l'attente entre deux essais, sans couper une voie saine.</summary>
+    public void RequestReconnect()
+    {
+        if (Connected || Volatile.Read(ref disposed) != 0) return;
+        try { retrySignal.Release(); }
+        catch (SemaphoreFullException) { /* Un signal est déjà en attente. */ }
+        catch (ObjectDisposedException) { /* Arrêt explicite en cours. */ }
+    }
 
     private async Task RunAsync(RemoteLink link, Uri server, CancellationToken ct)
     {
@@ -158,7 +168,7 @@ public sealed class RemoteHost : IDisposable
                 foreach (var cancellation in cancellations.Values) cancellation.Dispose();
             }
             if (ct.IsCancellationRequested) return;
-            try { await Task.Delay(TimeSpan.FromSeconds(delay + Random.Shared.NextDouble()), ct); }
+            try { await retrySignal.WaitAsync(TimeSpan.FromSeconds(delay + Random.Shared.NextDouble()), ct); }
             catch (OperationCanceledException) { return; }
             // Reprise rapide : un relais qui se réveille ou une ancienne session qui se ferme doivent être retentés vite.
             delay = Math.Min(delay * 2, 20);
@@ -235,6 +245,6 @@ public sealed class RemoteHost : IDisposable
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stop.Cancel();
-        _ = running.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
+        _ = running.ContinueWith(_ => { retrySignal.Dispose(); stop.Dispose(); }, TaskScheduler.Default);
     }
 }
