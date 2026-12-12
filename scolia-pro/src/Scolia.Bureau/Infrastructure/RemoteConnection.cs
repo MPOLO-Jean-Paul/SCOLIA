@@ -16,7 +16,7 @@ public static class RemoteConnection
     public static bool PrimaryHosting { get { lock (HostGate) return host?.Connected == true; } }
     public static bool BackupHosting { get { lock (HostGate) return backupHost?.Connected == true; } }
     /// <summary>Hôte lancé (connecté ou en reprise).</summary>
-    public static bool HostRunning { get { lock (HostGate) return host is not null; } }
+    public static bool HostRunning { get { lock (HostGate) return host is { Completion.IsCompleted: false } || backupHost is { Completion.IsCompleted: false }; } }
     /// <summary>Dernière raison d'échec de la connexion au relais, sans secret.</summary>
     public static string? HostFailure { get { lock (HostGate) return Hosting ? null : host?.LastConnectionFailure ?? backupHost?.LastConnectionFailure; } }
     public static int HostAttempts { get { lock (HostGate) return host?.Attempts ?? 0; } }
@@ -72,20 +72,26 @@ public static class RemoteConnection
     {
         lock (HostGate)
         {
-            if (host is not null) return;
-            if (Load() is { Host: true, Enabled: true } configuration)
+            // Une tâche terminée ne se reconnectera plus seule. Ne jamais redémarrer
+            // l'autre voie lorsqu'elle est encore active ou en train de se rétablir.
+            if (host is { Completion.IsCompleted: false } &&
+                backupHost is { Completion.IsCompleted: false }) return;
+            if (Load() is not { Host: true, Enabled: true } configuration) return;
+            var link = configuration.Link.ExpiresUtc <= DateTime.UtcNow
+                ? configuration.Link.Resume() : configuration.Link;
+            if (link != configuration.Link) Save(configuration with { Link = link });
+            if (host is null || host.Completion.IsCompleted)
             {
-                var link = configuration.Link.ExpiresUtc <= DateTime.UtcNow
-                    ? configuration.Link.Resume() : configuration.Link;
-                if (link != configuration.Link) Save(configuration with { Link = link });
+                host?.Dispose();
                 host = new RemoteHost(link, localServer);
                 host.StateChanged += () => HostStateChanged?.Invoke();
-                if (link.EffectiveBackupRelay is { } backup)
-                {
-                    // Deux connexions sortantes indépendantes : aucun second serveur ni base distante.
-                    backupHost = new RemoteHost(link.Via(backup), localServer);
-                    backupHost.StateChanged += () => HostStateChanged?.Invoke();
-                }
+            }
+            if (link.EffectiveBackupRelay is { } backup &&
+                (backupHost is null || backupHost.Completion.IsCompleted))
+            {
+                backupHost?.Dispose();
+                backupHost = new RemoteHost(link.Via(backup), localServer);
+                backupHost.StateChanged += () => HostStateChanged?.Invoke();
             }
         }
     }
