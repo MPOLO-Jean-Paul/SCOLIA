@@ -37,12 +37,16 @@ public sealed class RemoteHost : IDisposable
     public static string Describe(Exception ex, ClientWebSocket? socket = null)
     {
         var status = socket is not null && socket.HttpStatusCode != 0 ? (int)socket.HttpStatusCode : 0;
-        return status != 0 ? $"HTTP {status}"
+        return DescribeStatus(ex, status);
+    }
+
+    // HTTP 101 est une négociation acceptée, pas la raison d'une rupture ultérieure.
+    public static string DescribeStatus(Exception ex, int status) =>
+        status != 0 && status != 101 ? $"HTTP {status}"
             : ex is OperationCanceledException ? "délai dépassé"
             : ex is WebSocketException ws ? $"WebSocket {ws.WebSocketErrorCode}"
             : ex is HttpRequestException ? "réseau indisponible"
             : ex.GetType().Name;
-    }
 
     public RemoteHost(RemoteLink link, Uri server)
     {
@@ -65,8 +69,9 @@ public sealed class RemoteHost : IDisposable
             // le relais lui-même ne coupe sa connexion hôte après une heure.
             var remaining = link.ExpiresUtc - DateTime.UtcNow;
             if (remaining <= TimeSpan.Zero) break;
-            session.CancelAfter(remaining < TimeSpan.FromMinutes(55)
-                ? remaining : TimeSpan.FromMinutes(55));
+            // Décaler les renouvellements des deux voies pour éviter une coupure simultanée.
+            var renewal = TimeSpan.FromSeconds(Random.Shared.Next(50 * 60, 55 * 60 + 1));
+            session.CancelAfter(remaining < renewal ? remaining : renewal);
             using var send = new SemaphoreSlim(1, 1);
             var epoch = RandomNumberGenerator.GetBytes(32);
             Interlocked.Increment(ref attempts);
