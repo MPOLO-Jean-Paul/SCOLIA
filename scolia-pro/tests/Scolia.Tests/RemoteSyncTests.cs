@@ -88,6 +88,46 @@ public sealed class RemoteSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Authenticated_phone_keeps_session_when_primary_host_disconnects()
+    {
+        await using var secondary = RelayApplication.Build(["--urls", "http://127.0.0.1:0"]);
+        await secondary.StartAsync();
+        var address = secondary.Services.GetRequiredService<IServer>().Features
+            .Get<IServerAddressesFeature>()!.Addresses.First();
+        var backup = new UriBuilder(address) { Scheme = "ws" }.Uri.ToString();
+        using var backupHost = new RemoteHost(link.Via(backup), app.ClientOptions.BaseAddress);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            while (!backupHost.Connected) await Task.Delay(30, timeout.Token);
+            using var phone = Phone(RemoteLink.Parse(link.Invitation()) with { BackupRelay = backup });
+            var grant = await PairPhoneAsync(phone);
+            await phone.LoginAsync("admin", "Scolia2026!");
+            await phone.GetAsync<JsonElement>("api/etablissement");
+
+            host.Dispose();
+            await host.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            // Aucun nouvel appel de connexion ou de jumelage : même cookie et même autorisation.
+            await phone.GetAsync<JsonElement>("api/etablissement");
+            Assert.True(backupHost.Connected);
+            var active = await secretary.GetAsync("/api/jumelage/appareils").Ok();
+            Assert.Contains(active.EnumerateArray(), x => x.GetProperty("id").GetGuid() == grant);
+
+            host = new RemoteHost(link, app.ClientOptions.BaseAddress);
+            await WaitForHost();
+            backupHost.Dispose();
+            await backupHost.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            await phone.GetAsync<JsonElement>("api/etablissement");
+        }
+        finally
+        {
+            backupHost.Dispose();
+            await backupHost.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            await secondary.StopAsync();
+        }
+    }
+
+    [Fact]
     public async Task Existing_two_roles_and_server_permissions_are_preserved_through_relay()
     {
         var user = await secretary.Post("/api/utilisateurs", new { userName = "compta", displayName = "Comptabilité", role = "Comptabilite", password = "Provisoire1" }).Ok();
