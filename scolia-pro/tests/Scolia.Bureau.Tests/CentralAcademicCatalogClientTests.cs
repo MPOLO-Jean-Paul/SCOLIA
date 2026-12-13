@@ -10,7 +10,7 @@ public sealed class CentralAcademicCatalogClientTests
     private static readonly Uri Origin = new("https://central-staging.example/");
     private const string Year = "10000000-0000-4000-8000-000000000001";
     private const string Valid = """
-        {"years":[{"id":"10000000-0000-4000-8000-000000000001","label":"2026-2027",
+        {"school_id":"school-a","years":[{"id":"10000000-0000-4000-8000-000000000001","label":"2026-2027",
         "start_date":"2026-09-01","end_date":"2027-06-30","status":"Open","is_current":true,
         "periods":[{"id":"20000000-0000-4000-8000-000000000001","order":1,"name":"Septembre",
         "month":9,"calendar_year":2026,"due_date":"2026-10-06"}]}],
@@ -43,6 +43,7 @@ public sealed class CentralAcademicCatalogClientTests
         });
         using var client = new CentralAcademicCatalogClient(handler);
         var result = await client.ReadAsync(Origin, Jwt);
+        Assert.Equal("school-a", result.SchoolId);
         var year = Assert.Single(result.Years);
         Assert.Equal(Guid.Parse(Year), result.Next);
         Assert.Equal(new DateOnly(2026, 10, 6), Assert.Single(year.Periods).DueDate);
