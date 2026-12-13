@@ -153,6 +153,13 @@ public sealed class CentralPromotionReplicaTests
         var saved = await replica.RefreshAsync(Jwt);
         Assert.NotNull(saved);
         Assert.Equal(101, saved.Promotions.Count);
+        var checks = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => replica.RefreshAsync(Jwt, verifyAccess: () =>
+        {
+            if (++checks == 3) throw new InvalidOperationException("Jumelage remplacé avant sauvegarde.");
+        }));
+        Assert.Equal(3, checks);
+        Assert.Equal(saved.SavedAt, replica.Local()!.SavedAt);
         changed = true;
         await Assert.ThrowsAsync<InvalidDataException>(() => replica.RefreshAsync(Jwt));
         Assert.Equal(saved.SavedAt, replica.Local()!.SavedAt);

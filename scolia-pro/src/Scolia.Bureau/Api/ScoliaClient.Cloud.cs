@@ -439,7 +439,8 @@ public sealed partial class ScoliaClient
             ct.ThrowIfCancellationRequested();
             if (!ReferenceEquals(Offline, store) || store.User != userName ||
                 store.ReadGeneration != generation || !store.CanSyncCentralInBackgroundFor(userName) ||
-                central.ReadActiveOrigin(userName, device) != origin)
+                central.ReadActiveOrigin(userName, device) != origin ||
+                central.ReadSavedSchoolId(origin, userName, device) != schoolId)
                 throw new InvalidOperationException("La session ou le jumelage central a changé.");
         }
 
@@ -463,7 +464,7 @@ public sealed partial class ScoliaClient
             throw;
         }
         Guard();
-        var snapshot = await replica.RefreshAsync(session.AccessToken, ct);
+        var snapshot = await replica.RefreshAsync(session.AccessToken, Guard, ct);
         Guard();
         return snapshot;
     }
@@ -498,7 +499,8 @@ public sealed partial class ScoliaClient
             ct.ThrowIfCancellationRequested();
             if (!ReferenceEquals(Offline, store) || store.User != userName ||
                 store.ReadGeneration != generation || !store.CanSyncCentralInBackgroundFor(userName) ||
-                central.ReadActiveOrigin(userName, device) != origin)
+                central.ReadActiveOrigin(userName, device) != origin ||
+                central.ReadSavedSchoolId(origin, userName, device) != schoolId)
                 throw new InvalidOperationException("La session ou le jumelage central a changé.");
         }
 
@@ -522,7 +524,7 @@ public sealed partial class ScoliaClient
             throw;
         }
         Guard();
-        var snapshot = await replica.RefreshAsync(session.AccessToken, ct);
+        var snapshot = await replica.RefreshAsync(session.AccessToken, Guard, ct);
         Guard();
         return snapshot;
     }

@@ -315,3 +315,7 @@ Les lectures SQLite des catalogues ne patientent pas derrière une requête HTTP
 
 ### Reprise Android différée des catalogues
 Le Worker Android réutilise le cycle existant soumis au réseau disponible et aux contraintes de batterie du périodique. Après les sections, il peut actualiser le calendrier et les promotions de l'année courante avec le budget réseau partagé de 35 secondes. Cette lecture exige une session locale enregistrée avec le droit parametres.ecrire, un rôle de gestion et une reprise autorisée ; les droits centraux sont vérifiés par le serveur. Aucun nouvel ordonnanceur ni service permanent n'est ajouté. Android peut différer ou empêcher l'exécution (Doze, arrêt forcé). Les projections restent informatives.
+
+### Test D1 local reproductible
+
+Depuis ce dossier, lancer `bash scripts/test-catalog-local.sh` avec Node 24, npm et Bash. Le script installe Wrangler 4.173.1 dans un dossier temporaire, applique les migrations en mode local, appelle le gestionnaire HTTP avec une liaison D1 locale et détruit le dossier à la sortie. Deux écoles fictives et deux appareils permettent de vérifier les pages, les révisions et la révocation. Aucun compte Cloudflare requis.

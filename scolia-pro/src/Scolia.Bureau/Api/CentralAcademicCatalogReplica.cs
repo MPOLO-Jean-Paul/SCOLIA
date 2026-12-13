@@ -63,7 +63,11 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
     }
 
     /// <summary>Ne publie que les pages complètes d'une même révision.</summary>
-    public async Task<CentralAcademicSnapshot?> RefreshAsync(string sessionJwt, CancellationToken ct = default)
+    public Task<CentralAcademicSnapshot?> RefreshAsync(string sessionJwt, CancellationToken ct = default) =>
+        RefreshAsync(sessionJwt, null, ct);
+
+    public async Task<CentralAcademicSnapshot?> RefreshAsync(string sessionJwt, Action? verifyAccess,
+        CancellationToken ct = default)
     {
         await gate.WaitAsync(ct);
         try
@@ -79,6 +83,7 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
                     CheckAccount(generation);
                     if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
                         throw new InvalidOperationException("Accès central modifié pendant la lecture.");
+                    verifyAccess?.Invoke();
                     var page = await client.ReadAsync(origin, sessionJwt, cursor, 50, ct);
                     if (page.SchoolId != schoolId)
                         throw new InvalidDataException("Catalogue hors périmètre.");
@@ -102,6 +107,8 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
                 throw new InvalidDataException("Calendrier central incohérent.");
 
             var snapshot = new CentralAcademicSnapshot(schoolId, DateTimeOffset.UtcNow, rows, epoch);
+            verifyAccess?.Invoke();
+            ct.ThrowIfCancellationRequested();
             store.SaveReadSnapshotFor(account, cacheKey, JsonSerializer.Serialize(snapshot), false, generation);
             CheckAccount(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)

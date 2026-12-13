@@ -63,7 +63,11 @@ public sealed class CentralPromotionReplica : IDisposable
     }
 
     /// <summary>Ne publie que les pages complètes d'une même révision.</summary>
-    public async Task<CentralPromotionSnapshot?> RefreshAsync(string sessionJwt, CancellationToken ct = default)
+    public Task<CentralPromotionSnapshot?> RefreshAsync(string sessionJwt, CancellationToken ct = default) =>
+        RefreshAsync(sessionJwt, null, ct);
+
+    public async Task<CentralPromotionSnapshot?> RefreshAsync(string sessionJwt, Action? verifyAccess,
+        CancellationToken ct = default)
     {
         await gate.WaitAsync(ct);
         try
@@ -79,6 +83,7 @@ public sealed class CentralPromotionReplica : IDisposable
                     Check(generation);
                     if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
                         throw new InvalidOperationException("Accès central modifié pendant la lecture.");
+                    verifyAccess?.Invoke();
                     var page = await client.ReadPromotionsAsync(origin, sessionJwt, yearId, cursor, 100, ct);
                     if (page.SchoolId != schoolId || page.YearId != yearId)
                         throw new InvalidDataException("Catalogue hors périmètre.");
@@ -98,6 +103,8 @@ public sealed class CentralPromotionReplica : IDisposable
             if (rows.Select(row => row.Code).Distinct(StringComparer.Ordinal).Count() != rows.Count)
                 throw new InvalidDataException("Codes de promotion dupliqués.");
             var snapshot = new CentralPromotionSnapshot(schoolId, yearId, DateTimeOffset.UtcNow, rows, epoch);
+            verifyAccess?.Invoke();
+            ct.ThrowIfCancellationRequested();
             store.SaveReadSnapshotFor(account, cacheKey, JsonSerializer.Serialize(snapshot), false, generation);
             Check(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
