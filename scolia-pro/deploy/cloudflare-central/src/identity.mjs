@@ -283,3 +283,67 @@ export async function issuePairingIdentityProof(request, env) {
     return fail(503, "temporarily_unavailable");
   }
 }
+
+// Confirmation du titulaire après la preuve de l'appareil. Aucun nouveau
+// jeton n'est délivré. La session de l'appareil garde son périmètre d'origine.
+export async function confirmCentralAccount(request, env, user) {
+  if (typeof env.SCOLIA_LOGIN_RATE_LIMITER?.limit !== "function" ||
+      typeof env.SCOLIA_LOGIN_SOURCE_LIMITER?.limit !== "function")
+    return fail(503, "not_configured");
+
+  let body;
+  const reader = request.body?.getReader();
+  if (!reader) return fail(400, "invalid_request");
+  try {
+    const bytes = new Uint8Array(4096);
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.length > bytes.length) {
+        await reader.cancel();
+        return fail(413, "too_large");
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size))); }
+    finally { bytes.fill(0); }
+  } catch { return fail(400, "invalid_json"); }
+  finally { reader.releaseLock(); }
+
+  if (!body || typeof body !== "object" ||
+      Object.keys(body).sort().join(",") !== "password,role,user_id" ||
+      typeof body.password !== "string" || body.password.length === 0 ||
+      encode.encode(body.password).length > MAX_PASSWORD_BYTES ||
+      typeof body.user_id !== "string" || typeof body.role !== "string")
+    return fail(400, "invalid_request");
+  if (body.user_id !== user.sub || body.role !== user.role)
+    return fail(403, "account_scope_changed");
+
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encode.encode(ip)));
+  if (!(await env.SCOLIA_LOGIN_SOURCE_LIMITER.limit({ key: "confirm:" + b64url(digest) })).success ||
+      !(await env.SCOLIA_LOGIN_RATE_LIMITER.limit({ key: "confirm:" + user.school_id + ":" + user.device_id })).success)
+    return fail(429, "too_many_attempts");
+
+  const account = await env.DB.prepare(
+    "SELECT school_id,id,password_hash FROM cloud_users WHERE school_id=? AND id=? " +
+    "AND enabled=1 AND must_change_password=0 AND permission_revision=?"
+  ).bind(user.school_id, user.sub, user.permission_revision).first();
+  if (!account || typeof account.password_hash !== "string") return fail(403, "account_scope_changed");
+  if (!await reserveAttempt(env.DB, account)) return fail(429, "too_many_attempts");
+  if (!await verifyAspNetIdentityV3(body.password, account.password_hash)) {
+    await failedAttempt(env.DB, account);
+    return fail(401, "invalid_credentials");
+  }
+  const completed = await env.DB.prepare(
+    "DELETE FROM cloud_auth_attempts WHERE school_id=? AND user_id=? AND lockout_until=0 AND EXISTS (" +
+    "SELECT 1 FROM cloud_users u JOIN cloud_devices d ON d.school_id=u.school_id AND d.user_id=u.id " +
+    "JOIN cloud_schools s ON s.id=u.school_id WHERE u.school_id=cloud_auth_attempts.school_id " +
+    "AND u.id=cloud_auth_attempts.user_id AND u.enabled=1 AND u.must_change_password=0 " +
+    "AND u.password_hash=? AND u.permission_revision=? AND d.id=? AND d.revoked_at IS NULL AND s.status='active')"
+  ).bind(account.school_id, account.id, account.password_hash, user.permission_revision, user.device_id).run();
+  if (completed.meta?.changes !== 1) return fail(403, "account_scope_changed");
+  return response({ confirmed: true, school_id: user.school_id, user_id: user.sub, role: user.role });
+}

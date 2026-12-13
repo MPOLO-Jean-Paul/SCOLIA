@@ -555,13 +555,15 @@ public sealed class ShellViewModel : Observable
         {
             if (remote.Link.ExpiresUtc <= DateTime.UtcNow)
             {
+                api.UseOfflineAddress(remote.Link.VirtualServer);
+                if (OfferOfflineEntry(remote.School)) return;
                 ShowChooser([], "La liaison Internet a expiré. Demandez au secrétariat de la renouveler, puis collez la nouvelle invitation. Les données et opérations locales restent conservées.");
                 return;
             }
             api.UseRemote(remote.Link);
             // Un compte déjà connu peut ouvrir sa copie locale sans attendre
             // le réveil des deux relais. La reprise normale garde ses délais.
-            var known = Platform.IsMobile && new OfflineStore(ConnectionStore.CacheAddress(api.Server)).HasCredential;
+            var known = new OfflineStore(ConnectionStore.CacheAddress(api.Server)).HasCredential;
             if (await api.IsRunningAsync(maximumWait: known ? TimeSpan.FromSeconds(4) : null)) await ShowEntryAsync();
             else if (!OfferOfflineEntry(remote.School)) ShowChooser([], "L'appareil principal est indisponible sur Internet. Vos données locales restent conservées. Vérifiez sa connexion ou rejoignez-le sur le Wi-Fi.");
             return;
@@ -594,7 +596,7 @@ public sealed class ShellViewModel : Observable
             // Ne pas bloquer l'ouverture de la session locale par une découverte
             // réseau si cet appareil possède déjà un compte vérifié.
             // La boucle de reconnexion retrouvera ensuite le serveur authentifié.
-            if (Platform.IsMobile && OfferOfflineEntry(saved.School ?? string.Empty)) return;
+            if (OfferOfflineEntry(saved.School ?? string.Empty)) return;
             Status = $"Recherche du serveur de {saved.School}…";
             var servers = await LanDiscovery.FindAsync();
             if (servers.Count > 0 && await TryReconnectPairedLanAsync()) return;
@@ -675,7 +677,7 @@ public sealed class ShellViewModel : Observable
         if (!store.HasCredential) return false;
         api.Offline = store;
         if (school.Length > 0) Login.SchoolName = school;
-        Login.Notice = "Hors ligne · Connectez-vous localement";
+        Login.Notice = "Serveur historique indisponible · Connectez-vous avec votre compte";
         IsSetupRequired = false;
         ChoosingServer = false;
         MarkEntryChecked();

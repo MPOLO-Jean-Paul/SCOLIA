@@ -7,7 +7,7 @@ import { handleRequest } from "../src/index.mjs";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const sectionId = "d561b4c0-f5ac-4ad5-9d6d-b2ec34a41101";
 const opId = "3ca2b5a4-770d-4f21-a857-4f5f0a1a1c6b";
-const user = { school_id: "school-a", sub: "secretary", device_id: "pc-1", role: "secretariat" };
+const user = { school_id: "school-a", sub: "secretary", device_id: "pc-1", role: "secretariat", permission_revision: 3 };
 const post = {
   operation_id: opId, section_id: sectionId,
   code: "INF", name: "Sciences infirmières",
@@ -16,7 +16,7 @@ const post = {
 const hash = async value => Buffer.from(await crypto.subtle.digest("SHA-256",
   new TextEncoder().encode(JSON.stringify(value)))).toString("hex");
 
-function fakeD1() {
+function fakeD1({ authorizationChanged = false } = {}) {
   const operations = new Map(), events = [], calls = [];
   let version = 0;
   const key = (school, operation) => school + "|" + operation;
@@ -42,6 +42,9 @@ function fakeD1() {
               if (!sql.startsWith("INSERT INTO cloud_section_events")) throw Error("unexpected run");
               const [school, operation, section, actor, device,
                 code, name, active, expected, request_sha256] = params;
+              assert.deepEqual(params.slice(10), [school, actor, device, user.permission_revision, user.role]);
+              assert.match(sql, /u.permission_revision=\?/);
+              if (authorizationChanged) return { meta: { changes: 0 } };
               if (operations.has(key(school, operation))) throw Error("UNIQUE constraint failed");
               const prev = events.filter(e=>e.school_id===school && e.section_id===section)
                 .at(-1)?.revision ?? 0;
@@ -51,7 +54,7 @@ function fakeD1() {
                 code, name, is_active: active, request_sha256, created_at: 123 };
               operations.set(key(school, operation), event);
               events.push(event);
-              return { meta: { changes: 1 } };
+              return { meta: { changes: 5 } };
             },
           };
         },
@@ -190,4 +193,11 @@ test("empreinte déterministe n'expose aucun secret et inclut la version attendu
     is_active: 1, expected_revision: 0,
   }));
   assert.equal(record.request_sha256.length, 64);
+});
+
+test("un retrait de droits entre la session et l’écriture ne produit aucun événement", async () => {
+  const { DB, events } = fakeD1({ authorizationChanged: true });
+  const response = await call(DB, "POST", "/v1/catalog/sections", post);
+  assert.equal(response.status, 403);
+  assert.equal(events.length, 0);
 });

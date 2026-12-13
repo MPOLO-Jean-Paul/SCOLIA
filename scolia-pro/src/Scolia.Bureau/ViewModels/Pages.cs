@@ -730,22 +730,32 @@ public sealed class LoginViewModel : Observable
         finally { Busy = false; }
     }
 
-    private bool SignInFromOfflineCache(string user, string secret, bool fromBiometrics)
+    private async Task SignInFromOfflineCacheAsync(string user, string secret)
     {
-        var store = api.Offline ?? new Infrastructure.OfflineStore(api.Server);
-        if (store.OfflineLogin(user, secret) is not { } saved)
+        var store = api.Offline ?? new OfflineStore(ConnectionStore.CacheAddress(api.Server));
+        SessionDto? saved;
+        bool central;
+        try { (saved, central) = await api.OpenCachedAccountAsync(store, user, secret); }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or IOException or InvalidDataException or
+            InvalidOperationException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
+        {
+            Error = ex is ApiException ? ex.Message : "Impossible de vérifier l’accès central.";
+            return;
+        }
+        if (saved is null)
         {
             Error = store.HasCredential
-                ? "Ordinateur principal injoignable. Hors ligne, seul le dernier compte connecté sur cet appareil peut s'ouvrir, avec son code."
+                ? "Ordinateur principal injoignable. Vérifiez le mot de passe d’un compte déjà ouvert sur cet appareil."
                 : "Ordinateur principal injoignable. Une première connexion en ligne est nécessaire pour travailler ensuite hors ligne.";
-            return false;
+            return;
         }
         api.Offline = store;
         Authenticated?.Invoke(user, secret, saved);
         Password = string.Empty;
-        Notice = "Mode hors ligne · données enregistrées sur cet appareil. Les opérations seront synchronisées au retour du serveur.";
+        Notice = central
+            ? "Compte vérifié par Cloudflare. Les données historiques disponibles restent consultables sur cet appareil."
+            : "Mode hors ligne · données enregistrées sur cet appareil.";
         LoggedIn?.Invoke(saved);
-        return true;
     }
 
     /// <summary>Connexion au serveur, au clavier ou après l'empreinte ; hors ligne, le dernier compte de l'appareil.</summary>
@@ -757,9 +767,9 @@ public sealed class LoginViewModel : Observable
         // Après une coupure déjà constatée, vérifier immédiatement le compte à
         // partir de son empreinte locale ; ne pas attendre un nouveau délai HTTP.
         // Un mot de passe incorrect ne donne jamais accès au cache.
-        if (!api.IsOnline && (api.Offline ?? new Infrastructure.OfflineStore(api.Server)) is { HasCredential: true })
+        if (!api.IsOnline && (api.Offline ?? new OfflineStore(ConnectionStore.CacheAddress(api.Server))) is { HasCredential: true })
         {
-            SignInFromOfflineCache(user, secret, fromBiometrics);
+            await SignInFromOfflineCacheAsync(user, secret);
             return;
         }
 
@@ -787,7 +797,7 @@ public sealed class LoginViewModel : Observable
         {
             // Le réseau est tombé pendant l'authentification : réutiliser la
             // même vérification locale, sans contourner le mot de passe enregistré.
-            SignInFromOfflineCache(user, secret, fromBiometrics);
+            await SignInFromOfflineCacheAsync(user, secret);
         }
         catch (ApiException locked) when (locked.RetryAfterSeconds is > 0) { StartLock(locked.RetryAfterSeconds.Value, DateTime.UtcNow); }
         catch (ApiException ex) when (fromBiometrics && ex.Status is 400 or 401)

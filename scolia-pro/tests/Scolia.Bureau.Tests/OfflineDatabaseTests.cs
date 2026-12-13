@@ -360,6 +360,22 @@ public sealed class OfflineDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Central_login_denial_survives_restart_and_is_bound_to_account_school_and_origin()
+    {
+        var origin = new Uri("https://central.example/");
+        var staging = new Uri("https://staging.example/");
+        Store().SetCentralLoginDenied("Secretariat", origin, "school-a", denied: true);
+
+        var reopened = Store();
+        Assert.True(reopened.IsCentralLoginDenied("SECRETARIAT", origin, "school-a"));
+        Assert.False(reopened.IsCentralLoginDenied("Enseignant", origin, "school-a"));
+        Assert.False(reopened.IsCentralLoginDenied("Secretariat", origin, "school-b"));
+        Assert.False(reopened.IsCentralLoginDenied("Secretariat", staging, "school-a"));
+        reopened.SetCentralLoginDenied("Secretariat", origin, "school-a", denied: false);
+        Assert.False(Store().IsCentralLoginDenied("Secretariat", origin, "school-a"));
+    }
+
+    [Fact]
     public void Catalog_background_requires_saved_management_permission_and_active_consent()
     {
         var store = Store();

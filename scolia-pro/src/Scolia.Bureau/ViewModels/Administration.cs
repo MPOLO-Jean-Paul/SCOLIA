@@ -583,6 +583,11 @@ public sealed class SettingsPage : PageViewModel
                 Action("Nouvelle section", MaterialIconKind.ViewGridPlus, NewSectionAsync, primary: true);
                 Action("Modifier", MaterialIconKind.Pencil, EditSelectedAsync, open: true);
                 Action("Supprimer", MaterialIconKind.Delete, DeleteSectionAsync, row: true);
+                if (CanReadCentralCalendar)
+                {
+                    Action("Sections centrales", MaterialIconKind.ViewGrid, () => ShowCentralSectionsAsync(false));
+                    Action("Actualiser les sections centrales", MaterialIconKind.CloudSync, () => ShowCentralSectionsAsync(true));
+                }
                 break;
             case "promotions":
                 Action("Nouvelle promotion", MaterialIconKind.FolderPlus, () => NewPromotionAsync(Shell), primary: true);
@@ -882,6 +887,86 @@ public sealed class SettingsPage : PageViewModel
         SelectedYear = Years.FirstOrDefault(y => y.Id == keep) ?? Years.FirstOrDefault(y => y.IsCurrent) ?? Years.FirstOrDefault();
         subtitle = Format.Count(years.Count, "année scolaire", "années scolaires");
         Raise(nameof(Subtitle));
+    }
+
+    private async Task ShowCentralSectionsAsync(bool refresh)
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        if (refresh)
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try
+            {
+                var state = await Shell.Api.SyncActiveCentralSectionsAsync(session.UserName, budget.Token);
+                if (state?.Offline == true) Shell.Notify("Cloudflare indisponible. Affichage de la copie locale.");
+            }
+            catch (CentralPairingException ex) { Shell.Notify(ex.Message, SoundKind.Error); return; }
+        }
+        if (!ReferenceEquals(Shell.Session, session) || !CanReadCentralCalendar) return;
+        if (Shell.Api.ReadActiveCentralSections(session.UserName) is not { } central)
+        {
+            Shell.Notify("Aucun accès aux sections centrales. Vérifiez le jumelage et les droits du compte.");
+            return;
+        }
+        var editable = !Shell.Api.LicenseReadOnly;
+        var choices = new List<ChoiceItem>();
+        if (editable) choices.Add(new ChoiceItem("new", "Nouvelle section centrale"));
+        foreach (var row in central.State.Sections)
+        {
+            var status = central.Conflicts.Any(c => c.SectionId == row.Id) ? " · conflit" :
+                row.IsPending ? " · en attente de validation" : row.IsActive ? " · active" : " · inactive";
+            choices.Add(new ChoiceItem(row.Id, row.Code + " · " + row.Name + status));
+        }
+        if (choices.Count == 0)
+        {
+            Shell.Notify("Aucune section centrale sur cet appareil.");
+            return;
+        }
+        var select = new FormViewModel("Sections centrales",
+            $"{central.State.PendingCount} modification(s) en attente · révision {central.State.Revision}",
+            _ => Task.FromResult(true)) { SubmitText = editable ? "Ouvrir" : "Fermer", PlaysSound = false };
+        select.AddChoice("section", "Section centrale", choices.ToArray(), choices[0].Value, required: true);
+        if (!await Shell.Ask(select) || !editable || !ReferenceEquals(Shell.Session, session) || !CanReadCentralCalendar)
+            return;
+
+        var selected = select.ChoiceValue("section");
+        var rowToEdit = central.State.Sections.FirstOrDefault(row => row.Id == selected);
+        if (rowToEdit?.IsPending == true)
+        {
+            var conflict = central.Conflicts.FirstOrDefault(c => c.SectionId == selected);
+            if (conflict is null)
+            {
+                Shell.Notify("Cette modification attend la validation de Cloudflare.");
+                return;
+            }
+            if (await Shell.Confirm("Résoudre le conflit",
+                    $"La saisie « {conflict.Code} · {conflict.Name} » a été refusée. Vous pouvez retirer cette saisie locale puis rouvrir la section centrale.",
+                    "Retirer la saisie locale", danger: true) &&
+                ReferenceEquals(Shell.Session, session) && CanReadCentralCalendar)
+            {
+                await Shell.Api.DiscardActiveCentralSectionConflictAsync(session.UserName, central.Origin,
+                    Guid.Parse(conflict.SectionId), conflict.OperationId);
+                Shell.Notify("Saisie locale retirée. Actualisez la liste pour consulter l’état central.");
+            }
+            return;
+        }
+        if (rowToEdit is null && selected != "new") return;
+        var id = rowToEdit is null ? Guid.NewGuid() : Guid.Parse(rowToEdit.Id);
+        var form = new FormViewModel(rowToEdit is null ? "Nouvelle section centrale" : "Modifier la section centrale",
+            "La modification sera conservée sur l’appareil jusqu’à confirmation de Cloudflare.", async f =>
+        {
+            if (!ReferenceEquals(Shell.Session, session) || !CanReadCentralCalendar)
+                throw new ApiException("Le compte ou ses droits ont changé.");
+            await Shell.Api.QueueCentralSectionAsync(central.Origin, session.UserName, id,
+                f.Text("code").Trim().ToUpperInvariant(), f.Text("nom").Trim(), f.Flag("actif"),
+                expectedRevision: rowToEdit?.Revision ?? 0);
+            Shell.Notify("Modification en attente de validation centrale.");
+            return true;
+        }) { PlaysSound = false };
+        form.Add("code", "Code", value: rowToEdit?.Code, required: true, hint: "2 à 16 caractères. Lettres, chiffres, tiret ou soulignement.");
+        form.Add("nom", "Désignation", value: rowToEdit?.Name, required: true);
+        form.AddFlag("actif", "Section active", rowToEdit?.IsActive ?? true);
+        await Shell.Ask(form);
     }
 
     private async Task LoadSectionsAsync()

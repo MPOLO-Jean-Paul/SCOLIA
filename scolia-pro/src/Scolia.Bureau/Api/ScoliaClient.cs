@@ -91,6 +91,12 @@ public sealed partial class ScoliaClient : IDisposable
         previous.Dispose();
     }
 
+    internal void UseOfflineAddress(Uri schoolAddress)
+    {
+        Retarget(schoolAddress);
+        SetOnline(false);
+    }
+
     public void UseRemote(RemoteLink link)
     {
         link.Validate();

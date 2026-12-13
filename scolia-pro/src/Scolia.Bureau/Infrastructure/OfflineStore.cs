@@ -73,7 +73,10 @@ public sealed class OfflineStore
         {
             var previous = System.Threading.Interlocked.Exchange(ref currentUser, value ?? string.Empty);
             if (!string.Equals(previous, value, StringComparison.Ordinal))
+            {
+                System.Threading.Interlocked.Increment(ref readGeneration);
                 System.Threading.Interlocked.Increment(ref searchRevision);
+            }
         }
     }
 
@@ -237,7 +240,18 @@ public sealed class OfflineStore
         lock (readSnapshotSync)
         {
             System.Threading.Interlocked.Increment(ref readGeneration);
-            database.DeletePrefix(PagePrefixFor(account));
+            var prefix = PagePrefixFor(account);
+            // La réplique des sections contient aussi sa file durable. Elle
+            // reste cloisonnée et ses lectures passent par les droits actuels.
+            database.DeletePrefixExcept(prefix, value =>
+            {
+                try
+                {
+                    return JsonSerializer.Deserialize<SavedPage>(value, Json)?.Path
+                        ?.StartsWith(CentralSectionReplica.CachePathPrefix, StringComparison.Ordinal) == true;
+                }
+                catch (JsonException) { return false; }
+            });
             // Une révision déjà synchronisée ne suffit plus après la suppression
             // des copies : même si le serveur n'a pas changé, il faut les préparer
             // de nouveau avec les permissions actuelles de ce compte.
@@ -601,6 +615,26 @@ public sealed class OfflineStore
             return JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options);
         }
         catch (Exception ex) when (ex is IOException or JsonException or FormatException) { return null; }
+    }
+
+    // Métadonnées uniquement. Aucune connexion ne doit être ouverte à partir
+    // de cette fiche avant validation du mot de passe par le serveur central.
+    internal SessionDto? ReadCentralLoginCandidate(string account) =>
+        ReadCredentialFor(account) is { } credential
+            ? JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options)
+            : null;
+
+    private static string CentralLoginDenialKey(string account, Uri origin, string school) =>
+        "central:login:denied:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(new[] { account.Trim().ToUpperInvariant(), origin.AbsoluteUri, school }))));
+
+    public bool IsCentralLoginDenied(string account, Uri origin, string school) =>
+        database.Read(CentralLoginDenialKey(account, origin, school)) == "1";
+
+    public void SetCentralLoginDenied(string account, Uri origin, string school, bool denied)
+    {
+        var key = CentralLoginDenialKey(account, origin, school);
+        database.Update([key], values => values[key] = denied ? "1" : null);
     }
 
     /// <summary>Dernière session de l'appareil, sans droit automatique d'entrée.</summary>

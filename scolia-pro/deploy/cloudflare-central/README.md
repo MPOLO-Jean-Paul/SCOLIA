@@ -319,3 +319,9 @@ Le Worker Android réutilise le cycle existant soumis au réseau disponible et a
 ### Test D1 local reproductible
 
 Depuis ce dossier, lancer `bash scripts/test-catalog-local.sh` avec Node 24, npm et Bash. Le script installe Wrangler 4.173.1 dans un dossier temporaire, applique les migrations en mode local, appelle le gestionnaire HTTP avec une liaison D1 locale et détruit le dossier à la sortie. Deux écoles fictives et deux appareils permettent de vérifier les pages, les révisions et la révocation. Aucun compte Cloudflare requis.
+
+### Confirmation du compte et recette de la transaction de section
+
+`POST /v1/identity/confirm` exige une session d’appareil approuvé et confirme le titulaire à partir du mot de passe, de l’identifiant et du rôle attendus. Le compteur anti-abus est commun avec le jumelage. La route ne délivre ni nouveau jeton ni cookie historique. Le client natif l’utilise lorsqu’un compte déjà connu s’ouvre alors que le serveur historique est inaccessible. Les données historiques disponibles sur l’appareil restent en SQLite. Pour essayer la route avec le client, utiliser un Worker de test et des comptes fictifs déjà jumelés.
+
+La recette `bash scripts/test-catalog-local.sh` couvre également la preuve de deux appareils P-256, le verrouillage du compte partagé entre appareils, la création d’une section, le rejeu du même identifiant d’opération, un conflit de révision et la révocation. D1 inclut les changements des déclencheurs dans ses métadonnées d’écriture. L’API confirme à partir de l’événement durable et de son empreinte.

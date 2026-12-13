@@ -339,6 +339,61 @@ public sealed partial class ScoliaClient
             trustedCentralOrigin, session.AccessToken, afterRevision, ct);
     }
 
+    /// <summary>Connexion d'un titulaire déjà connu quand le serveur scolaire ne répond plus.</summary>
+    public async Task<(SessionDto? Session, bool CentralConfirmed)> OpenCachedAccountAsync(
+        Infrastructure.OfflineStore store, string userName, string password, CancellationToken ct = default)
+    {
+        var account = store.ReadCentralLoginCandidate(userName);
+        if (account is null) return (null, false);
+        using var central = new CentralPairingClient();
+        var device = Infrastructure.DeviceIdentity.Id;
+        var origin = central.ReadActiveOrigin(account.UserName, device);
+        if (origin is null) return (store.OfflineLogin(userName, password), false);
+        var school = central.ReadSavedSchoolId(origin, account.UserName, device) ??
+            throw new ApiException("L’autorisation du serveur central doit être renouvelée.");
+
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(5));
+        var deviceConfirmed = false;
+        try
+        {
+            var session = await central.OpenSavedSessionAsync(origin, account.UserName, device, budget.Token);
+            deviceConfirmed = true;
+            await central.ConfirmAccountAsync(origin, session, account, password, budget.Token);
+            if (central.ReadActiveOrigin(account.UserName, device) != origin ||
+                central.ReadSavedSchoolId(origin, account.UserName, device) != school)
+                throw new ApiException("Le jumelage central a changé. Reconnectez-vous.");
+            store.SetCentralLoginDenied(account.UserName, origin, school, denied: false);
+            return (account, true);
+        }
+        catch (CentralPairingException refusal) when (refusal.Status is 401 or 403 or 409)
+        {
+            if (!deviceConfirmed || refusal.Status != 401 || store.OfflineLogin(userName, password) is not null)
+            {
+                store.SetCentralLoginDenied(account.UserName, origin, school, denied: true);
+                store.SuspendBackgroundAccessFor(account.UserName);
+            }
+            throw new ApiException(deviceConfirmed && refusal.Status == 401
+                ? "Mot de passe refusé par le serveur central."
+                : "Accès central refusé. Vérifiez votre autorisation auprès du secrétariat.", refusal.Status);
+        }
+        catch (Exception ex) when (ex is HttpRequestException
+                    { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError }
+                || ex is OperationCanceledException && !ct.IsCancellationRequested
+                || ex is CentralPairingException { Status: 502 or 503 or 504 })
+        {
+            if (store.IsCentralLoginDenied(account.UserName, origin, school))
+                throw new ApiException("Ce compte a été refusé précédemment. Une confirmation centrale est nécessaire.");
+            return (store.OfflineLogin(userName, password), false);
+        }
+        catch (CentralPairingException ex)
+        {
+            throw new ApiException(ex.Status == 429
+                ? "Trop de tentatives auprès du serveur central. Réessayez dans quelques instants."
+                : "Le serveur central n’a pas confirmé cette connexion.", ex.Status);
+        }
+    }
+
     /// <summary>Restaurer la session centrale à partir de l'école mémorisée
     /// sous une enveloppe protégée par le système, sans mot de passe.</summary>
     public async Task<CentralSession> OpenSavedCentralSessionAsync(
@@ -352,12 +407,17 @@ public sealed partial class ScoliaClient
     /// <summary>Enregistre une modification de section dans SQLite, sans
     /// aucune attente du réseau. La clé d'idempotence est créée une seule fois
     /// et reste persistante jusqu'à confirmation métier D1.</summary>
-    public async Task<string> QueueCentralSectionAsync(
-        Uri trustedCentralOrigin, string userName, Guid sectionId, string code,
-        string name, bool active, CancellationToken ct = default)
+    public Task<string> QueueCentralSectionAsync(Uri trustedCentralOrigin, string userName,
+        Guid sectionId, string code, string name, bool active, CancellationToken ct = default) =>
+        QueueCentralSectionAsync(trustedCentralOrigin, userName, sectionId, code, name, active,
+            expectedRevision: null, ct);
+
+    public async Task<string> QueueCentralSectionAsync(Uri trustedCentralOrigin, string userName,
+        Guid sectionId, string code, string name, bool active, long? expectedRevision, CancellationToken ct = default)
     {
-        if (Offline is not { } store || store.User != userName)
-            throw new InvalidOperationException("Le cache du compte connecté n'est pas disponible.");
+        if (Offline is not { } store || store.User != userName ||
+            !store.CanRefreshCentralCatalogInBackgroundFor(userName) || LicenseReadOnly)
+            throw new InvalidOperationException("Ce compte n’est pas autorisé à modifier les sections centrales.");
         using var central = new CentralPairingClient();
         var origin = CentralPairingClient.RequireTrustedHttps(trustedCentralOrigin);
         var activeOrigin = central.ReadActiveOrigin(
@@ -374,7 +434,9 @@ public sealed partial class ScoliaClient
             userName, Infrastructure.DeviceIdentity.Id) ??
             throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
         using var replica = new CentralSectionReplica(store, userName, schoolId, origin);
-        var operation = await replica.QueueUpsertAsync(sectionId, code, name, active, ct);
+        if (store.IsCentralLoginDenied(userName, origin, schoolId))
+            throw new ApiException("Le serveur central a retiré cet accès. Reconnectez-vous.");
+        var operation = await replica.QueueUpsertAsync(sectionId, code, name, active, expectedRevision, ct);
         // Une écriture locale est terminée avant tout déclenchement réseau.
         // Sur Android, WorkManager reprend la file lorsque le réseau revient.
         try { Infrastructure.Platform.RequestBackgroundSync?.Invoke(); }
@@ -386,6 +448,39 @@ public sealed partial class ScoliaClient
                 $"SCOLIA central : planification différée ({ex.GetType().Name}).");
         }
         return operation;
+    }
+
+    public (Uri Origin, CentralSectionLocalState State, IReadOnlyList<CentralSectionPendingChange> Conflicts)?
+        ReadActiveCentralSections(string account)
+    {
+        if (Offline is not { } store || store.User != account ||
+            !store.CanRefreshCentralCatalogInBackgroundFor(account))
+            return null;
+        using var central = new CentralPairingClient();
+        var device = Infrastructure.DeviceIdentity.Id;
+        var origin = central.ReadActiveOrigin(account, device);
+        if (origin is null) return null;
+        var school = central.ReadSavedSchoolId(origin, account, device);
+        if (school is null || store.IsCentralLoginDenied(account, origin, school)) return null;
+        using var replica = new CentralSectionReplica(store, account, school, origin);
+        return (origin, replica.Local(), replica.Conflicts());
+    }
+
+    public async Task DiscardActiveCentralSectionConflictAsync(string account, Uri expectedOrigin,
+        Guid sectionId, string operationId, CancellationToken ct = default)
+    {
+        if (Offline is not { } store || store.User != account ||
+            !store.CanRefreshCentralCatalogInBackgroundFor(account))
+            throw new ApiException("Ce compte ne peut pas résoudre le conflit central.");
+        using var central = new CentralPairingClient();
+        var device = Infrastructure.DeviceIdentity.Id;
+        var origin = central.ReadActiveOrigin(account, device);
+        var school = origin is null ? null : central.ReadSavedSchoolId(origin, account, device);
+        if (origin is null || origin != expectedOrigin || school is null ||
+            store.IsCentralLoginDenied(account, origin, school))
+            throw new ApiException("L’accès ou le jumelage central a changé.");
+        using var replica = new CentralSectionReplica(store, account, school, origin);
+        await replica.DiscardConflictedSectionAsync(sectionId, operationId, ct);
     }
 
     /// <summary>
@@ -433,12 +528,14 @@ public sealed partial class ScoliaClient
         if (origin is null) return null;
         var schoolId = central.ReadSavedSchoolId(origin, userName, device) ??
             throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
+        if (store.IsCentralLoginDenied(userName, origin, schoolId)) return null;
         var generation = store.ReadGeneration;
         void Guard()
         {
             ct.ThrowIfCancellationRequested();
             if (!ReferenceEquals(Offline, store) || store.User != userName ||
                 store.ReadGeneration != generation || !store.CanSyncCentralInBackgroundFor(userName) ||
+                store.IsCentralLoginDenied(userName, origin, schoolId) ||
                 central.ReadActiveOrigin(userName, device) != origin ||
                 central.ReadSavedSchoolId(origin, userName, device) != schoolId)
                 throw new InvalidOperationException("La session ou le jumelage central a changé.");
@@ -493,12 +590,14 @@ public sealed partial class ScoliaClient
         if (origin is null) return null;
         var schoolId = central.ReadSavedSchoolId(origin, userName, device) ??
             throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
+        if (store.IsCentralLoginDenied(userName, origin, schoolId)) return null;
         var generation = store.ReadGeneration;
         void Guard()
         {
             ct.ThrowIfCancellationRequested();
             if (!ReferenceEquals(Offline, store) || store.User != userName ||
                 store.ReadGeneration != generation || !store.CanSyncCentralInBackgroundFor(userName) ||
+                store.IsCentralLoginDenied(userName, origin, schoolId) ||
                 central.ReadActiveOrigin(userName, device) != origin ||
                 central.ReadSavedSchoolId(origin, userName, device) != schoolId)
                 throw new InvalidOperationException("La session ou le jumelage central a changé.");
@@ -544,6 +643,8 @@ public sealed partial class ScoliaClient
         var schoolId = central.ReadSavedSchoolId(trustedCentralOrigin,
             userName, Infrastructure.DeviceIdentity.Id) ??
             throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
+        if (store.IsCentralLoginDenied(userName, trustedCentralOrigin, schoolId))
+            throw new CentralPairingException(403, "Le serveur central a retiré cet accès. Reconnectez-vous.");
         using var replica = new CentralSectionReplica(store, userName, schoolId, trustedCentralOrigin);
         var catalogGeneration = store.ReadGeneration;
         try
@@ -556,8 +657,11 @@ public sealed partial class ScoliaClient
         {
             if (ReferenceEquals(Offline, store) && store.User == userName &&
                 store.ReadGeneration == catalogGeneration)
+            {
+                store.SetCentralLoginDenied(userName, trustedCentralOrigin, schoolId, denied: true);
                 CentralCatalogAccess.Revoke(store, userName, schoolId,
                     CentralPairingClient.RequireTrustedHttps(trustedCentralOrigin), catalogGeneration);
+            }
             throw;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
