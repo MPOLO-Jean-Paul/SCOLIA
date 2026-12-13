@@ -104,6 +104,85 @@ public sealed class CentralAcademicCatalogClient : IDisposable
         }
     }
 
+    /// <summary>Catalogue informatif des promotions, sans effectif ni montant.</summary>
+    public async Task<CentralPromotionPage> ReadPromotionsAsync(Uri trustedOrigin, string sessionJwt,
+        Guid yearId, Guid? after = null, int pageSize = 50, CancellationToken ct = default)
+    {
+        var origin = CentralPairingClient.RequireTrustedHttps(trustedOrigin);
+        if (yearId == Guid.Empty || after == Guid.Empty) throw new ArgumentException("Année ou curseur invalide.");
+        if (pageSize is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(pageSize));
+        if (string.IsNullOrWhiteSpace(sessionJwt) || sessionJwt.Length > 4096 ||
+            sessionJwt.Count(c => c == '.') != 2 ||
+            sessionJwt.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+            throw new ArgumentException("Session centrale requise.", nameof(sessionJwt));
+
+        var cursor = after?.ToString("D") ?? string.Empty;
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin,
+            FormattableString.Invariant($"v1/catalog/promotions?year_id={yearId:D}&after={cursor}&limit={pageSize}")));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessionJwt);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.StatusCode != HttpStatusCode.OK)
+            throw new CentralPairingException((int)response.StatusCode, "Promotions centrales inaccessibles ou non autorisées.");
+
+        var root = await CentralBoundedJson.ReadAsync(response, 262_144, ct);
+        try
+        {
+            var school = root.GetProperty("school_id").GetString();
+            if (string.IsNullOrWhiteSpace(school) || school.Length > 128 || Id(root, "year_id") != yearId)
+                throw new InvalidDataException("Périmètre du catalogue invalide.");
+            var elements = root.GetProperty("promotions");
+            if (elements.ValueKind != JsonValueKind.Array || elements.GetArrayLength() > pageSize)
+                throw new InvalidDataException("Page de promotions invalide.");
+            var rows = new List<CentralPromotionRow>();
+            var codes = new HashSet<string>(StringComparer.Ordinal);
+            var previous = cursor;
+            foreach (var row in elements.EnumerateArray())
+            {
+                var id = Id(row, "id");
+                var key = id.ToString("D");
+                var code = row.GetProperty("code").GetString();
+                var name = row.GetProperty("name").GetString();
+                var capacityValue = row.GetProperty("capacity");
+                int? capacity = capacityValue.ValueKind == JsonValueKind.Null ? null : capacityValue.GetInt32();
+                if (string.CompareOrdinal(key, previous) <= 0 ||
+                    code is not { Length: 4 } || !code.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c)) ||
+                    !codes.Add(code) || string.IsNullOrWhiteSpace(name) || name.Length > 120 || capacity is <= 0)
+                    throw new InvalidDataException("Promotion centrale incohérente.");
+                var sectionId = OptionalText(row, "section_id", 128);
+                var sectionName = OptionalText(row, "section_name", 120);
+                if ((sectionId is null) != (sectionName is null))
+                    throw new InvalidDataException("Section centrale incohérente.");
+                rows.Add(new CentralPromotionRow(id, code, name, sectionId, sectionName,
+                    row.GetProperty("level").GetInt32(), capacity, row.GetProperty("is_active").GetBoolean(),
+                    OptionalId(row, "school_cycle_id"), OptionalId(row, "academic_unit_id"),
+                    OptionalText(row, "next_promotion_code", 120)));
+                previous = key;
+            }
+            var next = root.GetProperty("next").GetString();
+            var more = root.GetProperty("has_more").GetBoolean();
+            if (next != previous || (more && rows.Count != pageSize))
+                throw new InvalidDataException("Curseur des promotions incohérent.");
+            return new CentralPromotionPage(school, yearId, rows, rows.Count == 0 ? after : rows[^1].Id, more);
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new InvalidDataException("Format des promotions centrales invalide.", ex);
+        }
+    }
+
+    private static string? OptionalText(JsonElement value, string property, int maxLength)
+    {
+        var field = value.GetProperty(property);
+        if (field.ValueKind == JsonValueKind.Null) return null;
+        var text = field.GetString();
+        if (string.IsNullOrWhiteSpace(text) || text.Length > maxLength)
+            throw new InvalidDataException("Champ central invalide.");
+        return text;
+    }
+
+    private static Guid? OptionalId(JsonElement value, string property) =>
+        value.GetProperty(property).ValueKind == JsonValueKind.Null ? null : Id(value, property);
+
     private static Guid Id(JsonElement value, string property)
     {
         if (!Guid.TryParseExact(value.GetProperty(property).GetString(), "D", out var id) || id == Guid.Empty)
@@ -126,3 +205,9 @@ public sealed record CentralAcademicPeriod(Guid Id, int Order, string Name, int 
 public sealed record CentralAcademicYear(Guid Id, string Label, DateOnly StartDate, DateOnly EndDate,
     string Status, bool IsCurrent, IReadOnlyList<CentralAcademicPeriod> Periods);
 public sealed record CentralAcademicPage(string SchoolId, IReadOnlyList<CentralAcademicYear> Years, Guid? Next, bool HasMore);
+
+public sealed record CentralPromotionRow(Guid Id, string Code, string Name, string? SectionId,
+    string? SectionName, int Level, int? Capacity, bool IsActive, Guid? SchoolCycleId,
+    Guid? AcademicUnitId, string? NextPromotionCode);
+public sealed record CentralPromotionPage(string SchoolId, Guid YearId,
+    IReadOnlyList<CentralPromotionRow> Promotions, Guid? Next, bool HasMore);
