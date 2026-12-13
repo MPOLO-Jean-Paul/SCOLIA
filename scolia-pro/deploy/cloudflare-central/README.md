@@ -308,3 +308,6 @@ Le cycle central existant tente l'actualisation du calendrier et des promotions 
 
 ### Isolation des lectures locales et du rafraîchissement historique
 Les lectures SQLite des catalogues ne patientent pas derrière une requête HTTPS. La rotation des pages du serveur scolaire ne reçoit que les chemins api/ : aucune clé interne de réplication centrale ne doit être envoyée au serveur historique. Le contrôle de session et de jumelage est répété après la lecture locale.
+
+### Reprise Android différée des catalogues
+Le Worker Android réutilise le cycle existant soumis au réseau disponible et aux contraintes de batterie du périodique. Après les sections, il peut actualiser le calendrier et les promotions de l'année courante avec le budget réseau partagé de 35 secondes. Cette lecture exige une session locale enregistrée avec le droit parametres.ecrire, un rôle de gestion et une reprise autorisée ; les droits centraux sont vérifiés par le serveur. Aucun nouvel ordonnanceur ni service permanent n'est ajouté. Android peut différer ou empêcher l'exécution (Doze, arrêt forcé). Les projections restent informatives.

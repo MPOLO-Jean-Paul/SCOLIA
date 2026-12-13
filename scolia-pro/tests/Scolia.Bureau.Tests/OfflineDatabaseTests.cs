@@ -360,6 +360,26 @@ public sealed class OfflineDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Catalog_background_requires_saved_management_permission_and_active_consent()
+    {
+        var store = Store();
+        var session = new Scolia.Bureau.Api.SessionDto(Guid.NewGuid(), "secretariat",
+            "Secrétariat", "Secretariat", "Secrétariat",
+            [Scolia.Bureau.Ribbon.Perm.SettingsWrite], false, "Institut", null, null, "FC", "243");
+        store.SetCentralBackgroundAllowedFor("secretariat", true);
+        Assert.False(store.CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session);
+        Assert.True(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session with { Permissions = [] });
+        Assert.False(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session with { MustChangePassword = true });
+        Assert.False(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session);
+        store.SuspendBackgroundAccessFor("secretariat");
+        Assert.False(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+    }
+
+    [Fact]
     public void Logging_out_clears_background_session_but_preserves_pending_operations()
     {
         var store = Store();

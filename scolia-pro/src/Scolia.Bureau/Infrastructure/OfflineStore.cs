@@ -117,6 +117,21 @@ public sealed class OfflineStore
         !string.IsNullOrWhiteSpace(account) &&
         database.Read(CentralBackgroundKeyFor(account)) == "1";
 
+    /// <summary>Le travail de fond ne se fie pas au seul drapeau de reprise :
+    /// la session locale enregistrée doit aussi autoriser les catalogues de gestion.
+    /// Le serveur central revérifie ensuite les droits actuels.</summary>
+    public bool CanRefreshCentralCatalogInBackgroundFor(string account)
+    {
+        if (!CanSyncCentralInBackgroundFor(account)) return false;
+        var credential = ReadCredentialFor(account);
+        if (credential is null) return false;
+        var session = JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options);
+        return session is { MustChangePassword: false } &&
+            string.Equals(session.UserName, account, StringComparison.OrdinalIgnoreCase) &&
+            session.Role.ToLowerInvariant() is ("secretariat" or "administrateur" or "direction") &&
+            session.Permissions.Contains(Scolia.Bureau.Ribbon.Perm.SettingsWrite);
+    }
+
     public void SetCentralBackgroundAllowedFor(string account, bool allowed)
     {
         if (string.IsNullOrWhiteSpace(account))
