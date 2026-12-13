@@ -30,7 +30,15 @@ jobs:
           channel: stable
           flutter-version: '3.44.0'
       - run: flutter pub get
-      - run: flutter build aar --no-debug --no-profile --target-platform=android-x64
+      - name: Compiler AAR avec une reprise limitée des téléchargements Gradle
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/aar.log"
+          if ! flutter build aar --no-debug --no-profile --target-platform=android-x64 2>&1 | tee "$log"; then
+            grep -Eq 'Could not (resolve|find|download) org[.]jetbrains[.]kotlin:|Could not GET .https://plugins[.]gradle[.]org/' "$log" || exit 1
+            sleep 20
+            flutter build aar --no-debug --no-profile --target-platform=android-x64
+          fi
       - run: python3 android_bridge/build_bridge.py
       - uses: actions/setup-dotnet@v5
         with:
