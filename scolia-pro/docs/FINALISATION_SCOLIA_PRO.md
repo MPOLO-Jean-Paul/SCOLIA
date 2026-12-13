@@ -16,3 +16,13 @@ Historique direct #248 → #251 → #252. Les reprises de #249 et #250 doivent a
 
 Run 49074433881, job 150955081053. Résolution Kotlin 2.2.20 et 2.2.0 impossible avant démarrage Android. Le répertoire de validation n'a donc pas été produit. Dans `.github/workflows/scolia-flutter-device.yml`, une seule reprise après 20 secondes sur erreurs ciblées. Les échecs persistants restent bloquants. Vérifier sur GitHub et sur Android 16.
 Simulation Bash locale réussie pour succès immédiat, reprise réussie, panne persistante et erreur hors périmètre.
+
+## Catalogues centraux sur la base du commit CI 6c8d75c
+
+Vérification Git sur la base fa2e90e. Pour #249, 30 fichiers sur 33 identiques. Pour #250, 17 sur 19 identiques. Contrôle inverse des correctifs réussi dans les fichiers partagés OfflineStore.cs, RemoteConnection.cs et Shell.cs. La branche par défaut d782d58 est antérieure.
+
+- Dans deploy/cloudflare-central, migration 0008_catalog_revisions.sql, src/index.mjs et README.md. Révision par école et lecture transactionnelle de chaque page avec sa révision. Tests auth-sync.test.mjs et catalog-revisions.test.mjs.
+- Dans src/Scolia.Bureau/Api, CentralAcademicCatalogClient.cs, CentralAcademicCatalogReplica.cs et CentralPromotionReplica.cs. Parcours des pages avec vérification du compte, des droits locaux, des curseurs et de la révision. Un échec conserve la copie antérieure sauf refus d'accès. Contrôle global des codes dupliqués.
+- Dans tests/Scolia.Bureau.Tests, CentralAcademicCatalogClientTests.cs et CentralPromotionReplicaTests.cs. Cas de 51 années et 101 promotions, puis mutation concurrente et vérification de la copie conservée.
+
+Sous Linux, SDK 10.0.405, 815 tests Bureau réussis en 20 s. Node 24, 65 tests réussis dont migration SQLite en mémoire. Python, 28 tests de schéma réussis. Durées de tests uniquement, aucun gain applicatif mesuré. Chaque catalogue est cohérent séparément. Les pages sont réunies en mémoire et un conflit impose de recommencer la lecture. Aucun déploiement D1 ni essai sur téléphone physique.

@@ -62,8 +62,7 @@ public sealed class CentralPromotionReplica : IDisposable
         return snapshot?.AccessEpoch == epoch ? snapshot : null;
     }
 
-    /// <summary>Un seul instantané complet de 100 promotions au plus.
-    /// Une pagination sans révision commune ne peut pas remplacer la copie.</summary>
+    /// <summary>Ne publie que les pages complètes d'une même révision.</summary>
     public async Task<CentralPromotionSnapshot?> RefreshAsync(string sessionJwt, CancellationToken ct = default)
     {
         await gate.WaitAsync(ct);
@@ -72,10 +71,19 @@ public sealed class CentralPromotionReplica : IDisposable
             var generation = store.ReadGeneration;
             Check(generation);
             var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
-            CentralPromotionPage page;
+            IReadOnlyList<CentralPromotionRow> rows;
             try
             {
-                page = await client.ReadPromotionsAsync(origin, sessionJwt, yearId, pageSize: 100, ct: ct);
+                rows = await CentralAcademicCatalogClient.ReadSnapshotAsync<CentralPromotionRow>(async cursor =>
+                {
+                    Check(generation);
+                    if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
+                        throw new InvalidOperationException("Accès central modifié pendant la lecture.");
+                    var page = await client.ReadPromotionsAsync(origin, sessionJwt, yearId, cursor, 100, ct);
+                    if (page.SchoolId != schoolId || page.YearId != yearId)
+                        throw new InvalidDataException("Catalogue hors périmètre.");
+                    return (page.Promotions, page.Next, page.HasMore, page.Revision);
+                }, ct);
             }
             catch (CentralPairingException ex) when (ex.Status is 401 or 403)
             {
@@ -86,11 +94,10 @@ public sealed class CentralPromotionReplica : IDisposable
             Check(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
                 throw new InvalidOperationException("Accès central modifié pendant la lecture.");
-            if (page.SchoolId != schoolId || page.YearId != yearId || page.HasMore)
-                throw new InvalidDataException("Catalogue incomplet ou hors périmètre.");
-            // Une absence de projection ne prouve pas une suppression métier.
-            if (page.Promotions.Count == 0) return null;
-            var snapshot = new CentralPromotionSnapshot(schoolId, yearId, DateTimeOffset.UtcNow, page.Promotions, epoch);
+            if (rows.Count == 0) return null;
+            if (rows.Select(row => row.Code).Distinct(StringComparer.Ordinal).Count() != rows.Count)
+                throw new InvalidDataException("Codes de promotion dupliqués.");
+            var snapshot = new CentralPromotionSnapshot(schoolId, yearId, DateTimeOffset.UtcNow, rows, epoch);
             store.SaveReadSnapshotFor(account, cacheKey, JsonSerializer.Serialize(snapshot), false, generation);
             Check(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)

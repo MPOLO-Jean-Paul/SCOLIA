@@ -96,7 +96,7 @@ public sealed class CentralAcademicCatalogClient : IDisposable
             var more = root.GetProperty("has_more").GetBoolean();
             if (next != previous || (more && rows.Count != pageSize))
                 throw new InvalidDataException("Curseur du calendrier incohérent.");
-            return new CentralAcademicPage(schoolId, rows, rows.Count == 0 ? after : rows[^1].Id, more);
+            return new CentralAcademicPage(schoolId, rows, rows.Count == 0 ? after : rows[^1].Id, more, Revision(root));
         }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -162,7 +162,7 @@ public sealed class CentralAcademicCatalogClient : IDisposable
             var more = root.GetProperty("has_more").GetBoolean();
             if (next != previous || (more && rows.Count != pageSize))
                 throw new InvalidDataException("Curseur des promotions incohérent.");
-            return new CentralPromotionPage(school, yearId, rows, rows.Count == 0 ? after : rows[^1].Id, more);
+            return new CentralPromotionPage(school, yearId, rows, rows.Count == 0 ? after : rows[^1].Id, more, Revision(root));
         }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -198,16 +198,47 @@ public sealed class CentralAcademicCatalogClient : IDisposable
         return date;
     }
 
+    private static long? Revision(JsonElement root)
+    {
+        if (!root.TryGetProperty("revision", out var value)) return null;
+        if (!value.TryGetInt64(out var revision) || revision < 0)
+            throw new InvalidDataException("Révision de catalogue invalide.");
+        return revision;
+    }
+
+    internal static async Task<IReadOnlyList<T>> ReadSnapshotAsync<T>(
+        Func<Guid?, Task<(IReadOnlyList<T> Rows, Guid? Next, bool More, long? Revision)>> read,
+        CancellationToken ct)
+    {
+        var rows = new List<T>();
+        Guid? cursor = null;
+        long? revision = null;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var page = await read(cursor);
+            if (cursor is null) revision = page.Revision;
+            else if (page.Revision != revision || page.Rows.Count == 0)
+                throw new InvalidDataException("Catalogue modifié ou incomplet pendant la lecture.");
+            rows.AddRange(page.Rows);
+            if (!page.More) return rows;
+            // Les lecteurs valident déjà l'ordre strict des identifiants et le dernier curseur.
+            if (revision is null || page.Next is null || page.Next == cursor)
+                throw new InvalidDataException("Pagination centrale sans révision ou curseur fiable.");
+            cursor = page.Next;
+        }
+    }
+
     public void Dispose() => http.Dispose();
 }
 
 public sealed record CentralAcademicPeriod(Guid Id, int Order, string Name, int Month, int CalendarYear, DateOnly DueDate);
 public sealed record CentralAcademicYear(Guid Id, string Label, DateOnly StartDate, DateOnly EndDate,
     string Status, bool IsCurrent, IReadOnlyList<CentralAcademicPeriod> Periods);
-public sealed record CentralAcademicPage(string SchoolId, IReadOnlyList<CentralAcademicYear> Years, Guid? Next, bool HasMore);
+public sealed record CentralAcademicPage(string SchoolId, IReadOnlyList<CentralAcademicYear> Years, Guid? Next, bool HasMore, long? Revision = null);
 
 public sealed record CentralPromotionRow(Guid Id, string Code, string Name, string? SectionId,
     string? SectionName, int Level, int? Capacity, bool IsActive, Guid? SchoolCycleId,
     Guid? AcademicUnitId, string? NextPromotionCode);
 public sealed record CentralPromotionPage(string SchoolId, Guid YearId,
-    IReadOnlyList<CentralPromotionRow> Promotions, Guid? Next, bool HasMore);
+    IReadOnlyList<CentralPromotionRow> Promotions, Guid? Next, bool HasMore, long? Revision = null);

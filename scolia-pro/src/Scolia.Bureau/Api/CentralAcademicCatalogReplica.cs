@@ -62,9 +62,7 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
         return saved?.AccessEpoch == epoch ? saved : null;
     }
 
-    /// <summary>Remplace la copie seulement après une lecture complète non vide.
-    /// Pour l'instant une seule page de 50 années est acceptée : aucune
-    /// combinaison de pages prises à des instants différents.</summary>
+    /// <summary>Ne publie que les pages complètes d'une même révision.</summary>
     public async Task<CentralAcademicSnapshot?> RefreshAsync(string sessionJwt, CancellationToken ct = default)
     {
         await gate.WaitAsync(ct);
@@ -73,10 +71,19 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
             var generation = store.ReadGeneration;
             CheckAccount(generation);
             var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
-            CentralAcademicPage page;
+            IReadOnlyList<CentralAcademicYear> rows;
             try
             {
-                page = await client.ReadAsync(origin, sessionJwt, pageSize: 50, ct: ct);
+                rows = await CentralAcademicCatalogClient.ReadSnapshotAsync<CentralAcademicYear>(async cursor =>
+                {
+                    CheckAccount(generation);
+                    if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
+                        throw new InvalidOperationException("Accès central modifié pendant la lecture.");
+                    var page = await client.ReadAsync(origin, sessionJwt, cursor, 50, ct);
+                    if (page.SchoolId != schoolId)
+                        throw new InvalidDataException("Catalogue hors périmètre.");
+                    return (page.Years, page.Next, page.HasMore, page.Revision);
+                }, ct);
             }
             catch (CentralPairingException ex) when (ex.Status is 401 or 403)
             {
@@ -89,16 +96,12 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
             CheckAccount(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
                 throw new InvalidOperationException("Accès central modifié pendant la lecture.");
-            if (!string.Equals(page.SchoolId, schoolId, StringComparison.Ordinal))
-                throw new InvalidDataException("Établissement de la réponse centrale différent.");
-            if (page.HasMore)
-                throw new InvalidDataException("Calendrier partiel : copie précédente conservée.");
-            if (page.Years.Count == 0) return null;
-            if (page.Years.Count(y => y.IsCurrent) > 1 ||
-                page.Years.Select(y => y.Label).Distinct(StringComparer.Ordinal).Count() != page.Years.Count)
+            if (rows.Count == 0) return null;
+            if (rows.Count(y => y.IsCurrent) > 1 ||
+                rows.Select(y => y.Label).Distinct(StringComparer.Ordinal).Count() != rows.Count)
                 throw new InvalidDataException("Calendrier central incohérent.");
 
-            var snapshot = new CentralAcademicSnapshot(schoolId, DateTimeOffset.UtcNow, page.Years, epoch);
+            var snapshot = new CentralAcademicSnapshot(schoolId, DateTimeOffset.UtcNow, rows, epoch);
             store.SaveReadSnapshotFor(account, cacheKey, JsonSerializer.Serialize(snapshot), false, generation);
             CheckAccount(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)

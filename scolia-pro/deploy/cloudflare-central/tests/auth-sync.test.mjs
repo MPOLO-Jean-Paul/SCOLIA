@@ -27,6 +27,9 @@ function fakeEnvironment(options = {}) {
   const env = {
     SCOLIA_AUTH_HMAC_KEY: secret,
     DB: {
+      async batch([query, version]) {
+        return [await query.all(), await version.all()];
+      },
       prepare(sql) {
         return {
           bind(...params) {
@@ -47,6 +50,10 @@ function fakeEnvironment(options = {}) {
                 throw Error("unexpected first");
               },
               async all() {
+                if (sql.includes("FROM cloud_catalog_revisions")) {
+                  assert.deepEqual(params, ["school-a"]);
+                  return { results: [{ revision: 42 }] };
+                }
                 if (sql.includes("FROM cloud_promotions")) return { results: options.promotions ?? [] };
                 if (sql.includes("FROM cloud_academic_years")) return { results: options.years ?? [] };
                 if (sql.includes("FROM cloud_devices")) return { results: options.devices ?? [] };
@@ -381,6 +388,7 @@ test("calendrier central : lecture paginée des années et de toutes leurs péri
   assert.equal(reply.headers.get("Cache-Control"), "no-store");
   const data = await reply.json();
   assert.equal(data.school_id, "school-a");
+  assert.equal(data.revision, 42);
   assert.equal(data.years.length, 1);
   assert.equal(data.years[0].is_current, true);
   assert.deepEqual(data.years[0].periods.map(p => p.order), [1, 2]);
@@ -404,7 +412,7 @@ test("calendrier central : compte révoqué, rôle non autorisé et écriture re
   for (const query of ["?limit=51", "?limit=0", "?after=invalid", "?limit=1.2"])
     assert.equal((await call(path + query)).status, 400);
   const empty = await call(path);
-  assert.deepEqual(await empty.json(), { school_id: "school-a", years: [], next: "", has_more: false });
+  assert.deepEqual(await empty.json(), { revision: 42, school_id: "school-a", years: [], next: "", has_more: false });
 });
 
 test("promotions : lecture bornée par école et année, sans frais", async () => {
@@ -421,6 +429,7 @@ test("promotions : lecture bornée par école et année, sans frais", async () =
   const data = await result.json();
   assert.equal(data.school_id, "school-a");
   assert.equal(data.year_id, year);
+  assert.equal(data.revision, 42);
   assert.equal(data.promotions.length, 1);
   assert.equal(data.promotions[0].is_active, true);
   assert.equal("monthly_fee" in data.promotions[0], false);

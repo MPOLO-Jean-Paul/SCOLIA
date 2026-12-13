@@ -134,14 +134,14 @@ export async function handleRequest(request, env) {
       if (!Number.isSafeInteger(limit) || limit > 50) return error(400, "invalid_cursor");
       // Une seule lecture SQL : les périodes et leurs années proviennent
       // du même instantané. Le LIMIT porte sur les années, jamais les mois.
-      const result = await env.DB.prepare(
+      const result = await catalogPage(env.DB, user.school_id, env.DB.prepare(
         "WITH selected AS (SELECT id,label,start_date,end_date,status,is_current " +
         "FROM cloud_academic_years WHERE school_id=? AND id>? ORDER BY id LIMIT ?) " +
         "SELECT y.id,y.label,y.start_date,y.end_date,y.status,y.is_current," +
         "p.id AS period_id,p.period_order,p.name AS period_name,p.month,p.calendar_year,p.due_date " +
         "FROM selected y LEFT JOIN cloud_academic_periods p ON p.school_id=? AND p.year_id=y.id " +
         "ORDER BY y.id,p.period_order"
-      ).bind(user.school_id, after, limit + 1, user.school_id).all();
+      ).bind(user.school_id, after, limit + 1, user.school_id));
       const years = new Map();
       for (const row of result.results ?? []) {
         if (!years.has(row.id)) years.set(row.id, {
@@ -155,7 +155,7 @@ export async function handleRequest(request, env) {
           });
       }
       const page = Array.from(years.values()).slice(0, limit);
-      return json({ school_id: user.school_id, years: page, next: page.at(-1)?.id ?? after,
+      return json({ revision: result.revision, school_id: user.school_id, years: page, next: page.at(-1)?.id ?? after,
         has_more: years.size > limit });
     }
     if (isPromotionCatalog) {
@@ -168,13 +168,13 @@ export async function handleRequest(request, env) {
         return error(400, "invalid_cursor");
       const limit = Number(rawLimit);
       if (!Number.isSafeInteger(limit) || limit > 100) return error(400, "invalid_cursor");
-      const result = await env.DB.prepare(
+      const result = await catalogPage(env.DB, user.school_id, env.DB.prepare(
         "SELECT p.id,p.code,p.name,p.section_id,s.name AS section_name,p.level,p.capacity," +
         "p.is_active,p.school_cycle_id,p.academic_unit_id,p.next_promotion_code " +
         "FROM cloud_promotions p LEFT JOIN cloud_sections s " +
         "ON s.school_id=p.school_id AND s.id=p.section_id " +
         "WHERE p.school_id=? AND p.year_id=? AND p.id>? ORDER BY p.id LIMIT ?"
-      ).bind(user.school_id, yearId, after, limit + 1).all();
+      ).bind(user.school_id, yearId, after, limit + 1));
       const rows = result.results ?? [];
       const promotions = rows.slice(0, limit).map(row => ({
         id: row.id, code: row.code, name: row.name, section_id: row.section_id,
@@ -182,7 +182,7 @@ export async function handleRequest(request, env) {
         is_active: row.is_active === 1, school_cycle_id: row.school_cycle_id,
         academic_unit_id: row.academic_unit_id, next_promotion_code: row.next_promotion_code,
       }));
-      return json({ school_id: user.school_id, year_id: yearId, promotions,
+      return json({ revision: result.revision, school_id: user.school_id, year_id: yearId, promotions,
         next: promotions.at(-1)?.id ?? after, has_more: rows.length > limit });
     }
     if (isOperationStatus) {
@@ -384,6 +384,17 @@ export async function handleRequest(request, env) {
     console.error("SCOLIA preview request failed", String(cause?.name || "error"));
     return error(503, "temporarily_unavailable");
   }
+}
+
+// D1 exécute les deux lectures du batch dans la même transaction.
+async function catalogPage(db, schoolId, query) {
+  const [page, version] = await db.batch([
+    query,
+    db.prepare("SELECT revision FROM cloud_catalog_revisions WHERE school_id=?").bind(schoolId),
+  ]);
+  const revision = version.results[0]?.revision ?? 0;
+  if (!Number.isSafeInteger(revision) || revision < 0) throw Error("invalid_catalog_revision");
+  return { results: page.results, revision };
 }
 
 export default { fetch(request, env) { return handleRequest(request, env); } };

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Net;
 using System.Text;
 using Scolia.Bureau.Api;
@@ -123,4 +124,43 @@ public sealed class CentralPromotionReplicaTests
         }
     }
 
+
+    [Fact]
+    public async Task Pagination_requires_one_revision_and_preserves_last_complete_copy()
+    {
+        using var folder = new TemporaryCatalogFolder();
+        var store = new OfflineStore(new Uri("https://school.example/"), folder.PathName) { User = "SECRETARIAT" };
+        var changed = false;
+        using var replica = new CentralPromotionReplica(store, store.User, "school-a", Year, Origin,
+            new Handler(request =>
+            {
+                var first = request.RequestUri!.Query.Contains("after=&");
+                var body = JsonNode.Parse(Valid)!;
+                var rows = new JsonArray();
+                foreach (var i in first ? Enumerable.Range(1, 100) : Enumerable.Repeat(101, 1))
+                {
+                    var row = body["promotions"]![0]!.DeepClone();
+                    row["id"] = $"30000000-0000-4000-8000-{i:000000000000}";
+                    row["code"] = $"P{i:000}";
+                    rows.Add(row);
+                }
+                body["promotions"] = rows;
+                body["next"] = rows[rows.Count - 1]!["id"]!.GetValue<string>();
+                body["has_more"] = first;
+                body["revision"] = changed && !first ? 2 : 1;
+                return Reply(body.ToJsonString());
+            }));
+        var saved = await replica.RefreshAsync(Jwt);
+        Assert.NotNull(saved);
+        Assert.Equal(101, saved.Promotions.Count);
+        changed = true;
+        await Assert.ThrowsAsync<InvalidDataException>(() => replica.RefreshAsync(Jwt));
+        Assert.Equal(saved.SavedAt, replica.Local()!.SavedAt);
+    }
+
+    private sealed class TemporaryCatalogFolder : IDisposable
+    {
+        public string PathName { get; } = Directory.CreateTempSubdirectory().FullName;
+        public void Dispose() => Directory.Delete(PathName, true);
+    }
 }
