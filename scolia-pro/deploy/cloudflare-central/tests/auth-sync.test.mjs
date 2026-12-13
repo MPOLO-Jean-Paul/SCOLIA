@@ -379,6 +379,7 @@ test("calendrier central : lecture paginée des années et de toutes leurs péri
   assert.equal(reply.status, 200);
   assert.equal(reply.headers.get("Cache-Control"), "no-store");
   const data = await reply.json();
+  assert.equal(data.school_id, "school-a");
   assert.equal(data.years.length, 1);
   assert.equal(data.years[0].is_current, true);
   assert.deepEqual(data.years[0].periods.map(p => p.order), [1, 2]);
@@ -402,5 +403,5 @@ test("calendrier central : compte révoqué, rôle non autorisé et écriture re
   for (const query of ["?limit=51", "?limit=0", "?after=invalid", "?limit=1.2"])
     assert.equal((await call(path + query)).status, 400);
   const empty = await call(path);
-  assert.deepEqual(await empty.json(), { years: [], next: "", has_more: false });
+  assert.deepEqual(await empty.json(), { school_id: "school-a", years: [], next: "", has_more: false });
 });
