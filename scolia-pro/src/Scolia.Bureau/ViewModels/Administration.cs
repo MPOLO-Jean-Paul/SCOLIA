@@ -573,6 +573,11 @@ public sealed class SettingsPage : PageViewModel
                 Action("Configurer les mois et le retard", MaterialIconKind.CalendarEdit, EditYearScheduleAsync, row: true);
                 Action("Définir comme courante", MaterialIconKind.CalendarCheck, SetCurrentYearAsync, row: true);
                 Action("Clôturer l'année", MaterialIconKind.CalendarLock, CloseYearAsync, row: true);
+                if (CanReadCentralCalendar)
+                {
+                    Action("Copie centrale", MaterialIconKind.Calendar, () => ShowCentralCalendarAsync(false));
+                    Action("Actualiser la copie centrale", MaterialIconKind.CalendarCheck, () => ShowCentralCalendarAsync(true));
+                }
                 break;
             case "sections":
                 Action("Nouvelle section", MaterialIconKind.ViewGridPlus, NewSectionAsync, primary: true);
@@ -809,6 +814,45 @@ public sealed class SettingsPage : PageViewModel
         SchoolForm = form;
         subtitle = $"{s.Name} · {s.CurrencyCode}";
         Raise(nameof(Subtitle));
+    }
+
+    private bool CanReadCentralCalendar => Shell.IsLoggedIn && Shell.Can(Perm.SettingsWrite) &&
+        Shell.Session is { MustChangePassword: false } session &&
+        session.Role.ToLowerInvariant() is "secretariat" or "administrateur" or "direction";
+
+    // Le calendrier central reste une consultation distincte : aucune ligne
+    // de la copie ne devient une cible des commandes Configurer/Clôturer.
+    private async Task ShowCentralCalendarAsync(bool refresh)
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var snapshot = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(
+            session.UserName, refresh, budget.Token);
+        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
+        if (snapshot is null)
+        {
+            Shell.Notify(refresh
+                ? "Aucun calendrier central complet reçu. La copie précédente reste inchangée."
+                : "Aucune copie centrale disponible. Actualisez-la depuis un appareil jumelé.");
+            return;
+        }
+        var lines = new List<string>
+        {
+            "Consultation uniquement · ne modifie pas les échéances de paiement.",
+            "Copie reçue le " + snapshot.SavedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture),
+        };
+        foreach (var year in snapshot.Years.OrderByDescending(y => y.IsCurrent).ThenByDescending(y => y.Label))
+        {
+            lines.Add(string.Empty);
+            lines.Add($"{year.Label}{(year.IsCurrent ? " · courante" : string.Empty)} · {Labels.Status(year.Status)}");
+            lines.Add($"{Format.Date(year.StartDate)} → {Format.Date(year.EndDate)}");
+            foreach (var period in year.Periods)
+                lines.Add($"{period.Name} {period.CalendarYear} · exigible le {Format.Date(period.DueDate)}");
+        }
+        await Shell.Ask(new FormViewModel("Calendrier central", "Copie sur cet appareil", _ => Task.FromResult(true))
+        {
+            Message = string.Join('\n', lines), SubmitText = "Fermer", ShowCancel = false,
+        });
     }
 
     private async Task LoadYearsAsync()
