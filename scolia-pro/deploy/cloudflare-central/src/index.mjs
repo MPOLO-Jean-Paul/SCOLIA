@@ -3,7 +3,7 @@ import { acceptPairing } from "./pairing.mjs";
 import { issuePairingIdentityProof } from "./identity.mjs";
 import { issueCentralSession } from "./session.mjs";
 import { handleSchoolSections } from "./sections.mjs";
-// Aucune route de mutation scolaire n'est exposée dans ce prototype.
+// Le calendrier central est en lecture seule ; seules les sections ont une mutation pilote.
 const textEncoder = new TextEncoder();
 const privilegedRoles = new Set(["secretariat", "administrateur", "direction"]);
 const MAX_EVENTS = 100;
@@ -88,6 +88,8 @@ export async function handleRequest(request, env) {
   const isEvents = url.pathname === "/v1/sync/events" && request.method === "GET";
   const isSectionCatalog = url.pathname === "/v1/catalog/sections" &&
     (request.method === "GET" || request.method === "POST");
+  const isAcademicCatalog = url.pathname === "/v1/catalog/academic-years" && request.method === "GET";
+  const isPromotionCatalog = url.pathname === "/v1/catalog/promotions" && request.method === "GET";
   const isAck = url.pathname === "/v1/sync/ack" && request.method === "POST";
   // Une écriture 202 demeure provisoire. Le client peut vérifier sa validation
   // définitive, sans exposer ni les montants ni les données de l'établissement.
@@ -112,7 +114,7 @@ export async function handleRequest(request, env) {
   // de sa clé privée et une invitation du secrétariat non réutilisée.
   if (isPairingAcceptance) return acceptPairing(request, env);
   if (!isEvents && !isAck && !isDeviceList && !isDeviceRevoke &&
-      !isDeviceInvite && !isOperationStatus && !isSectionCatalog)
+      !isDeviceInvite && !isOperationStatus && !isSectionCatalog && !isAcademicCatalog && !isPromotionCatalog)
     return error(404, "not_found");
   if (!env?.DB || !env?.SCOLIA_AUTH_HMAC_KEY) return error(503, "not_configured");
   try {
@@ -120,6 +122,69 @@ export async function handleRequest(request, env) {
     if (!user) return error(401, "unauthorized");
     if (isSectionCatalog)
       return handleSchoolSections(request, env, user);
+    if (isAcademicCatalog) {
+      // Première lecture volontairement réservée aux rôles de gestion.
+      // Pas de filtre d'école fourni par le client, ni de mutation financière.
+      if (!privilegedRoles.has(user.role)) return error(403, "forbidden");
+      const after = url.searchParams.get("after") ?? "";
+      const rawLimit = url.searchParams.get("limit") ?? "20";
+      if ((after && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(after)) ||
+          !/^[1-9]\d*$/.test(rawLimit)) return error(400, "invalid_cursor");
+      const limit = Number(rawLimit);
+      if (!Number.isSafeInteger(limit) || limit > 50) return error(400, "invalid_cursor");
+      // Une seule lecture SQL : les périodes et leurs années proviennent
+      // du même instantané. Le LIMIT porte sur les années, jamais les mois.
+      const result = await env.DB.prepare(
+        "WITH selected AS (SELECT id,label,start_date,end_date,status,is_current " +
+        "FROM cloud_academic_years WHERE school_id=? AND id>? ORDER BY id LIMIT ?) " +
+        "SELECT y.id,y.label,y.start_date,y.end_date,y.status,y.is_current," +
+        "p.id AS period_id,p.period_order,p.name AS period_name,p.month,p.calendar_year,p.due_date " +
+        "FROM selected y LEFT JOIN cloud_academic_periods p ON p.school_id=? AND p.year_id=y.id " +
+        "ORDER BY y.id,p.period_order"
+      ).bind(user.school_id, after, limit + 1, user.school_id).all();
+      const years = new Map();
+      for (const row of result.results ?? []) {
+        if (!years.has(row.id)) years.set(row.id, {
+          id: row.id, label: row.label, start_date: row.start_date, end_date: row.end_date,
+          status: row.status, is_current: row.is_current === 1, periods: [],
+        });
+        if (row.period_id !== null && row.period_id !== undefined)
+          years.get(row.id).periods.push({
+            id: row.period_id, order: row.period_order, name: row.period_name,
+            month: row.month, calendar_year: row.calendar_year, due_date: row.due_date,
+          });
+      }
+      const page = Array.from(years.values()).slice(0, limit);
+      return json({ school_id: user.school_id, years: page, next: page.at(-1)?.id ?? after,
+        has_more: years.size > limit });
+    }
+    if (isPromotionCatalog) {
+      if (!privilegedRoles.has(user.role)) return error(403, "forbidden");
+      const yearId = url.searchParams.get("year_id") ?? "";
+      const after = url.searchParams.get("after") ?? "";
+      const rawLimit = url.searchParams.get("limit") ?? "50";
+      const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+      if (!uuid.test(yearId) || (after && !uuid.test(after)) || !/^[1-9]\d*$/.test(rawLimit))
+        return error(400, "invalid_cursor");
+      const limit = Number(rawLimit);
+      if (!Number.isSafeInteger(limit) || limit > 100) return error(400, "invalid_cursor");
+      const result = await env.DB.prepare(
+        "SELECT p.id,p.code,p.name,p.section_id,s.name AS section_name,p.level,p.capacity," +
+        "p.is_active,p.school_cycle_id,p.academic_unit_id,p.next_promotion_code " +
+        "FROM cloud_promotions p LEFT JOIN cloud_sections s " +
+        "ON s.school_id=p.school_id AND s.id=p.section_id " +
+        "WHERE p.school_id=? AND p.year_id=? AND p.id>? ORDER BY p.id LIMIT ?"
+      ).bind(user.school_id, yearId, after, limit + 1).all();
+      const rows = result.results ?? [];
+      const promotions = rows.slice(0, limit).map(row => ({
+        id: row.id, code: row.code, name: row.name, section_id: row.section_id,
+        section_name: row.section_name, level: row.level, capacity: row.capacity,
+        is_active: row.is_active === 1, school_cycle_id: row.school_cycle_id,
+        academic_unit_id: row.academic_unit_id, next_promotion_code: row.next_promotion_code,
+      }));
+      return json({ school_id: user.school_id, year_id: yearId, promotions,
+        next: promotions.at(-1)?.id ?? after, has_more: rows.length > limit });
+    }
     if (isOperationStatus) {
       const operationId = url.pathname.slice("/v1/sync/operations/".length);
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(operationId))

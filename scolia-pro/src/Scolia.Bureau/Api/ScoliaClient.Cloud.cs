@@ -406,6 +406,127 @@ public sealed partial class ScoliaClient
         return await SyncCentralSectionsAsync(origin, userName, ct);
     }
 
+    private readonly SemaphoreSlim centralCatalogGate = new(1, 1);
+
+    /// <summary>Lecture informative du calendrier pour la session locale autorisée.
+    /// Aucune connexion au serveur scolaire, aucune écriture dans son calendrier.</summary>
+    public async Task<CentralAcademicSnapshot?> ReadActiveCentralAcademicCatalogAsync(
+        string userName, bool refresh = false, CancellationToken ct = default)
+    {
+        // La consultation SQLite ne doit jamais attendre un appel HTTPS.
+        if (!refresh) return await ReadActiveCentralAcademicCatalogAsyncCore(userName, refresh, ct);
+        await centralCatalogGate.WaitAsync(ct);
+        try { return await ReadActiveCentralAcademicCatalogAsyncCore(userName, refresh, ct); }
+        finally { centralCatalogGate.Release(); }
+    }
+
+    private async Task<CentralAcademicSnapshot?> ReadActiveCentralAcademicCatalogAsyncCore(
+        string userName, bool refresh = false, CancellationToken ct = default)
+    {
+        if (Offline is not { } store ||
+            !string.Equals(store.User, userName, StringComparison.Ordinal) ||
+            !store.CanSyncCentralInBackgroundFor(userName))
+            throw new InvalidOperationException("Session locale autorisée requise.");
+        using var central = new CentralPairingClient();
+        var device = Infrastructure.DeviceIdentity.Id;
+        var origin = central.ReadActiveOrigin(userName, device);
+        if (origin is null) return null;
+        var schoolId = central.ReadSavedSchoolId(origin, userName, device) ??
+            throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
+        var generation = store.ReadGeneration;
+        void Guard()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(Offline, store) || store.User != userName ||
+                store.ReadGeneration != generation || !store.CanSyncCentralInBackgroundFor(userName) ||
+                central.ReadActiveOrigin(userName, device) != origin)
+                throw new InvalidOperationException("La session ou le jumelage central a changé.");
+        }
+
+        using var replica = new CentralAcademicCatalogReplica(store, userName, schoolId, origin);
+        Guard();
+        if (!refresh)
+        {
+            var local = replica.Local();
+            Guard();
+            return local;
+        }
+        CentralSession session;
+        try
+        {
+            session = await central.OpenSavedSessionAsync(origin, userName, device, ct);
+        }
+        catch (CentralPairingException ex) when (ex.Status is 401 or 403)
+        {
+            Guard();
+            replica.Forget(generation);
+            throw;
+        }
+        Guard();
+        var snapshot = await replica.RefreshAsync(session.AccessToken, ct);
+        Guard();
+        return snapshot;
+    }
+
+    /// <summary>Consultation informative des promotions de l'année centrale sélectionnée.</summary>
+    public async Task<CentralPromotionSnapshot?> ReadActiveCentralPromotionsAsync(
+        string userName, Guid yearId, bool refresh = false, CancellationToken ct = default)
+    {
+        // La consultation SQLite ne doit jamais attendre un appel HTTPS.
+        if (!refresh) return await ReadActiveCentralPromotionsAsyncCore(userName, yearId, refresh, ct);
+        await centralCatalogGate.WaitAsync(ct);
+        try { return await ReadActiveCentralPromotionsAsyncCore(userName, yearId, refresh, ct); }
+        finally { centralCatalogGate.Release(); }
+    }
+
+    private async Task<CentralPromotionSnapshot?> ReadActiveCentralPromotionsAsyncCore(
+        string userName, Guid yearId, bool refresh = false, CancellationToken ct = default)
+    {
+        if (Offline is not { } store ||
+            !string.Equals(store.User, userName, StringComparison.Ordinal) ||
+            !store.CanSyncCentralInBackgroundFor(userName))
+            throw new InvalidOperationException("Session locale autorisée requise.");
+        using var central = new CentralPairingClient();
+        var device = Infrastructure.DeviceIdentity.Id;
+        var origin = central.ReadActiveOrigin(userName, device);
+        if (origin is null) return null;
+        var schoolId = central.ReadSavedSchoolId(origin, userName, device) ??
+            throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
+        var generation = store.ReadGeneration;
+        void Guard()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(Offline, store) || store.User != userName ||
+                store.ReadGeneration != generation || !store.CanSyncCentralInBackgroundFor(userName) ||
+                central.ReadActiveOrigin(userName, device) != origin)
+                throw new InvalidOperationException("La session ou le jumelage central a changé.");
+        }
+
+        using var replica = new CentralPromotionReplica(store, userName, schoolId, yearId, origin);
+        Guard();
+        if (!refresh)
+        {
+            var local = replica.Local();
+            Guard();
+            return local;
+        }
+        CentralSession session;
+        try
+        {
+            session = await central.OpenSavedSessionAsync(origin, userName, device, ct);
+        }
+        catch (CentralPairingException ex) when (ex.Status is 401 or 403)
+        {
+            Guard();
+            replica.Forget(generation);
+            throw;
+        }
+        Guard();
+        var snapshot = await replica.RefreshAsync(session.AccessToken, ct);
+        Guard();
+        return snapshot;
+    }
+
     /// <summary>
     /// Reprend les sections mises en attente puis leur journal, sans mot de
     /// passe ni clé stockée dans D1. Une coupure réseau conserve SQLite.
@@ -422,11 +543,20 @@ public sealed partial class ScoliaClient
             userName, Infrastructure.DeviceIdentity.Id) ??
             throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
         using var replica = new CentralSectionReplica(store, userName, schoolId, trustedCentralOrigin);
+        var catalogGeneration = store.ReadGeneration;
         try
         {
             var session = await central.OpenSavedSessionAsync(
                 trustedCentralOrigin, userName, Infrastructure.DeviceIdentity.Id, ct);
             return await replica.CatchUpAsync(trustedCentralOrigin, session.AccessToken, ct: ct);
+        }
+        catch (CentralPairingException ex) when (ex.Status is 401 or 403)
+        {
+            if (ReferenceEquals(Offline, store) && store.User == userName &&
+                store.ReadGeneration == catalogGeneration)
+                CentralCatalogAccess.Revoke(store, userName, schoolId,
+                    CentralPairingClient.RequireTrustedHttps(trustedCentralOrigin), catalogGeneration);
+            throw;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
             ex is HttpRequestException or IOException or TaskCanceledException)
