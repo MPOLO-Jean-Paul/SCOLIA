@@ -342,7 +342,23 @@ public sealed class SyncWorker : Worker
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(35));
             var state = await api.SyncActiveCentralSectionsAsync(account, budget.Token);
-            return state is { Offline: true } or { HasMorePages: true };
+            if (state is null) return false;
+            if (state.Offline || state.HasMorePages) return true;
+            // Respecter la priorité des écritures en attente et le même budget
+            // réseau. Les catalogues informatifs sont facultatifs ; aucun
+            // appel au téléphone serveur n'est nécessaire pour les obtenir.
+            if (!IsStopped && !budget.IsCancellationRequested &&
+                store.CanRefreshCentralCatalogInBackgroundFor(account))
+            {
+                var calendar = await api.ReadActiveCentralAcademicCatalogAsync(account,
+                    refresh: true, ct: budget.Token);
+                if (!IsStopped && !budget.IsCancellationRequested &&
+                    store.CanRefreshCentralCatalogInBackgroundFor(account) &&
+                    calendar?.Years.SingleOrDefault(y => y.IsCurrent) is { } year)
+                    await api.ReadActiveCentralPromotionsAsync(account, year.Id,
+                        refresh: true, ct: budget.Token);
+            }
+            return IsStopped || budget.IsCancellationRequested;
         }
         catch (CentralPairingException exception)
         {

@@ -285,3 +285,29 @@ sans improviser les règles de validation des paiements, notes ou inscriptions.
 
 **Aucun vrai établissement ni domaine `api.jp-services.org` n'est
 modifié ; ce pilote ne constitue pas une synchronisation scolaire complète.**
+
+### Catalogue des années scolaires (branche de développement)
+
+- Migration `0006_academic_catalog.sql` : années scolaires et périodes cloisonnées par établissement, unicité de l'année courante, contraintes de dates et de mois.
+- `GET /v1/catalog/academic-years?after=<uuid>&limit=20` : consultation paginée par identifiant, limitée aux rôles de gestion (secrétariat, administration, direction). Le JWT et les droits actuels de l'appareil sont revérifiés ; l'école vient exclusivement de la session. Une année et ses périodes sont lues dans la même instruction SQL. Une page contient au plus 50 années.
+- Aucun POST/PUT de calendrier, aucun calcul de frais ni validation d'encaissement. L'import atomique du calendrier depuis SchoolService, la gestion des versions, les permissions fines et la consommation de l'API par les applications restent à implémenter.
+- Tests : `test_cloudflare_academic_schema.py` et `tests/auth-sync.test.mjs`. Un résultat vide signifie qu'aucune année n'est disponible dans le catalogue, et ne doit jamais effacer automatiquement une base scolaire locale.
+- Aucun déploiement ni import de données réelles.
+
+### Copie du calendrier sur un appareil (prototype client)
+
+Le client `CentralAcademicCatalogClient` vérifie la réponse HTTPS bornée, et `CentralAcademicCatalogReplica` conserve une copie informative dans SQLite chiffré, distincte par compte, établissement et origine centrale. Le champ `school_id` de la réponse est issu de la session authentifiée ; il doit correspondre à l'établissement local avant toute écriture. Une réponse vide, partielle ou une panne ne remplace pas la dernière copie complète. Un refus HTTP 401/403 retire la copie de consultation de ce compte dans ce périmètre. L'appelant doit vérifier la session locale et les droits avant de présenter la copie.
+
+La préparation durable accepte au maximum une page complète de 50 années pour éviter d'assembler plusieurs instantanés D1 sans révision commune. Elle ne remplace pas les échéances métier, n'effectue aucune écriture financière et ne confirme aucune opération. Les écrans et le service de synchronisation ne sont pas encore raccordés à ce composant. La validation sur appareils physiques et la gestion de révisions serveur restent nécessaires.
+
+### Catalogue des promotions (prévisualisation, sans données personnelles)
+La migration 0007 ajoute les promotions liées à leur établissement, leur année et leur section. Le code est unique par année scolaire ; les cycles et unités académiques restent des références informatives non validées par D1. GET /v1/catalog/promotions?year_id=<uuid>&after=<uuid>&limit=50 est réservé aux rôles de gestion autorisés ; l'établissement vient du JWT vérifié. Aucun montant, frais, élève ou écriture n'est exposé. L'import depuis SchoolService, le cache client et les interfaces restent à réaliser. Les tests utilisent des données fictives uniquement.
+
+### Actualisation des catalogues au premier plan
+Le cycle central existant tente l'actualisation du calendrier et des promotions de l'année courante au plus toutes les dix minutes, pour un compte de gestion autorisé et jumelé. Le budget de 35 secondes reste partagé avec les sections ; les consultations manuelles sont sérialisées par client. Une révocation centrale explicite change l'époque de consultation du périmètre : les anciennes copies informatives ne sont plus présentées, sans supprimer les opérations en attente. Une actualisation réussie ne restaure que la ressource effectivement relue. Les interfaces métiers d'inscription et de facturation n'utilisent pas ces projections. Ce cycle n'est pas une synchronisation Android garantie lorsque l'application est fermée.
+
+### Isolation des lectures locales et du rafraîchissement historique
+Les lectures SQLite des catalogues ne patientent pas derrière une requête HTTPS. La rotation des pages du serveur scolaire ne reçoit que les chemins api/ : aucune clé interne de réplication centrale ne doit être envoyée au serveur historique. Le contrôle de session et de jumelage est répété après la lecture locale.
+
+### Reprise Android différée des catalogues
+Le Worker Android réutilise le cycle existant soumis au réseau disponible et aux contraintes de batterie du périodique. Après les sections, il peut actualiser le calendrier et les promotions de l'année courante avec le budget réseau partagé de 35 secondes. Cette lecture exige une session locale enregistrée avec le droit parametres.ecrire, un rôle de gestion et une reprise autorisée ; les droits centraux sont vérifiés par le serveur. Aucun nouvel ordonnanceur ni service permanent n'est ajouté. Android peut différer ou empêcher l'exécution (Doze, arrêt forcé). Les projections restent informatives.
