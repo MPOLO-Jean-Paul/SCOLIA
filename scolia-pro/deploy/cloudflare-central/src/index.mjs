@@ -154,7 +154,7 @@ export async function handleRequest(request, env) {
           });
       }
       const page = Array.from(years.values()).slice(0, limit);
-      return json({ years: page, next: page.at(-1)?.id ?? after,
+      return json({ school_id: user.school_id, years: page, next: page.at(-1)?.id ?? after,
         has_more: years.size > limit });
     }
     if (isOperationStatus) {
