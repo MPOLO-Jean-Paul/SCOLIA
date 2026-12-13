@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Scolia.Bureau.Api;
+using Scolia.Bureau.Infrastructure;
 
 namespace Scolia.Bureau.Tests;
 
@@ -79,4 +80,71 @@ public sealed class CentralAcademicCatalogClientTests
         Assert.Equal(403, denied.Status);
         Assert.Equal(1, handler.Calls);
     }
+
+    [Fact]
+    public async Task Cache_survives_restart_and_network_failure_but_not_explicit_refusal()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "scolia-calendar-" + Guid.NewGuid().ToString("N"));
+        var server = new Uri("https://school.example/");
+        try
+        {
+            var store = new OfflineStore(server, folder) { User = "SECRETARIAT" };
+            using (var first = new CentralAcademicCatalogReplica(store, store.User, "school-a", Origin,
+                new Handler(_ => Reply(Valid))))
+            {
+                Assert.NotNull(await first.RefreshAsync(Jwt));
+            }
+            var reopened = new OfflineStore(server, folder) { User = "SECRETARIAT" };
+            using (var offline = new CentralAcademicCatalogReplica(reopened, reopened.User, "school-a", Origin,
+                new Handler(_ => throw new HttpRequestException("réseau coupé"))))
+            {
+                await Assert.ThrowsAsync<HttpRequestException>(() => offline.RefreshAsync(Jwt));
+                Assert.Equal("2026-2027", Assert.Single(offline.Local()!.Years).Label);
+            }
+            using (var forbidden = new CentralAcademicCatalogReplica(reopened, reopened.User, "school-a", Origin,
+                new Handler(_ => Reply("{}", HttpStatusCode.Forbidden))))
+            {
+                await Assert.ThrowsAsync<CentralPairingException>(() => forbidden.RefreshAsync(Jwt));
+                Assert.Null(forbidden.Local());
+            }
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public async Task Wrong_school_and_incomplete_response_cannot_replace_local_calendar()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "scolia-calendar-scope-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new OfflineStore(new Uri("https://school.example/"), folder) { User = "SECRETARIAT" };
+            var response = Valid;
+            using var replica = new CentralAcademicCatalogReplica(store, store.User, "school-a", Origin,
+                new Handler(_ => Reply(response)));
+            var original = await replica.RefreshAsync(Jwt);
+            response = Valid.Replace("school-a", "school-b");
+            await Assert.ThrowsAsync<InvalidDataException>(() => replica.RefreshAsync(Jwt));
+            Assert.Equal(original!.SavedAt, replica.Local()!.SavedAt);
+            response = """{"school_id":"school-a","years":[],"next":"","has_more":false}""";
+            Assert.Null(await replica.RefreshAsync(Jwt));
+            Assert.Equal(original.SavedAt, replica.Local()!.SavedAt);
+            using var otherSchool = new CentralAcademicCatalogReplica(store, store.User, "school-b", Origin);
+            Assert.Null(otherSchool.Local());
+            using var otherOrigin = new CentralAcademicCatalogReplica(store, store.User, "school-a",
+                new Uri("https://other-central.example/"));
+            Assert.Null(otherOrigin.Local());
+            store.InvalidateReadSnapshotsFor(store.User);
+            Assert.Null(replica.Local());
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
 }
