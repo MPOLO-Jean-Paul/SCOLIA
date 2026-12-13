@@ -38,6 +38,15 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
             throw new InvalidOperationException("Le compte local ou ses autorisations ont changé.");
     }
 
+    /// <summary>Retire uniquement la copie du calendrier après un refus d'identité
+    /// central explicite, sans toucher aux autres ressources ou aux écritures.</summary>
+    public void Forget(long generation)
+    {
+        CheckAccount(generation);
+        store.SaveReadSnapshotFor(account, cacheKey, "null", false, generation);
+        CheckAccount(generation);
+    }
+
     public CentralAcademicSnapshot? Local()
     {
         var generation = store.ReadGeneration;
@@ -70,8 +79,7 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
             {
                 // Un refus explicite n'est pas une panne réseau. Ne pas
                 // continuer à proposer cette copie centrale au compte refusé.
-                CheckAccount(generation);
-                store.SaveReadSnapshotFor(account, cacheKey, "null", false, generation);
+                Forget(generation);
                 throw;
             }
             ct.ThrowIfCancellationRequested();
