@@ -451,6 +451,50 @@ public sealed partial class ScoliaClient
         return snapshot;
     }
 
+    /// <summary>Consultation informative des promotions de l'année centrale sélectionnée.</summary>
+    public async Task<CentralPromotionSnapshot?> ReadActiveCentralPromotionsAsync(
+        string userName, Guid yearId, bool refresh = false, CancellationToken ct = default)
+    {
+        if (Offline is not { } store ||
+            !string.Equals(store.User, userName, StringComparison.Ordinal) ||
+            !store.CanSyncCentralInBackgroundFor(userName))
+            throw new InvalidOperationException("Session locale autorisée requise.");
+        using var central = new CentralPairingClient();
+        var device = Infrastructure.DeviceIdentity.Id;
+        var origin = central.ReadActiveOrigin(userName, device);
+        if (origin is null) return null;
+        var schoolId = central.ReadSavedSchoolId(origin, userName, device) ??
+            throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
+        var generation = store.ReadGeneration;
+        void Guard()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(Offline, store) || store.User != userName ||
+                store.ReadGeneration != generation || !store.CanSyncCentralInBackgroundFor(userName) ||
+                central.ReadActiveOrigin(userName, device) != origin)
+                throw new InvalidOperationException("La session ou le jumelage central a changé.");
+        }
+
+        using var replica = new CentralPromotionReplica(store, userName, schoolId, yearId, origin);
+        Guard();
+        if (!refresh) return replica.Local();
+        CentralSession session;
+        try
+        {
+            session = await central.OpenSavedSessionAsync(origin, userName, device, ct);
+        }
+        catch (CentralPairingException ex) when (ex.Status is 401 or 403)
+        {
+            Guard();
+            replica.Forget(generation);
+            throw;
+        }
+        Guard();
+        var snapshot = await replica.RefreshAsync(session.AccessToken, ct);
+        Guard();
+        return snapshot;
+    }
+
     /// <summary>
     /// Reprend les sections mises en attente puis leur journal, sans mot de
     /// passe ni clé stockée dans D1. Une coupure réseau conserve SQLite.

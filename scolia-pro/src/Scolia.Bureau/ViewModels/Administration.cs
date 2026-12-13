@@ -588,6 +588,11 @@ public sealed class SettingsPage : PageViewModel
                 Action("Nouvelle promotion", MaterialIconKind.FolderPlus, () => NewPromotionAsync(Shell), primary: true);
                 Action("Modifier", MaterialIconKind.Pencil, EditSelectedAsync, open: true);
                 Action("Supprimer", MaterialIconKind.Delete, DeletePromotionAsync, row: true);
+                if (CanReadCentralCalendar)
+                {
+                    Action("Promotions centrales", MaterialIconKind.Calendar, () => ShowCentralPromotionsAsync(false));
+                    Action("Actualiser les promotions centrales", MaterialIconKind.CalendarCheck, () => ShowCentralPromotionsAsync(true));
+                }
                 break;
             case "frais":
                 Action("Nouvelle catégorie", MaterialIconKind.TagPlusOutline, () => CategoryFormAsync(Shell, null), primary: true);
@@ -892,6 +897,55 @@ public sealed class SettingsPage : PageViewModel
         Raise(nameof(HasNoSections));
         subtitle = Format.Count(sections.Count, "section", "sections");
         Raise(nameof(Subtitle));
+    }
+
+    private async Task ShowCentralPromotionsAsync(bool refresh)
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var calendar = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName, ct: budget.Token);
+        if (calendar is null && refresh)
+            calendar = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName, refresh: true, ct: budget.Token);
+        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
+        if (calendar is null || calendar.Years.Count == 0)
+        {
+            Shell.Notify("Actualisez d'abord la copie du calendrier central dans Années scolaires.");
+            return;
+        }
+        var years = calendar.Years.OrderByDescending(y => y.IsCurrent).ThenByDescending(y => y.Label).ToArray();
+        var form = new FormViewModel("Promotions centrales", "Choisissez une année scolaire", _ => Task.FromResult(true))
+        {
+            SubmitText = "Consulter",
+        };
+        form.AddChoice("annee", "Année scolaire", years.Select(y =>
+            new ChoiceItem(y.Id.ToString("D"), y.Label)).ToArray(), years[0].Id.ToString("D"), required: true);
+        if (!await Shell.Ask(form) || !CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session) ||
+            !Guid.TryParse(form.ChoiceValue("annee"), out var yearId)) return;
+        using var readBudget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var snapshot = await Shell.Api.ReadActiveCentralPromotionsAsync(session.UserName, yearId, refresh, readBudget.Token);
+        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
+        if (snapshot is null)
+        {
+            Shell.Notify(refresh ? "Aucune copie complète reçue. La copie précédente reste inchangée."
+                : "Aucune copie locale pour cette année. Actualisez les promotions centrales.");
+            return;
+        }
+        var lines = new List<string>
+        {
+            "Consultation uniquement · sans frais ni inscriptions.",
+            "Copie reçue le " + snapshot.SavedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture),
+        };
+        foreach (var promotion in snapshot.Promotions.OrderBy(p => p.Code, StringComparer.Ordinal))
+        {
+            lines.Add(string.Empty);
+            lines.Add($"{promotion.Code} · {promotion.Name}");
+            lines.Add($"{promotion.SectionName ?? "Sans section"} · niveau {promotion.Level} · {(promotion.IsActive ? "Active" : "Inactive")}");
+            if (promotion.Capacity is { } capacity) lines.Add($"Capacité : {capacity}");
+        }
+        await Shell.Ask(new FormViewModel("Promotions centrales", years.First(y => y.Id == yearId).Label, _ => Task.FromResult(true))
+        {
+            Message = string.Join('\n', lines), SubmitText = "Fermer", ShowCancel = false,
+        });
     }
 
     private async Task LoadPromotionsAsync()
