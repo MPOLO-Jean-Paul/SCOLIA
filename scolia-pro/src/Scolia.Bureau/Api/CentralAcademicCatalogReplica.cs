@@ -43,7 +43,7 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
     public void Forget(long generation)
     {
         CheckAccount(generation);
-        store.SaveReadSnapshotFor(account, cacheKey, "null", false, generation);
+        CentralCatalogAccess.Revoke(store, account, schoolId, origin, generation);
         CheckAccount(generation);
     }
 
@@ -57,7 +57,9 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
         var saved = JsonSerializer.Deserialize<CentralAcademicSnapshot>(page.Value.Json);
         if (saved is not null && !string.Equals(saved.SchoolId, schoolId, StringComparison.Ordinal))
             throw new InvalidDataException("Copie centrale d'un autre établissement.");
-        return saved;
+        var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
+        CheckAccount(generation);
+        return saved?.AccessEpoch == epoch ? saved : null;
     }
 
     /// <summary>Remplace la copie seulement après une lecture complète non vide.
@@ -70,6 +72,7 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
         {
             var generation = store.ReadGeneration;
             CheckAccount(generation);
+            var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
             CentralAcademicPage page;
             try
             {
@@ -84,6 +87,8 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
             }
             ct.ThrowIfCancellationRequested();
             CheckAccount(generation);
+            if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
+                throw new InvalidOperationException("Accès central modifié pendant la lecture.");
             if (!string.Equals(page.SchoolId, schoolId, StringComparison.Ordinal))
                 throw new InvalidDataException("Établissement de la réponse centrale différent.");
             if (page.HasMore)
@@ -93,9 +98,11 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
                 page.Years.Select(y => y.Label).Distinct(StringComparer.Ordinal).Count() != page.Years.Count)
                 throw new InvalidDataException("Calendrier central incohérent.");
 
-            var snapshot = new CentralAcademicSnapshot(schoolId, DateTimeOffset.UtcNow, page.Years);
+            var snapshot = new CentralAcademicSnapshot(schoolId, DateTimeOffset.UtcNow, page.Years, epoch);
             store.SaveReadSnapshotFor(account, cacheKey, JsonSerializer.Serialize(snapshot), false, generation);
             CheckAccount(generation);
+            if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
+                throw new InvalidOperationException("Accès central modifié pendant l'enregistrement.");
             return snapshot;
         }
         finally { gate.Release(); }
@@ -109,4 +116,4 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
 }
 
 public sealed record CentralAcademicSnapshot(string SchoolId, DateTimeOffset SavedAt,
-    IReadOnlyList<CentralAcademicYear> Years);
+    IReadOnlyList<CentralAcademicYear> Years, string? AccessEpoch = null);

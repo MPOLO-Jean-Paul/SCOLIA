@@ -406,9 +406,19 @@ public sealed partial class ScoliaClient
         return await SyncCentralSectionsAsync(origin, userName, ct);
     }
 
+    private readonly SemaphoreSlim centralCatalogGate = new(1, 1);
+
     /// <summary>Lecture informative du calendrier pour la session locale autorisée.
     /// Aucune connexion au serveur scolaire, aucune écriture dans son calendrier.</summary>
     public async Task<CentralAcademicSnapshot?> ReadActiveCentralAcademicCatalogAsync(
+        string userName, bool refresh = false, CancellationToken ct = default)
+    {
+        await centralCatalogGate.WaitAsync(ct);
+        try { return await ReadActiveCentralAcademicCatalogAsyncCore(userName, refresh, ct); }
+        finally { centralCatalogGate.Release(); }
+    }
+
+    private async Task<CentralAcademicSnapshot?> ReadActiveCentralAcademicCatalogAsyncCore(
         string userName, bool refresh = false, CancellationToken ct = default)
     {
         if (Offline is not { } store ||
@@ -453,6 +463,14 @@ public sealed partial class ScoliaClient
 
     /// <summary>Consultation informative des promotions de l'année centrale sélectionnée.</summary>
     public async Task<CentralPromotionSnapshot?> ReadActiveCentralPromotionsAsync(
+        string userName, Guid yearId, bool refresh = false, CancellationToken ct = default)
+    {
+        await centralCatalogGate.WaitAsync(ct);
+        try { return await ReadActiveCentralPromotionsAsyncCore(userName, yearId, refresh, ct); }
+        finally { centralCatalogGate.Release(); }
+    }
+
+    private async Task<CentralPromotionSnapshot?> ReadActiveCentralPromotionsAsyncCore(
         string userName, Guid yearId, bool refresh = false, CancellationToken ct = default)
     {
         if (Offline is not { } store ||
@@ -511,11 +529,20 @@ public sealed partial class ScoliaClient
             userName, Infrastructure.DeviceIdentity.Id) ??
             throw new InvalidOperationException("Cet appareil n'est pas jumelé à l'école centrale.");
         using var replica = new CentralSectionReplica(store, userName, schoolId, trustedCentralOrigin);
+        var catalogGeneration = store.ReadGeneration;
         try
         {
             var session = await central.OpenSavedSessionAsync(
                 trustedCentralOrigin, userName, Infrastructure.DeviceIdentity.Id, ct);
             return await replica.CatchUpAsync(trustedCentralOrigin, session.AccessToken, ct: ct);
+        }
+        catch (CentralPairingException ex) when (ex.Status is 401 or 403)
+        {
+            if (ReferenceEquals(Offline, store) && store.User == userName &&
+                store.ReadGeneration == catalogGeneration)
+                CentralCatalogAccess.Revoke(store, userName, schoolId,
+                    CentralPairingClient.RequireTrustedHttps(trustedCentralOrigin), catalogGeneration);
+            throw;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
             ex is HttpRequestException or IOException or TaskCanceledException)

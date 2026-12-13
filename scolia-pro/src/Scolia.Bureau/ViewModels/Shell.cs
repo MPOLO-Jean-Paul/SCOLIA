@@ -21,6 +21,7 @@ public sealed class ShellViewModel : Observable
     private long knownRevision = -1;
     private DateTime nextLicenseCheckUtc = DateTime.MinValue;
     private DateTime nextCentralSyncUtc = DateTime.MinValue;
+    private DateTime nextCentralCatalogSyncUtc = DateTime.MinValue;
     private int centralSyncBusy;
     private CancellationTokenSource? centralSyncCancellation;
     private SessionDto? session;
@@ -1101,6 +1102,7 @@ public sealed class ShellViewModel : Observable
         api.Offline.SetCentralBackgroundAllowedFor(
             s.UserName, !s.MustChangePassword);
         nextCentralSyncUtc = DateTime.MinValue;
+        nextCentralCatalogSyncUtc = DateTime.MinValue;
         api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
         Login.RememberAccount(s.UserName);
         // Un étudiant ne lit que ses résultats : ni données gardées des autres, ni direct, ni licence.
@@ -1458,6 +1460,21 @@ public sealed class ShellViewModel : Observable
             var state = await api.SyncActiveCentralSectionsAsync(account, budget.Token);
             if (state is { HasMorePages: true })
                 nextCentralSyncUtc = DateTime.UtcNow.AddSeconds(15);
+
+            // Une seule année courante, toutes les dix minutes au plus.
+            // Aucun calcul de frais et aucune attente dans la navigation.
+            var active = session;
+            if (state is not null && active is { MustChangePassword: false } &&
+                active.UserName == account && Can(Perm.SettingsWrite) &&
+                active.Role.ToLowerInvariant() is ("secretariat" or "administrateur" or "direction") &&
+                DateTime.UtcNow >= nextCentralCatalogSyncUtc && !budget.IsCancellationRequested)
+            {
+                nextCentralCatalogSyncUtc = DateTime.UtcNow.AddMinutes(10);
+                var catalog = await api.ReadActiveCentralAcademicCatalogAsync(account, refresh: true, ct: budget.Token);
+                if (ReferenceEquals(session, active) && Can(Perm.SettingsWrite) &&
+                    catalog?.Years.SingleOrDefault(y => y.IsCurrent) is { } year)
+                    await api.ReadActiveCentralPromotionsAsync(account, year.Id, refresh: true, ct: budget.Token);
+            }
         }
         catch (CentralPairingException exception)
         {

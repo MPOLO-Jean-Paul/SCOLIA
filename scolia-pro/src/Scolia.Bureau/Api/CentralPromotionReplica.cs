@@ -43,7 +43,7 @@ public sealed class CentralPromotionReplica : IDisposable
     public void Forget(long generation)
     {
         Check(generation);
-        store.SaveReadSnapshotFor(account, cacheKey, "null", false, generation);
+        CentralCatalogAccess.Revoke(store, account, schoolId, origin, generation);
         Check(generation);
     }
 
@@ -57,7 +57,9 @@ public sealed class CentralPromotionReplica : IDisposable
         var snapshot = JsonSerializer.Deserialize<CentralPromotionSnapshot>(page.Value.Json);
         if (snapshot is not null && (snapshot.SchoolId != schoolId || snapshot.YearId != yearId))
             throw new InvalidDataException("Copie des promotions hors périmètre.");
-        return snapshot;
+        var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
+        Check(generation);
+        return snapshot?.AccessEpoch == epoch ? snapshot : null;
     }
 
     /// <summary>Un seul instantané complet de 100 promotions au plus.
@@ -69,6 +71,7 @@ public sealed class CentralPromotionReplica : IDisposable
         {
             var generation = store.ReadGeneration;
             Check(generation);
+            var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
             CentralPromotionPage page;
             try
             {
@@ -81,13 +84,17 @@ public sealed class CentralPromotionReplica : IDisposable
             }
             ct.ThrowIfCancellationRequested();
             Check(generation);
+            if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
+                throw new InvalidOperationException("Accès central modifié pendant la lecture.");
             if (page.SchoolId != schoolId || page.YearId != yearId || page.HasMore)
                 throw new InvalidDataException("Catalogue incomplet ou hors périmètre.");
             // Une absence de projection ne prouve pas une suppression métier.
             if (page.Promotions.Count == 0) return null;
-            var snapshot = new CentralPromotionSnapshot(schoolId, yearId, DateTimeOffset.UtcNow, page.Promotions);
+            var snapshot = new CentralPromotionSnapshot(schoolId, yearId, DateTimeOffset.UtcNow, page.Promotions, epoch);
             store.SaveReadSnapshotFor(account, cacheKey, JsonSerializer.Serialize(snapshot), false, generation);
             Check(generation);
+            if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
+                throw new InvalidOperationException("Accès central modifié pendant l'enregistrement.");
             return snapshot;
         }
         finally { gate.Release(); }
@@ -101,4 +108,4 @@ public sealed class CentralPromotionReplica : IDisposable
 }
 
 public sealed record CentralPromotionSnapshot(string SchoolId, Guid YearId, DateTimeOffset SavedAt,
-    IReadOnlyList<CentralPromotionRow> Promotions);
+    IReadOnlyList<CentralPromotionRow> Promotions, string? AccessEpoch = null);

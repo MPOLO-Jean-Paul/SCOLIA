@@ -86,4 +86,41 @@ public sealed class CentralPromotionReplicaTests
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
         }
     }
+
+    [Fact]
+    public async Task Refusal_invalidates_both_catalogs_without_restoring_old_promotions()
+    {
+        const string calendar = """
+            {"school_id":"school-a","years":[{"id":"10000000-0000-4000-8000-000000000001",
+            "label":"2026-2027","start_date":"2026-09-01","end_date":"2027-06-30",
+            "status":"Open","is_current":true,"periods":[]}],
+            "next":"10000000-0000-4000-8000-000000000001","has_more":false}
+            """;
+        var folder = Path.Combine(Path.GetTempPath(), "scolia-catalog-access-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new OfflineStore(new Uri("https://school.example/"), folder) { User = "SECRETARIAT" };
+            var status = HttpStatusCode.OK;
+            using var years = new CentralAcademicCatalogReplica(store, store.User, "school-a", Origin,
+                new Handler(_ => Reply(calendar, status)));
+            using var promotions = new CentralPromotionReplica(store, store.User, "school-a", Year, Origin,
+                new Handler(_ => Reply(Valid)));
+            Assert.NotNull(await years.RefreshAsync(Jwt));
+            Assert.NotNull(await promotions.RefreshAsync(Jwt));
+            status = HttpStatusCode.Forbidden;
+            await Assert.ThrowsAsync<CentralPairingException>(() => years.RefreshAsync(Jwt));
+            Assert.Null(years.Local());
+            Assert.Null(promotions.Local());
+            status = HttpStatusCode.OK;
+            Assert.NotNull(await years.RefreshAsync(Jwt));
+            Assert.Null(promotions.Local());
+            Assert.NotNull(await promotions.RefreshAsync(Jwt));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
 }
