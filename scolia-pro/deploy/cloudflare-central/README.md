@@ -305,3 +305,6 @@ La migration 0007 ajoute les promotions liées à leur établissement, leur ann�
 
 ### Actualisation des catalogues au premier plan
 Le cycle central existant tente l'actualisation du calendrier et des promotions de l'année courante au plus toutes les dix minutes, pour un compte de gestion autorisé et jumelé. Le budget de 35 secondes reste partagé avec les sections ; les consultations manuelles sont sérialisées par client. Une révocation centrale explicite change l'époque de consultation du périmètre : les anciennes copies informatives ne sont plus présentées, sans supprimer les opérations en attente. Une actualisation réussie ne restaure que la ressource effectivement relue. Les interfaces métiers d'inscription et de facturation n'utilisent pas ces projections. Ce cycle n'est pas une synchronisation Android garantie lorsque l'application est fermée.
+
+### Isolation des lectures locales et du rafraîchissement historique
+Les lectures SQLite des catalogues ne patientent pas derrière une requête HTTPS. La rotation des pages du serveur scolaire ne reçoit que les chemins api/ : aucune clé interne de réplication centrale ne doit être envoyée au serveur historique. Le contrôle de session et de jumelage est répété après la lecture locale.

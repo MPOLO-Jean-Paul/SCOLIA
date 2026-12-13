@@ -413,6 +413,8 @@ public sealed partial class ScoliaClient
     public async Task<CentralAcademicSnapshot?> ReadActiveCentralAcademicCatalogAsync(
         string userName, bool refresh = false, CancellationToken ct = default)
     {
+        // La consultation SQLite ne doit jamais attendre un appel HTTPS.
+        if (!refresh) return await ReadActiveCentralAcademicCatalogAsyncCore(userName, refresh, ct);
         await centralCatalogGate.WaitAsync(ct);
         try { return await ReadActiveCentralAcademicCatalogAsyncCore(userName, refresh, ct); }
         finally { centralCatalogGate.Release(); }
@@ -443,7 +445,12 @@ public sealed partial class ScoliaClient
 
         using var replica = new CentralAcademicCatalogReplica(store, userName, schoolId, origin);
         Guard();
-        if (!refresh) return replica.Local();
+        if (!refresh)
+        {
+            var local = replica.Local();
+            Guard();
+            return local;
+        }
         CentralSession session;
         try
         {
@@ -465,6 +472,8 @@ public sealed partial class ScoliaClient
     public async Task<CentralPromotionSnapshot?> ReadActiveCentralPromotionsAsync(
         string userName, Guid yearId, bool refresh = false, CancellationToken ct = default)
     {
+        // La consultation SQLite ne doit jamais attendre un appel HTTPS.
+        if (!refresh) return await ReadActiveCentralPromotionsAsyncCore(userName, yearId, refresh, ct);
         await centralCatalogGate.WaitAsync(ct);
         try { return await ReadActiveCentralPromotionsAsyncCore(userName, yearId, refresh, ct); }
         finally { centralCatalogGate.Release(); }
@@ -495,7 +504,12 @@ public sealed partial class ScoliaClient
 
         using var replica = new CentralPromotionReplica(store, userName, schoolId, yearId, origin);
         Guard();
-        if (!refresh) return replica.Local();
+        if (!refresh)
+        {
+            var local = replica.Local();
+            Guard();
+            return local;
+        }
         CentralSession session;
         try
         {

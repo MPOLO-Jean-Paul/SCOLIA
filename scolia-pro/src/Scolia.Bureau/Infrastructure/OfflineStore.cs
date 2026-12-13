@@ -265,7 +265,9 @@ public sealed class OfflineStore
                 catch (JsonException) { return null; }
             })
             .OfType<SavedPage>()
-            .Where(p => !string.IsNullOrWhiteSpace(p.Path) && p.Path != "api/etablissement/logo")
+            .Where(p => p.Path is { Length: > 0 } path &&
+                path.StartsWith("api/", StringComparison.Ordinal) &&
+                path != "api/etablissement/logo")
             .OrderBy(p => p.SavedAt)
             .ThenBy(p => p.Path!, StringComparer.Ordinal)
             .Take(Math.Min(limit, 128))

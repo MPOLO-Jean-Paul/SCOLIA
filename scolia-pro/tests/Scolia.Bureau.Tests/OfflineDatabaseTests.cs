@@ -107,6 +107,23 @@ public sealed class OfflineDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Historical_server_refresh_never_transmits_internal_central_cache_paths()
+    {
+        var store = Store();
+        store.SavePage("central:academic:v1:scope", "{}");
+        store.SavePage("central:promotions:v1:scope", "{}");
+        store.SavePage("central:catalog:access:v1:scope", "\"epoch\"");
+        store.SavePage("central:sections:v2:scope", "{}");
+        store.SavePage("api/etablissement/logo", "{}");
+        store.SavePage("api/etablissement/annees", "[]");
+        store.SavePage("api/etablissement/promotions", "[]");
+        Assert.Equal(2, store.CachedPaths().Count);
+        Assert.Contains("api/etablissement/annees", store.CachedPaths());
+        Assert.Contains("api/etablissement/promotions", store.CachedPaths());
+        Assert.NotNull(store.ReadPage("central:sections:v2:scope"));
+    }
+
+    [Fact]
     public void Cached_pages_are_encrypted_and_separate_for_each_account()
     {
         Store().SavePage("api/apprenants", "PRIVE-APPRENANT-928");
