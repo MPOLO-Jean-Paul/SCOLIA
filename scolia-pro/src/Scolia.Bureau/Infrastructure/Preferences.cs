@@ -9,7 +9,7 @@ namespace Scolia.Bureau.Infrastructure;
 public sealed class Preferences : Observable
 {
     private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "bureau.json");
+        Platform.UserDataDirectory, "bureau.json");
     private static readonly object FileGate = new();
 
     /// <summary>Facteurs de zoom proposés par la taille du texte.</summary>

@@ -10,7 +10,8 @@ public static class Program
     public static int Main(string[] args)
     {
         // Relance élevée d'une opération du poste (service, réseau local) : pas d'interface, le résultat part dans un fichier.
-        if (args is ["--poste", var action, "--resultat", var resultFile]) return PosteAdmin.RunElevatedCommand(action, resultFile);
+        if (args is ["--poste", var action, "--resultat", var resultFile])
+            return Platform.IsStoreBuild ? 1 : PosteAdmin.RunElevatedCommand(action, resultFile);
 
         // Dates et mois en français, partout : calendriers, libellés et montants.
         var fr = CultureInfo.GetCultureInfo("fr-FR");

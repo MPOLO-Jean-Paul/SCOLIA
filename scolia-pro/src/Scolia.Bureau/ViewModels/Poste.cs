@@ -313,7 +313,7 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     /// <summary>Actualise les indicateurs lors de l'ouverture du centre Réseau.</summary>
     public void Refresh()
     {
-        serviceInstalled = OperatingSystem.IsWindows() && PosteAdmin.ServiceInstalled();
+        serviceInstalled = !Platform.IsStoreBuild && OperatingSystem.IsWindows() && PosteAdmin.ServiceInstalled();
         // Le téléphone serveur est toujours ouvert au Wi-Fi : c'est sa raison d'être.
         lanEnabled = Platform.IsMobile ? shell.IsServerComputer : PosteAdmin.LanEnabled();
         addresses = lanEnabled ? PosteAdmin.Addresses() : [];
