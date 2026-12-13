@@ -293,3 +293,9 @@ modifié ; ce pilote ne constitue pas une synchronisation scolaire complète.**
 - Aucun POST/PUT de calendrier, aucun calcul de frais ni validation d'encaissement. L'import atomique du calendrier depuis SchoolService, la gestion des versions, les permissions fines et la consommation de l'API par les applications restent à implémenter.
 - Tests : `test_cloudflare_academic_schema.py` et `tests/auth-sync.test.mjs`. Un résultat vide signifie qu'aucune année n'est disponible dans le catalogue, et ne doit jamais effacer automatiquement une base scolaire locale.
 - Aucun déploiement ni import de données réelles.
+
+### Copie du calendrier sur un appareil (prototype client)
+
+Le client `CentralAcademicCatalogClient` vérifie la réponse HTTPS bornée, et `CentralAcademicCatalogReplica` conserve une copie informative dans SQLite chiffré, distincte par compte, établissement et origine centrale. Le champ `school_id` de la réponse est issu de la session authentifiée ; il doit correspondre à l'établissement local avant toute écriture. Une réponse vide, partielle ou une panne ne remplace pas la dernière copie complète. Un refus HTTP 401/403 retire la copie de consultation de ce compte dans ce périmètre. L'appelant doit vérifier la session locale et les droits avant de présenter la copie.
+
+La préparation durable accepte au maximum une page complète de 50 années pour éviter d'assembler plusieurs instantanés D1 sans révision commune. Elle ne remplace pas les échéances métier, n'effectue aucune écriture financière et ne confirme aucune opération. Les écrans et le service de synchronisation ne sont pas encore raccordés à ce composant. La validation sur appareils physiques et la gestion de révisions serveur restent nécessaires.
