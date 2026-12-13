@@ -43,6 +43,9 @@ public sealed class CentralAcademicCatalogClient : IDisposable
         var root = await CentralBoundedJson.ReadAsync(response, 262_144, ct);
         try
         {
+            var schoolId = root.GetProperty("school_id").GetString();
+            if (string.IsNullOrWhiteSpace(schoolId) || schoolId.Length > 128)
+                throw new InvalidDataException("Établissement central invalide.");
             var years = root.GetProperty("years");
             if (years.ValueKind != JsonValueKind.Array || years.GetArrayLength() > pageSize)
                 throw new InvalidDataException("Page du calendrier invalide.");
@@ -93,7 +96,7 @@ public sealed class CentralAcademicCatalogClient : IDisposable
             var more = root.GetProperty("has_more").GetBoolean();
             if (next != previous || (more && rows.Count != pageSize))
                 throw new InvalidDataException("Curseur du calendrier incohérent.");
-            return new CentralAcademicPage(rows, rows.Count == 0 ? after : rows[^1].Id, more);
+            return new CentralAcademicPage(schoolId, rows, rows.Count == 0 ? after : rows[^1].Id, more);
         }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -122,4 +125,4 @@ public sealed class CentralAcademicCatalogClient : IDisposable
 public sealed record CentralAcademicPeriod(Guid Id, int Order, string Name, int Month, int CalendarYear, DateOnly DueDate);
 public sealed record CentralAcademicYear(Guid Id, string Label, DateOnly StartDate, DateOnly EndDate,
     string Status, bool IsCurrent, IReadOnlyList<CentralAcademicPeriod> Periods);
-public sealed record CentralAcademicPage(IReadOnlyList<CentralAcademicYear> Years, Guid? Next, bool HasMore);
+public sealed record CentralAcademicPage(string SchoolId, IReadOnlyList<CentralAcademicYear> Years, Guid? Next, bool HasMore);
