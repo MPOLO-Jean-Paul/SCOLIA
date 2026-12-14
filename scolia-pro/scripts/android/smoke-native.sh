@@ -138,6 +138,12 @@ adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
 
+dump_update() {
+  adb shell rm -f /sdcard/scolia-update.xml &&
+    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
+    adb pull /sdcard/scolia-update.xml "$output/$1.xml" >/dev/null 2>&1
+}
+
 # Les décisions utilisent une carte. Un téléchargement actif affiche uniquement une ligne.
 for scenario in available downloading ready failure downloading-large ready-large ready-dark; do
   stage="${scenario%%-*}"
@@ -157,8 +163,7 @@ for scenario in available downloading ready failure downloading-large ready-larg
   found=0
   for attempt in $(seq 1 16); do
     sleep 1
-    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 || continue
-    adb pull /sdcard/scolia-update.xml "$output/maj-$scenario.xml" >/dev/null 2>&1
+    dump_update "maj-$scenario" || continue
     if python3 - "$output/maj-$scenario.xml" "$height" "$stage" <<'PY'
 import sys,re,xml.etree.ElementTree as ET
 nodes=list(ET.parse(sys.argv[1]).getroot().iter('node'))
@@ -186,8 +191,11 @@ else:
 PY
     then found=1; break; fi
   done
-  test "$found" = 1
   adb exec-out screencap -p > "$output/maj-$scenario.png"
+  if [[ "$found" != 1 ]]; then
+    echo "La vue de mise à jour attendue n’a pas été relevée pour $scenario." >&2
+    exit 1
+  fi
   adb shell dumpsys window > "$output/fenetres-$scenario.txt"
   grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
 done
@@ -196,10 +204,6 @@ adb shell cmd uimode night auto
 # hors du bouton doivent laisser le téléchargement inactif.
 adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update available
 
-dump_update() {
-  adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
-    adb pull /sdcard/scolia-update.xml "$output/$1.xml" >/dev/null 2>&1
-}
 for attempt in $(seq 1 16); do
   sleep 1
   dump_update maj-avant-clic && grep -q 'text="Télécharger"' "$output/maj-avant-clic.xml" && break
