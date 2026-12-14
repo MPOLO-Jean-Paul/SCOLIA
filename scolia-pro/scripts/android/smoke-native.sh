@@ -138,11 +138,17 @@ adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
 
-# Les trois étapes restent dans une barre native en bas, sans fenêtre modale.
-for scenario in available downloading ready downloading-large; do
-  stage="${scenario%-large}"
-  if [[ "$scenario" == *-large ]]; then
-    adb shell settings put system font_scale 1.3
+# Les états restent dans une carte native en bas, hors de la navigation système.
+for scenario in available downloading ready failure downloading-large ready-large ready-dark; do
+  stage="${scenario%%-*}"
+  if [[ "$scenario" == *-dark ]]; then
+    adb shell cmd uimode night yes
+    adb shell settings put system font_scale 1.0
+    adb shell wm size reset
+    adb shell wm density reset
+    height="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: [0-9]*x\([0-9]*\)/\1/p' | tail -1)"
+  elif [[ "$scenario" == *-large ]]; then
+    adb shell settings put system font_scale 1.6
     adb shell wm size 720x1440
     adb shell wm density 360
     height=1440
@@ -175,7 +181,43 @@ PY
   adb shell dumpsys window > "$output/fenetres-$scenario.txt"
   grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
 done
-echo 'Mises à jour : trois états compacts et non modaux validés sur Android 16.'
+adb shell cmd uimode night auto
+# Repartir du panneau disponible. Un déplacement du pointeur et un glissement
+# hors du bouton doivent laisser le téléchargement inactif.
+adb shell am force-stop "$package"
+adb shell am start -W -n "$component" --es scolia-validation-update available
+
+dump_update() {
+  adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
+    adb pull /sdcard/scolia-update.xml "$output/$1.xml" >/dev/null 2>&1
+}
+for attempt in $(seq 1 16); do
+  sleep 1
+  dump_update maj-avant-clic && grep -q 'text="Télécharger"' "$output/maj-avant-clic.xml" && break
+done
+read -r button_x button_y <<< "$(python3 - "$output/maj-avant-clic.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+button = next(node for node in ET.parse(sys.argv[1]).iter('node') if node.get('text') == 'Télécharger')
+assert button.get('focusable') == 'true', button.attrib
+x1, y1, x2, y2 = map(int, re.findall(r'\d+', button.get('bounds')))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)"
+adb shell input mouse motionevent MOVE "$button_x" "$button_y"
+dump_update maj-survol
+grep -q 'text="Télécharger"' "$output/maj-survol.xml"
+adb shell input swipe "$button_x" "$button_y" "$button_x" "$((height/3))" 350
+dump_update maj-geste-annule
+grep -q 'text="Télécharger"' "$output/maj-geste-annule.xml"
+adb shell input tap "$button_x" "$button_y"
+for attempt in $(seq 1 12); do
+  sleep 1
+  dump_update maj-clic-confirme && grep -q 'text="Téléchargement en cours"' "$output/maj-clic-confirme.xml" && break
+done
+grep -q 'text="Téléchargement en cours"' "$output/maj-clic-confirme.xml"
+adb exec-out screencap -p > "$output/maj-clic-confirme.png"
+echo 'Carte de mise à jour : ouverture par clic confirmé et glissement annulé.'
+echo 'Mises à jour : quatre états, thème sombre et grands caractères validés sur Android 16.'
 # Refuser les captures tronquées ou corrompues, y compris celles des variantes de thème.
 python3 - "$output" <<'PY'
 import pathlib, struct, sys, zlib
@@ -201,4 +243,4 @@ print(f"{len(files)} captures PNG intègres.")
 PY
 
 # Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
-printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"updateStates":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"
+printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"updateStates":true,"confirmedUpdateClick":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"

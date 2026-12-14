@@ -93,33 +93,35 @@ internal sealed record UpdateDownloadProgress(int? Status, int Reason, long Rece
     internal int? Percent => Status == UpdateCompletionPolicy.Successful ? 100 : TotalBytes > 0
         ? (int)Math.Clamp(Math.Max(0, ReceivedBytes) * 100d / TotalBytes, 0, 99) : null;
 
-    internal string Message
+    internal string Transfer
     {
         get
         {
             var culture = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
             string Mb(long bytes) => (Math.Max(0, bytes) / (1024d * 1024)).ToString("0.#", culture);
-            var progress = TotalBytes > 0
-                ? $"{Mb(ReceivedBytes)} / {Mb(TotalBytes)} Mo · {Percent} %"
+            return TotalBytes > 0
+                ? $"{Mb(ReceivedBytes)} / {Mb(TotalBytes)} Mo"
                 : $"{Mb(ReceivedBytes)} Mo reçus";
-            var state = Status switch
-            {
-                1 => "Android prépare le téléchargement…",
-                2 => "Téléchargement en cours…",
-                4 when Reason == 2 => "En attente d'une connexion Internet.",
-                4 when Reason == 3 => "Android attend un réseau Wi-Fi pour ce fichier. Vous pouvez utiliser le navigateur pour choisir une autre méthode.",
-                4 when Reason == 1 => "Connexion interrompue. Android attend avant de réessayer.",
-                4 => "Le téléchargement est en pause dans Android.",
-                UpdateCompletionPolicy.Successful => "Téléchargement terminé. Vérification de l'APK…",
-                UpdateCompletionPolicy.Failed when Reason == 1006 => "Espace libre insuffisant pour télécharger la mise à jour.",
-                UpdateCompletionPolicy.Failed when Reason == 1007 => "Le stockage de téléchargement n'est pas disponible.",
-                UpdateCompletionPolicy.Failed when Reason == 1008 => "Android ne peut pas reprendre ce fichier. Relancez le téléchargement.",
-                UpdateCompletionPolicy.Failed when Reason == 1009 => "Un ancien fichier empêche le téléchargement. Vous pouvez le relancer.",
-                UpdateCompletionPolicy.Failed when Reason is >= 400 and <= 599 => $"Le serveur de téléchargement a répondu HTTP {Reason}. Réessayez ou utilisez le navigateur.",
-                UpdateCompletionPolicy.Failed => "Le téléchargement Android a échoué. Réessayez ou utilisez le navigateur.",
-                _ => "Ce téléchargement n'est plus suivi par Android. Vous pouvez le relancer.",
-            };
-            return progress + "\n\n" + state;
         }
     }
+
+    internal string StateText => Status switch
+    {
+        1 => "Préparation du téléchargement…",
+        2 => "Vous pouvez continuer à utiliser SCOLIA.",
+        4 when Reason == 2 => "En attente d’une connexion Internet.",
+        4 when Reason == 3 => "En attente du Wi-Fi pour ce fichier.",
+        4 when Reason == 1 => "Connexion interrompue. Reprise automatique.",
+        4 => "Le téléchargement est en pause dans Android.",
+        UpdateCompletionPolicy.Successful => "Vérification du fichier avant installation…",
+        UpdateCompletionPolicy.Failed when Reason == 1006 => "Espace libre insuffisant pour télécharger la mise à jour.",
+        UpdateCompletionPolicy.Failed when Reason == 1007 => "Le stockage de téléchargement n’est pas disponible.",
+        UpdateCompletionPolicy.Failed when Reason == 1008 => "Android ne peut pas reprendre ce fichier. Relancez le téléchargement.",
+        UpdateCompletionPolicy.Failed when Reason == 1009 => "Un ancien fichier empêche le téléchargement. Vous pouvez le relancer.",
+        UpdateCompletionPolicy.Failed when Reason is >= 400 and <= 599 => $"Erreur HTTP {Reason}. Réessayez ou utilisez le navigateur.",
+        UpdateCompletionPolicy.Failed => "Le téléchargement a échoué. Réessayez ou utilisez le navigateur.",
+        _ => "Ce téléchargement n’est plus suivi par Android. Vous pouvez le relancer.",
+    };
+
+    internal string Message => Transfer + (Percent is int value ? $" · {value} %" : string.Empty) + "\n" + StateText;
 }

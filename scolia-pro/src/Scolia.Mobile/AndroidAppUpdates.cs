@@ -249,7 +249,8 @@ public static class AndroidAppUpdates
             bool awaiting = await CheckDownloadAsync(activity, showInstallDialog: !superseded);
             if (!found && !awaiting)
                 activity.RunOnUiThread(() => PresentBar(activity, "SCOLIA est à jour",
-                    "Aucune version Android plus récente n’est disponible."));
+                    $"{AndroidUpdateProfile.Product} {AndroidUpdateProfile.Version} est la version la plus récente.",
+                    kind: UpdateBarKind.Ready));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException
             or TaskCanceledException or Java.Lang.Exception or InvalidOperationException)
@@ -272,8 +273,8 @@ public static class AndroidAppUpdates
                 Android.Util.Log.Warn("SCOLIA-MAJ", $"Vérification locale différée : {pendingError.GetType().Name}");
             }
             activity.RunOnUiThread(() => PresentBar(activity, "Vérification indisponible",
-                "Vérifiez Internet, puis réessayez. Les données de SCOLIA sont conservées.",
-                "Réessayer", () => _ = CheckNowAsync(activity)));
+                "Vérifiez votre connexion Internet, puis réessayez.",
+                "Réessayer", () => _ = CheckNowAsync(activity), kind: UpdateBarKind.Error));
         }
     }
 
@@ -509,7 +510,7 @@ public static class AndroidAppUpdates
             }
             if (!manual && promptedVersion == release.Version) return;
             promptedVersion = release.Version;
-            var mb = release.Size / (1024.0 * 1024.0);
+            var size = (release.Size / (1024d * 1024)).ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
             void Defer()
             {
                 promptedVersion = null;
@@ -517,7 +518,7 @@ public static class AndroidAppUpdates
                     .PutLong(DeferredUntilKey, DateTimeOffset.UtcNow.AddHours(12).ToUnixTimeSeconds())!.Apply();
                 NotifyOnce(activity, release);
             }
-            PresentBar(activity, $"SCOLIA {release.Version} disponible", $"Mise à jour officielle · {mb:F1} Mo",
+            PresentBar(activity, "Mise à jour disponible", $"{AndroidUpdateProfile.Product} {release.Version} · {size} Mo",
                 "Télécharger", () =>
                 {
                     promptedVersion = null;
@@ -533,17 +534,20 @@ public static class AndroidAppUpdates
         updateBar = null;
         progressDownloadId = progressExpectedBytes = 0;
         if (previous?.TryGetTarget(out var bar) != true) return;
-        try { bar.Close(); }
+        // Retirer une carte remplacée ou masquée par Android ne vaut pas un
+        // clic sur « Plus tard ». Le report appartient à l’utilisateur.
+        try { bar.Close(notifyDismiss: false); }
         catch (Java.Lang.Exception) { /* L'activité peut déjà être fermée. */ }
     }
 
     private static UpdateBar PresentBar(Activity activity, string title, string message,
         string? primary = null, Action? onPrimary = null, string? secondary = null, Action? onSecondary = null,
-        string? third = null, Action? onThird = null, Action? onDismiss = null)
+        Action? onDismiss = null, UpdateBarKind kind = UpdateBarKind.Information, bool installationOffer = false)
     {
         CloseDownloadProgress();
-        var bar = UpdateBar.Show(activity, title, message, primary, onPrimary, secondary, onSecondary, third, onThird, onDismiss);
+        var bar = UpdateBar.Show(activity, title, message, primary, onPrimary, secondary, onSecondary, onDismiss, kind);
         updateBar = new WeakReference<UpdateBar>(bar);
+        installDialogOpen = installationOffer;
         return bar;
     }
 
@@ -551,20 +555,27 @@ public static class AndroidAppUpdates
     internal static void ShowValidationBar(Activity activity, string? stage)
     {
         if (activity.PackageName != "com.jpservices.scolia.nativevalidation" || stage is null) return;
+        const string fixture = "SCOLIA Pro 1.3.27";
         switch (stage)
         {
             case "available":
-                PresentBar(activity, "SCOLIA · mise à jour disponible", "Version de validation · 124 Mo",
-                    "Télécharger", () => ShowValidationBar(activity, "downloading"), "Plus tard", () => { });
+                PresentBar(activity, "Mise à jour disponible", fixture + " · 124 Mo",
+                    "Télécharger", () => ShowValidationBar(activity, "downloading"),
+                    "Plus tard", () => { });
                 break;
             case "downloading":
-                PresentBar(activity, "Téléchargement de SCOLIA", "41 Mo sur 124 Mo · Android continue en arrière-plan",
-                    "Masquer", () => { }, "Navigateur", () => { }, "Relancer", () => { })
-                    .SetProgress("41 Mo sur 124 Mo · Android continue en arrière-plan", 33);
+                PresentBar(activity, "Téléchargement en cours", fixture,
+                    secondary: "Navigateur", onSecondary: () => { })
+                    .SetProgress("41 / 124 Mo", "Vous pouvez continuer à utiliser SCOLIA.", 33);
                 break;
             case "ready":
-                PresentBar(activity, "SCOLIA prêt à installer", "Téléchargement terminé · APK vérifié",
-                    "Installer", () => { }, "Plus tard", () => { });
+                PresentBar(activity, "Prête à installer", fixture + " · Fichier vérifié",
+                    "Installer", () => { }, "Plus tard", () => { }, kind: UpdateBarKind.Ready);
+                break;
+            case "failure":
+                PresentBar(activity, "Téléchargement interrompu", "Vérifiez votre connexion Internet, puis réessayez.",
+                    "Réessayer", () => ShowValidationBar(activity, "downloading"),
+                    "Navigateur", () => { }, kind: UpdateBarKind.Error);
                 break;
         }
     }
@@ -577,10 +588,14 @@ public static class AndroidAppUpdates
             var id = Preferences(activity).GetLong(DownloadIdKey, 0);
             var progress = ReadDownloadProgress(activity, id) ?? new UpdateDownloadProgress(1, 0, 0, release.Size);
             if (progress.TotalBytes <= 0) progress = progress with { TotalBytes = release.Size };
-            var bar = PresentBar(activity, $"Téléchargement SCOLIA {release.Version}", progress.Message,
-                "Masquer", () => { }, AndroidUpdateProfile.BrowserLabel, () => OpenBrowserDownload(activity, release),
-                "Relancer", () => StartDownload(activity, release));
-            bar.SetProgress(progress.Message, progress.Percent);
+            var version = $"{AndroidUpdateProfile.Product} {release.Version}";
+#if SCOLIA_OWNER
+            var bar = PresentBar(activity, "Téléchargement en cours", version);
+#else
+            var bar = PresentBar(activity, "Téléchargement en cours", version,
+                secondary: AndroidUpdateProfile.BrowserLabel, onSecondary: () => OpenBrowserDownload(activity, release));
+#endif
+            bar.SetProgress(progress.Transfer, progress.StateText, progress.Percent);
             progressDownloadId = id;
             progressExpectedBytes = release.Size;
         });
@@ -599,7 +614,7 @@ public static class AndroidAppUpdates
             if (id != progressDownloadId || updateBar?.TryGetTarget(out var bar) != true) return;
             var visible = progress.TotalBytes <= 0 && progressExpectedBytes > 0
                 ? progress with { TotalBytes = progressExpectedBytes } : progress;
-            bar.SetProgress(visible.Message, visible.Percent);
+            bar.SetProgress(visible.Transfer, visible.StateText, visible.Percent);
         });
     }
 
@@ -611,9 +626,9 @@ public static class AndroidAppUpdates
             CloseDownloadProgress();
             promptedVersion = release.Version;
             PresentBar(activity, "Téléchargement interrompu", message,
-                "Relancer", () => { promptedVersion = null; StartDownload(activity, release); },
+                "Réessayer", () => { promptedVersion = null; StartDownload(activity, release); },
                 AndroidUpdateProfile.BrowserLabel, () => { promptedVersion = null; OpenBrowserDownload(activity, release); },
-                onDismiss: () => promptedVersion = null);
+                onDismiss: () => promptedVersion = null, kind: UpdateBarKind.Error);
         });
     }
 
@@ -627,7 +642,7 @@ public static class AndroidAppUpdates
             if (activity.IsFinishing || activity.IsDestroyed) return;
             CloseDownloadProgress();
             PresentBar(activity, "Téléchargement interrompu", message,
-                "Réessayer", () => _ = CheckNowAsync(activity));
+                "Réessayer", () => _ = CheckNowAsync(activity), kind: UpdateBarKind.Error);
         });
     }
 
@@ -660,8 +675,8 @@ public static class AndroidAppUpdates
         catch (Exception ex) when (ex is Java.Lang.Exception or InvalidOperationException)
         {
             Report(activity, "Impossible d'ouvrir le navigateur de téléchargement.");
-            PresentBar(activity, "Navigateur indisponible", "Android n’a pas pu ouvrir le lien officiel. Réessayez le téléchargement dans SCOLIA.",
-                "Réessayer", () => StartDownload(activity, release));
+            PresentBar(activity, "Navigateur indisponible", "Réessayez le téléchargement dans SCOLIA.",
+                "Réessayer", () => StartDownload(activity, release), kind: UpdateBarKind.Error);
         }
 #endif
     }
@@ -842,10 +857,11 @@ public static class AndroidAppUpdates
                 try
                 {
                     Report(activity, $"{AndroidUpdateProfile.Product} {version} est vérifié et prêt à installer.");
-                    PresentBar(activity, $"SCOLIA {version} prêt à installer", "Téléchargement terminé · APK vérifié",
+                    PresentBar(activity, "Prête à installer", $"{AndroidUpdateProfile.Product} {version} · Fichier vérifié",
                         "Installer", () => { installDialogOpen = false; OpenSystemInstaller(activity, path); },
                         "Plus tard", () => { installDialogOpen = false; NotifyInstallReady(activity); },
-                        onDismiss: () => { installDialogOpen = false; NotifyInstallReady(activity); });
+                        onDismiss: () => { installDialogOpen = false; NotifyInstallReady(activity); },
+                        kind: UpdateBarKind.Ready, installationOffer: true);
                 }
                 catch (Java.Lang.Exception ex)
                 {
