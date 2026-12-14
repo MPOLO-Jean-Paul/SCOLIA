@@ -123,6 +123,9 @@ public static class Platform
     /// <summary>Vibration légère du téléphone (toucher, réussite, refus), selon les réglages de vibration du système.</summary>
     public static Action<HapticKind>? Haptic { get; set; }
 
+    /// <summary>Respecte la préférence de mouvement du système lorsqu’elle est disponible.</summary>
+    public static Func<bool> SystemAnimationsEnabled { get; set; } = () => true;
+
     /// <summary>
     /// Serveur que ce téléphone peut porter lui-même, quand l'établissement n'a pas d'ordinateur : fourni par l'application
     /// Android. Null sur un appareil qui ne peut que rejoindre un serveur.

@@ -8,6 +8,29 @@ namespace Scolia.Bureau.Tests;
 /// <summary>Le menu Android de réglages n'affiche plus toutes les options d'un seul bloc.</summary>
 public class SettingsNavigationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retoucher_la_destination_active_conserve_la_page_mobile(bool phone)
+    {
+        using var api = new ScoliaClient(new Uri("http://localhost:5080/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = phone };
+        var destination = new NavItemVm("Navigation", Material.Icons.MaterialIconKind.Home,
+            "ToneNeutral", typeof(NavigationProbePage), () => new NavigationProbePage(shell), shell);
+        await destination.Open.ExecuteAsync();
+        var first = shell.Current;
+
+        await destination.Open.ExecuteAsync();
+
+        Assert.Equal(phone, ReferenceEquals(first, shell.Current));
+        Assert.Equal(!phone, shell.CanGoBack);
+    }
+
+    private sealed class NavigationProbePage(ShellViewModel shell) : PageViewModel(shell)
+    {
+        public override string Title => "Navigation";
+    }
+
     [Fact]
     public void Parametres_android_affichent_les_rubriques_avant_le_detail()
     {

@@ -22,15 +22,13 @@ public static class TouchFeedback
     /// <summary>Durée de l'onde : assez longue pour être vue, assez courte pour ne jamais retenir l'œil.</summary>
     public static readonly TimeSpan RippleTime = TimeSpan.FromMilliseconds(160);
 
-    /// <summary>Branche l'onde sur tout l'écran ; <paramref name="enabled"/> suit le réglage « Animations ».</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, RippleAdorner> Active = new();
-    private sealed record Contact(Point Origin);
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Contact> Contacts = new();
     private sealed class FeedbackSettings(Func<bool> enabled, Action? haptic, bool allButtons)
     {
         public Func<bool> Enabled { get; set; } = enabled;
         public Action? Haptic { get; set; } = haptic;
         public bool AllButtons { get; set; } = allButtons;
+        public (Button Target, Point Origin)? Release { get; set; }
     }
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, FeedbackSettings> Roots = new();
     private static bool installed;
@@ -44,7 +42,8 @@ public static class TouchFeedback
             settings.AllButtons = allButtons;
             return;
         }
-        Roots.Add(root, new FeedbackSettings(enabled, haptic, allButtons));
+        settings = new FeedbackSettings(enabled, haptic, allButtons);
+        Roots.Add(root, settings);
         if (!installed)
         {
             installed = true;
@@ -52,42 +51,43 @@ public static class TouchFeedback
             // une navigation immédiate ne doit pas perdre la confirmation tactile.
             Button.ClickEvent.AddClassHandler<Button>(OnConfirmedClick, RoutingStrategies.Bubble, handledEventsToo: true);
         }
-        root.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        // Avalonia confirme le clic entre les deux phases du relâchement.
+        // Un geste annulé ne laisse aucun point de contact à un futur clic clavier.
+        root.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
         {
-            if (e.Source is not Visual source) return;
-            if (Target(source) is not Button target || !target.IsEffectivelyEnabled) return;
-            Contacts.Remove(target);
-            Contacts.Add(target, new Contact(e.GetPosition(target)));
+            settings.Release = e.Source is Visual source && Target(source) is { IsEffectivelyEnabled: true } target
+                ? (target, e.GetPosition(target)) : null;
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        // Le premier contact peut devenir un défilement : aucune onde, vibration ou
-        // animation avant que le bouton ait effectivement confirmé son clic.
+        root.AddHandler(InputElement.PointerReleasedEvent, (_, _) => settings.Release = null,
+            RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
-    private static void OnConfirmedClick(Button button, RoutedEventArgs args)
+    private static void OnConfirmedClick(Button target, RoutedEventArgs args)
     {
-        if (args.Source is not Visual source || Target(source) is not Button target || target != button || !target.IsEffectivelyEnabled) return;
+        if (!ReferenceEquals(args.Source, target) || !target.IsEffectivelyEnabled || target.Classes.Contains("noripple")) return;
         var settings = target.GetSelfAndVisualAncestors().OfType<Control>()
             .Select(control => Roots.TryGetValue(control, out var value) ? value : null)
             .FirstOrDefault(value => value is not null);
         if (settings is null) return;
-        var origin = Contacts.TryGetValue(target, out var contact) ? contact.Origin
-            : new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
-        Contacts.Remove(target);
         // La vibration suit les réglages du téléphone, pas ceux des animations ; l'onde suit les animations.
         if (settings.AllButtons || target.Classes.Contains("primary") ||
             target.Classes.Contains("stickyaction") || target.Classes.Contains("ownerprimary"))
             settings.Haptic?.Invoke();
-        if (settings.Enabled()) Ripple(target, origin);
+        if (!settings.Enabled() || !Platform.SystemAnimationsEnabled()) return;
+        var origin = settings.Release is { } release && ReferenceEquals(release.Target, target)
+            ? release.Origin : new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
+        settings.Release = null;
+        Ripple(target, origin);
     }
 
     /// <summary>Le bouton sous le doigt ; jamais un champ de saisie.</summary>
-    private static Control? Target(Visual source)
+    private static Button? Target(Visual source)
     {
         foreach (var visual in source.GetSelfAndVisualAncestors())
         {
             if (visual is TextBox or ScrollBar or Slider) return null;
             if (visual is Control control && control.Classes.Contains("noripple")) return null;
-            if (visual is Button) return (Control)visual;
+            if (visual is Button button) return button;
         }
         return null;
     }
@@ -101,6 +101,7 @@ public static class TouchFeedback
                 ? Color.FromArgb(44, brush.Color.R, brush.Color.G, brush.Color.B)
                 : Color.FromArgb(44, 31, 77, 216);
         var radius = target is TemplatedControl templated ? templated.CornerRadius : default;
+        origin = new Point(Math.Clamp(origin.X, 0, target.Bounds.Width), Math.Clamp(origin.Y, 0, target.Bounds.Height));
         var ripple = new RippleAdorner(origin, color, radius) { IsHitTestVisible = false };
         AdornerLayer.SetAdornedElement(ripple, target);
         AdornerLayer.SetIsClipEnabled(ripple, false);
@@ -162,7 +163,7 @@ public static class TouchFeedback
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
             var t = Math.Clamp(watch.Elapsed / RippleTime, 0, 1);
             // L'onde grandit vite puis ralentit ; elle s'efface pendant la seconde moitié.
-            var grow = 0.12 + 0.88 * (1 - Math.Pow(1 - t, 3));
+            var grow = 0.22 + 0.78 * (1 - Math.Pow(1 - t, 3));
             var dx = Math.Max(Math.Abs(origin.X), Math.Abs(bounds.Width - origin.X));
             var dy = Math.Max(Math.Abs(origin.Y), Math.Abs(bounds.Height - origin.Y));
             var far = Math.Sqrt(dx * dx + dy * dy);

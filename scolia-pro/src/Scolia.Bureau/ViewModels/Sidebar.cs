@@ -17,7 +17,10 @@ public sealed class NavItemVm : Observable
         Icon = FeatureVisuals.ForPage(page, icon);
         Brush = IconPalette.Get(FeatureVisuals.NavigationTone(tone));
         PageType = page;
-        Open = new AsyncCommand(() => shell.Run(() => shell.Open(create)));
+        // Sur téléphone, retoucher l'onglet courant conserve la page et son défilement.
+        // Une fiche de détail a son propre type : l'onglet peut toujours revenir à sa liste.
+        Open = new AsyncCommand(() => shell.Phone && shell.Current?.GetType() == page
+            ? Task.CompletedTask : shell.Run(() => shell.Open(create)));
     }
 
     public string Label { get; }

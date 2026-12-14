@@ -57,6 +57,7 @@ internal static class MobileMotionCapture
                     var frame = new Border { Child = row };
                     if (kind is "cardbutton" or "tooltile") frame.Classes.AddRange(["toolcard", "feature"]);
                     var button = new Button { Content = frame, Width = 280, Height = 72, HorizontalAlignment = HorizontalAlignment.Left };
+                    ToolTip.SetTip(button, "Ouvrir une fonctionnalité");
                     button.Classes.Add(kind);
                     stack.Children.Add(button);
                     samples.Add((button, image, glyph));
@@ -85,6 +86,7 @@ internal static class MobileMotionCapture
                         continue;
                     }
                     Check("Mobile : aucun mouvement au passage du pointeur", Stable());
+                    Check("Mobile : aucune info-bulle automatique sur les commandes", !ToolTip.GetServiceEnabled(button));
                     Check("Mobile : couleurs et contours stables au passage du pointeur", appearance == Appearance(button));
                     Check("Mobile : le passage ne lance aucune action", clicks == 0 && taps == initialTaps);
                     window.MouseDown(center, MouseButton.Left); Pump(window, 180);

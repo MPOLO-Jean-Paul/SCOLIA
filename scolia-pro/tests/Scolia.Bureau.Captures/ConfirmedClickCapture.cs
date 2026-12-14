@@ -16,6 +16,7 @@ internal static class ConfirmedClickCapture
         Platform.IsMobile = true;
         PhoneLayout.Set(true);
         var oldHaptic = Platform.Haptic;
+        var oldSystemAnimations = Platform.SystemAnimationsEnabled;
         try
         {
             foreach (var dark in new[] { false, true })
@@ -85,6 +86,11 @@ internal static class ConfirmedClickCapture
                     Pump(window, 25);
                     check("Le réglage Animations est respecté sans empêcher l'action", clicks == 5 && taps == 5 && Effects(layer) == 0 && Pixels(window) == neutral);
                     enabled = true;
+                    Platform.SystemAnimationsEnabled = () => false;
+                    using (var contact = window.TouchBegin(center)) window.TouchEnd(contact, center);
+                    Pump(window, 25);
+                    check("Android peut désactiver le mouvement en gardant le clic et son retour tactile", clicks == 6 && taps == 6 && Effects(layer) == 0 && Pixels(window) == neutral);
+                    Platform.SystemAnimationsEnabled = oldSystemAnimations;
                     // Les actions secondaires doivent bénéficier du même retour
                     // confirmé que les commandes principales.
                     button.Classes.Remove("primary");
@@ -95,7 +101,7 @@ internal static class ConfirmedClickCapture
                         window.TouchEnd(contact, center);
                     }
                     Pump(window, 25);
-                    check("Un bouton secondaire confirme aussi son clic", clicks == 6 && taps == 6 && Effects(layer) == 1);
+                    check("Un bouton secondaire confirme aussi son clic", clicks == 7 && taps == 7 && Effects(layer) == 1);
                     Pump(window, (int)TouchFeedback.RippleTime.TotalMilliseconds + 100);
                     check("Le bouton secondaire retrouve son état initial", Effects(layer) == 0 && Pixels(window) == ordinaryNeutral);
                     button.Click += (_, args) =>
@@ -105,7 +111,7 @@ internal static class ConfirmedClickCapture
                     };
                     using (var contact = window.TouchBegin(center)) window.TouchEnd(contact, center);
                     Pump(window, 30);
-                    check("Une navigation immédiate reçoit aussi sa confirmation de clic", feedbackBeforeAction && clicks == 7 && taps == 7);
+                    check("Une navigation immédiate reçoit aussi sa confirmation de clic", feedbackBeforeAction && clicks == 8 && taps == 8);
                     check("La navigation ne laisse pas d'onde sur la nouvelle page", Effects(layer) == 0);
                     Console.WriteLine($"OK clic confirmé {(dark ? "sombre" : "clair")} : impulsion visible, navigation immédiate, gestes neutres et nettoyage.");
                 }
@@ -113,7 +119,11 @@ internal static class ConfirmedClickCapture
                 VerifyNavigationFade(check);
             }
         }
-        finally { Platform.Haptic = oldHaptic; }
+        finally
+        {
+            Platform.Haptic = oldHaptic;
+            Platform.SystemAnimationsEnabled = oldSystemAnimations;
+        }
     }
 
     private static int Effects(AdornerLayer layer)
@@ -124,21 +134,30 @@ internal static class ConfirmedClickCapture
         var previous = new Border { Width = 300, Height = 120, Child = new TextBlock { Text = "Précédent" } };
         var next = new Border { Width = 300, Height = 120, Child = new TextBlock { Text = "Fonctionnalité ouverte" } };
         var window = new Window { Width = 390, Height = 480, Content = new Grid { Children = { previous, next } } };
+        var oldSystemAnimations = Platform.SystemAnimationsEnabled;
         window.Show();
         try
         {
             Pump(window, 50);
             var bounds = Bounds(next, window);
             next.IsVisible = false;
-            var animation = new SharedAxisTransition(TimeSpan.FromMilliseconds(160), 0, lightweight: true, initialOpacity: 0.82)
-                .Start(previous, next, true, CancellationToken.None);
+            var transition = new SharedAxisTransition(TimeSpan.FromMilliseconds(150), 0, lightweight: true, initialOpacity: 0.92);
+            var animation = transition.Start(previous, next, true, CancellationToken.None);
             Pump(window, 25);
-            check("La fonctionnalité s'ouvre avec un fondu court et reste lisible", next.IsVisible && !previous.IsVisible && next.Opacity >= 0.82 && next.Opacity < 1);
+            check("La fonctionnalité s'ouvre avec un fondu court et reste lisible", next.IsVisible && !previous.IsVisible && next.Opacity >= 0.92 && next.Opacity < 1);
             check("Le fondu d'ouverture ne déplace pas le contenu", Bounds(next, window) == bounds);
             Pump(window, 220);
             check("Le fondu se termine sans retenir l'interface", animation.IsCompletedSuccessfully && Math.Abs(next.Opacity - 1) < 0.001 && Bounds(next, window) == bounds);
+            Platform.SystemAnimationsEnabled = () => false;
+            var instant = transition.Start(next, previous, false, CancellationToken.None);
+            check("La navigation est immédiate si le système désactive les animations", instant.IsCompletedSuccessfully
+                && previous.IsVisible && !next.IsVisible && previous.Opacity == 1);
         }
-        finally { window.Close(); }
+        finally
+        {
+            Platform.SystemAnimationsEnabled = oldSystemAnimations;
+            window.Close();
+        }
     }
 
     private static Rect Bounds(Control control, Window window)

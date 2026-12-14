@@ -115,6 +115,36 @@ test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
 capture_rendered reprise any
 echo 'SCOLIA native : démarrage, gestes et reprise utilisable validés sur Android 16.'
 
+dump_update() {
+  adb shell rm -f /sdcard/scolia-update.xml &&
+    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
+    adb pull /sdcard/scolia-update.xml "$output/$1.xml" >/dev/null 2>&1
+}
+
+# Exercer aussi un onglet Avalonia de l'application, en plus des boutons Android de mise à jour.
+read -r tab_x tab_y <<< "$(python3 - "$output/reprise.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+tab = next(n for n in ET.parse(sys.argv[1]).iter('node') if n.get('resource-id') == 'TabCode')
+x1, y1, x2, y2 = map(int, re.findall(r'\d+', tab.get('bounds')))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)"
+adb shell input mouse motionevent MOVE "$tab_x" "$tab_y"
+wait_for_connection navigation-survol
+adb shell input swipe "$tab_x" "$tab_y" "$tab_x" "$((height/2))" 350
+wait_for_connection navigation-glissement
+adb shell input tap "$tab_x" "$tab_y"
+found=0
+for attempt in $(seq 1 12); do
+  sleep 1
+  if dump_update navigation-clic && grep -q 'resource-id="ImportQrButton"' "$output/navigation-clic.xml"; then
+    found=1; break
+  fi
+done
+test "$found" = 1
+adb exec-out screencap -p > "$output/navigation-clic.png"
+echo 'Onglet de jumelage : ouverture au clic confirmé après un survol et un geste annulé.'
+
 # Variantes système : mêmes données de validation, sans toucher au paquet officiel.
 # Les captures attestent de l'affichage réel ; elles ne prouvent pas à elles seules la conformité visuelle.
 for mode in yes no; do
@@ -137,12 +167,6 @@ capture_rendered compact-grands-textes any
 adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
-
-dump_update() {
-  adb shell rm -f /sdcard/scolia-update.xml &&
-    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
-    adb pull /sdcard/scolia-update.xml "$output/$1.xml" >/dev/null 2>&1
-}
 
 # Les décisions utilisent une carte. Un téléchargement actif affiche uniquement une ligne.
 for scenario in available downloading ready failure downloading-large ready-large ready-dark; do
@@ -260,4 +284,4 @@ print(f"{len(files)} captures PNG intègres.")
 PY
 
 # Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
-printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"
+printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"confirmedFeatureClick":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"

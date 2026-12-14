@@ -263,10 +263,11 @@ public sealed class ProfessionalAccessPagesTests
     [Fact]
     public void Le_telephone_navigue_sans_attendre_les_animations()
     {
-        // Une seule page animée, 160 ms : la nouvelle page répond au toucher aussitôt.
+        // Une seule page animée et déjà lisible dès le début du fondu.
         var frame = File.ReadAllText(Source("Views/PhoneFrame.axaml.cs"));
         Assert.Contains("lightweight: true", frame, StringComparison.Ordinal);
-        Assert.Contains("Math.Clamp(200 * shell.Prefs.SpeedFactor, 140, 260)", frame, StringComparison.Ordinal);
+        Assert.Contains("Math.Clamp(150 * shell.Prefs.SpeedFactor, 110, 190)", frame, StringComparison.Ordinal);
+        Assert.Contains("initialOpacity: 0.92", frame, StringComparison.Ordinal);
         var desktop = File.ReadAllText(Source("Views/MainView.axaml.cs"));
         Assert.Contains("200 * prefs.SpeedFactor, 140, 280", desktop, StringComparison.Ordinal);
         Assert.Contains("Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true", desktop, StringComparison.Ordinal);

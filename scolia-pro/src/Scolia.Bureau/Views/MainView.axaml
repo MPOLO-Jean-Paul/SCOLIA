@@ -297,6 +297,9 @@
     </Style>
     <!-- Le thème de base peut aussi comprimer un bouton à l'appui. Sur téléphone,
          les surfaces et leurs pictogrammes restent fixes, y compris dans les vues métier partagées. -->
+    <Style Selector="LayoutTransformControl.phone">
+      <Setter Property="ToolTip.ServiceEnabled" Value="False" />
+    </Style>
     <Style Selector="LayoutTransformControl.phone Button, LayoutTransformControl.phone Button:pointerover, LayoutTransformControl.phone Button:pressed">
       <Setter Property="RenderTransform" Value="none" />
     </Style>
