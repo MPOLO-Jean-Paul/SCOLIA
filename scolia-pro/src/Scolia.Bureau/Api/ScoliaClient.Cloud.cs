@@ -380,7 +380,11 @@ public sealed partial class ScoliaClient
         catch (Exception ex) when (ex is HttpRequestException
                     { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError }
                 || ex is OperationCanceledException && !ct.IsCancellationRequested
-                || ex is CentralPairingException { Status: 502 or 503 or 504 })
+                || ex is CentralPairingException { Status: 502 or 503 or 504 }
+                // Un Worker plus ancien peut autoriser l’appareil et ignorer
+                // la route de confirmation du mot de passe. Le cache ne
+                // s’ouvre alors qu’avec le secret local et sans refus antérieur.
+                || deviceConfirmed && ex is CentralPairingException { Status: 404 })
         {
             if (store.IsCentralLoginDenied(account.UserName, origin, school))
                 throw new ApiException("Ce compte a été refusé précédemment. Une confirmation centrale est nécessaire.");
