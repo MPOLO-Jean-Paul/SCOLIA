@@ -8,6 +8,29 @@ namespace Scolia.Bureau.Tests;
 /// <summary>Le menu Android de réglages n'affiche plus toutes les options d'un seul bloc.</summary>
 public class SettingsNavigationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retoucher_la_destination_active_conserve_la_page_mobile(bool phone)
+    {
+        using var api = new ScoliaClient(new Uri("http://localhost:5080/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = phone };
+        var destination = new NavItemVm("Navigation", Material.Icons.MaterialIconKind.Home,
+            "ToneNeutral", typeof(NavigationProbePage), () => new NavigationProbePage(shell), shell);
+        await destination.Open.ExecuteAsync();
+        var first = shell.Current;
+
+        await destination.Open.ExecuteAsync();
+
+        Assert.Equal(phone, ReferenceEquals(first, shell.Current));
+        Assert.Equal(!phone, shell.CanGoBack);
+    }
+
+    private sealed class NavigationProbePage(ShellViewModel shell) : PageViewModel(shell)
+    {
+        public override string Title => "Navigation";
+    }
+
     [Fact]
     public void Parametres_android_affichent_les_rubriques_avant_le_detail()
     {
@@ -42,6 +65,40 @@ public class SettingsNavigationTests
         Assert.True(page.SettingsDetailVisible);
         Assert.False(page.MobileCategoriesVisible);
         Assert.Equal("Texte et polices", page.SectionTitle);
+    }
+
+    [Fact]
+    public void Compte_desktop_ne_contient_plus_reseau_apparence_ou_securite()
+    {
+        using var api = new ScoliaClient(new Uri("http://localhost:5080/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = false };
+        Assert.Equal(new[] { "infos", "aide" }, shell.Backstage.Items.Select(i => i.Value));
+
+        var groups = Sidebar.Build(shell);
+        var network = Assert.Single(groups, g => g.Title == "Connectivité");
+        Assert.Equal(typeof(ConnectivityPage), Assert.Single(network.Items).PageType);
+        var blocks = Sidebar.Blocks(groups);
+        Assert.Contains(blocks, b => b.Title == "CONNECTIVITÉ" &&
+            b.Groups.Any(g => g.Title == "Connectivité"));
+    }
+
+    [Fact]
+    public void Securite_et_a_propos_sont_des_rubriques_des_parametres_desktop()
+    {
+        using var api = new ScoliaClient(new Uri("http://localhost:5080/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = false };
+        var settings = new SettingsPage(shell, "securite");
+
+        Assert.True(settings.IsSecurity);
+        Assert.True(settings.SettingsDetailVisible);
+        Assert.True(settings.SecurityModel.IsPassword);
+        Assert.Contains(settings.PosteSections, s => s.Value == "securite");
+        Assert.Contains(settings.PosteSections, s => s.Value == "apropos");
+
+        var about = new SettingsPage(shell, "apropos");
+        Assert.True(about.IsAbout);
+        Assert.StartsWith("Version ", about.AboutModel.VersionLine, StringComparison.Ordinal);
+        Assert.NotNull(about.CheckWindowsUpdates);
     }
 
     [Fact]

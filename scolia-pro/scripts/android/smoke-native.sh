@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+# Validation sur émulateur neuf uniquement : jamais le paquet d'une école.
+set -euo pipefail
+apk="${1:?APK de validation requis}"
+output="${2:?Dossier de résultats requis}"
+package=com.jpservices.scolia.nativevalidation
+mkdir -p "$output"
+rm -f "$output/resultat.json"
+test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36
+adb install -r "$apk"
+adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+adb logcat -c
+trap 'adb logcat -d -s AndroidRuntime:V DOTNET:V SCOLIA:V > "$output/logcat.txt" || true' EXIT
+component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
+[[ "$component" == "$package"/* ]]
+# Ne jamais confondre le logo de démarrage avec une page réellement utilisable.
+wait_for_connection() {
+  local label="$1" found=0
+  for attempt in $(seq 1 25); do
+    sleep 1
+    adb shell uiautomator dump /sdcard/scolia-ready.xml >/dev/null 2>&1 || continue
+    adb pull /sdcard/scolia-ready.xml "$output/$label.xml" >/dev/null 2>&1 || continue
+    if python3 - "$output/$label.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).getroot().iter("node"))
+assert any(n.get("resource-id") == "CompactRoot" for n in nodes)
+assert any(n.get("text") == "Scanner le code QR de jumelage" and n.get("enabled") == "true" for n in nodes)
+PY
+    then found=1; break; fi
+  done
+  test "$found" = 1
+}
+
+# Un arbre d'accessibilité valide ne garantit pas que le GPU a dessiné la page.
+# Contrôler la capture elle-même, sans dépendance Python extérieure.
+capture_rendered() {
+  local label="$1" mode="$2" found=0 stable=0
+  for attempt in $(seq 1 18); do
+    sleep 1
+    adb exec-out screencap -p > "$output/$label.png"
+    if python3 - "$output/$label.png" "$mode" <<'PY'
+import struct, sys, zlib
+from pathlib import Path
+p, mode = sys.argv[1:3]
+data = Path(p).read_bytes()
+assert data[:8] == b'\x89PNG\r\n\x1a\n'
+w,h,depth,kind,compression,filter_method,interlace = struct.unpack('>IIBBBBB',data[16:29])
+assert (depth,kind,compression,filter_method,interlace) in [(8,2,0,0,0),(8,6,0,0,0)]
+bpp = 4 if kind == 6 else 3
+pos=8; chunks=[]
+while pos+12 <= len(data):
+    n=struct.unpack_from('>I',data,pos)[0]
+    if data[pos+4:pos+8]==b'IDAT': chunks.append(data[pos+8:pos+8+n])
+    pos+=12+n
+raw=zlib.decompress(b''.join(chunks)); stride=w*bpp
+assert len(raw)==h*(stride+1)
+def paeth(a,b,c):
+    p=a+b-c; da,db,dc=abs(p-a),abs(p-b),abs(p-c)
+    return a if da<=db and da<=dc else b if db<=dc else c
+prev=bytearray(stride); dark=light=blue=total=0
+for y in range(h):
+    start=y*(stride+1); f=raw[start]; row=bytearray(raw[start+1:start+1+stride]); assert f in range(5)
+    for i in range(stride):
+        a=row[i-bpp] if i>=bpp else 0; b=prev[i]; c=prev[i-bpp] if i>=bpp else 0
+        row[i]=(row[i]+(0 if f==0 else a if f==1 else b if f==2 else (a+b)//2 if f==3 else paeth(a,b,c)))&255
+    prev=row
+    if h*.12<=y<h*.85 and y%3==0:
+        for x in range(int(w*.08),int(w*.92),3):
+            r,g,b=row[x*bpp:x*bpp+3]; lum=(54*r+183*g+19*b)//256
+            dark+=lum<75; light+=lum>180; blue+=b>r+35 and b>g+20; total+=1
+assert total>0
+print(f'{p}: dark={dark/total:.3f}, light={light/total:.3f}, blue={blue/total:.3f}')
+# Le bouton QR occupe plus de 10 % de cette zone sur les captures utilisables.
+# Un logo en fondu peut dépasser 0,3 %, mais ne doit pas valider la page.
+assert blue/total>.04, 'Action button not fully rendered'
+if mode=='yes': assert dark/total>.45, 'Dark theme not rendered'
+if mode=='no': assert light/total>.45, 'Light theme not rendered'
+PY
+    then
+      stable=$((stable+1))
+      if [[ "$stable" -ge 2 ]]; then found=1; break; fi
+    else
+      stable=0
+    fi
+  done
+  test "$found" = 1
+}
+
+adb shell am start -W -n "$component"
+adb exec-out screencap -p > "$output/lancement-neutre.png"
+sleep 0.35
+adb exec-out screencap -p > "$output/chargement.png"
+wait_for_connection ouverture
+pid="$(adb shell pidof "$package" | tr -d '\r ')"
+test -n "$pid"
+capture_rendered ouverture any
+size="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -1)"
+read -r width height <<< "$size"
+test "$width" -gt 0 && test "$height" -gt 0
+# Les gestes sont exercés sur le premier écran, avec les animations système actives.
+adb shell input swipe "$((width/2))" "$((height*3/4))" "$((width/2))" "$((height/3))" 350
+adb shell input swipe "$((width/2))" "$((height/3))" "$((width/2))" "$((height*3/4))" 350
+sleep 2
+test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
+adb exec-out screencap -p > "$output/apres-gestes.png"
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell am start -W -n "$component"
+sleep 3
+test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
+adb shell dumpsys activity activities > "$output/activites.txt"
+grep -E '(mResumedActivity|topResumedActivity)' "$output/activites.txt" | grep -F "$package"
+wait_for_connection reprise
+test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
+capture_rendered reprise any
+echo 'SCOLIA native : démarrage, gestes et reprise utilisable validés sur Android 16.'
+
+dump_update() {
+  adb shell rm -f /sdcard/scolia-update.xml &&
+    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
+    adb pull /sdcard/scolia-update.xml "$output/$1.xml" >/dev/null 2>&1
+}
+
+# Exercer aussi un onglet Avalonia de l'application, en plus des boutons Android de mise à jour.
+read -r tab_x tab_y <<< "$(python3 - "$output/reprise.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+tab = next(n for n in ET.parse(sys.argv[1]).iter('node') if n.get('resource-id') == 'TabCode')
+x1, y1, x2, y2 = map(int, re.findall(r'\d+', tab.get('bounds')))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)"
+adb shell input mouse motionevent MOVE "$tab_x" "$tab_y"
+wait_for_connection navigation-survol
+adb shell input swipe "$tab_x" "$tab_y" "$tab_x" "$((height/2))" 350
+wait_for_connection navigation-glissement
+adb shell input tap "$tab_x" "$tab_y"
+found=0
+for attempt in $(seq 1 12); do
+  sleep 1
+  if dump_update navigation-clic && grep -q 'resource-id="ImportQrButton"' "$output/navigation-clic.xml"; then
+    found=1; break
+  fi
+done
+test "$found" = 1
+adb exec-out screencap -p > "$output/navigation-clic.png"
+echo 'Onglet de jumelage : ouverture au clic confirmé après un survol et un geste annulé.'
+
+# Variantes système : mêmes données de validation, sans toucher au paquet officiel.
+# Les captures attestent de l'affichage réel ; elles ne prouvent pas à elles seules la conformité visuelle.
+for mode in yes no; do
+  adb shell cmd uimode night "$mode"
+  adb shell am force-stop "$package"
+  adb shell am start -W -n "$component"
+  wait_for_connection "theme-$mode"
+  test -n "$(adb shell pidof "$package" | tr -d '\r ')"
+  capture_rendered "theme-$mode" "$mode"
+done
+adb shell cmd uimode night auto
+adb shell settings put system font_scale 1.3
+adb shell wm size 720x1440
+adb shell wm density 360
+adb shell am force-stop "$package"
+adb shell am start -W -n "$component"
+wait_for_connection compact-grands-textes
+test -n "$(adb shell pidof "$package" | tr -d '\r ')"
+capture_rendered compact-grands-textes any
+adb shell settings put system font_scale 1.0
+adb shell wm size reset
+adb shell wm density reset
+
+# Les décisions utilisent une carte. Un téléchargement actif affiche uniquement une ligne.
+for scenario in available downloading ready failure downloading-large ready-large ready-dark; do
+  stage="${scenario%%-*}"
+  if [[ "$scenario" == *-dark ]]; then
+    adb shell cmd uimode night yes
+    adb shell settings put system font_scale 1.0
+    adb shell wm size reset
+    adb shell wm density reset
+    height="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: [0-9]*x\([0-9]*\)/\1/p' | tail -1)"
+  elif [[ "$scenario" == *-large ]]; then
+    adb shell settings put system font_scale 1.6
+    adb shell wm size 720x1440
+    adb shell wm density 360
+    height=1440
+  fi
+  adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update "$stage"
+  found=0
+  for attempt in $(seq 1 16); do
+    sleep 1
+    dump_update "maj-$scenario" || continue
+    if python3 - "$output/maj-$scenario.xml" "$height" "$stage" <<'PY'
+import sys,re,xml.etree.ElementTree as ET
+nodes=list(ET.parse(sys.argv[1]).getroot().iter('node'))
+card=next((n for n in nodes if n.get('content-desc')=='Barre de mise à jour SCOLIA'),None)
+line=next((n for n in nodes if n.get('content-desc')=='Progression de la mise à jour SCOLIA'),None)
+height=int(sys.argv[2])
+if sys.argv[3]=='downloading':
+    assert line is not None and card is None
+    x1,y1,x2,y2=map(int,re.findall(r'\d+',line.get('bounds')))
+    assert y1 > height*.9 and 0 < y2-y1 < height*.02,(x1,y1,x2,y2,height)
+    setup_button=next(n for n in nodes if n.get('text','').startswith('Configurer ce téléphone comme serveur'))
+    button_bottom=int(re.findall(r'\d+',setup_button.get('bounds'))[-1])
+    assert y1 - button_bottom >= y2 - y1,(button_bottom,line.get('bounds'))
+    assert not any(n.get('clickable')=='true' or n.get('class')=='android.widget.Button' for n in line.iter('node'))
+    assert any('33 %' in n.get('content-desc','') for n in line.iter('node'))
+    print('Ligne de téléchargement seule :',line.get('bounds'))
+else:
+    assert card is not None and line is None
+    x1,y1,x2,y2=map(int,re.findall(r'\d+',card.get('bounds')))
+    assert y1 > height*.5 and 0 < y2-y1 < height*.45,(x1,y1,x2,y2,height)
+    for button in (n for n in card.iter('node') if n.get('class')=='android.widget.Button'):
+        bx1,by1,bx2,by2=map(int,re.findall(r'\d+',button.get('bounds')))
+        assert x1<=bx1<bx2<=x2 and y1<=by1<by2<=y2,button.attrib
+    print('Carte de décision en bas :',card.get('bounds'))
+PY
+    then found=1; break; fi
+  done
+  adb exec-out screencap -p > "$output/maj-$scenario.png"
+  if [[ "$found" != 1 ]]; then
+    echo "La vue de mise à jour attendue n’a pas été relevée pour $scenario." >&2
+    exit 1
+  fi
+  adb shell dumpsys window > "$output/fenetres-$scenario.txt"
+  grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
+done
+adb shell cmd uimode night auto
+# Repartir du panneau disponible. Un déplacement du pointeur et un glissement
+# hors du bouton doivent laisser le téléchargement inactif.
+adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update available
+
+for attempt in $(seq 1 16); do
+  sleep 1
+  dump_update maj-avant-clic && grep -q 'text="Télécharger"' "$output/maj-avant-clic.xml" && break
+done
+read -r button_x button_y <<< "$(python3 - "$output/maj-avant-clic.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+button = next(node for node in ET.parse(sys.argv[1]).iter('node') if node.get('text') == 'Télécharger')
+assert button.get('focusable') == 'true', button.attrib
+x1, y1, x2, y2 = map(int, re.findall(r'\d+', button.get('bounds')))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)"
+adb shell input mouse motionevent MOVE "$button_x" "$button_y"
+dump_update maj-survol
+grep -q 'text="Télécharger"' "$output/maj-survol.xml"
+adb shell input swipe "$button_x" "$button_y" "$button_x" "$((height/3))" 350
+dump_update maj-geste-annule
+grep -q 'text="Télécharger"' "$output/maj-geste-annule.xml"
+adb shell input tap "$button_x" "$button_y"
+for attempt in $(seq 1 12); do
+  sleep 1
+  dump_update maj-clic-confirme && grep -q 'content-desc="Progression de la mise à jour SCOLIA"' "$output/maj-clic-confirme.xml" && break
+done
+grep -q 'content-desc="Progression de la mise à jour SCOLIA"' "$output/maj-clic-confirme.xml"
+adb exec-out screencap -p > "$output/maj-clic-confirme.png"
+if grep -q 'content-desc="Barre de mise à jour SCOLIA"' "$output/maj-clic-confirme.xml"; then
+  echo 'Une carte de décision recouvre la ligne de téléchargement.' >&2
+  exit 1
+fi
+echo 'Un clic confirmé affiche la ligne seule. Un glissement hors du bouton ne lance rien.'
+echo 'Mises à jour : quatre états, thème sombre et grands caractères validés sur Android 16.'
+# Refuser les captures tronquées ou corrompues, y compris celles des variantes de thème.
+python3 - "$output" <<'PY'
+import pathlib, struct, sys, zlib
+files = list(pathlib.Path(sys.argv[1]).glob("*.png"))
+assert len(files) >= 12, len(files)
+for path in files:
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", path
+    pos, ended = 8, False
+    while pos + 12 <= len(data):
+        length = struct.unpack_from(">I", data, pos)[0]
+        end = pos + 12 + length
+        assert end <= len(data), path
+        body = data[pos + 4:end - 4]
+        assert zlib.crc32(body) == struct.unpack_from(">I", data, end - 4)[0], path
+        if body[:4] == b"IEND":
+            ended = True
+            assert end == len(data), path
+            break
+        pos = end
+    assert ended, path
+print(f"{len(files)} captures PNG intègres.")
+PY
+
+# Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
+printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"confirmedFeatureClick":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"
