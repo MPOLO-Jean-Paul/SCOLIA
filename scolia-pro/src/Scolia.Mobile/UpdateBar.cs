@@ -75,7 +75,7 @@ internal sealed class UpdateBar : LinearLayout
                 IndeterminateTintList = ColorStateList.ValueOf(accent),
                 ProgressBackgroundTintList = ColorStateList.ValueOf(outline),
             };
-            AddView(progress, new LinearLayout.LayoutParams(LayoutParams.MatchParent, Dp(4)));
+            AddView(progress, new LinearLayout.LayoutParams(LayoutParams.MatchParent, Dp(3)));
             return;
         }
 
@@ -277,7 +277,7 @@ internal sealed class UpdateBar : LinearLayout
 #endif
         var left = Dp(12) + (insets?.Left ?? 0);
         var right = Dp(12) + (insets?.Right ?? 0);
-        var bottom = Dp(progress is null ? 12 : 6) + (insets?.Bottom ?? 0) + tabs;
+        var bottom = Dp(progress is null ? 12 : 3) + (insets?.Bottom ?? 0) + tabs;
         var width = Math.Min(Dp(460), Math.Max(1, parent.Width - left - right));
         if (layout.BottomMargin == bottom && layout.Width == width && layout.LeftMargin == left && layout.RightMargin == right) return;
         layout.BottomMargin = bottom;

@@ -169,6 +169,9 @@ if sys.argv[3]=='downloading':
     assert line is not None and card is None
     x1,y1,x2,y2=map(int,re.findall(r'\d+',line.get('bounds')))
     assert y1 > height*.9 and 0 < y2-y1 < height*.02,(x1,y1,x2,y2,height)
+    setup_button=next(n for n in nodes if n.get('text','').startswith('Configurer ce téléphone comme serveur'))
+    button_bottom=int(re.findall(r'\d+',setup_button.get('bounds'))[-1])
+    assert y1 - button_bottom >= y2 - y1,(button_bottom,line.get('bounds'))
     assert not any(n.get('clickable')=='true' or n.get('class')=='android.widget.Button' for n in line.iter('node'))
     assert any('33 %' in n.get('content-desc','') for n in line.iter('node'))
     print('Ligne de téléchargement seule :',line.get('bounds'))
