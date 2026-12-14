@@ -54,15 +54,16 @@ public sealed class PremiumMotionViewsTests
     }
 
     [Fact]
-    public void La_barre_mobile_anime_sa_selection_sans_deplacer_les_onglets()
+    public void La_barre_mobile_indique_immediatement_l_onglet_selectionne()
     {
         var phone = "Themes/Phone.axaml";
-        Assert.Equal("0:0:0.16",
-            Transition(Style(phone, "Border.tabicon"), "Background")
-                .Attribute("Duration")?.Value);
-        Assert.Equal("0:0:0.16",
-            Transition(Style(phone, "Button.phonetab"), "Foreground")
-                .Attribute("Duration")?.Value);
+        Assert.Contains(Style(phone, "Border.tabicon.selected").Elements(), node =>
+            node.Attribute("Property")?.Value == "Background" &&
+            node.Attribute("Value")?.Value == "{DynamicResource AccentSoftBrush}");
+        Assert.DoesNotContain(Style(phone, "Border.tabicon").Elements(), node =>
+            node.Attribute("Property")?.Value == "Transitions");
+        Assert.DoesNotContain(Style(phone, "Button.phonetab").Elements(), node =>
+            node.Attribute("Property")?.Value == "Transitions");
     }
 
     [Fact]
