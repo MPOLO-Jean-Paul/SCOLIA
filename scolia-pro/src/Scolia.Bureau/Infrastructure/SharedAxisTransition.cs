@@ -43,6 +43,12 @@ public sealed class SharedAxisTransition : IPageTransition
     public async Task Start(Visual? from, Visual? to, bool forward, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested) return;
+        if (!Platform.SystemAnimationsEnabled())
+        {
+            if (from is not null) from.IsVisible = false;
+            if (to is not null) to.IsVisible = true;
+            return;
+        }
         var shift = forward ? Distance : -Distance;
         if (Lightweight)
         {

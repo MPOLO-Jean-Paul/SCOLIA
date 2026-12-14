@@ -43,6 +43,8 @@ public static class MobilePlatform
         Platform.TailscalePackageKind = null;
         Platform.PlayWave = AndroidAudio.PlayWave;
         Platform.Haptic = Haptic;
+        Platform.SystemAnimationsEnabled = () => !OperatingSystem.IsAndroidVersionAtLeast(26)
+            || Android.Animation.ValueAnimator.AreAnimatorsEnabled();
         // Encaissement ou sauvegarde sur un autre poste : bannière du système quand SCOLIA est en arrière-plan.
         Platform.IsInForeground = AndroidAlerts.InForeground;
         Platform.RecognizeSpeechAsync = AndroidSpeech.ListenAsync;

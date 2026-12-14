@@ -119,7 +119,7 @@ public partial class PhoneFrame : UserControl
         // Le contenu reste en place : seul un fondu bref accompagne la navigation confirmée.
         // Aucun glissement ni zoom des cartes lors du toucher ou du défilement.
         PhoneHost.PageTransition = new Infrastructure.SharedAxisTransition(
-            TimeSpan.FromMilliseconds(Math.Clamp(200 * shell.Prefs.SpeedFactor, 140, 260)), 0, lightweight: true, initialOpacity: 0.76);
+            TimeSpan.FromMilliseconds(Math.Clamp(150 * shell.Prefs.SpeedFactor, 110, 190)), 0, lightweight: true, initialOpacity: 0.92);
     }
 
     private void OnPreferencesChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
