@@ -138,44 +138,103 @@ adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
 
-# Les trois étapes restent dans une barre native en bas, sans fenêtre modale.
-for scenario in available downloading ready downloading-large; do
-  stage="${scenario%-large}"
-  if [[ "$scenario" == *-large ]]; then
-    adb shell settings put system font_scale 1.3
+dump_update() {
+  adb shell rm -f /sdcard/scolia-update.xml &&
+    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
+    adb pull /sdcard/scolia-update.xml "$output/$1.xml" >/dev/null 2>&1
+}
+
+# Les décisions utilisent une carte. Un téléchargement actif affiche uniquement une ligne.
+for scenario in available downloading ready failure downloading-large ready-large ready-dark; do
+  stage="${scenario%%-*}"
+  if [[ "$scenario" == *-dark ]]; then
+    adb shell cmd uimode night yes
+    adb shell settings put system font_scale 1.0
+    adb shell wm size reset
+    adb shell wm density reset
+    height="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: [0-9]*x\([0-9]*\)/\1/p' | tail -1)"
+  elif [[ "$scenario" == *-large ]]; then
+    adb shell settings put system font_scale 1.6
     adb shell wm size 720x1440
     adb shell wm density 360
     height=1440
   fi
-  adb shell am force-stop "$package"
-  adb shell am start -W -n "$component" --es scolia-validation-update "$stage"
+  adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update "$stage"
   found=0
   for attempt in $(seq 1 16); do
     sleep 1
-    adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 || continue
-    adb pull /sdcard/scolia-update.xml "$output/maj-$scenario.xml" >/dev/null 2>&1
-    if python3 - "$output/maj-$scenario.xml" "$height" <<'PY'
+    dump_update "maj-$scenario" || continue
+    if python3 - "$output/maj-$scenario.xml" "$height" "$stage" <<'PY'
 import sys,re,xml.etree.ElementTree as ET
 nodes=list(ET.parse(sys.argv[1]).getroot().iter('node'))
-bar=next((n for n in nodes if n.get('content-desc')=='Barre de mise à jour SCOLIA'),None)
-if bar is None:sys.exit(1)
-x1,y1,x2,y2=map(int,re.findall(r'\d+',bar.get('bounds')))
+card=next((n for n in nodes if n.get('content-desc')=='Barre de mise à jour SCOLIA'),None)
+line=next((n for n in nodes if n.get('content-desc')=='Progression de la mise à jour SCOLIA'),None)
 height=int(sys.argv[2])
-assert y1 > height*.5,(y1,height)
-assert 0 < y2-y1 < height*.45,(y1,y2,height)
-for button in (n for n in bar.iter('node') if n.get('class')=='android.widget.Button'):
-    bx1,by1,bx2,by2=map(int,re.findall(r'\d+',button.get('bounds')))
-    assert x1<=bx1<bx2<=x2 and y1<=by1<by2<=y2,button.attrib
-print('Barre native en bas, zone compacte :',bar.get('bounds'))
+if sys.argv[3]=='downloading':
+    assert line is not None and card is None
+    x1,y1,x2,y2=map(int,re.findall(r'\d+',line.get('bounds')))
+    assert y1 > height*.9 and 0 < y2-y1 < height*.02,(x1,y1,x2,y2,height)
+    setup_button=next(n for n in nodes if n.get('text','').startswith('Configurer ce téléphone comme serveur'))
+    button_bottom=int(re.findall(r'\d+',setup_button.get('bounds'))[-1])
+    assert y1 - button_bottom >= y2 - y1,(button_bottom,line.get('bounds'))
+    assert not any(n.get('clickable')=='true' or n.get('class')=='android.widget.Button' for n in line.iter('node'))
+    assert any('33 %' in n.get('content-desc','') for n in line.iter('node'))
+    print('Ligne de téléchargement seule :',line.get('bounds'))
+else:
+    assert card is not None and line is None
+    x1,y1,x2,y2=map(int,re.findall(r'\d+',card.get('bounds')))
+    assert y1 > height*.5 and 0 < y2-y1 < height*.45,(x1,y1,x2,y2,height)
+    for button in (n for n in card.iter('node') if n.get('class')=='android.widget.Button'):
+        bx1,by1,bx2,by2=map(int,re.findall(r'\d+',button.get('bounds')))
+        assert x1<=bx1<bx2<=x2 and y1<=by1<by2<=y2,button.attrib
+    print('Carte de décision en bas :',card.get('bounds'))
 PY
     then found=1; break; fi
   done
-  test "$found" = 1
   adb exec-out screencap -p > "$output/maj-$scenario.png"
+  if [[ "$found" != 1 ]]; then
+    echo "La vue de mise à jour attendue n’a pas été relevée pour $scenario." >&2
+    exit 1
+  fi
   adb shell dumpsys window > "$output/fenetres-$scenario.txt"
   grep 'mCurrentFocus=' "$output/fenetres-$scenario.txt" | grep -F "$package"
 done
-echo 'Mises à jour : trois états compacts et non modaux validés sur Android 16.'
+adb shell cmd uimode night auto
+# Repartir du panneau disponible. Un déplacement du pointeur et un glissement
+# hors du bouton doivent laisser le téléchargement inactif.
+adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update available
+
+for attempt in $(seq 1 16); do
+  sleep 1
+  dump_update maj-avant-clic && grep -q 'text="Télécharger"' "$output/maj-avant-clic.xml" && break
+done
+read -r button_x button_y <<< "$(python3 - "$output/maj-avant-clic.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+button = next(node for node in ET.parse(sys.argv[1]).iter('node') if node.get('text') == 'Télécharger')
+assert button.get('focusable') == 'true', button.attrib
+x1, y1, x2, y2 = map(int, re.findall(r'\d+', button.get('bounds')))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)"
+adb shell input mouse motionevent MOVE "$button_x" "$button_y"
+dump_update maj-survol
+grep -q 'text="Télécharger"' "$output/maj-survol.xml"
+adb shell input swipe "$button_x" "$button_y" "$button_x" "$((height/3))" 350
+dump_update maj-geste-annule
+grep -q 'text="Télécharger"' "$output/maj-geste-annule.xml"
+adb shell input tap "$button_x" "$button_y"
+for attempt in $(seq 1 12); do
+  sleep 1
+  dump_update maj-clic-confirme && grep -q 'content-desc="Progression de la mise à jour SCOLIA"' "$output/maj-clic-confirme.xml" && break
+done
+grep -q 'content-desc="Progression de la mise à jour SCOLIA"' "$output/maj-clic-confirme.xml"
+adb exec-out screencap -p > "$output/maj-clic-confirme.png"
+if grep -q 'content-desc="Barre de mise à jour SCOLIA"' "$output/maj-clic-confirme.xml"; then
+  echo 'Une carte de décision recouvre la ligne de téléchargement.' >&2
+  exit 1
+fi
+echo 'Un clic confirmé affiche la ligne seule. Un glissement hors du bouton ne lance rien.'
+echo 'Mises à jour : quatre états, thème sombre et grands caractères validés sur Android 16.'
 # Refuser les captures tronquées ou corrompues, y compris celles des variantes de thème.
 python3 - "$output" <<'PY'
 import pathlib, struct, sys, zlib
@@ -201,4 +260,4 @@ print(f"{len(files)} captures PNG intègres.")
 PY
 
 # Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
-printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"updateStates":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"
+printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"

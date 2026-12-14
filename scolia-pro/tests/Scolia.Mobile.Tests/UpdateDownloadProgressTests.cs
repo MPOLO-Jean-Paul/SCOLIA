@@ -28,6 +28,17 @@ public sealed class UpdateDownloadProgressTests
         => Assert.Contains(expected, new UpdateDownloadProgress(status, reason, 0, 124 * 1024 * 1024).Message);
 
     [Fact]
+    public void Transfer_quantity_and_status_have_separate_labels()
+    {
+        const long mb = 1024 * 1024;
+        var waiting = new UpdateDownloadProgress(4, 3, 41 * mb, 124 * mb);
+        Assert.Equal("41 / 124 Mo", waiting.Transfer);
+        Assert.Equal(33, waiting.Percent);
+        Assert.Contains("Wi-Fi", waiting.StateText);
+        Assert.DoesNotContain("Wi-Fi", waiting.Transfer);
+    }
+
+    [Fact]
     public void An_unknown_size_never_displays_a_fake_percentage()
     {
         var progress = new UpdateDownloadProgress(2, 0, 1024 * 1024, -1);
