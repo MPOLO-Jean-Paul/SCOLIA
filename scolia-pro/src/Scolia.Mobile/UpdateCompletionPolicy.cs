@@ -108,7 +108,7 @@ internal sealed record UpdateDownloadProgress(int? Status, int Reason, long Rece
     internal string StateText => Status switch
     {
         1 => "Préparation du téléchargement…",
-        2 => "Vous pouvez continuer à utiliser SCOLIA.",
+        2 => "Téléchargement en cours.",
         4 when Reason == 2 => "En attente d’une connexion Internet.",
         4 when Reason == 3 => "En attente du Wi-Fi pour ce fichier.",
         4 when Reason == 1 => "Connexion interrompue. Reprise automatique.",

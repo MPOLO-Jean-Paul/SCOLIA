@@ -551,6 +551,15 @@ public static class AndroidAppUpdates
         return bar;
     }
 
+    private static UpdateBar PresentProgressLine(Activity activity)
+    {
+        CloseDownloadProgress();
+        var line = UpdateBar.ShowProgress(activity);
+        updateBar = new WeakReference<UpdateBar>(line);
+        installDialogOpen = false;
+        return line;
+    }
+
     // Scénarios visuels de l'émulateur : jamais activables sur le paquet distribué aux écoles.
     internal static void ShowValidationBar(Activity activity, string? stage)
     {
@@ -564,9 +573,7 @@ public static class AndroidAppUpdates
                     "Plus tard", () => { });
                 break;
             case "downloading":
-                PresentBar(activity, "Téléchargement en cours", fixture,
-                    secondary: "Navigateur", onSecondary: () => { })
-                    .SetProgress("41 / 124 Mo", "Vous pouvez continuer à utiliser SCOLIA.", 33);
+                PresentProgressLine(activity).SetProgress("41 / 124 Mo", "Téléchargement en cours.", 33);
                 break;
             case "ready":
                 PresentBar(activity, "Prête à installer", fixture + " · Fichier vérifié",
@@ -588,13 +595,7 @@ public static class AndroidAppUpdates
             var id = Preferences(activity).GetLong(DownloadIdKey, 0);
             var progress = ReadDownloadProgress(activity, id) ?? new UpdateDownloadProgress(1, 0, 0, release.Size);
             if (progress.TotalBytes <= 0) progress = progress with { TotalBytes = release.Size };
-            var version = $"{AndroidUpdateProfile.Product} {release.Version}";
-#if SCOLIA_OWNER
-            var bar = PresentBar(activity, "Téléchargement en cours", version);
-#else
-            var bar = PresentBar(activity, "Téléchargement en cours", version,
-                secondary: AndroidUpdateProfile.BrowserLabel, onSecondary: () => OpenBrowserDownload(activity, release));
-#endif
+            var bar = PresentProgressLine(activity);
             bar.SetProgress(progress.Transfer, progress.StateText, progress.Percent);
             progressDownloadId = id;
             progressExpectedBytes = release.Size;

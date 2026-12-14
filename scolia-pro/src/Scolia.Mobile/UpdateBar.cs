@@ -16,16 +16,12 @@ namespace Scolia.Mobile;
 
 internal enum UpdateBarKind { Information, Ready, Error }
 
-/// <summary>Carte Android non modale, placée au-dessus de la navigation.</summary>
+/// <summary>Surface Android non modale pour les décisions et le suivi de mise à jour.</summary>
 internal sealed class UpdateBar : LinearLayout
 {
     private readonly Activity activity;
-    private readonly LinearLayout transferPanel;
-    private readonly TextView transfer;
-    private readonly TextView percentage;
-    private readonly TextView transferStatus;
-    private readonly ProgressBar progress;
-    private readonly LinearLayout actions;
+    private readonly ProgressBar? progress;
+    private readonly LinearLayout? actions;
     private readonly List<Button> buttons = [];
     private readonly Action? dismissed;
     private readonly Color foreground;
@@ -43,7 +39,8 @@ internal sealed class UpdateBar : LinearLayout
     private bool stackedActions;
     private bool closed;
 
-    private UpdateBar(Activity activity, string title, string message, Action? dismissed, UpdateBarKind kind) : base(activity)
+    private UpdateBar(Activity activity, string title, string message, Action? dismissed,
+        UpdateBarKind? kind) : base(activity)
     {
         this.activity = activity;
         this.dismissed = dismissed;
@@ -67,6 +64,21 @@ internal sealed class UpdateBar : LinearLayout
         pressedSurface = dark ? Color.Rgb(48, 63, 86) : Color.Rgb(229, 238, 251);
 
         Orientation = Android.Widget.Orientation.Vertical;
+        if (kind is null)
+        {
+            // Pendant le transfert, aucun panneau ne recouvre l’application.
+            ContentDescription = "Progression de la mise à jour SCOLIA";
+            progress = new ProgressBar(activity, null, Android.Resource.Attribute.ProgressBarStyleHorizontal)
+            {
+                Max = 100,
+                ProgressTintList = ColorStateList.ValueOf(accent),
+                IndeterminateTintList = ColorStateList.ValueOf(accent),
+                ProgressBackgroundTintList = ColorStateList.ValueOf(outline),
+            };
+            AddView(progress, new LinearLayout.LayoutParams(LayoutParams.MatchParent, Dp(4)));
+            return;
+        }
+
         SetPadding(Dp(16), Dp(12), Dp(12), Dp(12));
         Elevation = Dp(6);
         ContentDescription = "Barre de mise à jour SCOLIA";
@@ -101,35 +113,6 @@ internal sealed class UpdateBar : LinearLayout
         row.AddView(close, new LinearLayout.LayoutParams(Dp(48), Dp(48)) { Gravity = GravityFlags.Top, LeftMargin = Dp(2) });
         AddView(row);
 
-        transferPanel = new LinearLayout(activity)
-        {
-            Orientation = Android.Widget.Orientation.Vertical,
-            Visibility = ViewStates.Gone,
-        };
-        var amounts = new LinearLayout(activity) { Orientation = Android.Widget.Orientation.Horizontal };
-        amounts.SetGravity(GravityFlags.CenterVertical);
-        transfer = Text(string.Empty, 13, foreground, strong: true);
-        percentage = Text(string.Empty, 13, accent, strong: true);
-        percentage.ImportantForAccessibility = ImportantForAccessibility.No;
-        amounts.AddView(transfer, new LinearLayout.LayoutParams(0, LayoutParams.WrapContent, 1));
-        amounts.AddView(percentage, new LinearLayout.LayoutParams(LayoutParams.WrapContent, LayoutParams.WrapContent)
-            { LeftMargin = Dp(8) });
-        transferPanel.AddView(amounts);
-        progress = new ProgressBar(activity, null, Android.Resource.Attribute.ProgressBarStyleHorizontal)
-        {
-            Max = 100,
-            ContentDescription = "Progression du téléchargement",
-            ProgressTintList = ColorStateList.ValueOf(accent),
-            IndeterminateTintList = ColorStateList.ValueOf(accent),
-            ProgressBackgroundTintList = ColorStateList.ValueOf(outline),
-        };
-        transferPanel.AddView(progress, new LinearLayout.LayoutParams(LayoutParams.MatchParent, Dp(5)) { TopMargin = Dp(5) });
-        transferStatus = Text(string.Empty, 13, muted);
-        transferPanel.AddView(transferStatus,
-            new LinearLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent) { TopMargin = Dp(6) });
-        AddView(transferPanel,
-            new LinearLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent) { TopMargin = Dp(12) });
-
         actions = new LinearLayout(activity) { Orientation = Android.Widget.Orientation.Horizontal, Visibility = ViewStates.Gone };
         actions.SetGravity(GravityFlags.End);
         AddView(actions, new LinearLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent) { TopMargin = Dp(10) });
@@ -141,25 +124,40 @@ internal sealed class UpdateBar : LinearLayout
     {
         var parent = activity.FindViewById<FrameLayout>(Android.Resource.Id.Content)
             ?? throw new InvalidOperationException("Surface de l’application indisponible.");
-        var bar = new UpdateBar(activity, title, message, onDismiss, kind) { host = parent };
+        var bar = new UpdateBar(activity, title, message, onDismiss, kind);
         bar.AddAction(secondary, onSecondary, false);
         bar.AddAction(primary, onPrimary, true);
-        parent.AddView(bar, new FrameLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent)
-        { Gravity = GravityFlags.Bottom | GravityFlags.CenterHorizontal, LeftMargin = bar.Dp(12), RightMargin = bar.Dp(12), BottomMargin = bar.Dp(12) });
-        parent.LayoutChange += bar.HostChanged;
-        bar.Post(bar.PlaceAboveSystemBars);
+        bar.Attach(parent);
+        return bar;
+    }
+
+    public static UpdateBar ShowProgress(Activity activity)
+    {
+        var parent = activity.FindViewById<FrameLayout>(Android.Resource.Id.Content)
+            ?? throw new InvalidOperationException("Surface de l’application indisponible.");
+        var strip = new UpdateBar(activity, string.Empty, string.Empty, null, kind: null);
+        strip.Attach(parent);
+        return strip;
+    }
+
+    private void Attach(FrameLayout parent)
+    {
+        host = parent;
+        parent.AddView(this, new FrameLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent)
+        { Gravity = GravityFlags.Bottom | GravityFlags.CenterHorizontal, LeftMargin = Dp(12), RightMargin = Dp(12), BottomMargin = Dp(12) });
+        parent.LayoutChange += HostChanged;
+        Post(PlaceAboveSystemBars);
         var animate = !OperatingSystem.IsAndroidVersionAtLeast(26) || ValueAnimator.AreAnimatorsEnabled();
 #if SCOLIA_OWNER
         animate &= JPServices.Owner.OwnerShell.SystemAnimationsEnabled();
 #else
-        animate &= bar.client?.Prefs.Animations != false;
+        animate &= client?.Prefs.Animations != false;
 #endif
         if (animate)
         {
-            bar.Alpha = 0;
-            bar.Animate()?.Alpha(1f)?.SetDuration(150)?.Start();
+            Alpha = 0;
+            Animate()?.Alpha(1f)?.SetDuration(150)?.Start();
         }
-        return bar;
     }
 
     private TextView Text(string text, float size, Color color, bool strong = false)
@@ -197,7 +195,7 @@ internal sealed class UpdateBar : LinearLayout
 
     private void AddAction(string? label, Action? action, bool primary)
     {
-        if (label is null || action is null) return;
+        if (label is null || action is null || actions is null) return;
         var button = new Button(activity) { Text = label, TextSize = 14, Gravity = GravityFlags.Center };
         button.SetAllCaps(false);
         button.SetMinHeight(Dp(48));
@@ -236,7 +234,7 @@ internal sealed class UpdateBar : LinearLayout
             needed += Math.Max(Dp(48), (int)Math.Ceiling(button.Paint?.MeasureText(button.Text ?? string.Empty) ?? 0)
                 + button.PaddingLeft + button.PaddingRight + Dp(2));
         var stack = buttons.Count > 1 && MeasureSpec.GetMode(widthMeasureSpec) != MeasureSpecMode.Unspecified && needed > width;
-        if (stack != stackedActions)
+        if (actions is not null && stack != stackedActions)
         {
             stackedActions = stack;
             actions.Orientation = stack ? Android.Widget.Orientation.Vertical : Android.Widget.Orientation.Horizontal;
@@ -246,19 +244,15 @@ internal sealed class UpdateBar : LinearLayout
         base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
-    // La surface protège les commandes qu'elle recouvre. Seuls ses boutons agissent.
-    public override bool OnTouchEvent(MotionEvent? e) => !closed;
+    // La carte protège les commandes qu’elle recouvre. La ligne ne prend pas les touchers.
+    public override bool OnTouchEvent(MotionEvent? e) => !closed && progress is null;
 
     public void SetProgress(string amount, string status, int? percent)
     {
-        if (closed) return;
-        if (transfer.Text != amount) transfer.Text = amount;
-        if (transferStatus.Text != status) transferStatus.Text = status;
+        if (closed || progress is null) return;
         var value = percent is int p ? Math.Clamp(p, 0, 100) : (int?)null;
-        var label = value is int number ? $"{number} %" : string.Empty;
-        if (percentage.Text != label) percentage.Text = label;
-        percentage.Visibility = value is null ? ViewStates.Gone : ViewStates.Visible;
-        transferPanel.Visibility = ViewStates.Visible;
+        var description = value is int number ? $"{amount}, {number} %. {status}" : $"{amount}. {status}";
+        if (progress.ContentDescription != description) progress.ContentDescription = description;
         progress.Indeterminate = value is null;
         if (value is int position) progress.Progress = position;
     }
@@ -283,7 +277,7 @@ internal sealed class UpdateBar : LinearLayout
 #endif
         var left = Dp(12) + (insets?.Left ?? 0);
         var right = Dp(12) + (insets?.Right ?? 0);
-        var bottom = Dp(12) + (insets?.Bottom ?? 0) + tabs;
+        var bottom = Dp(progress is null ? 12 : 6) + (insets?.Bottom ?? 0) + tabs;
         var width = Math.Min(Dp(460), Math.Max(1, parent.Width - left - right));
         if (layout.BottomMargin == bottom && layout.Width == width && layout.LeftMargin == left && layout.RightMargin == right) return;
         layout.BottomMargin = bottom;
