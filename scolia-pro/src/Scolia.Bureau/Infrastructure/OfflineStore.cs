@@ -624,6 +624,19 @@ public sealed class OfflineStore
             ? JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options)
             : null;
 
+    private static string CentralYearQueueKey(string account, string scope) =>
+        "central:outbox:academic-years:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(new[] { account.Trim().ToUpperInvariant(), scope }))));
+
+    internal string? ReadCentralYearQueue(string account, string scope) =>
+        database.Read(CentralYearQueueKey(account, scope));
+
+    internal void UpdateCentralYearQueue(string account, string scope, Func<string?, string> update)
+    {
+        var key = CentralYearQueueKey(account, scope);
+        database.Update([key], values => values[key] = update(values[key]));
+    }
+
     private static string CentralLoginDenialKey(string account, Uri origin, string school) =>
         "central:login:denied:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             JsonSerializer.Serialize(new[] { account.Trim().ToUpperInvariant(), origin.AbsoluteUri, school }))));

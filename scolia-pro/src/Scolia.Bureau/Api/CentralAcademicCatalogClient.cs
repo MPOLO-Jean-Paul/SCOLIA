@@ -1,12 +1,12 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Scolia.Bureau.Api;
 
-/// <summary>Lecture seule du calendrier central. Ne modifie ni la base scolaire,
-/// ni les droits locaux, ni les échéances financières.</summary>
+/// <summary>Calendrier central. Les créations restent indépendantes des écritures financières.</summary>
 public sealed class CentralAcademicCatalogClient : IDisposable
 {
     private readonly HttpClient http;
@@ -19,6 +19,35 @@ public sealed class CentralAcademicCatalogClient : IDisposable
             AllowAutoRedirect = false,
             ConnectTimeout = TimeSpan.FromSeconds(8),
         }, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(20) };
+    }
+
+    public async Task CreateYearAsync(Uri trustedOrigin, string schoolId, string sessionJwt,
+        CentralAcademicYearCreation year, CancellationToken ct = default)
+    {
+        var origin = CentralPairingClient.RequireTrustedHttps(trustedOrigin);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, "v1/catalog/academic-years"))
+        {
+            Content = JsonContent.Create(new
+            {
+                operation_id = year.OperationId,
+                label = year.Label,
+                start_month = year.StartMonth,
+                end_month = year.EndMonth,
+                last_on_time_day = year.LastOnTimeDay,
+            }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessionJwt);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created))
+            throw new CentralPairingException((int)response.StatusCode, "Création centrale indisponible ou refusée.");
+        var body = await CentralBoundedJson.ReadAsync(response, 8192, ct);
+        if (body.ValueKind != JsonValueKind.Object ||
+            !body.TryGetProperty("school_id", out var school) || school.ValueKind != JsonValueKind.String || school.GetString() != schoolId ||
+            !body.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String || status.GetString() != "applied" ||
+            !body.TryGetProperty("operation_id", out var op) || op.ValueKind != JsonValueKind.String || !op.TryGetGuid(out var operation) ||
+            !body.TryGetProperty("year_id", out var id) || id.ValueKind != JsonValueKind.String || !id.TryGetGuid(out var yearId) ||
+            operation != year.OperationId || yearId != year.OperationId)
+            throw new InvalidDataException("Accusé de création centrale incohérent.");
     }
 
     public async Task<CentralAcademicPage> ReadAsync(Uri trustedOrigin, string sessionJwt,

@@ -16,7 +16,7 @@ L’inventaire prend pour référence les entités de `ScoliaDbContext`, les rè
 |---|---|---|
 | Établissement et paramètres | Identité de l’école et isolation dans D1 | Reprendre le profil, la gouvernance, le type d’institution, les règles de gestion, la devise, les formats et les documents privés. |
 | Utilisateurs, permissions et appareils | Approbation, révocation, jeton d’appareil, confirmation du titulaire | Importer les identités en préservant leurs identifiants. Appliquer les permissions par action et par périmètre, y compris comptes élèves et affectations. |
-| Années et périodes | Projection en lecture, révision par école | Adapter ouverture et clôture, année courante unique, échéances, périodes pédagogiques et dépendances. |
+| Années et périodes | Création centrale et file SQLite, lecture par révision | L’année et ses périodes sont validées ensemble. La première année courante n’écrase aucune année active. Migrer la reconfiguration, le changement d’année courante et la clôture avec les inscriptions et les échéances. |
 | Sections et options | Lecture et écritures confirmées, réplique et file SQLite | Préserver la révision de départ, l’unicité du code, la désactivation et les relations. Arbitrer les conflits d’édition. |
 | Cycles, filières, promotions et classes | Projection en lecture des promotions | Migrer structures et règles LMD, politiques de frais par cycle, niveaux, capacités, programmes et contraintes institutionnelles. |
 | Apprenants, dossiers et inscriptions | Autorité historique | Garder l’unicité des matricules et inscriptions selon les règles existantes. Valider l’année, la classe et les transferts atomiquement. Isoler les pièces justifiant le dossier. |

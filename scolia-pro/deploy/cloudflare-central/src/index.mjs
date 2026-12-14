@@ -3,7 +3,8 @@ import { acceptPairing } from "./pairing.mjs";
 import { confirmCentralAccount, issuePairingIdentityProof } from "./identity.mjs";
 import { issueCentralSession } from "./session.mjs";
 import { handleSchoolSections } from "./sections.mjs";
-// Le calendrier central est en lecture seule ; seules les sections ont une mutation pilote.
+import { createAcademicYear } from "./academic-years.mjs";
+// Les écritures centrales couvrent les sections et la création d’années.
 const textEncoder = new TextEncoder();
 const privilegedRoles = new Set(["secretariat", "administrateur", "direction"]);
 const MAX_EVENTS = 100;
@@ -90,6 +91,7 @@ export async function handleRequest(request, env) {
   const isSectionCatalog = url.pathname === "/v1/catalog/sections" &&
     (request.method === "GET" || request.method === "POST");
   const isAcademicCatalog = url.pathname === "/v1/catalog/academic-years" && request.method === "GET";
+  const isAcademicCreate = url.pathname === "/v1/catalog/academic-years" && request.method === "POST";
   const isPromotionCatalog = url.pathname === "/v1/catalog/promotions" && request.method === "GET";
   const isAck = url.pathname === "/v1/sync/ack" && request.method === "POST";
   // Une écriture 202 demeure provisoire. Le client peut vérifier sa validation
@@ -115,7 +117,7 @@ export async function handleRequest(request, env) {
   // de sa clé privée et une invitation du secrétariat non réutilisée.
   if (isPairingAcceptance) return acceptPairing(request, env);
   if (!isAccountConfirmation && !isEvents && !isAck && !isDeviceList && !isDeviceRevoke &&
-      !isDeviceInvite && !isOperationStatus && !isSectionCatalog && !isAcademicCatalog && !isPromotionCatalog)
+      !isDeviceInvite && !isOperationStatus && !isSectionCatalog && !isAcademicCatalog && !isAcademicCreate && !isPromotionCatalog)
     return error(404, "not_found");
   if (!env?.DB || !env?.SCOLIA_AUTH_HMAC_KEY) return error(503, "not_configured");
   try {
@@ -124,6 +126,10 @@ export async function handleRequest(request, env) {
     if (isAccountConfirmation) return await confirmCentralAccount(request, env, user);
     if (isSectionCatalog)
       return handleSchoolSections(request, env, user);
+    if (isAcademicCreate) {
+      if (!privilegedRoles.has(user.role)) return error(403, "forbidden");
+      return await createAcademicYear(request, env, user);
+    }
     if (isAcademicCatalog) {
       // Première lecture volontairement réservée aux rôles de gestion.
       // Pas de filtre d'école fourni par le client, ni de mutation financière.

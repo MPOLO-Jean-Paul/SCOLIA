@@ -398,7 +398,7 @@ test("calendrier central : lecture paginée des années et de toutes leurs péri
   assert.match(calls[1].sql, /p.school_id=\? AND p.year_id=y.id/);
 });
 
-test("calendrier central : compte révoqué, rôle non autorisé et écriture refusés", async () => {
+test("calendrier central : accès révoqué, rôle non autorisé et création invalide", async () => {
   const path = "/v1/catalog/academic-years";
   for (const options of [{ revoked: true }, { disabled: true }, { permissionRevisionChanged: true }]) {
     const { env, calls } = fakeEnvironment(options);
@@ -408,7 +408,8 @@ test("calendrier central : compte révoqué, rôle non autorisé et écriture re
   const denied = fakeEnvironment({ role: "Enseignant" });
   assert.equal((await call(path, { env: denied.env })).status, 403);
   assert.equal(denied.calls.length, 1);
-  assert.equal((await call(path, { method: "POST", body: {} })).status, 404);
+  assert.equal((await call(path, { env: denied.env, method: "POST", body: {} })).status, 403);
+  assert.equal((await call(path, { method: "POST", body: {} })).status, 400);
   for (const query of ["?limit=51", "?limit=0", "?after=invalid", "?limit=1.2"])
     assert.equal((await call(path + query)).status, 400);
   const empty = await call(path);

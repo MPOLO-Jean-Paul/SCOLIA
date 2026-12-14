@@ -1469,7 +1469,8 @@ public sealed class ShellViewModel : Observable
             if (state is not null && active is { MustChangePassword: false } &&
                 active.UserName == account && Can(Perm.SettingsWrite) &&
                 active.Role.ToLowerInvariant() is ("secretariat" or "administrateur" or "direction") &&
-                DateTime.UtcNow >= nextCentralCatalogSyncUtc && !budget.IsCancellationRequested)
+                !budget.IsCancellationRequested && (DateTime.UtcNow >= nextCentralCatalogSyncUtc ||
+                    api.ActiveCentralYearOutbox(account)?.Read().Any(operation => operation.Error is null) == true))
             {
                 nextCentralCatalogSyncUtc = DateTime.UtcNow.AddMinutes(10);
                 var catalog = await api.ReadActiveCentralAcademicCatalogAsync(account, refresh: true, ct: budget.Token);

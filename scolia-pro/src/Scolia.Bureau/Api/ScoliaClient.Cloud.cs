@@ -437,7 +437,12 @@ public sealed partial class ScoliaClient
         if (store.IsCentralLoginDenied(userName, origin, schoolId))
             throw new ApiException("Le serveur central a retiré cet accès. Reconnectez-vous.");
         var operation = await replica.QueueUpsertAsync(sectionId, code, name, active, expectedRevision, ct);
-        // Une écriture locale est terminée avant tout déclenchement réseau.
+        RequestCentralBackgroundSync();
+        return operation;
+    }
+
+    private static void RequestCentralBackgroundSync()
+    {
         // Sur Android, WorkManager reprend la file lorsque le réseau revient.
         try { Infrastructure.Platform.RequestBackgroundSync?.Invoke(); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -447,7 +452,6 @@ public sealed partial class ScoliaClient
             System.Diagnostics.Trace.WriteLine(
                 $"SCOLIA central : planification différée ({ex.GetType().Name}).");
         }
-        return operation;
     }
 
     public (Uri Origin, CentralSectionLocalState State, IReadOnlyList<CentralSectionPendingChange> Conflicts)?
@@ -502,6 +506,29 @@ public sealed partial class ScoliaClient
     }
 
     private readonly SemaphoreSlim centralCatalogGate = new(1, 1);
+
+    public CentralAcademicYearOutbox? ActiveCentralYearOutbox(string account)
+    {
+        if (Offline is not { } store || store.User != account ||
+            !store.CanRefreshCentralCatalogInBackgroundFor(account))
+            return null;
+        using var central = new CentralPairingClient();
+        var device = Infrastructure.DeviceIdentity.Id;
+        var origin = central.ReadActiveOrigin(account, device);
+        var school = origin is null ? null : central.ReadSavedSchoolId(origin, account, device);
+        if (origin is null || school is null || store.IsCentralLoginDenied(account, origin, school)) return null;
+        return new CentralAcademicYearOutbox(store, account, school, origin);
+    }
+
+    public void QueueCentralYear(string account, string label, int startMonth, int endMonth, int lastOnTimeDay)
+    {
+        if (LicenseReadOnly || Offline?.IsLicenseReadOnlyFor(account) == true)
+            throw new ApiException("La licence de cet établissement autorise uniquement la consultation.");
+        var outbox = ActiveCentralYearOutbox(account) ??
+            throw new ApiException("Vérifiez le jumelage et les droits du compte.");
+        outbox.Enqueue(label, startMonth, endMonth, lastOnTimeDay);
+        RequestCentralBackgroundSync();
+    }
 
     /// <summary>Lecture informative du calendrier pour la session locale autorisée.
     /// Aucune connexion au serveur scolaire, aucune écriture dans son calendrier.</summary>
@@ -561,6 +588,25 @@ public sealed partial class ScoliaClient
             throw;
         }
         Guard();
+        if (store.CanRefreshCentralCatalogInBackgroundFor(userName) && !store.IsLicenseReadOnlyFor(userName))
+        {
+            var outbox = new CentralAcademicYearOutbox(store, userName, schoolId, origin);
+            using var writer = new CentralAcademicCatalogClient();
+            void GuardWrite()
+            {
+                Guard();
+                if (!store.CanRefreshCentralCatalogInBackgroundFor(userName) || store.IsLicenseReadOnlyFor(userName))
+                    throw new InvalidOperationException("Les droits d’écriture du compte ont changé.");
+            }
+            try { await outbox.SendPendingAsync(writer, session.AccessToken, GuardWrite, ct); }
+            catch (CentralPairingException ex) when (ex.Status is 401 or 403)
+            {
+                Guard();
+                replica.Forget(generation);
+                store.SetCentralLoginDenied(userName, origin, schoolId, denied: true);
+                throw;
+            }
+        }
         var snapshot = await replica.RefreshAsync(session.AccessToken, Guard, ct);
         Guard();
         return snapshot;

@@ -204,6 +204,37 @@ try {
     (await (await get("sections?after=0", "b")).json()).events.length,
     0,
   );
+  const year = {
+    operation_id: "50000000-0000-4000-8000-000000000001",
+    label: "2053-2054", start_month: 12, end_month: 2, last_on_time_day: 28,
+  };
+  const createYear = (body, school = "a", device = "d1") =>
+    call("catalog/academic-years", { body, school, device });
+  assert.equal((await createYear({ ...year, last_on_time_day: 29 })).status, 400);
+  const responses = await Promise.all([createYear(year), createYear(year)]);
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 201]);
+  assert.equal((await createYear({ ...year, end_month: 3 })).status, 409);
+  assert.equal((await createYear({ ...year, operation_id: "50000000-0000-4000-8000-000000000002" }, "a", "d2")).status, 409);
+  const crossSchool = await createYear(year, "b");
+  assert.equal(crossSchool.status, 201);
+  assert.equal((await crossSchool.json()).school_id, "b");
+  const { years: calendar } = await (await get("academic-years?after=40000000-0000-4000-8000-000000000001", "a", "d2")).json();
+  assert.equal(calendar.length, 1);
+  const created = calendar[0];
+  assert.equal(created.id, year.operation_id);
+  assert.equal(created.start_date, "2053-12-01");
+  assert.equal(created.end_date, "2054-02-28");
+  assert.equal(created.is_current, true);
+  assert.deepEqual(created.periods.map(period => [period.name, period.due_date]),
+    [["Décembre", "2054-01-29"], ["Janvier", "2054-03-01"], ["Février", "2054-03-29"]]);
+  const second = { ...year, operation_id: "50000000-0000-4000-8000-000000000003", label: "2055-2056" };
+  assert.equal((await createYear(second)).status, 201);
+  const { years: leap } = await (await get("academic-years?after=" + year.operation_id)).json();
+  assert.equal(leap[0].end_date, "2056-02-29");
+  assert.equal(leap[0].periods[1].due_date, "2056-02-29");
+  assert.equal(leap[0].is_current, false);
+  const counts = await db.prepare("SELECT COUNT(*) AS n FROM cloud_academic_year_creations WHERE school_id='a'").first();
+  assert.equal(counts.n, 2);
   await db
     .prepare(
       "UPDATE cloud_devices SET revoked_by='u',revoked_at=unixepoch() WHERE id='d2'",

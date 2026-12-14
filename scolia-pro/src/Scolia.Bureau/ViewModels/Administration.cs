@@ -575,6 +575,7 @@ public sealed class SettingsPage : PageViewModel
                 Action("Clôturer l'année", MaterialIconKind.CalendarLock, CloseYearAsync, row: true);
                 if (CanReadCentralCalendar)
                 {
+                    Action("Nouvelle année centrale", MaterialIconKind.CalendarPlus, NewCentralYearAsync);
                     Action("Copie centrale", MaterialIconKind.Calendar, () => ShowCentralCalendarAsync(false));
                     Action("Actualiser la copie centrale", MaterialIconKind.CalendarCheck, () => ShowCentralCalendarAsync(true));
                 }
@@ -830,39 +831,87 @@ public sealed class SettingsPage : PageViewModel
         Shell.Session is { MustChangePassword: false } session &&
         session.Role.ToLowerInvariant() is "secretariat" or "administrateur" or "direction";
 
-    // Le calendrier central reste une consultation distincte : aucune ligne
-    // de la copie ne devient une cible des commandes Configurer/Clôturer.
+    private async Task NewCentralYearAsync()
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        if (Shell.Api.ActiveCentralYearOutbox(session.UserName) is null)
+        {
+            Shell.Notify("Vérifiez le jumelage et les droits du compte.");
+            return;
+        }
+        var form = new FormViewModel("Nouvelle année centrale",
+            "La création sera envoyée à Cloudflare. Elle reste en attente jusqu’à confirmation.", f =>
+        {
+            if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session))
+                throw new ApiException("Le compte ou ses droits ont changé.");
+            var start = int.Parse(f.ChoiceValue("debut")!, CultureInfo.InvariantCulture);
+            var end = int.Parse(f.ChoiceValue("fin")!, CultureInfo.InvariantCulture);
+            var cutoff = int.Parse(f.ChoiceValue("limite")!, CultureInfo.InvariantCulture);
+            Shell.Api.QueueCentralYear(session.UserName, f.Text("libelle"), start, end, cutoff);
+            Shell.Notify("Année centrale en attente de validation.");
+            return Task.FromResult(true);
+        }) { PlaysSound = false };
+        form.Add("libelle", "Année scolaire", required: true, hint: "Exemple 2026-2027");
+        form.Find("libelle").Suggest = f => YearLabels(f.Text);
+        form.AddChoice("debut", "Premier mois", CalendarMonths, "9", required: true);
+        form.AddChoice("fin", "Dernier mois", CalendarMonths, "6", required: true);
+        form.AddChoice("limite", "Dernier jour pour payer sans retard", PaymentDeadlineDays, "5", required: true);
+        await Shell.Ask(form);
+    }
+
     private async Task ShowCentralCalendarAsync(bool refresh)
     {
         if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
-        var snapshot = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(
-            session.UserName, refresh, budget.Token);
-        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
-        if (snapshot is null)
+        CentralAcademicSnapshot? snapshot;
+        try
         {
-            Shell.Notify(refresh
-                ? "Aucun calendrier central complet reçu. La copie précédente reste inchangée."
-                : "Aucune copie centrale disponible. Actualisez-la depuis un appareil jumelé.");
+            snapshot = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName, refresh, budget.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or CentralPairingException { Status: >= 500 })
+        {
+            Shell.Notify("Cloudflare indisponible. Affichage des données conservées sur l’appareil.");
+            if (!ReferenceEquals(Shell.Session, session)) return;
+            snapshot = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName);
+        }
+        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
+        var outbox = Shell.Api.ActiveCentralYearOutbox(session.UserName);
+        var pending = outbox?.Read() ?? [];
+        if (snapshot is null && pending.Count == 0)
+        {
+            Shell.Notify("Aucun calendrier central disponible. Actualisez la copie depuis un appareil jumelé.");
             return;
         }
-        var lines = new List<string>
+        var lines = new List<string>();
+        foreach (var item in pending)
+            lines.Add(item.Error is null ? $"{item.Label} · en attente de validation" : $"{item.Label} · {item.Error}");
+        if (snapshot is not null)
         {
-            "Consultation uniquement · ne modifie pas les échéances de paiement.",
-            "Copie reçue le " + snapshot.SavedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture),
-        };
-        foreach (var year in snapshot.Years.OrderByDescending(y => y.IsCurrent).ThenByDescending(y => y.Label))
-        {
-            lines.Add(string.Empty);
-            lines.Add($"{year.Label}{(year.IsCurrent ? " · courante" : string.Empty)} · {Labels.Status(year.Status)}");
-            lines.Add($"{Format.Date(year.StartDate)} → {Format.Date(year.EndDate)}");
-            foreach (var period in year.Periods)
-                lines.Add($"{period.Name} {period.CalendarYear} · exigible le {Format.Date(period.DueDate)}");
+            lines.Add("Copie reçue le " + snapshot.SavedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture));
+            foreach (var year in snapshot.Years.OrderByDescending(y => y.IsCurrent).ThenByDescending(y => y.Label))
+            {
+                lines.Add(string.Empty);
+                lines.Add($"{year.Label}{(year.IsCurrent ? " · courante" : string.Empty)} · {Labels.Status(year.Status)}");
+                lines.Add($"{Format.Date(year.StartDate)} → {Format.Date(year.EndDate)}");
+                foreach (var period in year.Periods)
+                    lines.Add($"{period.Name} {period.CalendarYear} · exigible le {Format.Date(period.DueDate)}");
+            }
         }
-        await Shell.Ask(new FormViewModel("Calendrier central", "Copie sur cet appareil", _ => Task.FromResult(true))
+        var conflicts = pending.Where(item => item.Error is not null).ToArray();
+        var view = new FormViewModel("Calendrier central", "Copie sur cet appareil", _ => Task.FromResult(true))
         {
-            Message = string.Join('\n', lines), SubmitText = "Fermer", ShowCancel = false,
-        });
+            Message = string.Join('\n', lines), SubmitText = conflicts.Length == 0 ? "Fermer" : "Retirer la saisie sélectionnée",
+            ShowCancel = conflicts.Length != 0, PlaysSound = false,
+        };
+        if (conflicts.Length > 0)
+            view.AddChoice("conflit", "Création refusée", conflicts.Select(item =>
+                new ChoiceItem(item.OperationId.ToString("D"), item.Label)).ToArray(),
+                conflicts[0].OperationId.ToString("D"), required: true);
+        if (await Shell.Ask(view) && conflicts.Length > 0 && ReferenceEquals(Shell.Session, session) && CanReadCentralCalendar &&
+            Guid.TryParse(view.ChoiceValue("conflit"), out var discard) &&
+            await Shell.Confirm("Retirer la saisie refusée", "Cette création sera retirée de la file de cet appareil.",
+                "Retirer", danger: true) && ReferenceEquals(Shell.Session, session) && CanReadCentralCalendar)
+            Shell.Api.ActiveCentralYearOutbox(session.UserName)?.DiscardConflict(discard);
     }
 
     private async Task LoadYearsAsync()
