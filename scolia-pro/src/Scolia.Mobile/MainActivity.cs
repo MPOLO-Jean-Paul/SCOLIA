@@ -1,4 +1,5 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
@@ -63,6 +64,18 @@ public sealed class MainActivity : AvaloniaMainActivity
             // Si cet invariant est rompu, afficher une erreur plutôt que retirer le logo prématurément.
             startup.Begin(ScoliaPlatform.StartupTask ?? Task.FromException(new InvalidOperationException("L'initialisation SCOLIA n'est pas disponible.")), minimum);
         }
+        else
+            AndroidAppUpdates.ShowValidationBar(this, Intent?.GetStringExtra("scolia-validation-update"));
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        // Les états fictifs de mise à jour restent limités au paquet de test.
+        if (PackageName != "com.jpservices.scolia.nativevalidation" ||
+            intent?.GetStringExtra("scolia-validation-update") is not { } stage) return;
+        Intent = intent;
+        if (!IsStartupOverlayVisible) AndroidAppUpdates.ShowValidationBar(this, stage);
     }
 
 #if SCOLIA_FLUTTER_UI

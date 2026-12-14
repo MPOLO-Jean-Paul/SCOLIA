@@ -153,8 +153,7 @@ for scenario in available downloading ready failure downloading-large ready-larg
     adb shell wm density 360
     height=1440
   fi
-  adb shell am force-stop "$package"
-  adb shell am start -W -n "$component" --es scolia-validation-update "$stage"
+  adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update "$stage"
   found=0
   for attempt in $(seq 1 16); do
     sleep 1
@@ -192,8 +191,7 @@ done
 adb shell cmd uimode night auto
 # Repartir du panneau disponible. Un déplacement du pointeur et un glissement
 # hors du bouton doivent laisser le téléchargement inactif.
-adb shell am force-stop "$package"
-adb shell am start -W -n "$component" --es scolia-validation-update available
+adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update available
 
 dump_update() {
   adb shell uiautomator dump /sdcard/scolia-update.xml >/dev/null 2>&1 &&
