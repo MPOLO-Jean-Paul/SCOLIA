@@ -31,6 +31,35 @@ public sealed class CentralPairingClientTests
             Content = new StreamContent(new NoLengthStream(Encoding.UTF8.GetBytes(json))),
         };
 
+    [Theory]
+    [InlineData("school-a", true)]
+    [InlineData("school-b", false)]
+    public async Task Confirmation_verifie_le_titulaire_et_le_perimetre(string returnedSchool, bool accepted)
+    {
+        var id = Guid.NewGuid();
+        var uri = new Uri("https://central.example/");
+        var account = new SessionDto(id, "gestion", "Gestion", "Secretariat", "Secrétariat", [], false,
+            "École fictive", null, null, "FC", "+243");
+        var session = new CentralSession("header.payload.signature", DateTimeOffset.UtcNow.AddMinutes(1),
+            "school-a", "device-a");
+        using var central = new CentralPairingClient(new Handler(async (request, ct) =>
+        {
+            Assert.Equal(new Uri(uri, "v1/identity/confirm"), request.RequestUri);
+            Assert.Equal("Bearer header.payload.signature", request.Headers.Authorization?.ToString());
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            Assert.Equal(id, body.RootElement.GetProperty("user_id").GetGuid());
+            Assert.Equal("secretariat", body.RootElement.GetProperty("role").GetString());
+            Assert.Equal("mot-de-passe-fictif", body.RootElement.GetProperty("password").GetString());
+            return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+            {
+                confirmed = true, school_id = returnedSchool, user_id = id, role = "secretariat",
+            }));
+        }));
+        if (accepted) await central.ConfirmAccountAsync(uri, session, account, "mot-de-passe-fictif");
+        else await Assert.ThrowsAsync<InvalidDataException>(() =>
+            central.ConfirmAccountAsync(uri, session, account, "mot-de-passe-fictif"));
+    }
+
     [Fact]
     public async Task Jumelage_natif_demande_mot_de_passe_signe_avec_ECDSA_et_ne_cree_pas_de_session()
     {

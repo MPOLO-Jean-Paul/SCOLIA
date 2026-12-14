@@ -94,7 +94,7 @@ internal static class MobileMotionCapture
                     window.MouseMove(new Point(4, 4)); window.MouseUp(new Point(4, 4), MouseButton.Left); Pump(window, 220);
                     Check("Mobile : un geste abandonné ne déclenche rien", clicks == 0 && taps == initialTaps && Stable());
                     window.MouseMove(center); window.MouseDown(center, MouseButton.Left); window.MouseUp(center, MouseButton.Left); Pump(window, 60);
-                    var expectedHaptic = button.Classes.Contains("primary") || button.Classes.Contains("stickyaction") ? 1 : 0;
+                    const int expectedHaptic = 1;
                     Check("Mobile : un appui confirmé exécute une seule action", clicks == 1 && taps == initialTaps + expectedHaptic);
                     Check("Mobile : le retour tactile ne déplace pas le contenu", Stable());
                     window.MouseMove(new Point(4, 4)); Pump(window, 260);

@@ -15,7 +15,9 @@ namespace Scolia.Bureau.Api;
 /// </summary>
 public sealed class CentralSectionReplica : IDisposable
 {
+    internal const string CachePathPrefix = "central:sections:v2:";
     private readonly HttpClient http;
+    private readonly long generation;
     private readonly OfflineStore store;
     private readonly string user;
     private readonly string schoolId;
@@ -37,6 +39,7 @@ public sealed class CentralSectionReplica : IDisposable
         if (string.IsNullOrWhiteSpace(user) || !ValidId(schoolId))
             throw new ArgumentException("Compte et établissement obligatoires.");
         this.user = user;
+        generation = store.ReadGeneration;
         this.schoolId = schoolId;
         centralOrigin = CentralPairingClient.RequireTrustedHttps(trustedCentralOrigin);
         // Une école peut avoir le même identifiant en préproduction et en
@@ -45,7 +48,7 @@ public sealed class CentralSectionReplica : IDisposable
         // pour examen sans l'expédier vers une autre origine.
         var fingerprint = Convert.ToHexString(SHA256.HashData(
             Encoding.UTF8.GetBytes(centralOrigin.AbsoluteUri)));
-        cacheKey = "central:sections:v2:" + schoolId + ":" + fingerprint;
+        cacheKey = CachePathPrefix + schoolId + ":" + fingerprint;
         http = new HttpClient(handler ?? new SocketsHttpHandler
         {
             UseCookies = false, AllowAutoRedirect = false,
@@ -61,7 +64,7 @@ public sealed class CentralSectionReplica : IDisposable
     {
         // L'ancien compte ne peut pas écrire son cache après un changement de
         // profil. L'identité est vérifiée de nouveau après chaque attente HTTP.
-        if (!string.Equals(store.User, user, StringComparison.Ordinal))
+        if (!string.Equals(store.User, user, StringComparison.Ordinal) || generation != store.ReadGeneration)
             throw new InvalidOperationException("Le compte local SCOLIA a changé.");
     }
 
@@ -137,9 +140,12 @@ public sealed class CentralSectionReplica : IDisposable
     /// Une seule opération en attente par section : éviter un dernier-écrivain
     /// arbitraire en cas de changements concurrents de classe.
     /// </summary>
-    public async Task<string> QueueUpsertAsync(
-        Guid sectionId, string code, string name, bool active,
-        CancellationToken ct = default)
+    public Task<string> QueueUpsertAsync(Guid sectionId, string code, string name, bool active,
+        CancellationToken ct = default) =>
+        QueueUpsertAsync(sectionId, code, name, active, expectedRevision: null, ct);
+
+    public async Task<string> QueueUpsertAsync(Guid sectionId, string code, string name, bool active,
+        long? expectedRevision, CancellationToken ct = default)
     {
         ValidateSection(sectionId, code, name);
 
@@ -156,8 +162,10 @@ public sealed class CentralSectionReplica : IDisposable
                         "Une modification de cette section attend encore la confirmation centrale.");
                 var previous = snapshot.Sections.FirstOrDefault(x =>
                     string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
-                snapshot.Pending.Add(new CentralSectionPendingChange(op, id, code, name,
-                    active, previous?.Revision ?? 0));
+                var revision = previous?.Revision ?? 0;
+                if (expectedRevision.HasValue && expectedRevision != revision)
+                    throw new InvalidOperationException("Cette section a changé. Rouvrez la liste avant de modifier.");
+                snapshot.Pending.Add(new CentralSectionPendingChange(op, id, code, name, active, revision));
                 return snapshot;
             });
             return op;
@@ -170,8 +178,11 @@ public sealed class CentralSectionReplica : IDisposable
     /// pour conserver l'état déjà reçu du serveur. Jamais de retrait implicite
     /// sur HTTP 409 ; les autres opérations de l'école restent intactes.
     /// </summary>
-    public async Task DiscardConflictedSectionAsync(
-        Guid sectionId, CancellationToken ct = default)
+    public Task DiscardConflictedSectionAsync(Guid sectionId, CancellationToken ct = default) =>
+        DiscardConflictedSectionAsync(sectionId, expectedOperationId: null, ct);
+
+    public async Task DiscardConflictedSectionAsync(Guid sectionId, string? expectedOperationId,
+        CancellationToken ct = default)
     {
         if (sectionId == Guid.Empty) throw new ArgumentException("Section invalide.");
         await gate.WaitAsync(ct);
@@ -182,7 +193,8 @@ public sealed class CentralSectionReplica : IDisposable
             {
                 var index = snapshot.Pending.FindIndex(x =>
                     string.Equals(x.SectionId, id, StringComparison.OrdinalIgnoreCase)
-                    && x.HasConflict);
+                    && x.HasConflict &&
+                    (expectedOperationId is null || x.OperationId == expectedOperationId));
                 if (index < 0)
                     throw new InvalidOperationException(
                         "Aucun conflit de section à résoudre.");
@@ -280,6 +292,7 @@ public sealed class CentralSectionReplica : IDisposable
             {
                 foreach (var operation in snapshot.Pending.Where(x => !x.HasConflict).ToArray())
                 {
+                    CheckUser();
                     ct.ThrowIfCancellationRequested();
                     using var request = new HttpRequestMessage(HttpMethod.Post,
                         new Uri(origin, "v1/catalog/sections"))
@@ -363,6 +376,7 @@ public sealed class CentralSectionReplica : IDisposable
                 var hasMorePages = false;
                 for (var batch = 0; batch < 8; batch++)
                 {
+                    CheckUser();
                     ct.ThrowIfCancellationRequested();
                     using var request = new HttpRequestMessage(HttpMethod.Get,
                         new Uri(origin, "v1/catalog/sections?after=" +

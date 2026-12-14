@@ -104,6 +104,41 @@ internal sealed class OfflineDatabase
         command.ExecuteNonQuery();
     }
 
+    // Les anciennes versions ont rangé les files de sections dans les pages.
+    // Examiner leur enveloppe avant suppression, dans la même transaction.
+    public void DeletePrefixExcept(string prefix, Func<string, bool> preserve)
+    {
+        using var db = Open();
+        using var transaction = db.BeginTransaction(deferred: false);
+        using var select = db.CreateCommand();
+        select.Transaction = transaction;
+        select.CommandText = "SELECT key,value FROM state WHERE substr(key,1,length($prefix))=$prefix";
+        select.Parameters.AddWithValue("$prefix", prefix);
+        var keys = new List<string>();
+        using (var reader = select.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var content = SecretStore.Unprotect((byte[])reader[1]);
+                try
+                {
+                    if (!preserve(Encoding.UTF8.GetString(content))) keys.Add(reader.GetString(0));
+                }
+                finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(content); }
+            }
+        }
+        using var delete = db.CreateCommand();
+        delete.Transaction = transaction;
+        delete.CommandText = "DELETE FROM state WHERE key=$key";
+        var keyParameter = delete.Parameters.Add("$key", SqliteType.Text);
+        foreach (var key in keys)
+        {
+            keyParameter.Value = key;
+            delete.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     public void Write(string key, string value) => Update([key], values => values[key] = value);
 
     /// <summary>Verrou d'écriture SQLite commun aux instances : lecture et changements font une seule transaction.</summary>

@@ -91,6 +91,12 @@ public sealed partial class ScoliaClient : IDisposable
         previous.Dispose();
     }
 
+    internal void UseOfflineAddress(Uri schoolAddress)
+    {
+        Retarget(schoolAddress);
+        SetOnline(false);
+    }
+
     public void UseRemote(RemoteLink link)
     {
         link.Validate();
@@ -256,13 +262,15 @@ public sealed partial class ScoliaClient : IDisposable
         }
     }
 
-    public async Task<bool> IsRunningAsync(CancellationToken ct = default)
+    public Task<bool> IsRunningAsync(CancellationToken ct = default) => IsRunningAsync(null, ct);
+
+    public async Task<bool> IsRunningAsync(TimeSpan? maximumWait, CancellationToken ct = default)
     {
         try
         {
             // Une sonde ne doit jamais attendre les 60 secondes du délai d'une écriture.
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            probe.CancelAfter(ProbeTimeout);
+            probe.CancelAfter(maximumWait is { } limit && limit < ProbeTimeout ? limit : ProbeTimeout);
             using var response = await http.GetAsync("api/sante", probe.Token);
             // Une sonde négative doit être annoncée à la synchronisation :
             // autrement le poste reste affiché « en ligne » après une coupure VPN.
@@ -299,7 +307,15 @@ public sealed partial class ScoliaClient : IDisposable
     /// Lit une ressource JSON. En ligne, la réponse est gardée sur l'appareil ; hors ligne, la dernière version
     /// gardée est rendue, ce qui permet de consulter les fiches, les reçus et les listes sans réseau.
     /// </summary>
-    public async Task<T> GetAsync<T>(string path, CancellationToken ct = default)
+    public Task<T> GetAsync<T>(string path, CancellationToken ct = default) =>
+        ReadAsync<T>(path, requireFresh: false, ct);
+
+    /// <summary>Préparation durable : seule une réponse du serveur confirme la révision.
+    /// Une ancienne copie reste utilisable pour l'affichage, mais ne confirme pas le téléchargement.</summary>
+    public Task<T> GetFreshAsync<T>(string path, CancellationToken ct = default) =>
+        ReadAsync<T>(path, requireFresh: true, ct);
+
+    private async Task<T> ReadAsync<T>(string path, bool requireFresh, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var sourceStore = Offline;
@@ -309,7 +325,7 @@ public sealed partial class ScoliaClient : IDisposable
 
         // Un accusé provisoire appartient uniquement à cet appareil. Il n'a
         // jamais été émis par l'API et ne doit pas générer un GET/404 réseau.
-        if (path.StartsWith("api/paiements/", StringComparison.Ordinal) &&
+        if (!requireFresh && path.StartsWith("api/paiements/", StringComparison.Ordinal) &&
             sourceStore is not null &&
             Guid.TryParse(path["api/paiements/".Length..], out var localId) &&
             Infrastructure.OfflineFinance.PendingReceipt(sourceStore, localId) is { } pendingReceipt)
@@ -318,6 +334,8 @@ public sealed partial class ScoliaClient : IDisposable
         // CIRCUIT HORS LIGNE : une fois la coupure connue, aucun écran n'attend de
         // nouveau le DNS, un VPN ou un serveur absent. La boucle de synchronisation
         // contrôle la reprise indépendamment, toutes les 5 secondes.
+        if (requireFresh && !IsOnline)
+            throw new OfflineException("La préparation reprendra au retour du serveur.");
         if (!IsOnline && CanUseOfflineCache)
         {
             // Lire la dernière copie plus les écritures en attente, sans attendre
@@ -385,6 +403,7 @@ public sealed partial class ScoliaClient : IDisposable
         catch (Exception ex) when (IsDisconnected(ex, ct))
         {
             SetOnline(false);
+            if (requireFresh) throw new OfflineException("Le serveur n'a pas confirmé cette ressource.");
             var cached = canCache ? sourceStore?.ReadPage(path)?.Json : null;
             text = sourceStore is null ? null! : Infrastructure.OfflineReplica.Project(path, cached, sourceStore)!;
             if (text is null)
@@ -394,6 +413,7 @@ public sealed partial class ScoliaClient : IDisposable
         {
             // Réponse temporaire du cloud : conserver les copies locales déjà
             // autorisées ; aucune modification du cache sur ce simple incident.
+            if (requireFresh) throw;
             var cached = canCache ? sourceStore?.ReadPage(path)?.Json : null;
             text = sourceStore is null ? null! : Infrastructure.OfflineReplica.Project(path, cached, sourceStore)!;
             if (text is null)
@@ -409,7 +429,10 @@ public sealed partial class ScoliaClient : IDisposable
         }
         // Une réponse réseau plus ancienne que les écritures encore en file
         // ne doit pas faire disparaître la saisie locale de l'utilisateur.
-        if (canCache && sourceStore is not null)
+        if (requireFresh && (sourceStore != Offline || sourceUser != (sourceStore?.User ?? string.Empty) ||
+            sourceGeneration != (sourceStore?.ReadGeneration ?? 0)))
+            throw new OfflineException("Le compte ou ses autorisations ont changé pendant la lecture.");
+        if (!requireFresh && canCache && sourceStore is not null)
             text = Infrastructure.OfflineReplica.Project(path, text, sourceStore) ?? text;
         return JsonSerializer.Deserialize<T>(text, Json.Options)!;
     }
@@ -540,10 +563,13 @@ public sealed partial class ScoliaClient : IDisposable
         int sent = 0, refused = 0;
         var connectionLost = false;
         var flushingStore = Offline;
+        if (flushingStore is null) return (0, 0);
         var flushingUser = flushingStore.User;
-        foreach (var item in flushingStore.Outbox())
+        if (string.IsNullOrWhiteSpace(flushingUser)) return (0, 0);
+        foreach (var item in flushingStore.OutboxFor(flushingUser))
         {
-            if (!string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))
+            if (!ReferenceEquals(Offline, flushingStore) ||
+                !string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))
                 break; // Un autre compte a pris l'interface pendant l'envoi.
             try
             {
@@ -592,8 +618,9 @@ public sealed partial class ScoliaClient : IDisposable
     /// <summary>Coupure de l'ordinateur principal ou du Wi-Fi, par opposition à un refus du serveur.</summary>
     private static bool IsDisconnected(Exception ex, CancellationToken ct) => ex switch
     {
-        HttpRequestException => true,
-        TaskCanceledException when !ct.IsCancellationRequested => true,
+        HttpRequestException when !ct.IsCancellationRequested => true,
+        IOException when !ct.IsCancellationRequested => true,
+        OperationCanceledException when !ct.IsCancellationRequested => true,
         ApiException { Status: 502 or 503 or 504 } => true,
         _ => false,
     };

@@ -143,6 +143,38 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
+    [Theory]
+    [InlineData(302)]
+    [InlineData(429)]
+    public async Task Preparation_ne_confirme_pas_une_ancienne_copie_sur_reponse_temporaire(int status)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = new Uri($"http://127.0.0.1:{port}/");
+        var root = Path.Combine(Path.GetTempPath(), "scolia-fresh-cache", Guid.NewGuid().ToString("N"));
+        const string path = "api/rapports/tableau-de-bord";
+        try
+        {
+            var store = new OfflineStore(server, root) { User = "secretariat" };
+            store.SavePage(path, """{"count":131}""");
+            var before = store.ReadPage(path);
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var reply = RespondOnceAsync(listener, status, timeout.Token);
+            await Assert.ThrowsAsync<ApiException>(() =>
+                api.GetFreshAsync<System.Text.Json.JsonElement>(path, timeout.Token));
+            await reply;
+            Assert.Equal(before, store.ReadPage(path));
+        }
+        finally
+        {
+            listener.Stop();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Interdiction_expresse_ne_doit_pas_restituer_le_cache_perime()
     {
@@ -215,7 +247,74 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
-    private static async Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken)
+    [Fact]
+    public async Task Reponse_tronquee_ne_solde_pas_une_operation_locale()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = new Uri($"http://127.0.0.1:{port}/");
+        var root = Path.Combine(Path.GetTempPath(), "scolia-interrupted-response", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new OfflineStore(server, root) { User = "secretariat" };
+            var pending = new OutboxItem { User = store.User, Key = Guid.NewGuid().ToString("N"), Path = "api/depenses", Body = "{}" };
+            store.Enqueue(pending);
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var reply = RespondOnceAsync(listener, 200, true, timeout.Token);
+            var result = await api.FlushAsync(timeout.Token);
+            await reply;
+            Assert.Equal(0, result.Sent);
+            Assert.Equal(0, result.Refused);
+            Assert.Empty(store.Conflicts());
+            var reopened = new OfflineStore(server, root) { User = store.User };
+            Assert.Equal(pending.Key, Assert.Single(reopened.Outbox()).Key);
+        }
+        finally
+        {
+            listener.Stop();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("api/rapports/tableau-de-bord?sort=code")]
+    [InlineData("api/pilotage/synthese?sort=code")]
+    [InlineData("api/pilotage/filtres")]
+    [InlineData("api/rapports/tableau-de-bord/filtres")]
+    public async Task Sonde_initiale_courte_permet_la_lecture_locale_sans_serveur(string path)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = new Uri($"http://127.0.0.1:{port}/");
+        var root = Path.Combine(Path.GetTempPath(), "scolia-offline-start", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new OfflineStore(server, root) { User = "secretariat" };
+            store.SavePage(path, """{"count":131}""");
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            // Le serveur accepte TCP, mais ne répond à aucune requête HTTP.
+            var pendingConnection = listener.AcceptTcpClientAsync(deadline.Token).AsTask();
+            Assert.False(await api.IsRunningAsync(TimeSpan.FromMilliseconds(200), deadline.Token));
+            using var silent = await pendingConnection;
+            Assert.False(api.IsOnline);
+            var result = await api.GetAsync<System.Text.Json.JsonElement>(path, deadline.Token);
+            Assert.Equal(131, result.GetProperty("count").GetInt32());
+        }
+        finally
+        {
+            listener.Stop();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken) =>
+        RespondOnceAsync(listener, status, false, cancellationToken);
+
+    private static async Task RespondOnceAsync(TcpListener listener, int status, bool truncated, CancellationToken cancellationToken)
     {
         using var client = await listener.AcceptTcpClientAsync(cancellationToken);
         using var stream = client.GetStream();
@@ -224,7 +323,7 @@ public sealed class OfflineTransientSyncTests
 
         var location = status == 302 ? "Location: /access/login\r\n" : string.Empty;
         var response = Encoding.ASCII.GetBytes(
-            $"HTTP/1.1 {status} Test\r\n{location}Content-Length: 0\r\nConnection: close\r\n\r\n");
+            $"HTTP/1.1 {status} Test\r\n{location}Content-Length: {(truncated ? 32 : 0)}\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(response, cancellationToken);
     }
 }

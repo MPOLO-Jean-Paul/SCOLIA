@@ -294,6 +294,30 @@ public sealed class CentralPairingClient : IDisposable
         return OpenSessionAsync(trustedOrigin, schoolId, userName, deviceId, ct);
     }
 
+    /// <summary>Vérifie le titulaire avec les droits actuels du compte jumelé.</summary>
+    public async Task ConfirmAccountAsync(Uri trustedOrigin, CentralSession session,
+        SessionDto cachedAccount, string password, CancellationToken ct = default)
+    {
+        var origin = RequireTrustedHttps(trustedOrigin);
+        var userId = cachedAccount.Id.ToString("D");
+        var role = cachedAccount.Role.ToLowerInvariant();
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, "v1/identity/confirm"))
+        {
+            Content = JsonContent.Create(new { user_id = userId, role, password }),
+        };
+        request.Headers.Authorization = new("Bearer", session.AccessToken);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.StatusCode != HttpStatusCode.OK)
+            throw new CentralPairingException((int)response.StatusCode, "Confirmation du compte central refusée.");
+
+        var result = await ReadSmallJsonAsync(response, ct);
+        if (!result.TryGetProperty("confirmed", out var confirmed) || confirmed.ValueKind != JsonValueKind.True ||
+            !result.TryGetProperty("school_id", out var school) || school.GetString() != session.SchoolId ||
+            !result.TryGetProperty("user_id", out var user) || user.GetString() != userId ||
+            !result.TryGetProperty("role", out var returnedRole) || returnedRole.GetString() != role)
+            throw new InvalidDataException("La confirmation du compte central est incohérente.");
+    }
+
     private static bool ValidIdentifier(string value) =>
         value.Length is > 0 and <= 128 &&
         value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '-');

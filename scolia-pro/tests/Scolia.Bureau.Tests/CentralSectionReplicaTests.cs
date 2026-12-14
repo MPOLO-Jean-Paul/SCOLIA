@@ -65,6 +65,7 @@ public sealed class CentralSectionReplicaTests
                 Assert.True(response.Offline);
                 Assert.Equal(1, response.PendingCount);
             }
+            store.InvalidateReadSnapshotsFor(store.User);
             using var next = new CentralSectionReplica(store, store.User, School, CentralOrigin);
             var saved = next.Local();
             Assert.Equal(1, saved.PendingCount);
@@ -122,6 +123,9 @@ public sealed class CentralSectionReplicaTests
             Assert.Equal("INF", section.Code);
             Assert.Equal(2, count);
             Assert.Equal(11, replica.Local().Revision);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                replica.QueueUpsertAsync(id, "INF", "Saisie ancienne", true, expectedRevision: 0));
+            Assert.Equal(0, replica.Local().PendingCount);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
     }
@@ -238,10 +242,13 @@ public sealed class CentralSectionReplicaTests
                 CentralOrigin, new Handler((_, _) => Task.FromResult(Json(
                     HttpStatusCode.Conflict, """{"error":"stale_section_revision"}"""))));
             var section = Guid.NewGuid();
-            await replica.QueueUpsertAsync(section, "INF", "Infirmière", true);
+            var operation = await replica.QueueUpsertAsync(section, "INF", "Infirmière", true);
             var conflicted = await replica.SyncAsync(CentralOrigin, Jwt);
             Assert.True(conflicted.HasConflict);
-            await replica.DiscardConflictedSectionAsync(section);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                replica.DiscardConflictedSectionAsync(section, expectedOperationId: "another-operation"));
+            Assert.Equal(1, replica.Local().PendingCount);
+            await replica.DiscardConflictedSectionAsync(section, operation);
             Assert.Equal(0, replica.Local().PendingCount);
             Assert.False(replica.Local().HasConflict);
             await Assert.ThrowsAsync<InvalidOperationException>(

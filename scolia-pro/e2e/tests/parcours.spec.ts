@@ -277,12 +277,16 @@ test('déconnexion puis verrouillage après cinq erreurs', async () => {
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await expect(page.locator('.signin-error')).toContainText(i === 4 ? 'Dernière tentative' : `Encore ${5 - i} tentatives`);
   }
+  await page.getByRole('button', { name: 'Afficher la saisie' }).click();
+  await expect(page.locator('#login-pwd')).toHaveAttribute('type', 'text');
   await page.getByLabel('Mot de passe').fill('mauvais-mot');
   await page.getByRole('button', { name: 'Se connecter' }).click();
   // Cinquième erreur : formulaire bloqué et compte à rebours de 2 minutes.
   await expect(page.locator('.signin-lock')).toContainText('Accès verrouillé');
   await expect(page.locator('.signin-count')).toHaveText(/^(2:00|1:5\d)$/);
   await expect(page.getByLabel('Mot de passe')).toBeDisabled();
+  await expect(page.locator('#login-pwd')).toHaveAttribute('type', 'password');
+  await expect(page.getByRole('button', { name: 'Afficher la saisie' })).toBeDisabled();
   const first = await page.locator('.signin-count').textContent();
   await expect(page.locator('.signin-count')).not.toHaveText(first ?? '', { timeout: 3000 });
   // Un rechargement ne remet pas le compteur à zéro.

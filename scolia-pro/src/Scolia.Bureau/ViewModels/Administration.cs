@@ -573,16 +573,32 @@ public sealed class SettingsPage : PageViewModel
                 Action("Configurer les mois et le retard", MaterialIconKind.CalendarEdit, EditYearScheduleAsync, row: true);
                 Action("Définir comme courante", MaterialIconKind.CalendarCheck, SetCurrentYearAsync, row: true);
                 Action("Clôturer l'année", MaterialIconKind.CalendarLock, CloseYearAsync, row: true);
+                if (CanReadCentralCalendar)
+                {
+                    Action("Nouvelle année centrale", MaterialIconKind.CalendarPlus, NewCentralYearAsync);
+                    Action("Copie centrale", MaterialIconKind.Calendar, () => ShowCentralCalendarAsync(false));
+                    Action("Actualiser la copie centrale", MaterialIconKind.CalendarCheck, () => ShowCentralCalendarAsync(true));
+                }
                 break;
             case "sections":
                 Action("Nouvelle section", MaterialIconKind.ViewGridPlus, NewSectionAsync, primary: true);
                 Action("Modifier", MaterialIconKind.Pencil, EditSelectedAsync, open: true);
                 Action("Supprimer", MaterialIconKind.Delete, DeleteSectionAsync, row: true);
+                if (CanReadCentralCalendar)
+                {
+                    Action("Sections centrales", MaterialIconKind.ViewGrid, () => ShowCentralSectionsAsync(false));
+                    Action("Actualiser les sections centrales", MaterialIconKind.CloudSync, () => ShowCentralSectionsAsync(true));
+                }
                 break;
             case "promotions":
                 Action("Nouvelle promotion", MaterialIconKind.FolderPlus, () => NewPromotionAsync(Shell), primary: true);
                 Action("Modifier", MaterialIconKind.Pencil, EditSelectedAsync, open: true);
                 Action("Supprimer", MaterialIconKind.Delete, DeletePromotionAsync, row: true);
+                if (CanReadCentralCalendar)
+                {
+                    Action("Promotions centrales", MaterialIconKind.Calendar, () => ShowCentralPromotionsAsync(false));
+                    Action("Actualiser les promotions centrales", MaterialIconKind.CalendarCheck, () => ShowCentralPromotionsAsync(true));
+                }
                 break;
             case "frais":
                 Action("Nouvelle catégorie", MaterialIconKind.TagPlusOutline, () => CategoryFormAsync(Shell, null), primary: true);
@@ -811,6 +827,93 @@ public sealed class SettingsPage : PageViewModel
         Raise(nameof(Subtitle));
     }
 
+    private bool CanReadCentralCalendar => Shell.IsLoggedIn && Shell.Can(Perm.SettingsWrite) &&
+        Shell.Session is { MustChangePassword: false } session &&
+        session.Role.ToLowerInvariant() is "secretariat" or "administrateur" or "direction";
+
+    private async Task NewCentralYearAsync()
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        if (Shell.Api.ActiveCentralYearOutbox(session.UserName) is null)
+        {
+            Shell.Notify("Vérifiez le jumelage et les droits du compte.");
+            return;
+        }
+        var form = new FormViewModel("Nouvelle année centrale",
+            "La création sera envoyée à Cloudflare. Elle reste en attente jusqu’à confirmation.", f =>
+        {
+            if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session))
+                throw new ApiException("Le compte ou ses droits ont changé.");
+            var start = int.Parse(f.ChoiceValue("debut")!, CultureInfo.InvariantCulture);
+            var end = int.Parse(f.ChoiceValue("fin")!, CultureInfo.InvariantCulture);
+            var cutoff = int.Parse(f.ChoiceValue("limite")!, CultureInfo.InvariantCulture);
+            Shell.Api.QueueCentralYear(session.UserName, f.Text("libelle"), start, end, cutoff);
+            Shell.Notify("Année centrale en attente de validation.");
+            return Task.FromResult(true);
+        }) { PlaysSound = false };
+        form.Add("libelle", "Année scolaire", required: true, hint: "Exemple 2026-2027");
+        form.Find("libelle").Suggest = f => YearLabels(f.Text);
+        form.AddChoice("debut", "Premier mois", CalendarMonths, "9", required: true);
+        form.AddChoice("fin", "Dernier mois", CalendarMonths, "6", required: true);
+        form.AddChoice("limite", "Dernier jour pour payer sans retard", PaymentDeadlineDays, "5", required: true);
+        await Shell.Ask(form);
+    }
+
+    private async Task ShowCentralCalendarAsync(bool refresh)
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        CentralAcademicSnapshot? snapshot;
+        try
+        {
+            snapshot = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName, refresh, budget.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or CentralPairingException { Status: >= 500 })
+        {
+            Shell.Notify("Cloudflare indisponible. Affichage des données conservées sur l’appareil.");
+            if (!ReferenceEquals(Shell.Session, session)) return;
+            snapshot = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName);
+        }
+        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
+        var outbox = Shell.Api.ActiveCentralYearOutbox(session.UserName);
+        var pending = outbox?.Read() ?? [];
+        if (snapshot is null && pending.Count == 0)
+        {
+            Shell.Notify("Aucun calendrier central disponible. Actualisez la copie depuis un appareil jumelé.");
+            return;
+        }
+        var lines = new List<string>();
+        foreach (var item in pending)
+            lines.Add(item.Error is null ? $"{item.Label} · en attente de validation" : $"{item.Label} · {item.Error}");
+        if (snapshot is not null)
+        {
+            lines.Add("Copie reçue le " + snapshot.SavedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture));
+            foreach (var year in snapshot.Years.OrderByDescending(y => y.IsCurrent).ThenByDescending(y => y.Label))
+            {
+                lines.Add(string.Empty);
+                lines.Add($"{year.Label}{(year.IsCurrent ? " · courante" : string.Empty)} · {Labels.Status(year.Status)}");
+                lines.Add($"{Format.Date(year.StartDate)} → {Format.Date(year.EndDate)}");
+                foreach (var period in year.Periods)
+                    lines.Add($"{period.Name} {period.CalendarYear} · exigible le {Format.Date(period.DueDate)}");
+            }
+        }
+        var conflicts = pending.Where(item => item.Error is not null).ToArray();
+        var view = new FormViewModel("Calendrier central", "Copie sur cet appareil", _ => Task.FromResult(true))
+        {
+            Message = string.Join('\n', lines), SubmitText = conflicts.Length == 0 ? "Fermer" : "Retirer la saisie sélectionnée",
+            ShowCancel = conflicts.Length != 0, PlaysSound = false,
+        };
+        if (conflicts.Length > 0)
+            view.AddChoice("conflit", "Création refusée", conflicts.Select(item =>
+                new ChoiceItem(item.OperationId.ToString("D"), item.Label)).ToArray(),
+                conflicts[0].OperationId.ToString("D"), required: true);
+        if (await Shell.Ask(view) && conflicts.Length > 0 && ReferenceEquals(Shell.Session, session) && CanReadCentralCalendar &&
+            Guid.TryParse(view.ChoiceValue("conflit"), out var discard) &&
+            await Shell.Confirm("Retirer la saisie refusée", "Cette création sera retirée de la file de cet appareil.",
+                "Retirer", danger: true) && ReferenceEquals(Shell.Session, session) && CanReadCentralCalendar)
+            Shell.Api.ActiveCentralYearOutbox(session.UserName)?.DiscardConflict(discard);
+    }
+
     private async Task LoadYearsAsync()
     {
         var years = await Shell.Api.GetAsync<List<AcademicYearDto>>("api/etablissement/annees");
@@ -835,6 +938,86 @@ public sealed class SettingsPage : PageViewModel
         Raise(nameof(Subtitle));
     }
 
+    private async Task ShowCentralSectionsAsync(bool refresh)
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        if (refresh)
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try
+            {
+                var state = await Shell.Api.SyncActiveCentralSectionsAsync(session.UserName, budget.Token);
+                if (state?.Offline == true) Shell.Notify("Cloudflare indisponible. Affichage de la copie locale.");
+            }
+            catch (CentralPairingException ex) { Shell.Notify(ex.Message, SoundKind.Error); return; }
+        }
+        if (!ReferenceEquals(Shell.Session, session) || !CanReadCentralCalendar) return;
+        if (Shell.Api.ReadActiveCentralSections(session.UserName) is not { } central)
+        {
+            Shell.Notify("Aucun accès aux sections centrales. Vérifiez le jumelage et les droits du compte.");
+            return;
+        }
+        var editable = !Shell.Api.LicenseReadOnly;
+        var choices = new List<ChoiceItem>();
+        if (editable) choices.Add(new ChoiceItem("new", "Nouvelle section centrale"));
+        foreach (var row in central.State.Sections)
+        {
+            var status = central.Conflicts.Any(c => c.SectionId == row.Id) ? " · conflit" :
+                row.IsPending ? " · en attente de validation" : row.IsActive ? " · active" : " · inactive";
+            choices.Add(new ChoiceItem(row.Id, row.Code + " · " + row.Name + status));
+        }
+        if (choices.Count == 0)
+        {
+            Shell.Notify("Aucune section centrale sur cet appareil.");
+            return;
+        }
+        var select = new FormViewModel("Sections centrales",
+            $"{central.State.PendingCount} modification(s) en attente · révision {central.State.Revision}",
+            _ => Task.FromResult(true)) { SubmitText = editable ? "Ouvrir" : "Fermer", PlaysSound = false };
+        select.AddChoice("section", "Section centrale", choices.ToArray(), choices[0].Value, required: true);
+        if (!await Shell.Ask(select) || !editable || !ReferenceEquals(Shell.Session, session) || !CanReadCentralCalendar)
+            return;
+
+        var selected = select.ChoiceValue("section");
+        var rowToEdit = central.State.Sections.FirstOrDefault(row => row.Id == selected);
+        if (rowToEdit?.IsPending == true)
+        {
+            var conflict = central.Conflicts.FirstOrDefault(c => c.SectionId == selected);
+            if (conflict is null)
+            {
+                Shell.Notify("Cette modification attend la validation de Cloudflare.");
+                return;
+            }
+            if (await Shell.Confirm("Résoudre le conflit",
+                    $"La saisie « {conflict.Code} · {conflict.Name} » a été refusée. Vous pouvez retirer cette saisie locale puis rouvrir la section centrale.",
+                    "Retirer la saisie locale", danger: true) &&
+                ReferenceEquals(Shell.Session, session) && CanReadCentralCalendar)
+            {
+                await Shell.Api.DiscardActiveCentralSectionConflictAsync(session.UserName, central.Origin,
+                    Guid.Parse(conflict.SectionId), conflict.OperationId);
+                Shell.Notify("Saisie locale retirée. Actualisez la liste pour consulter l’état central.");
+            }
+            return;
+        }
+        if (rowToEdit is null && selected != "new") return;
+        var id = rowToEdit is null ? Guid.NewGuid() : Guid.Parse(rowToEdit.Id);
+        var form = new FormViewModel(rowToEdit is null ? "Nouvelle section centrale" : "Modifier la section centrale",
+            "La modification sera conservée sur l’appareil jusqu’à confirmation de Cloudflare.", async f =>
+        {
+            if (!ReferenceEquals(Shell.Session, session) || !CanReadCentralCalendar)
+                throw new ApiException("Le compte ou ses droits ont changé.");
+            await Shell.Api.QueueCentralSectionAsync(central.Origin, session.UserName, id,
+                f.Text("code").Trim().ToUpperInvariant(), f.Text("nom").Trim(), f.Flag("actif"),
+                expectedRevision: rowToEdit?.Revision ?? 0);
+            Shell.Notify("Modification en attente de validation centrale.");
+            return true;
+        }) { PlaysSound = false };
+        form.Add("code", "Code", value: rowToEdit?.Code, required: true, hint: "2 à 16 caractères. Lettres, chiffres, tiret ou soulignement.");
+        form.Add("nom", "Désignation", value: rowToEdit?.Name, required: true);
+        form.AddFlag("actif", "Section active", rowToEdit?.IsActive ?? true);
+        await Shell.Ask(form);
+    }
+
     private async Task LoadSectionsAsync()
     {
         var sections = await Shell.Api.GetAsync<List<SectionDto>>("api/etablissement/sections");
@@ -848,6 +1031,55 @@ public sealed class SettingsPage : PageViewModel
         Raise(nameof(HasNoSections));
         subtitle = Format.Count(sections.Count, "section", "sections");
         Raise(nameof(Subtitle));
+    }
+
+    private async Task ShowCentralPromotionsAsync(bool refresh)
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var calendar = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName, ct: budget.Token);
+        if (calendar is null && refresh)
+            calendar = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName, refresh: true, ct: budget.Token);
+        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
+        if (calendar is null || calendar.Years.Count == 0)
+        {
+            Shell.Notify("Actualisez d'abord la copie du calendrier central dans Années scolaires.");
+            return;
+        }
+        var years = calendar.Years.OrderByDescending(y => y.IsCurrent).ThenByDescending(y => y.Label).ToArray();
+        var form = new FormViewModel("Promotions centrales", "Choisissez une année scolaire", _ => Task.FromResult(true))
+        {
+            SubmitText = "Consulter",
+        };
+        form.AddChoice("annee", "Année scolaire", years.Select(y =>
+            new ChoiceItem(y.Id.ToString("D"), y.Label)).ToArray(), years[0].Id.ToString("D"), required: true);
+        if (!await Shell.Ask(form) || !CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session) ||
+            !Guid.TryParse(form.ChoiceValue("annee"), out var yearId)) return;
+        using var readBudget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var snapshot = await Shell.Api.ReadActiveCentralPromotionsAsync(session.UserName, yearId, refresh, readBudget.Token);
+        if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session)) return;
+        if (snapshot is null)
+        {
+            Shell.Notify(refresh ? "Aucune copie complète reçue. La copie précédente reste inchangée."
+                : "Aucune copie locale pour cette année. Actualisez les promotions centrales.");
+            return;
+        }
+        var lines = new List<string>
+        {
+            "Consultation uniquement · sans frais ni inscriptions.",
+            "Copie reçue le " + snapshot.SavedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture),
+        };
+        foreach (var promotion in snapshot.Promotions.OrderBy(p => p.Code, StringComparer.Ordinal))
+        {
+            lines.Add(string.Empty);
+            lines.Add($"{promotion.Code} · {promotion.Name}");
+            lines.Add($"{promotion.SectionName ?? "Sans section"} · niveau {promotion.Level} · {(promotion.IsActive ? "Active" : "Inactive")}");
+            if (promotion.Capacity is { } capacity) lines.Add($"Capacité : {capacity}");
+        }
+        await Shell.Ask(new FormViewModel("Promotions centrales", years.First(y => y.Id == yearId).Label, _ => Task.FromResult(true))
+        {
+            Message = string.Join('\n', lines), SubmitText = "Fermer", ShowCancel = false,
+        });
     }
 
     private async Task LoadPromotionsAsync()

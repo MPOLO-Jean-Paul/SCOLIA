@@ -63,6 +63,25 @@ public sealed class OfflineDatabaseTests : IDisposable
     }
 
     [Fact]
+    public async Task Identical_local_retries_share_one_operation_without_merging_other_accounts()
+    {
+        var one = Store();
+        var two = Store();
+        var first = new OutboxItem { Key = "same-operation", Path = "api/paiements", Body = "{}" };
+        var second = new OutboxItem { Key = first.Key, Path = first.Path, Body = first.Body };
+        await Task.WhenAll(Task.Run(() => one.Enqueue(first)), Task.Run(() => two.Enqueue(second)));
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal(first.Id, Assert.Single(Store().Outbox()).Id);
+
+        var different = new OutboxItem { Key = first.Key, Path = first.Path, Body = "{\"amount\":42}" };
+        Store().Enqueue(different);
+        var other = new OutboxItem { Key = first.Key, Path = first.Path, Body = first.Body };
+        Store("comptabilite").Enqueue(other);
+        Assert.Equal(2, Store().Outbox().Count);
+        Assert.Equal(other.Id, Assert.Single(Store("comptabilite").Outbox()).Id);
+    }
+
+    [Fact]
     public void Legacy_queue_is_migrated_once_and_original_is_backed_up_encrypted()
     {
         var root = Path.Combine(folder, "journal-test_5080");
@@ -85,6 +104,23 @@ public sealed class OfflineDatabaseTests : IDisposable
         File.WriteAllText(Path.Combine(root, "envois.json"), "[broken");
         Assert.Throws<JsonException>(() => Store());
         Assert.Equal("[broken", File.ReadAllText(Path.Combine(root, "envois.json")));
+    }
+
+    [Fact]
+    public void Historical_server_refresh_never_transmits_internal_central_cache_paths()
+    {
+        var store = Store();
+        store.SavePage("central:academic:v1:scope", "{}");
+        store.SavePage("central:promotions:v1:scope", "{}");
+        store.SavePage("central:catalog:access:v1:scope", "\"epoch\"");
+        store.SavePage("central:sections:v2:scope", "{}");
+        store.SavePage("api/etablissement/logo", "{}");
+        store.SavePage("api/etablissement/annees", "[]");
+        store.SavePage("api/etablissement/promotions", "[]");
+        Assert.Equal(2, store.CachedPaths().Count);
+        Assert.Contains("api/etablissement/annees", store.CachedPaths());
+        Assert.Contains("api/etablissement/promotions", store.CachedPaths());
+        Assert.NotNull(store.ReadPage("central:sections:v2:scope"));
     }
 
     [Fact]
@@ -321,6 +357,42 @@ public sealed class OfflineDatabaseTests : IDisposable
         store.ForgetCredential("secretariat");
         Assert.False(Store("secretariat").CanSyncCentralInBackgroundFor("secretariat"));
         Assert.Equal(item.Key, Assert.Single(Store("secretariat").Outbox()).Key);
+    }
+
+    [Fact]
+    public void Central_login_denial_survives_restart_and_is_bound_to_account_school_and_origin()
+    {
+        var origin = new Uri("https://central.example/");
+        var staging = new Uri("https://staging.example/");
+        Store().SetCentralLoginDenied("Secretariat", origin, "school-a", denied: true);
+
+        var reopened = Store();
+        Assert.True(reopened.IsCentralLoginDenied("SECRETARIAT", origin, "school-a"));
+        Assert.False(reopened.IsCentralLoginDenied("Enseignant", origin, "school-a"));
+        Assert.False(reopened.IsCentralLoginDenied("Secretariat", origin, "school-b"));
+        Assert.False(reopened.IsCentralLoginDenied("Secretariat", staging, "school-a"));
+        reopened.SetCentralLoginDenied("Secretariat", origin, "school-a", denied: false);
+        Assert.False(Store().IsCentralLoginDenied("Secretariat", origin, "school-a"));
+    }
+
+    [Fact]
+    public void Catalog_background_requires_saved_management_permission_and_active_consent()
+    {
+        var store = Store();
+        var session = new Scolia.Bureau.Api.SessionDto(Guid.NewGuid(), "secretariat",
+            "Secrétariat", "Secretariat", "Secrétariat",
+            [Scolia.Bureau.Ribbon.Perm.SettingsWrite], false, "Institut", null, null, "FC", "243");
+        store.SetCentralBackgroundAllowedFor("secretariat", true);
+        Assert.False(store.CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session);
+        Assert.True(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session with { Permissions = [] });
+        Assert.False(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session with { MustChangePassword = true });
+        Assert.False(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
+        store.SaveCredential("secretariat", "Secretariat1", session);
+        store.SuspendBackgroundAccessFor("secretariat");
+        Assert.False(Store().CanRefreshCentralCatalogInBackgroundFor("secretariat"));
     }
 
     [Fact]

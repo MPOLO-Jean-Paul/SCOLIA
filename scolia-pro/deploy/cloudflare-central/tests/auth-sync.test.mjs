@@ -27,6 +27,9 @@ function fakeEnvironment(options = {}) {
   const env = {
     SCOLIA_AUTH_HMAC_KEY: secret,
     DB: {
+      async batch([query, version]) {
+        return [await query.all(), await version.all()];
+      },
       prepare(sql) {
         return {
           bind(...params) {
@@ -47,6 +50,12 @@ function fakeEnvironment(options = {}) {
                 throw Error("unexpected first");
               },
               async all() {
+                if (sql.includes("FROM cloud_catalog_revisions")) {
+                  assert.deepEqual(params, ["school-a"]);
+                  return { results: [{ revision: 42 }] };
+                }
+                if (sql.includes("FROM cloud_promotions")) return { results: options.promotions ?? [] };
+                if (sql.includes("FROM cloud_academic_years")) return { results: options.years ?? [] };
                 if (sql.includes("FROM cloud_devices")) return { results: options.devices ?? [] };
                 if (!sql.includes("FROM cloud_change_log")) throw Error("unexpected all");
                 return { results: options.events ?? [
@@ -360,4 +369,87 @@ test("au-delà de trois QR actifs pour un compte, l'invitation est refusée", as
   assert.equal(invitationWrites.length, 1);
   assert.equal(invitationWrites[0][6], "school-a");
   assert.equal(invitationWrites[0][7], "teacher");
+});
+
+test("calendrier central : lecture paginée des années et de toutes leurs périodes", async () => {
+  const year = "10000000-0000-4000-8000-000000000001";
+  const second = "10000000-0000-4000-8000-000000000002";
+  const row = { id: year, label: "2026-2027", start_date: "2026-09-01",
+    end_date: "2027-06-30", status: "Open", is_current: 1 };
+  const { env, calls } = fakeEnvironment({ years: [
+    { ...row, period_id: "p1", period_order: 1, period_name: "Septembre", month: 9,
+      calendar_year: 2026, due_date: "2026-10-06" },
+    { ...row, period_id: "p2", period_order: 2, period_name: "Octobre", month: 10,
+      calendar_year: 2026, due_date: "2026-11-06" },
+    { ...row, id: second, label: "2027-2028", period_id: null },
+  ] });
+  const reply = await call("/v1/catalog/academic-years?limit=1&school_id=school-b", { env });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.headers.get("Cache-Control"), "no-store");
+  const data = await reply.json();
+  assert.equal(data.school_id, "school-a");
+  assert.equal(data.revision, 42);
+  assert.equal(data.years.length, 1);
+  assert.equal(data.years[0].is_current, true);
+  assert.deepEqual(data.years[0].periods.map(p => p.order), [1, 2]);
+  assert.equal(data.next, year);
+  assert.equal(data.has_more, true);
+  assert.deepEqual(calls[1].params, ["school-a", "", 2, "school-a"]);
+  assert.match(calls[1].sql, /p.school_id=\? AND p.year_id=y.id/);
+});
+
+test("calendrier central : accès révoqué, rôle non autorisé et création invalide", async () => {
+  const path = "/v1/catalog/academic-years";
+  for (const options of [{ revoked: true }, { disabled: true }, { permissionRevisionChanged: true }]) {
+    const { env, calls } = fakeEnvironment(options);
+    assert.equal((await call(path, { env })).status, 401);
+    assert.equal(calls.length, 1);
+  }
+  const denied = fakeEnvironment({ role: "Enseignant" });
+  assert.equal((await call(path, { env: denied.env })).status, 403);
+  assert.equal(denied.calls.length, 1);
+  assert.equal((await call(path, { env: denied.env, method: "POST", body: {} })).status, 403);
+  assert.equal((await call(path, { method: "POST", body: {} })).status, 400);
+  for (const query of ["?limit=51", "?limit=0", "?after=invalid", "?limit=1.2"])
+    assert.equal((await call(path + query)).status, 400);
+  const empty = await call(path);
+  assert.deepEqual(await empty.json(), { revision: 42, school_id: "school-a", years: [], next: "", has_more: false });
+});
+
+test("promotions : lecture bornée par école et année, sans frais", async () => {
+  const year = "10000000-0000-4000-8000-000000000001";
+  const id = "20000000-0000-4000-8000-000000000001";
+  const row = { id, code: "INF1", name: "Première infirmière", section_id: null,
+    section_name: null, level: 1, capacity: 30, is_active: 1,
+    school_cycle_id: null, academic_unit_id: null, next_promotion_code: "INF2",
+    monthly_fee: 55000 };
+  const { env, calls } = fakeEnvironment({ promotions: [row,
+    { ...row, id: "20000000-0000-4000-8000-000000000002", code: "INF2" }] });
+  const result = await call("/v1/catalog/promotions?year_id=" + year + "&limit=1&school_id=school-b", { env });
+  assert.equal(result.status, 200);
+  const data = await result.json();
+  assert.equal(data.school_id, "school-a");
+  assert.equal(data.year_id, year);
+  assert.equal(data.revision, 42);
+  assert.equal(data.promotions.length, 1);
+  assert.equal(data.promotions[0].is_active, true);
+  assert.equal("monthly_fee" in data.promotions[0], false);
+  assert.equal(data.next, id);
+  assert.equal(data.has_more, true);
+  assert.deepEqual(calls[1].params, ["school-a", year, "", 2]);
+  assert.match(calls[1].sql, /s.school_id=p.school_id/);
+});
+
+test("promotions : accès non autorisé et mutation refusés", async () => {
+  const year = "10000000-0000-4000-8000-000000000001";
+  const path = "/v1/catalog/promotions?year_id=" + year;
+  for (const [options,status] of [[{ revoked: true },401], [{role:"Enseignant"},403]]) {
+    const { env, calls } = fakeEnvironment(options);
+    assert.equal((await call(path, { env })).status, status);
+    assert.equal(calls.length, 1);
+  }
+  assert.equal((await call(path, { method: "POST", body: {} })).status, 404);
+  assert.equal((await call("/v1/catalog/promotions")).status, 400);
+  assert.equal((await call(path + "&limit=101")).status, 400);
+  assert.equal((await call(path + "&after=bad")).status, 400);
 });

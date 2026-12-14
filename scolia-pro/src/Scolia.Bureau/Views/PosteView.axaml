@@ -151,15 +151,11 @@
         <Grid ColumnDefinitions="Auto,*" Margin="18,16">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,14,0" VerticalAlignment="Top"><mi:MaterialIcon Kind="CloudLockOutline" /></Border>
           <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap4}">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="Appareils distants" />
-              <Border Classes="chip" Margin="0" Padding="8,1">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <Ellipse Width="8" Height="8" Fill="{Binding Remote.StatusBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding Remote.StatusTitle}" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
-                </StackPanel>
-              </Border>
-            </StackPanel>
+            <TextBlock Text="Appareils distants" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+              <Ellipse Width="8" Height="8" Fill="{Binding Remote.StatusBrush}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding Remote.StatusTitle}" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" VerticalAlignment="Center" />
+            </Grid>
             <TextBlock Text="{Binding Remote.StatusLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
             <WrapPanel Margin="0,8,0,0">
               <Button infra:Icons.Lead="CloudCheckOutline" Classes="primary" Content="Activer l’accès Internet" Command="{Binding Remote.Enable}" IsVisible="{Binding Remote.IsInactive}" Margin="0,0,10,6" />

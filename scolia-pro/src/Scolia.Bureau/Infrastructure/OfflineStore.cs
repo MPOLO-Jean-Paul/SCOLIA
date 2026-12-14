@@ -73,7 +73,10 @@ public sealed class OfflineStore
         {
             var previous = System.Threading.Interlocked.Exchange(ref currentUser, value ?? string.Empty);
             if (!string.Equals(previous, value, StringComparison.Ordinal))
+            {
+                System.Threading.Interlocked.Increment(ref readGeneration);
                 System.Threading.Interlocked.Increment(ref searchRevision);
+            }
         }
     }
 
@@ -116,6 +119,21 @@ public sealed class OfflineStore
     public bool CanSyncCentralInBackgroundFor(string account) =>
         !string.IsNullOrWhiteSpace(account) &&
         database.Read(CentralBackgroundKeyFor(account)) == "1";
+
+    /// <summary>Le travail de fond ne se fie pas au seul drapeau de reprise :
+    /// la session locale enregistrée doit aussi autoriser les catalogues de gestion.
+    /// Le serveur central revérifie ensuite les droits actuels.</summary>
+    public bool CanRefreshCentralCatalogInBackgroundFor(string account)
+    {
+        if (!CanSyncCentralInBackgroundFor(account)) return false;
+        var credential = ReadCredentialFor(account);
+        if (credential is null) return false;
+        var session = JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options);
+        return session is { MustChangePassword: false } &&
+            string.Equals(session.UserName, account, StringComparison.OrdinalIgnoreCase) &&
+            session.Role.ToLowerInvariant() is ("secretariat" or "administrateur" or "direction") &&
+            session.Permissions.Contains(Scolia.Bureau.Ribbon.Perm.SettingsWrite);
+    }
 
     public void SetCentralBackgroundAllowedFor(string account, bool allowed)
     {
@@ -222,7 +240,22 @@ public sealed class OfflineStore
         lock (readSnapshotSync)
         {
             System.Threading.Interlocked.Increment(ref readGeneration);
-            database.DeletePrefix(PagePrefixFor(account));
+            var prefix = PagePrefixFor(account);
+            // La réplique des sections contient aussi sa file durable. Elle
+            // reste cloisonnée et ses lectures passent par les droits actuels.
+            database.DeletePrefixExcept(prefix, value =>
+            {
+                try
+                {
+                    return JsonSerializer.Deserialize<SavedPage>(value, Json)?.Path
+                        ?.StartsWith(CentralSectionReplica.CachePathPrefix, StringComparison.Ordinal) == true;
+                }
+                catch (JsonException) { return false; }
+            });
+            // Une révision déjà synchronisée ne suffit plus après la suppression
+            // des copies : même si le serveur n'a pas changé, il faut les préparer
+            // de nouveau avec les permissions actuelles de ce compte.
+            database.Delete(SyncKeyFor(account));
             foreach (var scope in new[] { "droits|dossiers", "droits|finances", "droits|enseignant" })
                 database.DeletePrefix(PreparedPrefixFor(account, scope));
             var legacy = Path.Combine(root, "pages", Safe(account));
@@ -261,7 +294,9 @@ public sealed class OfflineStore
                 catch (JsonException) { return null; }
             })
             .OfType<SavedPage>()
-            .Where(p => !string.IsNullOrWhiteSpace(p.Path) && p.Path != "api/etablissement/logo")
+            .Where(p => p.Path is { Length: > 0 } path &&
+                path.StartsWith("api/", StringComparison.Ordinal) &&
+                path != "api/etablissement/logo")
             .OrderBy(p => p.SavedAt)
             .ThenBy(p => p.Path!, StringComparer.Ordinal)
             .Take(Math.Min(limit, 128))
@@ -446,7 +481,22 @@ public sealed class OfflineStore
     public void Enqueue(OutboxItem item)
     {
         if (string.IsNullOrEmpty(item.User)) item.User = User;
-        Change((pending, _) => { if (pending.All(i => i.Id != item.Id)) pending.Add(item); });
+        Change((pending, _) =>
+        {
+            if (pending.Any(i => i.Id == item.Id)) return;
+            // Deux tentatives locales de la même opération doivent conserver
+            // le même identifiant de journal et le même reçu provisoire.
+            // Ne jamais assimiler deux comptes ou deux contenus différents.
+            var existing = string.IsNullOrWhiteSpace(item.Key) ? null :
+                pending.FirstOrDefault(i => i.User == item.User && i.Key == item.Key &&
+                    i.Method == item.Method && i.Path == item.Path && i.Body == item.Body);
+            if (existing is not null)
+            {
+                item.Id = existing.Id;
+                return;
+            }
+            pending.Add(item);
+        });
     }
 
     public void Sent(string id) => SentFor(User, id);
@@ -565,6 +615,39 @@ public sealed class OfflineStore
             return JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options);
         }
         catch (Exception ex) when (ex is IOException or JsonException or FormatException) { return null; }
+    }
+
+    // Métadonnées uniquement. Aucune connexion ne doit être ouverte à partir
+    // de cette fiche avant validation du mot de passe par le serveur central.
+    internal SessionDto? ReadCentralLoginCandidate(string account) =>
+        ReadCredentialFor(account) is { } credential
+            ? JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options)
+            : null;
+
+    private static string CentralYearQueueKey(string account, string scope) =>
+        "central:outbox:academic-years:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(new[] { account.Trim().ToUpperInvariant(), scope }))));
+
+    internal string? ReadCentralYearQueue(string account, string scope) =>
+        database.Read(CentralYearQueueKey(account, scope));
+
+    internal void UpdateCentralYearQueue(string account, string scope, Func<string?, string> update)
+    {
+        var key = CentralYearQueueKey(account, scope);
+        database.Update([key], values => values[key] = update(values[key]));
+    }
+
+    private static string CentralLoginDenialKey(string account, Uri origin, string school) =>
+        "central:login:denied:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(new[] { account.Trim().ToUpperInvariant(), origin.AbsoluteUri, school }))));
+
+    public bool IsCentralLoginDenied(string account, Uri origin, string school) =>
+        database.Read(CentralLoginDenialKey(account, origin, school)) == "1";
+
+    public void SetCentralLoginDenied(string account, Uri origin, string school, bool denied)
+    {
+        var key = CentralLoginDenialKey(account, origin, school);
+        database.Update([key], values => values[key] = denied ? "1" : null);
     }
 
     /// <summary>Dernière session de l'appareil, sans droit automatique d'entrée.</summary>

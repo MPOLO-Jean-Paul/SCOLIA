@@ -285,3 +285,51 @@ sans improviser les règles de validation des paiements, notes ou inscriptions.
 
 **Aucun vrai établissement ni domaine `api.jp-services.org` n'est
 modifié ; ce pilote ne constitue pas une synchronisation scolaire complète.**
+
+### Catalogue des années scolaires (branche de développement)
+
+- Migration `0006_academic_catalog.sql` : années scolaires et périodes cloisonnées par établissement, unicité de l'année courante, contraintes de dates et de mois.
+- `GET /v1/catalog/academic-years?after=<uuid>&limit=20` : consultation paginée par identifiant, limitée aux rôles de gestion (secrétariat, administration, direction). Le JWT et les droits actuels de l'appareil sont revérifiés ; l'école vient exclusivement de la session. Une année et ses périodes sont lues dans la même instruction SQL. Une page contient au plus 50 années.
+- Aucun POST/PUT de calendrier, aucun calcul de frais ni validation d'encaissement. L'import atomique du calendrier depuis SchoolService, la gestion des versions, les permissions fines et la consommation de l'API par les applications restent à implémenter.
+- Tests : `test_cloudflare_academic_schema.py` et `tests/auth-sync.test.mjs`. Un résultat vide signifie qu'aucune année n'est disponible dans le catalogue, et ne doit jamais effacer automatiquement une base scolaire locale.
+- Aucun déploiement ni import de données réelles.
+
+### Copie du calendrier sur un appareil (prototype client)
+
+Le client `CentralAcademicCatalogClient` vérifie la réponse HTTPS bornée, et `CentralAcademicCatalogReplica` conserve une copie informative dans SQLite chiffré, distincte par compte, établissement et origine centrale. Le champ `school_id` de la réponse est issu de la session authentifiée ; il doit correspondre à l'établissement local avant toute écriture. Une réponse vide, partielle ou une panne ne remplace pas la dernière copie complète. Un refus HTTP 401/403 retire la copie de consultation de ce compte dans ce périmètre. L'appelant doit vérifier la session locale et les droits avant de présenter la copie.
+
+### Instantanés multi-pages
+
+Appliquer 0008 après 0007 avant d'activer le nouveau Worker. Chaque lecture des années ou promotions associe la page et la révision de l'établissement dans un même batch D1. Les changements des années, périodes, promotions et sections incrémentent cette révision dans la transaction d'écriture. Les données préexistantes commencent à la révision zéro. Ne pas réinitialiser le compteur entre deux pages.
+
+Les limites 50 et 100 concernent une requête. Le client vérifie le périmètre et la révision à chaque page et conserve la dernière copie complète lors d'un conflit. Le cycle suivant recommence au début. Un ancien Worker sans révision reste accepté pour une réponse complète en une page. Pour revenir en arrière, restaurer le Worker précédent et conserver la migration additive. Ces projections sont informatives et ne valident aucun paiement.
+
+### Catalogue des promotions (prévisualisation, sans données personnelles)
+La migration 0007 ajoute les promotions liées à leur établissement, leur année et leur section. Le code est unique par année scolaire ; les cycles et unités académiques restent des références informatives non validées par D1. GET /v1/catalog/promotions?year_id=<uuid>&after=<uuid>&limit=50 est réservé aux rôles de gestion autorisés ; l'établissement vient du JWT vérifié. Aucun montant, frais, élève ou écriture n'est exposé. L'import depuis SchoolService, le cache client et les interfaces restent à réaliser. Les tests utilisent des données fictives uniquement.
+
+### Actualisation des catalogues au premier plan
+Le cycle central existant tente l'actualisation du calendrier et des promotions de l'année courante au plus toutes les dix minutes, pour un compte de gestion autorisé et jumelé. Le budget de 35 secondes reste partagé avec les sections ; les consultations manuelles sont sérialisées par client. Une révocation centrale explicite change l'époque de consultation du périmètre : les anciennes copies informatives ne sont plus présentées, sans supprimer les opérations en attente. Une actualisation réussie ne restaure que la ressource effectivement relue. Les interfaces métiers d'inscription et de facturation n'utilisent pas ces projections. Ce cycle n'est pas une synchronisation Android garantie lorsque l'application est fermée.
+
+### Isolation des lectures locales et du rafraîchissement historique
+Les lectures SQLite des catalogues ne patientent pas derrière une requête HTTPS. La rotation des pages du serveur scolaire ne reçoit que les chemins api/ : aucune clé interne de réplication centrale ne doit être envoyée au serveur historique. Le contrôle de session et de jumelage est répété après la lecture locale.
+
+### Reprise Android différée des catalogues
+Le Worker Android réutilise le cycle existant soumis au réseau disponible et aux contraintes de batterie du périodique. Après les sections, il peut actualiser le calendrier et les promotions de l'année courante avec le budget réseau partagé de 35 secondes. Cette lecture exige une session locale enregistrée avec le droit parametres.ecrire, un rôle de gestion et une reprise autorisée ; les droits centraux sont vérifiés par le serveur. Aucun nouvel ordonnanceur ni service permanent n'est ajouté. Android peut différer ou empêcher l'exécution (Doze, arrêt forcé). Les projections restent informatives.
+
+### Test D1 local reproductible
+
+Depuis ce dossier, lancer `bash scripts/test-catalog-local.sh` avec Node 24, npm et Bash. Le script installe Wrangler 4.173.1 dans un dossier temporaire, applique les migrations en mode local, appelle le gestionnaire HTTP avec une liaison D1 locale et détruit le dossier à la sortie. Deux écoles fictives et deux appareils permettent de vérifier les pages, les révisions et la révocation. Aucun compte Cloudflare requis.
+
+### Confirmation du compte et recette de la transaction de section
+
+`POST /v1/identity/confirm` exige une session d’appareil approuvé et confirme le titulaire à partir du mot de passe, de l’identifiant et du rôle attendus. Le compteur anti-abus est commun avec le jumelage. La route ne délivre ni nouveau jeton ni cookie historique. Le client natif l’utilise lorsqu’un compte déjà connu s’ouvre alors que le serveur historique est inaccessible. Les données historiques disponibles sur l’appareil restent en SQLite. Pour essayer la route avec le client, utiliser un Worker de test et des comptes fictifs déjà jumelés.
+
+La recette `bash scripts/test-catalog-local.sh` couvre également la preuve de deux appareils P-256, le verrouillage du compte partagé entre appareils, la création d’une section, le rejeu du même identifiant d’opération, un conflit de révision et la révocation. D1 inclut les changements des déclencheurs dans ses métadonnées d’écriture. L’API confirme à partir de l’événement durable et de son empreinte.
+
+### Création d’une année centrale
+
+Après la migration 0009, Configuration → Années scolaires → Nouvelle année centrale permet à un compte de gestion jumelé de créer une année et ses périodes sans ordinateur ni téléphone hôte. Le formulaire conserve la création dans la file SQLite chiffrée. Le cycle de synchronisation existant sur Windows et Android l’envoie à Cloudflare. La vue du calendrier distingue les opérations en attente des conflits et de la dernière copie reçue.
+
+Le Worker reçoit le libellé, les mois inclusifs, le dernier jour de paiement sans retard et un identifiant d’opération. Le premier jour de retard est calculé depuis le premier jour du mois suivant, ce qui gère le 28 février et les années bissextiles comme le moteur scolaire. D1 engage ensemble l’année, ses périodes, l’accusé et le journal. Le contrôle de l’appareil et des permissions est répété dans l’instruction d’écriture. Une année centrale ouverte devient courante seulement quand aucune année centrale ne l’est déjà.
+
+La clé d’opération est conservée après redémarrage, changement de droits, interruption HTTP ou accusé invalide. Un conflit reste dans la file jusqu’à retrait explicite. Le contrat couvre la création. La reconfiguration des échéances, la clôture, le choix d’une autre année courante et la copie des promotions et frais exigent la migration des règles et données liées.

@@ -310,10 +310,20 @@ public sealed class PhoneServer(Context context) : ILocalServer
 
     private async Task StartEmbeddedAsync()
     {
+        EmbeddedServer? stale;
         lock (gate)
         {
-            if (!shouldHost || server is not null) return;
+            if (!shouldHost || explicitlyStopped || server?.IsRunning == true) return;
+            stale = server;
+            server = null;
             lastLocalHealth = null;
+        }
+        // Les demandes sont sérialisées par lifecycle. Un objet Kestrel arrêté
+        // ne doit pas empêcher définitivement le watchdog de restaurer le serveur.
+        if (stale is not null) await stale.StopAsync().ConfigureAwait(false);
+        lock (gate)
+        {
+            if (!shouldHost || explicitlyStopped) return;
         }
 
         var created = new EmbeddedServer

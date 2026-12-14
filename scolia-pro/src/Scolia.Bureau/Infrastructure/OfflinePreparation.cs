@@ -94,7 +94,7 @@ public static class OfflinePreparation
         // La révision est liée au serveur, aux autorisations et au mode financier.
         // Elle ne se confond jamais avec le checkpoint des événements en direct.
         var revision = snapshotRevision ?? RevisionLabel(
-            await client.GetAsync<JsonElement>("api/revision", ct));
+            await client.GetFreshAsync<JsonElement>("api/revision", ct));
         Guard();
         var marker = revision + (includeTeacherSheets ? "|enseignant" :
             includeFinancialAccounts ? "|finances" : "|dossiers");
@@ -116,7 +116,7 @@ public static class OfflinePreparation
                 catch (JsonException) { /* Ancien cache invalide : reprendre sur le serveur. */ }
             }
 
-            var value = await client.GetAsync<T>(path, ct);
+            var value = await client.GetFreshAsync<T>(path, ct);
             Guard();
             // GetAsync écrit d'abord la copie dans SQLite. Sans copie complète,
             // on ne déclare jamais un élément "fait" pour une future reprise.
@@ -183,7 +183,7 @@ public static class OfflinePreparation
                         $"Cours et feuilles anonymes : {copied} copiée(s)"));
                 }
             }
-            var latestTeacherRevision = RevisionLabel(await client.GetAsync<JsonElement>("api/revision", ct));
+            var latestTeacherRevision = RevisionLabel(await client.GetFreshAsync<JsonElement>("api/revision", ct));
             Guard();
             var teacherComplete = errorsTeacher == 0 && latestTeacherRevision == revision;
             progress?.Invoke(new OfflinePreparationProgress(plannedTeacher, plannedTeacher,
@@ -248,13 +248,35 @@ public static class OfflinePreparation
         if (includeFinancialAccounts)
         {
             var journal = "api/paiements" + ScoliaClient.Query(("page", 1), ("pageSize", 200));
-            try { await RetrieveAsync<PagedResult<ReceiptRowDto>>(journal); }
+            try
+            {
+                var receipts = await RetrieveAsync<PagedResult<ReceiptRowDto>>(journal);
+                // Préparer également le détail des reçus de la page que
+                // l'application affiche hors connexion. Une liste seule ne
+                // permet pas d'ouvrir un reçu. Réutiliser les étapes durables.
+                var recent = receipts.Items.Select(row => row.Id).Distinct().Take(200).ToArray();
+                var copied = 0;
+                planned += recent.Length;
+                foreach (var receipt in recent)
+                {
+                    Guard();
+                    try
+                    {
+                        await RetrieveAsync<ReceiptDto>($"api/paiements/{receipt}");
+                        copied++;
+                    }
+                    catch (ApiException ex) when (ex.Status is 403 or 404) { errors++; }
+                    completed++;
+                    progress?.Invoke(new OfflinePreparationProgress(completed, planned,
+                        $"Détails des reçus récents : {copied}/{recent.Length}"));
+                }
+            }
             catch (ApiException ex) when (ex.Status is 403 or 404) { errors++; }
         }
 
         // Une écriture provenant d'un autre poste pendant le téléchargement
         // invalide le snapshot ; on recommence seulement pour la NOUVELLE révision.
-        var latestRevision = RevisionLabel(await client.GetAsync<JsonElement>("api/revision", ct));
+        var latestRevision = RevisionLabel(await client.GetFreshAsync<JsonElement>("api/revision", ct));
         Guard();
         var complete = latestRevision == revision && expected <= MaximumStudents
             && indexed >= expected && details == indexed && errors == 0;

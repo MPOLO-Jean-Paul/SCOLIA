@@ -55,6 +55,9 @@ public sealed class SyncCenter : Observable, IDisposable
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan OnlineHealthInterval = TimeSpan.FromSeconds(3);
+    // Le relais WSS ouvre une liaison par requête. Ne pas le solliciter toutes
+    // les trois secondes en plus du direct et des annonces de présence.
+    private static readonly TimeSpan RemoteHealthInterval = TimeSpan.FromSeconds(12);
 
     private readonly ShellViewModel shell;
     private readonly ScoliaClient api;
@@ -157,9 +160,17 @@ public sealed class SyncCenter : Observable, IDisposable
             shell.Notify("Reconnectez le téléphone au serveur pour télécharger les données nécessaires.");
             return;
         }
-        if (!shell.Can(Perm.StudentsRead) && !shell.TeacherOnly)
+        var records = shell.Can(Perm.StudentsRead);
+        var teaching = shell.Can(Perm.MarksEncode) || shell.Can(Perm.JuryEncode);
+        if (!records && !teaching)
         {
-            shell.Notify("Ce compte n'a pas accès aux données pédagogiques ou au registre des apprenants.");
+            if (shell.Can(Perm.PilotageRead) || shell.Can(Perm.ReportsRead))
+            {
+                await WarmOfflinePagesAsync(running?.Token ?? CancellationToken.None);
+                shell.Notify("Vérifiez les tableaux de bord disponibles sur cet appareil avant de couper la connexion.");
+                return;
+            }
+            shell.Notify("Ce compte n'a pas accès aux espaces pouvant être préparés hors ligne.");
             return;
         }
         preparing = true;
@@ -168,20 +179,40 @@ public sealed class SyncCenter : Observable, IDisposable
         try
         {
             var token = running?.Token ?? CancellationToken.None;
-            var result = await OfflinePreparation.RunAsync(api,
-                includeFinancialAccounts: shell.Can(Perm.PaymentsRead),
-                includeTeacherSheets: shell.TeacherOnly,
-                progress: state => Dispatcher.UIThread.Post(() =>
-                    PreparationText = $"{state.Stage} · {state.Completed}/{state.Expected}"),
-                ct: token);
-            PreparationText = shell.TeacherOnly
-                ? result.Complete
-                    ? $"{result.Indexed} cours et {result.Details} feuilles anonymes disponibles hors ligne."
-                    : $"Cours partiellement copiés : {result.Errors} erreurs, reprise au prochain réseau."
-                : result.Complete
-                    ? $"{result.Indexed} {shell.StudentTerms.Plural} et {result.Accounts} comptes préparés sur cet appareil."
-                    : $"Copie partielle : {result.Details} dossiers et {result.Accounts} comptes, {result.Errors} erreurs. Réessayez en ligne.";
-            shell.Notify(result.Complete
+            var store = api.Offline;
+            var user = store?.User;
+            var server = api.Server;
+            var revision = OfflinePreparation.RevisionLabel(await api.GetAsync<JsonElement>("api/revision", token));
+            void Guard()
+            {
+                token.ThrowIfCancellationRequested();
+                if (store is null || !ReferenceEquals(store, api.Offline) || store.User != user ||
+                    api.Server != server || !shell.IsLoggedIn || !api.IsOnline)
+                    throw new OperationCanceledException("Compte ou connexion modifié.");
+            }
+            void Progress(OfflinePreparationProgress state) => Dispatcher.UIThread.Post(() =>
+                PreparationText = $"{state.Stage} · {state.Completed}/{state.Expected}");
+            Guard();
+            var complete = true;
+            if (records)
+            {
+                var result = await OfflinePreparation.RunAsync(api,
+                    includeFinancialAccounts: shell.Can(Perm.PaymentsRead),
+                    progress: Progress, ct: token, snapshotRevision: revision);
+                complete &= result.Complete;
+            }
+            Guard();
+            if (teaching)
+            {
+                var result = await OfflinePreparation.RunAsync(api, includeTeacherSheets: true,
+                    progress: Progress, ct: token, snapshotRevision: revision);
+                complete &= result.Complete;
+            }
+            Guard();
+            PreparationText = complete
+                ? "Espaces autorisés préparés pour le mode hors ligne."
+                : "Copie partielle : reprise nécessaire lorsque le serveur est disponible.";
+            shell.Notify(complete
                 ? "Les données autorisées sont préparées pour une utilisation hors ligne."
                 : "Préparation partielle. Vérifiez les droits, l'espace libre et la connexion.");
         }
@@ -281,23 +312,33 @@ public sealed class SyncCenter : Observable, IDisposable
                     shell.IsLoggedIn && ReferenceEquals(api.Offline, store) &&
                     string.Equals(store.User, user, StringComparison.Ordinal);
 
-                // Aucun lot d'import à chaque ouverture : un compte retrouve immédiatement
-                // ses instantanés locaux. L'option « Préparer hors ligne » télécharge,
-                // elle seule, l'ensemble des dossiers lorsque l'utilisateur le demande.
-                async Task SeedIfMissingAsync<T>(string path)
+                // Actualiser les petites ressources au démarrage et à la reconnexion,
+                // sans recharger chaque page du registre ni bloquer la navigation.
+                async Task SeedIfMissingAsync<T>(string path, bool refresh = false)
                 {
-                    if (!StillAllowed() || store.ReadPage(path) is not null) return;
+                    if (!StillAllowed()) return;
+                    if (!refresh && store.ReadPage(path) is not null) return;
                     try { await api.GetAsync<T>(path, ct); }
                     catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or OfflineException) { }
                 }
 
+                // Les écrans de pilotage demandent d'abord les filtres, puis
+                // la synthèse avec sort=code. Garder exactement ces deux clés
+                // de cache (et l'ancienne synthèse sans filtre pour compatibilité).
+                var defaultQuery = ScoliaClient.Query(("sort", "code"));
                 if (shell.Can(Perm.PilotageRead))
+                {
+                    await SeedIfMissingAsync<DashboardFilterOptions>("api/pilotage/filtres", refresh: true);
+                    await SeedIfMissingAsync<PromoterDashboardDto>("api/pilotage/synthese" + defaultQuery, refresh: true);
                     await SeedIfMissingAsync<PromoterDashboardDto>("api/pilotage/synthese");
+                }
 
                 if (shell.Can(Perm.ReportsRead))
                 {
+                    await SeedIfMissingAsync<DashboardFilterOptions>("api/rapports/tableau-de-bord/filtres", refresh: true);
+                    await SeedIfMissingAsync<DashboardDto>("api/rapports/tableau-de-bord" + defaultQuery, refresh: true);
                     await SeedIfMissingAsync<DashboardDto>("api/rapports/tableau-de-bord");
-                    await SeedIfMissingAsync<TodayDto>("api/rapports/aujourdhui");
+                    await SeedIfMissingAsync<TodayDto>("api/rapports/aujourdhui", refresh: true);
                 }
 
                 if (shell.TeacherOnly)
@@ -343,7 +384,8 @@ public sealed class SyncCenter : Observable, IDisposable
     private async Task AutoReplicateAsync(CancellationToken ct)
     {
         if (ct.IsCancellationRequested || !shell.IsLoggedIn || !api.IsOnline || api.Server.IsLoopback ||
-            (!shell.Can(Perm.StudentsRead) && !shell.TeacherOnly) || Syncing || preparing ||
+            (!shell.Can(Perm.StudentsRead) && !shell.Can(Perm.MarksEncode) &&
+                !shell.Can(Perm.JuryEncode)) || Syncing || preparing ||
             DateTime.UtcNow < nextReplicaAttemptUtc || api.Offline is not { } store ||
             string.IsNullOrWhiteSpace(store.User)) return;
         if (!await backgroundReplicaGate.WaitAsync(0, ct)) return;
@@ -354,27 +396,45 @@ public sealed class SyncCenter : Observable, IDisposable
             var current = OfflinePreparation.RevisionLabel(revision);
             // Une installation plus ancienne peut posséder un curseur de dossiers,
             // mais pas encore les feuilles enseignants. Ne jamais les confondre.
-            var checkpoint = current + (shell.TeacherOnly ? "|enseignant-v1" : "|dossiers-v1");
+            var records = shell.Can(Perm.StudentsRead);
+            var teaching = shell.Can(Perm.MarksEncode) || shell.Can(Perm.JuryEncode);
+            var financial = records && shell.Can(Perm.PaymentsRead);
+            // Un compte mixte doit préparer ses deux espaces, sans substituer
+            // les feuilles anonymes au registre ou inversement.
+            var checkpoint = current + $"|v4:{records}:{financial}:{teaching}";
             if (string.Equals(store.ReadSyncCheckpointFor(user), checkpoint, StringComparison.Ordinal)) return;
             if (api.Offline != store || store.User != user || !shell.IsLoggedIn) return;
             preparing = true;
             Raise(nameof(Preparing));
             PreparationText = "Actualisation automatique des données locales…";
+            // Le journal reste prioritaire sur la copie locale ; ne pas le perdre
+            // lorsqu'une opération attend encore sa validation.
             // Toujours réconcilier le journal d'opérations avant de lire la version du serveur.
             // Une reconnexion concurrente est traitée par SyncAsync et sera reprise au prochain tour.
-            var result = await OfflinePreparation.RunAsync(api,
-                includeFinancialAccounts: shell.Can(Perm.PaymentsRead),
-                includeTeacherSheets: shell.TeacherOnly,
-                progress: stage => Dispatcher.UIThread.Post(() =>
-                    PreparationText = $"{stage.Stage} · {stage.Completed}/{stage.Expected}"),
-                ct: ct, snapshotRevision: current);
-            if (result.Complete && ReferenceEquals(api.Offline, store) && store.User == user &&
+            void Progress(OfflinePreparationProgress stage) => Dispatcher.UIThread.Post(() =>
+                PreparationText = $"{stage.Stage} · {stage.Completed}/{stage.Expected}");
+            var complete = true;
+            if (records)
+            {
+                var result = await OfflinePreparation.RunAsync(api,
+                    includeFinancialAccounts: financial, progress: Progress,
+                    ct: ct, snapshotRevision: current);
+                complete &= result.Complete;
+            }
+            if (teaching && ReferenceEquals(api.Offline, store) && store.User == user &&
+                shell.IsLoggedIn && api.IsOnline)
+            {
+                var result = await OfflinePreparation.RunAsync(api,
+                    includeTeacherSheets: true, progress: Progress,
+                    ct: ct, snapshotRevision: current);
+                complete &= result.Complete;
+            }
+            else if (teaching) complete = false;
+            if (complete && ReferenceEquals(api.Offline, store) && store.User == user &&
                 shell.IsLoggedIn && api.IsOnline)
             {
                 store.SaveSyncCheckpointFor(user, checkpoint);
-                PreparationText = shell.TeacherOnly
-                    ? $"Cours à jour : {result.Indexed} cours, {result.Details} feuilles anonymes."
-                    : $"Copie locale à jour : {result.Indexed} dossiers autorisés.";
+                PreparationText = "Copie locale à jour : espaces autorisés préparés pour le mode hors ligne.";
                 nextReplicaAttemptUtc = DateTime.UtcNow.AddSeconds(20);
             }
             else
@@ -663,7 +723,7 @@ public sealed class SyncCenter : Observable, IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(OnlineHealthInterval, ct); }
+            try { await Task.Delay(api.IsLongDistance ? RemoteHealthInterval : OnlineHealthInterval, ct); }
             catch (OperationCanceledException) { return; }
 
             if (!shell.IsLoggedIn || Offline) continue;
@@ -753,7 +813,12 @@ public sealed class SyncCenter : Observable, IDisposable
             try
             {
                 using var client = api.CreateStreamClient();
-                using var response = await client.GetAsync("api/direct", HttpCompletionOption.ResponseHeadersRead, ct);
+                // Seule l'ouverture a une échéance. Un flux établi conserve
+                // sa durée de vie normale et le jeton de la session.
+                using var opening = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                opening.CancelAfter(TimeSpan.FromSeconds(api.IsLongDistance ? 45 : 8));
+                using var response = await client.GetAsync("api/direct", HttpCompletionOption.ResponseHeadersRead, opening.Token);
+                opening.CancelAfter(Timeout.InfiniteTimeSpan);
                 if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Direct indisponible ({(int)response.StatusCode}).");
                 using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
                 wait = TimeSpan.FromSeconds(2);

@@ -9,6 +9,7 @@ namespace Scolia.Transport;
 public sealed class RemoteHost : IDisposable
 {
     private readonly CancellationTokenSource stop = new();
+    private readonly SemaphoreSlim retrySignal = new(0, 1);
     private readonly Task running;
     private int connected;
     private int disposed;
@@ -37,12 +38,16 @@ public sealed class RemoteHost : IDisposable
     public static string Describe(Exception ex, ClientWebSocket? socket = null)
     {
         var status = socket is not null && socket.HttpStatusCode != 0 ? (int)socket.HttpStatusCode : 0;
-        return status != 0 ? $"HTTP {status}"
+        return DescribeStatus(ex, status);
+    }
+
+    // HTTP 101 est une négociation acceptée, pas la raison d'une rupture ultérieure.
+    public static string DescribeStatus(Exception ex, int status) =>
+        status != 0 && status != 101 ? $"HTTP {status}"
             : ex is OperationCanceledException ? "délai dépassé"
             : ex is WebSocketException ws ? $"WebSocket {ws.WebSocketErrorCode}"
             : ex is HttpRequestException ? "réseau indisponible"
             : ex.GetType().Name;
-    }
 
     public RemoteHost(RemoteLink link, Uri server)
     {
@@ -52,6 +57,15 @@ public sealed class RemoteHost : IDisposable
     }
 
     public Task Completion => running;
+
+    /// <summary>Un réseau revient : raccourcir l'attente entre deux essais, sans couper une voie saine.</summary>
+    public void RequestReconnect()
+    {
+        if (Connected || Volatile.Read(ref disposed) != 0) return;
+        try { retrySignal.Release(); }
+        catch (SemaphoreFullException) { /* Un signal est déjà en attente. */ }
+        catch (ObjectDisposedException) { /* Arrêt explicite en cours. */ }
+    }
 
     private async Task RunAsync(RemoteLink link, Uri server, CancellationToken ct)
     {
@@ -65,8 +79,9 @@ public sealed class RemoteHost : IDisposable
             // le relais lui-même ne coupe sa connexion hôte après une heure.
             var remaining = link.ExpiresUtc - DateTime.UtcNow;
             if (remaining <= TimeSpan.Zero) break;
-            session.CancelAfter(remaining < TimeSpan.FromMinutes(55)
-                ? remaining : TimeSpan.FromMinutes(55));
+            // Décaler les renouvellements des deux voies pour éviter une coupure simultanée.
+            var renewal = TimeSpan.FromSeconds(Random.Shared.Next(50 * 60, 55 * 60 + 1));
+            session.CancelAfter(remaining < renewal ? remaining : renewal);
             using var send = new SemaphoreSlim(1, 1);
             var epoch = RandomNumberGenerator.GetBytes(32);
             Interlocked.Increment(ref attempts);
@@ -112,7 +127,22 @@ public sealed class RemoteHost : IDisposable
                     seen.Add(id);
                     // Une nouvelle époque renouvelle les clés et borne la mémoire de l'anti-rejeu.
                     if (seen.Count > 10000) break;
-                    if (calls.Count >= 16) continue;
+                    if (calls.Count >= 16)
+                    {
+                        // Ne jamais laisser un poste attendre une réponse qui n'arrivera pas.
+                        // Le refus temporaire est chiffré et n'exécute aucune écriture métier.
+                        var busy = JsonSerializer.SerializeToUtf8Bytes(new RemoteResponse(503, []));
+                        await send.WaitAsync(session.Token);
+                        try
+                        {
+                            await socket.SendAsync(RelayWire.Seal(link, epoch, id, 0, true, busy).AsMemory(),
+                                WebSocketMessageType.Binary, true, session.Token);
+                            await socket.SendAsync(RelayWire.Seal(link, epoch, id, 1, true, ReadOnlySpan<byte>.Empty).AsMemory(),
+                                WebSocketMessageType.Binary, true, session.Token);
+                        }
+                        finally { send.Release(); }
+                        continue;
+                    }
                     var callStop = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
                     cancellations[id] = callStop;
                     var task = ForwardAsync(clear, id, link, epoch, http, socket, send, callStop.Token);
@@ -153,7 +183,7 @@ public sealed class RemoteHost : IDisposable
                 foreach (var cancellation in cancellations.Values) cancellation.Dispose();
             }
             if (ct.IsCancellationRequested) return;
-            try { await Task.Delay(TimeSpan.FromSeconds(delay + Random.Shared.NextDouble()), ct); }
+            try { await retrySignal.WaitAsync(TimeSpan.FromSeconds(delay + Random.Shared.NextDouble()), ct); }
             catch (OperationCanceledException) { return; }
             // Reprise rapide : un relais qui se réveille ou une ancienne session qui se ferme doivent être retentés vite.
             delay = Math.Min(delay * 2, 20);
@@ -230,6 +260,6 @@ public sealed class RemoteHost : IDisposable
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stop.Cancel();
-        _ = running.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
+        _ = running.ContinueWith(_ => { retrySignal.Dispose(); stop.Dispose(); }, TaskScheduler.Default);
     }
 }

@@ -7,6 +7,16 @@ namespace Scolia.Bureau.Tests;
 public sealed class RemoteProtocolTests
 {
     [Fact]
+    public void Accepted_websocket_upgrade_does_not_mask_the_later_connection_failure()
+    {
+        Assert.Equal("délai dépassé", RemoteHost.DescribeStatus(new OperationCanceledException(), 101));
+        Assert.Equal("IOException", RemoteHost.DescribeStatus(new IOException(), 101));
+        Assert.Equal("HTTP 403", RemoteHost.DescribeStatus(new IOException(), 403));
+        Assert.Equal("HTTP 503", RemoteHost.DescribeStatus(new IOException(), 503));
+        Assert.Equal("réseau indisponible", RemoteHost.DescribeStatus(new HttpRequestException(), 0));
+    }
+
+    [Fact]
     public void Invitation_never_discloses_host_identity_and_requires_secure_relay()
     {
         var link = RemoteLink.Create("wss://relay.example/");

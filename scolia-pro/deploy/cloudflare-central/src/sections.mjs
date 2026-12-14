@@ -131,14 +131,20 @@ export async function handleSchoolSections(request, env, user) {
       "INSERT INTO cloud_section_events " +
       "(school_id,operation_id,section_id,actor_user_id,device_id,code,name," +
       "is_active,expected_revision,request_sha256) " +
-      "VALUES (?,?,?,?,?,?,?,?,?,?)"
+      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (" +
+      "SELECT 1 FROM cloud_users u JOIN cloud_devices d ON d.school_id=u.school_id AND d.user_id=u.id " +
+      "JOIN cloud_schools s ON s.id=u.school_id WHERE u.school_id=? AND u.id=? AND d.id=? " +
+      "AND u.enabled=1 AND u.must_change_password=0 AND u.permission_revision=? AND lower(u.role)=? " +
+      "AND d.revoked_at IS NULL AND s.status='active')"
     ).bind(
       user.school_id, body.operation_id, body.section_id, user.sub,
       user.device_id, body.code, body.name, body.is_active,
-      body.expected_revision, hash
+      body.expected_revision, hash, user.school_id, user.sub, user.device_id,
+      user.permission_revision, user.role
     ).run();
-    if (insert.meta?.changes !== 1)
-      return fail(503, "temporarily_unavailable");
+    if (insert.meta?.changes === 0) return fail(403, "authorization_changed");
+    // D1 peut inclure les écritures des triggers dans meta.changes. La
+    // confirmation repose sur l'événement durable et son empreinte exacte.
     const saved = await readOp(env.DB, user, body.operation_id);
     if (!saved || saved.request_sha256 !== hash)
       return fail(503, "temporarily_unavailable");

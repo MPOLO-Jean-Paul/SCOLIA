@@ -169,10 +169,18 @@ public sealed class LockScreenViewModel : Observable
         }
         catch (Exception ex) when (ex is OfflineException or HttpRequestException or TaskCanceledException)
         {
-            // Sans réseau, le code est vérifié sur l'appareil, comme pour la connexion hors ligne.
-            var store = shell.Api.Offline ?? new OfflineStore(shell.Api.Server);
-            if (store.OfflineLogin(UserName, secret) is not null) Done();
-            else Error = "Code incorrect, ou ordinateur principal injoignable et code jamais utilisé sur cet appareil.";
+            try
+            {
+                var store = shell.Api.Offline ?? new OfflineStore(ConnectionStore.CacheAddress(shell.Api.Server));
+                var (saved, _) = await shell.Api.OpenCachedAccountAsync(store, UserName, secret);
+                if (saved?.Id == shell.Session?.Id && saved is not null && visible) Done();
+                else Error = "Vérifiez le mot de passe d’un compte déjà ouvert sur cet appareil.";
+            }
+            catch (Exception failure) when (failure is ApiException or HttpRequestException or IOException or InvalidDataException or
+                InvalidOperationException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
+            {
+                Error = failure is ApiException ? failure.Message : "Impossible de vérifier l’accès central.";
+            }
         }
         // Sur l'écran de veille, seul le code est saisi : le message parle du code, pas de l'identifiant.
         catch (ApiException ex) { Error = ex.Message.Replace("Identifiant ou mot de passe incorrect.", "Code incorrect.", StringComparison.Ordinal); }

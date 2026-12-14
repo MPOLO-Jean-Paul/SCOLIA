@@ -293,7 +293,7 @@ public sealed class RemoteConnectionViewModel : Observable
             RemoteConnection.Save(new RemoteConfiguration(link, true, shell.Login.SchoolName));
             // Le serveur ouvre les deux WSS en arrière-plan, même si l'un est momentanément indisponible.
             // Une panne ou la veille du relais Render ne doit jamais désactiver Cloudflare.
-            if (unchanged && RemoteConnection.Hosting) RemoteConnection.StartHostIfMissing(shell.Api.Server);
+            if (unchanged) RemoteConnection.StartHostIfMissing(shell.Api.Server);
             else RemoteConnection.StartHost(shell.Api.Server);
             Message = "Connexion aux relais principal et secondaire…";
             RefreshStatus();

@@ -29,7 +29,7 @@ internal static class ConfirmedClickCapture
                 button.Classes.Add("primary");
                 var holder = new Border { Child = button };
                 var root = new Grid { Children = { holder } };
-                TouchFeedback.Attach(root, () => enabled, () => Platform.Haptic?.Invoke(HapticKind.Tap));
+                TouchFeedback.Attach(root, () => enabled, () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: true);
                 var window = new Window { Width = 390, Height = 480, Content = root };
                 window.Show();
                 try
@@ -69,7 +69,7 @@ internal static class ConfirmedClickCapture
                     Pump(window, 30);
                     check("Un glissement abandonné ne produit ni clic ni vibration", clicks == 1 && taps == 1 && Effects(layer) == 0);
 
-                    TouchFeedback.Attach(root, () => enabled, () => Platform.Haptic?.Invoke(HapticKind.Tap));
+                    TouchFeedback.Attach(root, () => enabled, () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: true);
                     for (var i = 0; i < 3; i++)
                     {
                         using var contact = window.TouchBegin(center);
@@ -85,6 +85,19 @@ internal static class ConfirmedClickCapture
                     Pump(window, 25);
                     check("Le réglage Animations est respecté sans empêcher l'action", clicks == 5 && taps == 5 && Effects(layer) == 0 && Pixels(window) == neutral);
                     enabled = true;
+                    // Les actions secondaires doivent bénéficier du même retour
+                    // confirmé que les commandes principales.
+                    button.Classes.Remove("primary");
+                    Pump(window, 200);
+                    var ordinaryNeutral = Pixels(window);
+                    using (var contact = window.TouchBegin(center))
+                    {
+                        window.TouchEnd(contact, center);
+                    }
+                    Pump(window, 25);
+                    check("Un bouton secondaire confirme aussi son clic", clicks == 6 && taps == 6 && Effects(layer) == 1);
+                    Pump(window, (int)TouchFeedback.RippleTime.TotalMilliseconds + 100);
+                    check("Le bouton secondaire retrouve son état initial", Effects(layer) == 0 && Pixels(window) == ordinaryNeutral);
                     button.Click += (_, args) =>
                     {
                         args.Handled = true;
@@ -92,7 +105,7 @@ internal static class ConfirmedClickCapture
                     };
                     using (var contact = window.TouchBegin(center)) window.TouchEnd(contact, center);
                     Pump(window, 30);
-                    check("Une navigation immédiate reçoit aussi sa confirmation de clic", feedbackBeforeAction && clicks == 6 && taps == 6);
+                    check("Une navigation immédiate reçoit aussi sa confirmation de clic", feedbackBeforeAction && clicks == 7 && taps == 7);
                     check("La navigation ne laisse pas d'onde sur la nouvelle page", Effects(layer) == 0);
                     Console.WriteLine($"OK clic confirmé {(dark ? "sombre" : "clair")} : impulsion visible, navigation immédiate, gestes neutres et nettoyage.");
                 }

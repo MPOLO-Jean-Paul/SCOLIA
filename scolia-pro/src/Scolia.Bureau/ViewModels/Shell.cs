@@ -21,6 +21,7 @@ public sealed class ShellViewModel : Observable
     private long knownRevision = -1;
     private DateTime nextLicenseCheckUtc = DateTime.MinValue;
     private DateTime nextCentralSyncUtc = DateTime.MinValue;
+    private DateTime nextCentralCatalogSyncUtc = DateTime.MinValue;
     private int centralSyncBusy;
     private CancellationTokenSource? centralSyncCancellation;
     private SessionDto? session;
@@ -554,11 +555,16 @@ public sealed class ShellViewModel : Observable
         {
             if (remote.Link.ExpiresUtc <= DateTime.UtcNow)
             {
+                api.UseOfflineAddress(remote.Link.VirtualServer);
+                if (OfferOfflineEntry(remote.School)) return;
                 ShowChooser([], "La liaison Internet a expiré. Demandez au secrétariat de la renouveler, puis collez la nouvelle invitation. Les données et opérations locales restent conservées.");
                 return;
             }
             api.UseRemote(remote.Link);
-            if (await api.IsRunningAsync()) await ShowEntryAsync();
+            // Un compte déjà connu peut ouvrir sa copie locale sans attendre
+            // le réveil des deux relais. La reprise normale garde ses délais.
+            var known = new OfflineStore(ConnectionStore.CacheAddress(api.Server)).HasCredential;
+            if (await api.IsRunningAsync(maximumWait: known ? TimeSpan.FromSeconds(4) : null)) await ShowEntryAsync();
             else if (!OfferOfflineEntry(remote.School)) ShowChooser([], "L'appareil principal est indisponible sur Internet. Vos données locales restent conservées. Vérifiez sa connexion ou rejoignez-le sur le Wi-Fi.");
             return;
         }
@@ -587,6 +593,10 @@ public sealed class ShellViewModel : Observable
                 await ShowEntryAsync();
                 return;
             }
+            // Ne pas bloquer l'ouverture de la session locale par une découverte
+            // réseau si cet appareil possède déjà un compte vérifié.
+            // La boucle de reconnexion retrouvera ensuite le serveur authentifié.
+            if (OfferOfflineEntry(saved.School ?? string.Empty)) return;
             Status = $"Recherche du serveur de {saved.School}…";
             var servers = await LanDiscovery.FindAsync();
             if (servers.Count > 0 && await TryReconnectPairedLanAsync()) return;
@@ -667,7 +677,7 @@ public sealed class ShellViewModel : Observable
         if (!store.HasCredential) return false;
         api.Offline = store;
         if (school.Length > 0) Login.SchoolName = school;
-        Login.Notice = "Hors ligne · Connectez-vous localement";
+        Login.Notice = "Serveur historique indisponible · Connectez-vous avec votre compte";
         IsSetupRequired = false;
         ChoosingServer = false;
         MarkEntryChecked();
@@ -1094,6 +1104,7 @@ public sealed class ShellViewModel : Observable
         api.Offline.SetCentralBackgroundAllowedFor(
             s.UserName, !s.MustChangePassword);
         nextCentralSyncUtc = DateTime.MinValue;
+        nextCentralCatalogSyncUtc = DateTime.MinValue;
         api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
         Login.RememberAccount(s.UserName);
         // Un étudiant ne lit que ses résultats : ni données gardées des autres, ni direct, ni licence.
@@ -1451,6 +1462,22 @@ public sealed class ShellViewModel : Observable
             var state = await api.SyncActiveCentralSectionsAsync(account, budget.Token);
             if (state is { HasMorePages: true })
                 nextCentralSyncUtc = DateTime.UtcNow.AddSeconds(15);
+
+            // Une seule année courante, toutes les dix minutes au plus.
+            // Aucun calcul de frais et aucune attente dans la navigation.
+            var active = session;
+            if (state is not null && active is { MustChangePassword: false } &&
+                active.UserName == account && Can(Perm.SettingsWrite) &&
+                active.Role.ToLowerInvariant() is ("secretariat" or "administrateur" or "direction") &&
+                !budget.IsCancellationRequested && (DateTime.UtcNow >= nextCentralCatalogSyncUtc ||
+                    api.ActiveCentralYearOutbox(account)?.Read().Any(operation => operation.Error is null) == true))
+            {
+                nextCentralCatalogSyncUtc = DateTime.UtcNow.AddMinutes(10);
+                var catalog = await api.ReadActiveCentralAcademicCatalogAsync(account, refresh: true, ct: budget.Token);
+                if (ReferenceEquals(session, active) && Can(Perm.SettingsWrite) &&
+                    catalog?.Years.SingleOrDefault(y => y.IsCurrent) is { } year)
+                    await api.ReadActiveCentralPromotionsAsync(account, year.Id, refresh: true, ct: budget.Token);
+            }
         }
         catch (CentralPairingException exception)
         {

@@ -200,7 +200,14 @@ public sealed class ServeurScolia : Service
     /// <summary>Une connexion disponible provoque une vérification sans redémarrer Kestrel à tort.</summary>
     private sealed class HostNetworkCallback(ServeurScolia host) : ConnectivityManager.NetworkCallback
     {
-        public override void OnAvailable(Android.Net.Network network) => _ = host.VerifyServerAsync();
+        public override void OnAvailable(Android.Net.Network network)
+        {
+            if (!IsActive) return;
+            // Le retour du réseau ne redémarre pas Kestrel et n'interrompt pas
+            // une connexion WSS qui fonctionne encore.
+            Scolia.Bureau.Infrastructure.RemoteConnection.NotifyNetworkAvailable();
+            _ = host.VerifyServerAsync();
+        }
     }
 
     private Notification BuildNotification()
