@@ -57,12 +57,21 @@ try{
  for(const [i,own,other] of [[a,'AONLY-TEST','BONLY-TEST'],[b,'BONLY-TEST','AONLY-TEST']]){
   const page=await fetch(origin,{headers:{cookie:i.cookie}});assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes(own));assert.ok(!html.includes(other));
  }
+ const {rows:[en]}=await db.query('SELECT id FROM enrollments WHERE institution_id=$1 AND learner_id=$2',[a.id,la.id]);
+ assert.equal((await post('anonymous-assign',{enrollment_id:en.id,mode:'generate'},b.cookie)).status,404);
+ assert.equal((await post('anonymous-assign',{enrollment_id:en.id,mode:'generate'},a.cookie)).status,200);
+ const {rows:[anon]}=await db.query('SELECT anonymous_code FROM enrollments WHERE id=$1',[en.id]);assert.match(anon.anonymous_code,/^[A-HJ-NP-Z][0-9]{2}[A-HJ-NP-Z][0-9][A-HJ-NP-Z]$/);
+ assert.equal((await post('anonymous-assign',{enrollment_id:en.id,mode:'generate'},a.cookie)).status,409);
+ const search=await post('learner-search',{q:'AONLY-TEST'},a.cookie);assert.equal(search.status,200);assert.equal(search.body.items.length,1);
+ assert.equal((await post('learner-search',{q:'AONLY-TEST'},b.cookie)).body.items.length,0);
+ assert.equal((await post('learner-search',{q:anon.anonymous_code},a.cookie)).body.items.length,1);
  assert.equal((await post('learner-reenroll',{id:la.id,promotion_id:p.id,enrolled_on:'2026-01-01'},a.cookie)).status,409);
  const invitation=await post('invite',{email:'teacher@example.test',role:'teacher'},a.cookie);assert.equal(invitation.status,200);
  assert.equal((await post('activate',{code:invitation.body.code,name:'Teacher test',password})).status,200);
  const teacher=await post('login',{slug:a.slug,email:'teacher@example.test',password});assert.equal(teacher.status,200);
  assert.equal((await post('invite',{email:'x@example.test',role:'admin'},teacher.cookie)).status,403);
  assert.equal((await post('year-create',year,teacher.cookie)).status,403);
+ assert.equal((await post('learner-search',{q:'AONLY-TEST'},teacher.cookie)).status,403);
  assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,403);
  const {rows:[teacherAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND email=$2',[a.id,'teacher@example.test']);
  const {rows:[adminAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND role=$2',[a.id,'admin']);

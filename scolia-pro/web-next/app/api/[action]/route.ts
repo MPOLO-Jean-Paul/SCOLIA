@@ -4,6 +4,7 @@ import {db,tx} from '../../../lib/db';
 import {cookieName,currentAccount,digest,hashPassword,setSession,token,verifyPassword} from '../../../lib/auth';
 import {catalogAction,catalogActions} from '../../../lib/catalog';
 import {learnerAction,learnerActions} from '../../../lib/learners';
+import {assignCode} from '../../../lib/anonymous';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -68,6 +69,14 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
     return true;
    });
    return changed?ok():error('Compte introuvable ou protégé.',404);
+  }
+  if(action==='anonymous-assign'){const r=await assignCode(b,a);return r.error?error(r.error,r.status):ok();}
+  if(action==='learner-search'){
+   if(!['admin','secretary'].includes(a.role))return error('Accès refusé.',403);
+   const q=clean(b.q,100);if(q.length<2)return error('Saisissez au moins deux caractères.');
+   const terms=q.split(/\s+/).filter(Boolean).slice(0,8);
+   const {rows}=await db().query("SELECT l.id,l.nom,l.postnom,l.prenom,e.anonymous_code,p.code AS promotion FROM learners l LEFT JOIN academic_years y ON y.institution_id=l.institution_id AND y.is_current LEFT JOIN enrollments e ON e.institution_id=l.institution_id AND e.learner_id=l.id AND e.year_id=y.id LEFT JOIN promotions p ON p.institution_id=e.institution_id AND p.id=e.promotion_id WHERE l.institution_id=$1 AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS t(term) WHERE strpos(upper(concat_ws(' ',l.nom,l.postnom,l.prenom,l.matricule,l.guardian_phone,l.guardian_phone2,e.anonymous_code)),upper(t.term))=0) ORDER BY l.nom,l.postnom,l.prenom,l.id LIMIT 51",[a.institution_id,terms]);
+   return ok({items:rows.slice(0,50),more:rows.length>50});
   }
   if(learnerActions.includes(action)){const r=await learnerAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   return error('Action inconnue.',404);
