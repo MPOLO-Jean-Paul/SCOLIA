@@ -42,7 +42,7 @@ export async function nativeCardPdf(cards:{code:string;snapshot:any;promotion_id
  for(let r=0;r<matrix.size;r++)for(let c=0;c<matrix.size;c++)if(matrix.get(r,c))page!.drawRectangle({x:qx+(c+4)*u,y:qy+(matrix.size-r+3)*u,width:u+.005,height:u+.005,color:col('#13294B')});
  const session='Session '+String(s.starts_on).slice(0,4),title=text(session,bold,15.5,0,17.6,W,'#6A6FB8',0,true);page!.drawLine({start:{x:title.start,y:title.baseline-2},end:{x:title.start+title.length,y:title.baseline-2},thickness:1.1,color:col('#6A6FB8')});
  const first=clean(s.prenom),display=first===upper(first)?first.toLocaleLowerCase('fr-FR').replace(/(^|[ -])\p{L}/gu,t=>t.toLocaleUpperCase('fr-FR')):first;
- const identity=['MATRICULE : '+upper(s.anonymous_code),'NOMS : '+join(' ',upper(s.nom),upper(s.postnom),display),'PROMOTION : '+upper(s.promotion)];
+ const identity=['MATRICULE : '+upper(s.anonymous_code),'NOMS : '+[upper(s.nom),upper(s.postnom),display].filter(Boolean).join(' '),'PROMOTION : '+upper(s.promotion)];
  if([s.nom,s.postnom,s.prenom].some(t=>clean(t).length>60))throw Error('Identity too long');
  const iw=W-9.5-2.2;let size=Math.max(4.2,Math.min(7.3,mm(iw)/(Math.max(...identity.map(ems))*1.08)));size=Math.min(size,...identity.map(t=>size*mm(iw)/width(medium,t,size,.06)));if(size<4.2)throw Error('Identity too long');identity.forEach((t,i)=>text(t,medium,size,9.5,28.3+i*4.75,iw,'#4B525C',.06));
  image(W-2.6-10,H-3.4-1.3-10,10);rect(0,H-3.4,W,3.4,bands.get(card.promotion_id.toUpperCase())??palette[0]);

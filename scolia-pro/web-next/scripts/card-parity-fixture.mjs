@@ -9,7 +9,7 @@ const logo=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" widt
 const header={name:'Institut Supérieur de Démonstration',institute:'Institut Supérieur de Démonstration',ministry:'Ministère de l’Enseignement',direction:'Direction des études',division:'Administration du budget',city_zone:'Ville de démonstration',country:'République démocratique du Congo',address:'Avenue de l’Exemple 12',phone:'+243 810 000 000',email:'contact@isd.example',website:'www.isd.example',logo_png:logo};
 const ids=['00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003'];
 const bands=promotionBands(ids),promotions=['INF1','INF2','ACC1'];
-const cards=Array.from({length:10},(_,i)=>({code:String(i+1).padStart(32,'0'),promotion_id:ids[i%3],snapshot:{starts_on:'2026-10-01',nom:i===1?'KALOMBO WA NKONGOLO':'DEMONSTRATION',postnom:i===1?'MUTOMBO KABEYA':'FICTIF',prenom:i===1?'Jean-Pierre Emmanuel':i===2?'GRÂCE':'DANNY',promotion:promotions[i%3],anonymous_code:'23MT'+(351+i)+'SI'}}));
+const cards=Array.from({length:10},(_,i)=>({code:String(i+1).padStart(32,'0'),promotion_id:ids[i%3],snapshot:{starts_on:'2026-10-01',nom:i===1?'KALOMBO WA NKONGOLO':'DEMONSTRATION',postnom:i===1?'MUTOMBO KABEYA':i===3?'DEMONSTRATION':'FICTIF',prenom:i===1?'Jean-Pierre Emmanuel':i===2?'GRÂCE':'DANNY',promotion:promotions[i%3],anonymous_code:'23MT'+(351+i)+'SI'}}));
 assert.equal(new Set(bands.values()).size,3);
 const bytes=await nativeCardPdf(cards,header,ids);assert.equal((await PDFDocument.load(bytes)).getPageCount(),2);
 await writeFile(dir+'/web.pdf',bytes);await writeFile(dir+'/logo.png',logo);

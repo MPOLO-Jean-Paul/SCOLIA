@@ -56,3 +56,8 @@ body{background:var(--bg);color:var(--text)}.app-titlebar,.app-chrome,.ribbon-ta
 .guided-disclosure>summary:active,.command-results a:active,.detail-action:active,.receipt-row:active{background:var(--pressed)}
 @media(hover:hover) and (pointer:fine){.guided-disclosure>summary:hover,.detail-action:hover,.receipt-row:hover{background:var(--hover)}}
 @media(prefers-reduced-motion:reduce){.shell-icon[aria-busy=true] svg{animation:none}}
+
+/* A student identity header is not the general workspace toolbar. */
+.workspace .student-title{flex-wrap:nowrap;align-items:center}
+.workspace .student-title>.student-avatar{flex:0 0 auto;min-width:0;width:44px;height:44px;aspect-ratio:1}
+.workspace .student-title>div{flex:1;min-width:0}
