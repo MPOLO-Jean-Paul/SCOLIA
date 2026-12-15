@@ -1,4 +1,5 @@
 import {tx} from './db';
+import {periodLocked} from './deliberations';
 import type {Account} from './auth';
 export const learnerActions=['learner','learner-update','learner-reenroll'];
 const str=(x:unknown,max=120)=>typeof x==='string'&&x.length<=max?x.trim().normalize('NFC'):'';
@@ -40,6 +41,7 @@ export async function learnerAction(action:string,b:Record<string,unknown>,a:Acc
   if(!uuid(b.promotion_id)||!validDate(enrolled)||enrolled>today())fail('Promotion et date d’inscription valides requises.');
   const {rows:[p]}=await c.query('SELECT p.id,p.code,p.year_id,p.capacity,y.start_date::text AS start_date FROM promotions p JOIN academic_years y ON y.institution_id=p.institution_id AND y.id=p.year_id WHERE p.institution_id=$1 AND p.id=$2 AND p.active AND NOT y.closed AND y.is_current',[i,b.promotion_id]);
   if(!p)fail('Promotion active de l’année courante introuvable.',404);
+  if(await periodLocked(c,i,p.id))fail('Promotion verrouillée par une délibération clôturée.',409);
   if(p.capacity!==null){const {rows:[n]}=await c.query("SELECT count(*)::int AS total FROM enrollments WHERE institution_id=$1 AND promotion_id=$2 AND status='Actif'",[i,p.id]);if(n.total>=p.capacity)fail('Capacité de la promotion atteinte.',409);}
   let learnerId:string;
   if(action==='learner'){

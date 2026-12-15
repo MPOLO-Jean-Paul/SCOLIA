@@ -1,4 +1,5 @@
 import {tx} from './db';
+import {periodLocked} from './deliberations';
 import type {Account} from './auth';
 import type {PoolClient} from 'pg';
 export const markActions=['mark-save','mark-submit','mark-return'];
@@ -17,6 +18,7 @@ export async function markAction(action:string,b:Record<string,unknown>,a:Accoun
   const course=await courseAccess(c,a,id);if(!course)return {status:404,error:'Cours inaccessible.'};
   if(course.closed||!course.is_current||!course.active)return {status:409,error:'Cours ou année verrouillés.'};
   if(!kindsFor(course.semester).includes(kind))return {status:400,error:'Nature de cote incompatible.'};
+  if(await periodLocked(c,i,course.promotion_id,course.semester,kind))return {status:409,error:'Délibération clôturée : cotes verrouillées.'};
   const {rows:[submitted]}=await c.query('SELECT submitted_at FROM mark_submissions WHERE institution_id=$1 AND course_id=$2 AND kind=$3',[i,id,kind]);
   const audit=async(subject:string,op:string)=>{await c.query('INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,$3,$4)',[i,a.id,op,subject]);};
   if(action==='mark-return'){

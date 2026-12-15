@@ -1,4 +1,5 @@
 import {tx} from './db';
+import {periodLocked} from './deliberations';
 import type {Account} from './auth';
 import {cashToday} from './cash';
 export const teachingActions=['staff-create','staff-link','period-create','course-create','course-assign','course-unassign','course-archive'];
@@ -43,10 +44,11 @@ export async function teachingAction(action:string,b:Record<string,unknown>,a:Ac
    const title=txt(b.name),semester=txt(b.semester,10);
    if(!uuid(b.promotion_id)||!title||!['S1','S2','Annuel'].includes(semester)||!/^\d{1,4}$/.test(txt(b.number,4))||!num(b.number,1,9999)||!num(b.hours,0.01,1000000)||!num(b.coefficient,0.01,100)||!num(b.max_score,1,2000))fail('Numéro, volume horaire, coefficient ou maxima invalide.');
    if(!(await c.query('SELECT id FROM promotions WHERE institution_id=$1 AND year_id=$2 AND id=$3 AND active',[i,y.id,b.promotion_id])).rowCount)fail('Promotion active introuvable.',404);
+   if(await periodLocked(c,i,String(b.promotion_id),semester))fail('Délibération clôturée : cours figés.',409);
    const {rows:[r]}=await c.query('INSERT INTO courses(institution_id,year_id,promotion_id,number,name,semester,hours,coefficient,max_score) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',[i,y.id,b.promotion_id,b.number,title,semester,b.hours,b.coefficient,b.max_score]);await audit(r.id);return {status:200};
   }
   if(!uuid(b.course_id))fail('Cours invalide.');
-  const {rows:[course]}=await c.query('SELECT id,active FROM courses WHERE institution_id=$1 AND year_id=$2 AND id=$3',[i,y.id,b.course_id]);
+  const {rows:[course]}=await c.query('SELECT id,active,promotion_id,semester FROM courses WHERE institution_id=$1 AND year_id=$2 AND id=$3',[i,y.id,b.course_id]);
   if(!course)fail('Cours introuvable.',404);
   const {rows:[current]}=await c.query('SELECT id,staff_id FROM course_assignments WHERE institution_id=$1 AND course_id=$2 AND ended_on IS NULL',[i,course.id]);
   if(action==='course-assign'){
@@ -63,6 +65,7 @@ export async function teachingAction(action:string,b:Record<string,unknown>,a:Ac
    await c.query('UPDATE course_assignments SET ended_on=$1,end_reason=$2 WHERE institution_id=$3 AND id=$4',[today,reason,i,current.id]);await audit(course.id);return {status:200};
   }
   if(action==='course-archive'){
+   if(await periodLocked(c,i,course.promotion_id,course.semester))fail('Délibération clôturée : cours figés.',409);
    if(current)fail('Retirez d’abord l’attribution active.',409);
    if(!['archive','restore'].includes(String(b.mode)))fail('Mode invalide.');
    await c.query('UPDATE courses SET active=$1 WHERE institution_id=$2 AND id=$3',[b.mode==='restore',i,course.id]);await audit(course.id);return {status:200};
