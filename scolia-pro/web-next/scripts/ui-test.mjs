@@ -80,6 +80,15 @@ try{
  const bottomMenu=phone.getByRole('button',{name:'Menu mobile',exact:true});await bottomMenu.click();await menu.waitFor();await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await bottomMenu.evaluate(e=>e===document.activeElement));
  await trigger.click();const learnerGroup=menu.getByRole('button',{name:'Apprenants',exact:true});assert.equal(await learnerGroup.getAttribute('aria-expanded'),'false');await learnerGroup.click();assert.equal(await learnerGroup.getAttribute('aria-expanded'),'true');await learnerGroup.click();assert.equal(await menu.getByRole('link',{name:'Inscrire',exact:true}).isVisible(),false);await learnerGroup.click();await menu.getByRole('link',{name:'Inscrire',exact:true}).click();
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
+ const identity=phone.locator('#nouvelle-inscription .identity-form');
+ const parentPhone=identity.locator('input[name=guardian_phone]');
+ const secondPhone=identity.locator('input[name=guardian_phone2]');
+ assert.equal(await parentPhone.getAttribute('inputmode'),'numeric');
+ await parentPhone.fill('123456789');assert.equal(await parentPhone.evaluate(e=>e.validity.patternMismatch),true);
+ await parentPhone.fill('0991234567');assert.equal(await parentPhone.evaluate(e=>e.checkValidity()),true);
+ await secondPhone.fill('');assert.equal(await secondPhone.evaluate(e=>e.checkValidity()),true);
+ await secondPhone.fill('abcdefghij');assert.equal(await secondPhone.evaluate(e=>e.validity.patternMismatch),true);
+ await parentPhone.fill('');await secondPhone.fill('');
  assert.ok(await phone.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.x-b.x)<2&&b.y>a.y;}));
  await capture(phone,'05-android-inscription');
  await phone.goto(origin+'/apprenants');
