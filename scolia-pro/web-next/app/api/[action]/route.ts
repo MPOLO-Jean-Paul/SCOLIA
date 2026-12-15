@@ -1,0 +1,57 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {cookies} from 'next/headers';
+import {db,tx} from '../../../lib/db';
+import {cookieName,currentAccount,digest,hashPassword,setSession,token,verifyPassword} from '../../../lib/auth';
+export const runtime='nodejs';
+const roles=['secretary','accountant','teacher','promoter','admin'];
+const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
+const ok=(data:object={})=>NextResponse.json(data,{headers:{'Cache-Control':'no-store'}});
+const clean=(x:unknown,max=120)=>typeof x==='string'&&x.length<=max?x.trim():'';
+const emailOf=(x:unknown)=>clean(x,254).toLowerCase();
+const validEmail=(x:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
+const passwordOf=(x:unknown)=>typeof x==='string'&&x.length<=128?x:'';
+export async function POST(req:NextRequest,{params}:{params:Promise<{action:string}>}){
+ if(req.headers.get('origin')!==req.nextUrl.origin || !req.headers.get('content-type')?.startsWith('application/json'))return error('Origine non autorisée.',403);
+ const raw=await req.text();if(raw.length>8192)return error('Requête trop volumineuse.',413);
+ let b:Record<string,unknown>;try{b=JSON.parse(raw);if(!b||Array.isArray(b)||typeof b!=='object')return error('Requête invalide.');}catch{return error('Requête invalide.');}
+ const {action}=await params;
+ try{
+  if(action==='login'){
+   const slug=clean(b.slug,60).toLowerCase(),email=emailOf(b.email),password=passwordOf(b.password);
+   if(!slug||!validEmail(email)||!password)return error('Identifiants invalides.',401);
+   const key=digest(slug+'|'+email);
+   const lim=await db().query("INSERT INTO login_limits(key,window_start,attempts) VALUES($1,now(),1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN 1 ELSE login_limits.attempts+1 END,window_start=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN now() ELSE login_limits.window_start END RETURNING attempts",[key]);
+   if(lim.rows[0].attempts>10)return error('Réessayez dans 15 minutes.',429);
+   const {rows:[a]}=await db().query('SELECT a.* FROM accounts a JOIN institutions i ON i.id=a.institution_id WHERE i.slug=$1 AND a.email=$2 AND a.active',[slug,email]);
+   const valid=await verifyPassword(password,a?.password_hash??('00000000000000000000000000000000:'+ '00'.repeat(64)));
+   if(!a||!valid)return error('Identifiants invalides.',401);
+   const t=token();
+   await tx(async c=>{await c.query("INSERT INTO sessions(token_hash,institution_id,account_id,expires_at) VALUES($1,$2,$3,now()+interval '8 hours')",[digest(t),a.institution_id,a.id]);await c.query('DELETE FROM login_limits WHERE key=$1',[key]);});
+   await setSession(t);return ok();
+  }
+  if(action==='activate'){
+   const code=clean(b.code,128),name=clean(b.name),password=passwordOf(b.password);
+   if(!/^[A-Za-z0-9_-]{43}$/.test(code)||!name||password.length<12)return error('Code, nom ou mot de passe invalide (12 caractères minimum).');
+   const h=await hashPassword(password);
+   const activated=await tx(async c=>{const {rows:[i]}=await c.query('SELECT * FROM invitations WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE',[digest(code)]);if(!i)return false;
+    const {rows:[a]}=await c.query('INSERT INTO accounts(institution_id,email,name,role,password_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(institution_id,email) DO NOTHING RETURNING id',[i.institution_id,i.email,name,i.role,h]);if(!a)return false;
+    await c.query('UPDATE invitations SET used_at=now() WHERE token_hash=$1',[digest(code)]);
+    await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'account.activate',$2::text)",[i.institution_id,a.id]);return true;});
+   return activated?ok():error('Invitation expirée, utilisée ou invalide.',400);
+  }
+  if(action==='logout'){const jar=await cookies(),t=jar.get(cookieName)?.value;if(t)await db().query('DELETE FROM sessions WHERE token_hash=$1',[digest(t)]);jar.set(cookieName,'',{path:'/',httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:0});return ok();}
+  const a=await currentAccount();if(!a)return error('Connexion requise.',401);
+  if(action==='invite'){
+   if(a.role!=='admin')return error('Accès refusé.',403);
+   const email=emailOf(b.email),role=clean(b.role,20);if(!validEmail(email)||!roles.includes(role))return error('Adresse ou rôle invalide.');
+   const t=token();
+   await tx(async c=>{await c.query("INSERT INTO invitations(token_hash,institution_id,email,role,expires_at,created_by) VALUES($1,$2,$3,$4,now()+interval '24 hours',$5)",[digest(t),a.institution_id,email,role,a.id]);await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'account.invite',$3)",[a.institution_id,a.id,email]);});return ok({code:t});
+  }
+  if(action==='learner'){
+   if(!['admin','secretary'].includes(a.role))return error('Accès refusé.',403);
+   const nom=clean(b.nom),postnom=clean(b.postnom),prenom=clean(b.prenom);if(!nom||!postnom||!prenom)return error('Les trois noms sont obligatoires.');
+   await tx(async c=>{const {rows:[l]}=await c.query('INSERT INTO learners(institution_id,matricule,nom,postnom,prenom) VALUES($1,$2,$3,$4,$5) RETURNING id',[a.institution_id,token().slice(0,12).toUpperCase(),nom.toUpperCase(),postnom.toUpperCase(),prenom]);await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'learner.create',$3)",[a.institution_id,a.id,l.id]);});return ok();
+  }
+  return error('Action inconnue.',404);
+ }catch(e){console.error('SCOLIA request failed',action,e instanceof Error?e.name:'unknown');return error('Service temporairement indisponible.',503);}
+}

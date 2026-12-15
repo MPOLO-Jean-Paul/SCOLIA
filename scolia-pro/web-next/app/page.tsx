@@ -1,0 +1,12 @@
+import Link from 'next/link';
+import {currentAccount} from '../lib/auth';
+import {db} from '../lib/db';
+import {Form} from './forms';
+export const dynamic='force-dynamic';
+const roleNames:Record<string,string>={admin:'Administrateur',secretary:'Secrétariat',accountant:'Comptabilité',teacher:'Enseignant',promoter:'Promoteur'};
+export default async function Home(){const a=await currentAccount();
+ if(!a)return <main className="auth"><section><img src="/scolia.svg" alt="SCOLIA" width="56" height="56"/><h1>SCOLIA Pro Web</h1><p>Connectez-vous à votre établissement.</p><Form action="login" label="Se connecter" done="/" fields={[{name:'slug',label:'Identifiant de l’établissement'},{name:'email',label:'Adresse e-mail',type:'email'},{name:'password',label:'Mot de passe',type:'password'}]}/><Link href="/activation">Activer un compte invité</Link></section></main>;
+ const allowed=['admin','secretary'].includes(a.role);
+ const learners=allowed?(await db().query('SELECT matricule,nom,postnom,prenom FROM learners WHERE institution_id=$1 ORDER BY nom,postnom LIMIT 100',[a.institution_id])).rows:[];
+ return <div className="workspace"><header><img src="/scolia.svg" alt="" width="32" height="32"/><strong>SCOLIA Pro</strong><span>{a.institution_name}</span><Form action="logout" label="Se déconnecter" fields={[]} done="/"/></header><nav aria-label="Navigation"><a href="#accueil">Accueil</a>{allowed&&<a href="#apprenants">Apprenants</a>}{a.role==='admin'&&<a href="#comptes">Utilisateurs</a>}</nav><main id="accueil"><h1>Tableau de bord</h1><p>{a.name} · {roleNames[a.role]}</p><p className="notice">Édition web — fondations de développement. Modules métier en cours de portage.</p>{allowed&&<section id="apprenants"><h2>Apprenants</h2><Form action="learner" label="Inscrire (fiche minimale)" fields={[{name:'nom',label:'Nom'},{name:'postnom',label:'Post-nom'},{name:'prenom',label:'Prénom'}]}/><div className="table-scroll"><table><thead><tr><th>Matricule</th><th>Nom</th><th>Post-nom</th><th>Prénom</th></tr></thead><tbody>{learners.map(l=><tr key={l.matricule}><td>{l.matricule}</td><td>{l.nom}</td><td>{l.postnom}</td><td>{l.prenom}</td></tr>)}</tbody></table></div>{learners.length===0&&<p>Aucun apprenant.</p>}</section>}{a.role==='admin'&&<section id="comptes"><h2>Inviter un utilisateur</h2><Form action="invite" label="Générer une invitation" fields={[{name:'email',label:'Adresse e-mail',type:'email'},{name:'role',label:'Rôle',options:Object.entries(roleNames)}]}/></section>}</main></div>;
+}
