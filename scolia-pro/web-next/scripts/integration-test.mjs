@@ -99,6 +99,19 @@ try{
  assert.equal((await post('expense-create',{...exp,date:'2026-11-30',idempotency_key:'10000000-0000-4000-8000-000000000012'},a.cookie)).status,409);
  const {rows:[closing]}=await db.query('SELECT expected::text,counted::text,difference::text FROM cash_closings WHERE institution_id=$1',[a.id]);assert.deepEqual(closing,{expected:'50000.00',counted:'50000.00',difference:'0.00'});
  const cashPage=await fetch(origin+'/finance/caisse',{headers:{cookie:a.cookie}});assert.equal(cashPage.status,200);assert.ok((await cashPage.text()).includes('50000.00'));
+ const coverage={enrollment_id:en.id,mode:'PartielleMensuelle',sponsor_name:'Garant fictif',reason:'Bourse test',effective_from:'2026-12-01',lines:[{period_id:dues[1].fee_id,amount:'10000'}]};
+ assert.equal((await post('sponsorship-create',coverage,b.cookie)).status,404);
+ assert.equal((await post('sponsorship-create',{...coverage,lines:[{period_id:dues[0].fee_id,amount:'1'}]},a.cookie)).status,409);
+ assert.equal((await post('sponsorship-create',coverage,a.cookie)).status,200);
+ const {rows:[covered]}=await db.query('SELECT paid::text,covered::text,remaining::text FROM enrollment_fee_lines WHERE institution_id=$1 AND enrollment_id=$2 AND fee_id=$3',[a.id,en.id,dues[1].fee_id]);assert.deepEqual(covered,{paid:'5000.00',covered:'10000.00',remaining:'40000.00'});
+ assert.equal((await post('sponsorship-create',{...coverage,mode:'Complete',lines:[]},a.cookie)).status,409);
+ const {rows:[sp]}=await db.query('SELECT id FROM sponsorships WHERE institution_id=$1',[a.id]);
+ assert.equal((await post('sponsorship-end',{id:sp.id,reason:'Fin test'},b.cookie)).status,404);
+ assert.equal((await post('sponsorship-end',{id:sp.id,reason:'Fin test'},a.cookie)).status,200);
+ assert.equal((await post('sponsorship-create',{...coverage,mode:'Complete',lines:[]},a.cookie)).status,200);
+ const {rows:[full]}=await db.query('SELECT sum(paid)::text AS paid,sum(remaining)::text AS remaining,sum(covered)::text AS covered FROM enrollment_fee_lines WHERE institution_id=$1 AND enrollment_id=$2',[a.id,en.id]);assert.deepEqual(full,{paid:'60000.00',remaining:'0.00',covered:'500000.00'});
+ assert.equal((await fetch(origin+'/finance/prises-en-charge?enrollment='+en.id,{headers:{cookie:a.cookie}})).status,200);
+ assert.equal((await fetch(origin+'/finance/prises-en-charge?enrollment='+en.id,{headers:{cookie:b.cookie}})).status,404);
  const invitation=await post('invite',{email:'teacher@example.test',role:'teacher'},a.cookie);assert.equal(invitation.status,200);
  assert.equal((await post('activate',{code:invitation.body.code,name:'Teacher test',password})).status,200);
  const teacher=await post('login',{slug:a.slug,email:'teacher@example.test',password});assert.equal(teacher.status,200);
@@ -107,6 +120,7 @@ try{
  assert.equal((await post('learner-search',{q:'AONLY-TEST'},teacher.cookie)).status,403);
  assert.equal((await post('payment-collect',request,teacher.cookie)).status,403);
  assert.equal((await post('expense-create',exp,teacher.cookie)).status,403);
+ assert.equal((await post('sponsorship-create',coverage,teacher.cookie)).status,403);
  assert.equal((await post('cash-close',{date:'2026-12-01',amount:'0'},teacher.cookie)).status,403);
  assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},teacher.cookie)).status,403);
  assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,403);
