@@ -30,6 +30,16 @@ try{
  const teacher=await post('login',{slug:a.slug,email:'teacher@example.test',password});assert.equal(teacher.status,200);
  assert.equal((await post('invite',{email:'x@example.test',role:'admin'},teacher.cookie)).status,403);
  assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,403);
+ const {rows:[teacherAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND email=$2',[a.id,'teacher@example.test']);
+ const {rows:[adminAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND role=$2',[a.id,'admin']);
+ assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},teacher.cookie)).status,403);
+ assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},b.cookie)).status,404);
+ assert.equal((await post('account-status',{id:adminAccount.id,status:'suspended'},a.cookie)).status,404);
+ assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},a.cookie)).status,200);
+ assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,401);
+ assert.equal((await post('login',{slug:a.slug,email:'teacher@example.test',password})).status,401);
+ assert.equal((await post('account-status',{id:teacherAccount.id,status:'active'},a.cookie)).status,200);
+ assert.equal((await post('login',{slug:a.slug,email:'teacher@example.test',password})).status,200);
  assert.equal((await post('logout',{},a.cookie)).status,200);
  assert.equal((await post('invite',{email:'x@example.test',role:'admin'},a.cookie)).status,401);
  const counts=await db.query('SELECT institution_id,count(*)::int AS count FROM learners GROUP BY institution_id');assert.equal(counts.rows.length,2);assert.ok(counts.rows.every(r=>r.count===1));

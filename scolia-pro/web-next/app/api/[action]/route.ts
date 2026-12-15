@@ -47,6 +47,25 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    const t=token();
    await tx(async c=>{await c.query("INSERT INTO invitations(token_hash,institution_id,email,role,expires_at,created_by) VALUES($1,$2,$3,$4,now()+interval '24 hours',$5)",[digest(t),a.institution_id,email,role,a.id]);await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'account.invite',$3)",[a.institution_id,a.id,email]);});return ok({code:t});
   }
+  if(action==='account-status'){
+   if(a.role!=='admin')return error('Accès refusé.',403);
+   const id=clean(b.id,36),status=clean(b.status,12);
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||!['active','suspended'].includes(status))return error('Compte ou statut invalide.');
+   const active=status==='active';
+   const changed=await tx(async c=>{
+    const {rows:[actor]}=await c.query("SELECT id FROM accounts WHERE id=$1 AND institution_id=$2 AND role='admin' AND active FOR UPDATE",[a.id,a.institution_id]);
+    if(!actor)return false;
+    const {rows:[target]}=await c.query("SELECT id,active FROM accounts WHERE id=$1 AND institution_id=$2 AND role<>'admin' FOR UPDATE",[id,a.institution_id]);
+    if(!target)return false;
+    if(target.active!==active){
+     await c.query('UPDATE accounts SET active=$1 WHERE id=$2 AND institution_id=$3',[active,id,a.institution_id]);
+     if(!active)await c.query('DELETE FROM sessions WHERE account_id=$1 AND institution_id=$2',[id,a.institution_id]);
+     await c.query('INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,$3,$4)',[a.institution_id,a.id,active?'account.reactivate':'account.suspend',id]);
+    }
+    return true;
+   });
+   return changed?ok():error('Compte introuvable ou protégé.',404);
+  }
   if(action==='learner'){
    if(!['admin','secretary'].includes(a.role))return error('Accès refusé.',403);
    const nom=clean(b.nom),postnom=clean(b.postnom),prenom=clean(b.prenom);if(!nom||!postnom||!prenom)return error('Les trois noms sont obligatoires.');
