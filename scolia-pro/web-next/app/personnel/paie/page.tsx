@@ -1,0 +1,26 @@
+import Link from 'next/link';
+import {redirect} from 'next/navigation';
+import {currentAccount} from '../../../lib/auth';
+import {db,tx} from '../../../lib/db';
+import {monthBounds,payrollEvidence} from '../../../lib/payroll';
+import {cashToday} from '../../../lib/cash';
+import {Form} from '../../forms';
+export const dynamic='force-dynamic';
+export default async function Payroll({searchParams}:{searchParams:Promise<{month?:string;staff?:string}>}){
+ const a=await currentAccount();if(!a)redirect('/');
+ const manager=['admin','accountant'].includes(a.role),i=a.institution_id,q=await searchParams,month=monthBounds(q.month)?q.month!:cashToday().slice(0,7),bounds=monthBounds(month)!;
+ const {rows:[school]}=await db().query('SELECT currency_symbol FROM institutions WHERE id=$1',[i]);
+ const {rows:members}=await db().query("SELECT id,concat_ws(' ',nom,postnom,prenom) AS name,function FROM staff_members WHERE institution_id=$1 AND ($2::boolean OR account_id=$3) ORDER BY nom,postnom,prenom",[i,manager,a.id]);
+ const selected=members.find(m=>m.id===q.staff)??(!manager?members[0]:undefined);
+ const {rows:[calendar]}=manager?await db().query('SELECT working_days FROM payroll_calendars WHERE institution_id=$1 AND month=$2',[i,bounds.start]):{rows:[]};
+ const {rows:slips}=await db().query("SELECT s.*,m.nom,m.postnom,m.prenom FROM payroll_slips s JOIN staff_members m ON m.institution_id=s.institution_id AND m.id=s.staff_id WHERE s.institution_id=$1 AND s.month=$2 AND ($3::boolean OR (m.account_id=$4 AND s.status='Valide')) ORDER BY m.nom,m.postnom,m.prenom",[i,bounds.start,manager,a.id]);
+ const slip=slips.find(s=>s.staff_id===selected?.id),evidence=slip?.status==='Valide'?slip.snapshot.attendance:manager&&selected&&calendar?await tx(c=>payrollEvidence(c,i,selected.id,month,calendar.working_days)):[];
+ const hidden={month,staff_id:selected?.id??'',version:String(slip?.version??0)};
+ return <div className="workspace"><main><Link href="/">Accueil</Link><h1>{manager?'Gestion de la paie':'Mes bulletins de paie'}</h1><p>Un bulletin validé représente une somme due, pas un paiement effectué. Les retenues sont saisies et justifiées, jamais déclenchées automatiquement par le GPS.</p><form method="get"><label>Mois<input type="month" name="month" defaultValue={month}/></label><label>Personnel<select name="staff" defaultValue={selected?.id??''}><option value="">Choisir</option>{members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><button>Afficher</button></form>
+ {manager&&<section><h2>Calendrier de travail</h2><p>{calendar?calendar.working_days.join(', ')+' — '+calendar.working_days.length+' jours confirmés':'Aucun calendrier confirmé'}</p>{a.role==='admin'&&!slips.some(s=>s.status==='Valide')&&<Form action="payroll-calendar" label="Confirmer le calendrier" hidden={{month}} fields={[{name:'days',label:'Numéros des jours ouvrables (séparés par des virgules)',initial:calendar?.working_days.join(',')??''},{name:'confirm',label:'Jours réellement travaillés, congés exclus',options:[['no','À vérifier'],['yes','Confirmer']]}]}/>}</section>}
+ {selected&&<section><h2>{selected.name}</h2>{manager&&calendar&&slip?.status!=='Valide'&&<Form action="payroll-draft" label="Préparer le bulletin" hidden={hidden} fields={[{name:'base',label:'Salaire de base ('+school.currency_symbol+')',initial:slip?.base},{name:'allowances',label:'Primes',initial:slip?.allowances??'0'},{name:'deductions',label:'Retenues validées',initial:slip?.deductions??'0'},{name:'advances',label:'Avances déjà versées',initial:slip?.advances??'0'},{name:'reason',label:'Justificatif des retenues et avances',optional:true,initial:slip?.adjustment_reason??''}]}/>}
+ {slip&&<><p>État : {slip.status} · Salaire : {slip.base} · Primes : {slip.allowances} · Retenues : {slip.deductions} · Avances : {slip.advances}</p><h3>Net dû : {slip.net} {slip.currency_symbol}</h3>{slip.adjustment_reason&&<p>Justificatif : {slip.adjustment_reason}</p>}</>}
+ {evidence.length>0&&<details><summary>Justificatifs de présence sur les jours confirmés</summary><div className="table-scroll"><table><thead><tr><th>Jour</th><th>Statut</th><th>Retard converti (indicatif)</th><th>Justification</th></tr></thead><tbody>{evidence.map((r:any)=><tr key={r.day}><td>{r.day}</td><td>{r.status}</td><td>{r.conversion?'Oui':'—'}</td><td>{r.reason??'—'}</td></tr>)}</tbody></table></div></details>}
+ {a.role==='admin'&&slip?.status==='Brouillon'&&<Form action="payroll-approve" label="Valider et figer le bulletin" hidden={hidden} fields={[{name:'confirm',label:'Calendrier, montants et justificatifs contrôlés',options:[['no','À vérifier'],['yes','Confirmer']]},{name:'password',label:'Mot de passe',type:'password'}]}/>}</section>}
+ <section><h2>{manager?'Registre mensuel':'Bulletins validés'}</h2><div className="table-scroll"><table><thead><tr><th>Personnel</th><th>Net dû</th><th>État</th></tr></thead><tbody>{slips.map(s=><tr key={s.id}><td><Link href={'?month='+month+'&staff='+s.staff_id}>{s.nom} {s.postnom} {s.prenom}</Link></td><td>{s.net} {s.currency_symbol}</td><td>{s.status}</td></tr>)}</tbody></table></div>{!slips.length&&<p>Aucun bulletin accessible pour ce mois.</p>}</section></main></div>;
+}

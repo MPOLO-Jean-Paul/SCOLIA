@@ -16,6 +16,7 @@ import {lmdAction,lmdActions} from '../../../lib/lmd';
 import {debtAction,debtActions} from '../../../lib/lmd-debts';
 import {attendanceAction,attendanceActions} from '../../../lib/attendance';
 import {staffAttendanceAction,staffAttendanceActions} from '../../../lib/staff-attendance';
+import {payrollAction,payrollActions} from '../../../lib/payroll';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin','staff'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -83,6 +84,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(deliberationActions.includes(action)){const r=await deliberationAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(markActions.includes(action)){const r=await markAction(action,b,a);return r.error?error(r.error,r.status):ok();}
+  if(payrollActions.includes(action)){const r=await payrollAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(staffAttendanceActions.includes(action)){const r=await staffAttendanceAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(attendanceActions.includes(action)){const r=await attendanceAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(debtActions.includes(action)){const r=await debtAction(action,b,a);return r.error?error(r.error,r.status):ok();}
