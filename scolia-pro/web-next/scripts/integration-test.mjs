@@ -176,5 +176,17 @@ try{
  assert.equal((await post('invite',{email:'x@example.test',role:'admin'},a.cookie)).status,401);
  const counts=await db.query('SELECT institution_id,count(*)::int AS count FROM learners GROUP BY institution_id');assert.equal(counts.rows.length,2);assert.ok(counts.rows.every(r=>r.count===1));
  const manifest=await fetch(origin+'/manifest.webmanifest');assert.equal(manifest.status,200);assert.equal((await manifest.json()).display,'standalone');
+ const thresholdChecks=await db.query(`SELECT scolia_promotion_threshold_met('ITM',59.99,NULL,NULL,true) AS itm_fail,
+ scolia_promotion_threshold_met('ITM',60,NULL,NULL,true) AS itm_pass,
+ scolia_promotion_threshold_met('IEM',60,NULL,NULL,true) AS iem_pass,
+ scolia_promotion_threshold_met('EPST',49.99,NULL,NULL,true) AS epst_fail,
+ scolia_promotion_threshold_met('EPST',50,NULL,NULL,true) AS epst_pass,
+ scolia_promotion_threshold_met('ESU',99,44,60,true) AS esu_fail,
+ scolia_promotion_threshold_met('ESU',20,45,60,true) AS esu_pass,
+ scolia_promotion_threshold_met('ESU',100,60,60,true) AS esu_all,
+ scolia_promotion_threshold_met('ESU',75,NULL,60,true) AS esu_unknown,
+ scolia_promotion_threshold_met('ESU',75,45,30,true) AS esu_invalid,
+ scolia_promotion_threshold_met('ITM',90,NULL,NULL,false) AS incomplete`);
+ assert.deepEqual(thresholdChecks.rows[0],{itm_fail:false,itm_pass:true,iem_pass:true,epst_fail:false,epst_pass:true,esu_fail:false,esu_pass:true,esu_all:true,esu_unknown:null,esu_invalid:null,incomplete:null});
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}
