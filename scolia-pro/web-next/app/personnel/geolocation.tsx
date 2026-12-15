@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 type Fix={latitude:number;longitude:number;accuracy:number;measuredAt:number};
 function locate():Promise<Fix>{
@@ -25,18 +25,18 @@ export function GeofenceSetup({configured,radius:initial,revision}:{configured:b
 }
 export function MobileCheckin({staffId,configured,radius}:{staffId:string;configured:boolean;radius:number}){
  const [busy,setBusy]=useState(false),[allowed,setAllowed]=useState(false),[choice,setChoice]=useState(''),[msg,setMsg]=useState('');
- const router=useRouter();
+ const router=useRouter();const inFlight=useRef(false);
  useEffect(()=>{if(!allowed)return;const timer=setTimeout(()=>{setAllowed(false);setChoice('');setMsg('Vérifiez de nouveau votre position.');},30000);return ()=>clearTimeout(timer);},[allowed]);
  async function verify(){
-  setBusy(true);setAllowed(false);setChoice('');setMsg('');
+  if(inFlight.current)return;inFlight.current=true;setBusy(true);setAllowed(false);setChoice('');setMsg('');
   try{const fix=await locate();await send('staff-location-check',{staff_id:staffId,...fix});setAllowed(true);setMsg('Vous êtes dans la zone autorisée. Choisissez votre présence.');}
-  catch(e){setMsg(e instanceof Error?e.message:'Position non vérifiée.');}finally{setBusy(false);}
+  catch(e){setMsg(e instanceof Error?e.message:'Position non vérifiée.');}finally{inFlight.current=false;setBusy(false);}
  }
  async function sign(){
-  if(!allowed||!choice)return;
+  if(inFlight.current||!allowed||!choice)return;inFlight.current=true;
   setBusy(true);setMsg('');
   try{const fix=await locate();await send('staff-sign',{staff_id:staffId,kind:choice,...fix});setAllowed(false);setChoice('');setMsg('Pointage enregistré.');router.refresh();}
-  catch(e){setAllowed(false);setChoice('');setMsg(e instanceof Error?e.message:'Pointage non enregistré.');}finally{setBusy(false);}
+  catch(e){setAllowed(false);setChoice('');setMsg(e instanceof Error?e.message:'Pointage non enregistré.');}finally{inFlight.current=false;setBusy(false);}
  }
- return <section><h3>Mon pointage depuis le téléphone</h3><p>{configured?'Zone autorisée : '+radius+' m autour du point de référence. La position est demandée seulement lors du pointage.':'Pointage bloqué : zone GPS non configurée.'}</p><button type="button" disabled={busy||!configured} onClick={verify}>{busy?'Vérification…':'Vérifier ma position'}</button>{allowed&&<fieldset><legend>Déclaration de présence</legend><label><input type="radio" name="attendance-choice" value="Present" checked={choice==='Present'} onChange={()=>setChoice('Present')}/> Présent</label><label><input type="radio" name="attendance-choice" value="Absent" checked={choice==='Absent'} onChange={()=>setChoice('Absent')}/> Absent</label><button type="button" disabled={busy||!choice} onClick={sign}>Valider le pointage</button></fieldset>}<p role="status">{msg}</p></section>;
+ return <section><h3>Mon pointage depuis le téléphone</h3><p>{configured?'Zone autorisée : '+radius+' m autour du point de référence. La position est demandée seulement lors du pointage.':'Pointage bloqué : zone GPS non configurée.'}</p><p className="checkin-step" aria-live="polite">{!configured?'Configuration requise':busy?'Vérification en cours…':!allowed?'1. Vérifier ma position':!choice?'2. Choisir mon statut':'3. Confirmer ma déclaration'}</p><button type="button" disabled={busy||!configured} onClick={verify}>{busy?'Vérification…':'Vérifier ma position'}</button>{allowed&&<fieldset className="checkin-options" disabled={busy}><legend>Déclaration de présence</legend><label><input type="radio" name="attendance-choice" value="Present" checked={choice==='Present'} onChange={()=>setChoice('Present')}/> Présent</label><label><input type="radio" name="attendance-choice" value="Absent" checked={choice==='Absent'} onChange={()=>setChoice('Absent')}/> Absent</label><button type="button" disabled={busy||!choice} onClick={sign}>Valider le pointage</button></fieldset>}<p role="status">{msg}</p></section>;
 }

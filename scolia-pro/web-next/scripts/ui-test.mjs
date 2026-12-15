@@ -83,7 +83,9 @@ try{
  assert.equal(await phone.locator('.shell-content').evaluate(e=>getComputedStyle(e).overflowY),'auto');
  assert.ok(!(await phone.locator('.app-shell').evaluate(e=>getComputedStyle(e).touchAction)).includes('pinch-zoom'));
  await trigger.click();const staffGroup=menu.getByRole('button',{name:'Personnel',exact:true});if(await staffGroup.getAttribute('aria-expanded')==='false')await staffGroup.click();await menu.getByRole('link',{name:'Personnel et pointage'}).click();
- await phone.getByRole('heading',{name:'Personnel et pointage'}).waitFor();await noOverflow(phone);
+ await phone.getByRole('heading',{name:'Personnel et pointage'}).waitFor();await noOverflow(phone);await capture(phone,'16-android-personnel-guide');
+ await phone.goto(origin+'/personnel/paie');await phone.getByRole('region',{name:'Parcours de la paie'}).waitFor();await noOverflow(phone);await capture(phone,'17-android-paie');
+ await phone.goto(origin+'/vie-scolaire');await phone.getByRole('navigation',{name:'Vie scolaire'}).getByRole('link',{name:'Discipline'}).click();await phone.waitForURL('**/vie-scolaire?*view=discipline');await phone.getByRole('navigation',{name:'Vie scolaire'}).getByRole('link',{name:'Bilan 30 jours'}).click();await phone.waitForURL('**/vie-scolaire?*view=bilan');await noOverflow(phone);await capture(phone,'18-android-vie-scolaire');await phone.goto(origin+'/personnel');await phone.getByRole('heading',{name:'Personnel et pointage'}).waitFor();
  await phone.getByRole('button',{name:/Thème :/}).click();await phone.getByRole('button',{name:/Thème :/}).click();
  assert.equal(await phone.locator('html').getAttribute('data-theme'),'dark');
  await phone.reload();await phone.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
