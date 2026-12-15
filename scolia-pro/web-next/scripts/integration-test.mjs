@@ -316,6 +316,15 @@ try{
  const printUrl=origin+'/personnel/paie/bulletin/'+paySlip.id;
  const ownPrint=await fetch(printUrl,{headers:{cookie:teacherFresh.cookie}});assert.equal(ownPrint.status,200);assert.ok((await ownPrint.text()).includes('Soldé le'));
  assert.equal((await fetch(printUrl,{headers:{cookie:b.cookie}})).status,404);
+ // Role-scoped dashboards; no real data, only CI fixtures.
+ const homeAdmin=await fetch(origin+'/',{headers:{cookie:a.cookie}});assert.equal(homeAdmin.status,200);const adminDash=await homeAdmin.text();assert.ok(adminDash.includes('data-testid="dashboard-school"'));assert.ok(adminDash.includes('data-testid="dashboard-finance"'));assert.ok(adminDash.includes('Flux des six derniers mois'));
+ const homeTeacher=await fetch(origin+'/',{headers:{cookie:teacherFresh.cookie}});assert.equal(homeTeacher.status,200);const teacherDash=await homeTeacher.text();assert.ok(teacherDash.includes('data-testid="dashboard-teacher"'));assert.ok(!teacherDash.includes('data-testid="dashboard-finance"'));assert.ok(!teacherDash.includes('data-testid="dashboard-school"'));
+ const promoterInvite=await post('invite',{email:'promoter@example.test',role:'promoter'},a.cookie);assert.equal(promoterInvite.status,200);
+ assert.equal((await post('activate',{code:promoterInvite.body.code,name:'Promoteur fictif',password})).status,200);
+ const promoterLogin=await post('login',{slug:a.slug,email:'promoter@example.test',password});assert.equal(promoterLogin.status,200);
+ const promoterHome=await fetch(origin+'/',{headers:{cookie:promoterLogin.cookie}});assert.equal(promoterHome.status,200);const promoterHtml=await promoterHome.text();assert.ok(promoterHtml.includes('data-testid="dashboard-finance"'));assert.ok(promoterHtml.includes('data-testid="dashboard-school"'));assert.ok(!promoterHtml.includes('AONLY-TEST'));assert.ok(!promoterHtml.includes('teacher@example.test'));
+ assert.equal((await post('payment-collect',request,promoterLogin.cookie)).status,403);
+ const workerHome=await fetch(origin+'/',{headers:{cookie:workerLogin.cookie}});assert.equal(workerHome.status,200);const workerHtml=await workerHome.text();assert.ok(workerHtml.includes('Mon espace personnel'));assert.ok(!workerHtml.includes('data-testid="dashboard-finance"'));
  assert.equal((await post('logout',{},a.cookie)).status,200);
  assert.equal((await post('invite',{email:'x@example.test',role:'admin'},a.cookie)).status,401);
  const counts=await db.query('SELECT institution_id,count(*)::int AS count FROM learners GROUP BY institution_id');assert.equal(counts.rows.length,2);assert.ok(counts.rows.every(r=>r.count===1));
