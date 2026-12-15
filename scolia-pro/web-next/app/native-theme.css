@@ -44,3 +44,15 @@ body{background:var(--bg);color:var(--text)}.app-titlebar,.app-chrome,.ribbon-ta
 @media(max-width:820px){.workspace-segments a{flex:1 1 85px;font-size:12px;min-height:46px}.workspace-segments a svg{display:none}.responsive-records{display:block;width:100%}.responsive-records thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.responsive-records tbody{display:grid;gap:10px}.responsive-records tr{display:grid;min-width:0;border:1px solid var(--border);background:var(--surface)!important;border-radius:8px;padding:8px}.responsive-records td{display:grid;grid-template-columns:minmax(75px,1fr) minmax(0,2fr);align-items:start;gap:8px;border-bottom:1px solid var(--border);min-width:0;white-space:normal;overflow-wrap:anywhere}.responsive-records td::before{content:attr(data-label);font-size:12px;color:var(--muted)}.responsive-records td:last-child{border:0}.responsive-records td:has(details),.responsive-records td:has(form){display:block}.responsive-records td:has(details)::before,.responsive-records td:has(form)::before{display:block;margin-bottom:6px}.daily-checkin button{width:100%}}
 
 .verification-result{border:1px solid var(--border)}.verification-result>a{display:inline-block;margin-top:8px}.qr-scanner button{min-height:44px}.qr-scanner video{background:#111}.verification-result h2 svg{color:var(--blue)}
+
+
+/* Immediate, layout-neutral feedback on native-style navigation. */
+.ribbon-command,.drawer-command,.phone-tabs a,.desktop-sidebar a,.command-results a{position:relative}
+.navigation-pending{position:absolute;inset:0;pointer-events:none;overflow:hidden;font-size:0;line-height:0}
+.navigation-pending:not(:empty)::after{content:"";position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--blue);outline:2px solid var(--surface)}
+.shell-icon[aria-busy=true] svg{animation:scolia-refresh .8s linear infinite}
+@keyframes scolia-refresh{to{transform:rotate(360deg)}}
+.workspace button:disabled,.shell-icon:disabled{cursor:not-allowed}
+.guided-disclosure>summary:active,.command-results a:active,.detail-action:active,.receipt-row:active{background:var(--pressed)}
+@media(hover:hover) and (pointer:fine){.guided-disclosure>summary:hover,.detail-action:hover,.receipt-row:hover{background:var(--hover)}}
+@media(prefers-reduced-motion:reduce){.shell-icon[aria-busy=true] svg{animation:none}}
