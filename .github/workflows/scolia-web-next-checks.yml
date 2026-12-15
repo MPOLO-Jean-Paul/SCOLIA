@@ -1,0 +1,59 @@
+name: SCOLIA Web Next.js checks
+on:
+  pull_request:
+    paths:
+      - 'scolia-pro/web-next/**'
+      - '.github/workflows/scolia-web-next-checks.yml'
+  push:
+    branches: ['feat/scolia-web-vercel-pwa-20261215']
+    paths:
+      - 'scolia-pro/web-next/**'
+      - '.github/workflows/scolia-web-next-checks.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: scolia-pro/web-next
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: scolia
+          POSTGRES_PASSWORD: synthetic_test_only
+          POSTGRES_DB: scolia_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U scolia -d scolia_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://scolia:synthetic_test_only@127.0.0.1:5432/scolia_test
+      SCOLIA_TEST_DATABASE: disposable
+      TEST_ORIGIN: http://localhost:3000
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run migrate
+      - run: npm run build
+      - name: Integration tests on local server
+        run: |
+          npm run start > /tmp/scolia-web-test.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS http://localhost:3000/api/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:3000/api/health
+          node scripts/integration-test.mjs

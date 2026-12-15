@@ -1,0 +1,38 @@
+// Runs ONLY against the disposable PostgreSQL service provided by CI.
+import assert from 'node:assert/strict';
+import {randomBytes,createHash} from 'node:crypto';
+import pg from 'pg';
+if(process.env.SCOLIA_TEST_DATABASE!=='disposable'||!process.env.DATABASE_URL)throw new Error('Disposable test DB required');
+const db=new pg.Client({connectionString:process.env.DATABASE_URL});
+const origin=process.env.TEST_ORIGIN||'http://localhost:3000';
+const password='Synthetic-Test-Password-2026!';
+const digest=t=>createHash('sha256').update(t).digest('hex');
+async function post(action,body,cookie='',requestOrigin=origin){const res=await fetch(origin+'/api/'+action,{method:'POST',headers:{origin:requestOrigin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body),redirect:'manual'});return {status:res.status,body:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]||''};}
+async function seed(slug,email){const {rows:[i]}=await db.query("INSERT INTO institutions(slug,name,kind) VALUES($1,$2,'ITM') RETURNING id",[slug,slug]);const code=randomBytes(32).toString('base64url');await db.query("INSERT INTO invitations(token_hash,institution_id,email,role,expires_at) VALUES($1,$2,$3,'admin',now()+interval '1 hour')",[digest(code),i.id,email]);return {id:i.id,code,slug,email};}
+await db.connect();
+try{
+ const health=await fetch(origin+'/api/health');assert.equal(health.status,200);
+ const a=await seed('test-institution-a','a@example.test'),b=await seed('test-institution-b','b@example.test');
+ for(const i of [a,b]){
+  assert.equal((await post('activate',{code:i.code,name:'Admin test',password})).status,200);
+  assert.equal((await post('activate',{code:i.code,name:'Replay',password})).status,400);
+  const login=await post('login',{slug:i.slug,email:i.email,password});assert.equal(login.status,200);assert.ok(login.cookie);i.cookie=login.cookie;
+ }
+ assert.equal((await post('login',{slug:b.slug,email:a.email,password})).status,401);
+ assert.equal((await post('learner',{nom:'AONLY-TEST',postnom:'SYNTHETIQUE',prenom:'A'},a.cookie,'https://other.example.test')).status,403);
+ assert.equal((await post('learner',{nom:'AONLY-TEST',postnom:'SYNTHETIQUE',prenom:'A'},a.cookie)).status,200);
+ assert.equal((await post('learner',{nom:'BONLY-TEST',postnom:'SYNTHETIQUE',prenom:'B'},b.cookie)).status,200);
+ for(const [i,own,other] of [[a,'AONLY-TEST','BONLY-TEST'],[b,'BONLY-TEST','AONLY-TEST']]){
+  const page=await fetch(origin,{headers:{cookie:i.cookie}});assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes(own));assert.ok(!html.includes(other),'Cross-institution data leak');
+ }
+ const invitation=await post('invite',{email:'teacher@example.test',role:'teacher'},a.cookie);assert.equal(invitation.status,200);
+ assert.equal((await post('activate',{code:invitation.body.code,name:'Teacher test',password})).status,200);
+ const teacher=await post('login',{slug:a.slug,email:'teacher@example.test',password});assert.equal(teacher.status,200);
+ assert.equal((await post('invite',{email:'x@example.test',role:'admin'},teacher.cookie)).status,403);
+ assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,403);
+ assert.equal((await post('logout',{},a.cookie)).status,200);
+ assert.equal((await post('invite',{email:'x@example.test',role:'admin'},a.cookie)).status,401);
+ const counts=await db.query('SELECT institution_id,count(*)::int AS count FROM learners GROUP BY institution_id');assert.equal(counts.rows.length,2);assert.ok(counts.rows.every(r=>r.count===1));
+ const manifest=await fetch(origin+'/manifest.webmanifest');assert.equal(manifest.status,200);assert.equal((await manifest.json()).display,'standalone');
+ console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
+}finally{await db.end();}
