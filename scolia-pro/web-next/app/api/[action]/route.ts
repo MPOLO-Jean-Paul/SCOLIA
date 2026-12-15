@@ -67,7 +67,9 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(action==='activate'){
    const code=clean(b.code,128),name=clean(b.name),password=passwordOf(b.password);
-   if(!/^[A-Za-z0-9_-]{43}$/.test(code)||!name||password.length<12)return error('Code, nom ou mot de passe invalide (12 caractères minimum).');
+   if(!/^[A-Za-z0-9_-]{43}$/.test(code))return error('Code d’invitation incomplet ou invalide : 43 caractères sont attendus.');
+   if(!name)return error('Renseignez votre nom complet.');
+   if(password.length<12)return error('Le mot de passe doit contenir entre 12 et 128 caractères.');
    const h=await hashPassword(password);
    const activated=await tx(async c=>{const {rows:[i]}=await c.query('SELECT * FROM invitations WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE',[digest(code)]);if(!i)return false;
     const {rows:[a]}=await c.query('INSERT INTO accounts(institution_id,email,name,role,password_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(institution_id,email) DO NOTHING RETURNING id',[i.institution_id,i.email,name,i.role,h]);if(!a)return false;

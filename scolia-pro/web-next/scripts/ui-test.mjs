@@ -91,15 +91,43 @@ try{
  console.log('Local navigation measurements:',JSON.stringify(samples));
  await desktop.close();
  const phone=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
+ await phone.goto(origin+'/activation');
+ const activationPassword=phone.locator('input[name=password]');
+ await activationPassword.fill('short1234');
+ assert.equal(await activationPassword.evaluate(e=>e.validity.tooShort),true);
+ await phone.locator('#activation-password-hint').getByText('9/12 caractères minimum',{exact:true}).waitFor();
+ await activationPassword.fill('Synthetic-Long-2026!');
+ assert.equal(await activationPassword.evaluate(e=>e.checkValidity()),true);
+ await phone.getByText('longueur suffisante',{exact:false}).waitFor();
  await login(phone);await noOverflow(phone);await phone.emulateMedia({colorScheme:'light'});
  assert.equal(await phone.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#0061A4');
  await phone.getByRole('navigation',{name:'Onglets mobiles'}).waitFor();await phone.getByRole('heading',{name:'Que souhaitez-vous faire ?'}).waitFor();await capture(phone,'03-android-accueil-clair');
  const trigger=phone.getByRole('button',{name:'Ouvrir le menu'});await trigger.click();
  const menu=phone.getByRole('dialog',{name:'Navigation principale'});await menu.waitFor();
+ // Regression: no clipping of the first group by the identity header, including after scrolling and reopening.
+ async function assertDrawerLayout(){
+  const result=await menu.evaluate(d=>{
+   const header=d.querySelector('.dialog-heading').getBoundingClientRect(),user=d.querySelector('.drawer-user').getBoundingClientRect(),body=d.querySelector('.drawer-body'),list=body.getBoundingClientRect(),footer=d.querySelector('.drawer-footer').getBoundingClientRect(),first=body.querySelector('.nav-group-toggle').getBoundingClientRect();
+   return {top:body.scrollTop,outer:d.scrollTop,header:header.bottom,userTop:user.top,user:user.bottom,listTop:list.top,listBottom:list.bottom,footer:footer.top,firstTop:first.top,firstBottom:first.bottom};
+  });
+  assert.ok(result.header<=result.userTop+1&&result.user<=result.listTop+1&&result.listBottom<=result.footer+1,JSON.stringify(result));
+  assert.equal(result.top,0);assert.equal(result.outer,0);
+  assert.ok(result.firstTop>=result.listTop-1&&result.firstBottom<=result.listBottom+1,JSON.stringify(result));
+ }
+ await assertDrawerLayout();
  await capture(phone,'04-android-menu-clair');
  const bounds=await menu.boundingBox();assert.ok(bounds&&bounds.y===0&&bounds.height>=790&&bounds.width>=359);
  await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await trigger.evaluate(e=>e===document.activeElement));
- const bottomMenu=phone.getByRole('button',{name:'Menu mobile',exact:true});await bottomMenu.click();await menu.waitFor();await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await bottomMenu.evaluate(e=>e===document.activeElement));
+ const bottomMenu=phone.getByRole('button',{name:'Menu mobile',exact:true});await bottomMenu.click();await menu.waitFor();await assertDrawerLayout();
+ await menu.locator('.drawer-body').evaluate(e=>e.scrollTop=e.scrollHeight);
+ const finalGroup=menu.getByRole('button',{name:'Administration',exact:true});
+ assert.ok(await finalGroup.evaluate(e=>{const r=e.getBoundingClientRect(),b=e.closest('.drawer-body').getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}));
+ await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await bottomMenu.evaluate(e=>e===document.activeElement));
+ await phone.setViewportSize({width:360,height:600});await phone.emulateMedia({colorScheme:'dark'});
+ await trigger.click();await menu.waitFor();await assertDrawerLayout();await capture(phone,'21-android-menu-compact-sombre');
+ await menu.locator('.drawer-body').evaluate(e=>e.scrollTop=e.scrollHeight);await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});
+ await trigger.click();await menu.waitFor();await assertDrawerLayout();
+ await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});await phone.setViewportSize({width:360,height:800});await phone.emulateMedia({colorScheme:'light'});
  await trigger.click();const learnerGroup=menu.getByRole('button',{name:'Apprenants',exact:true});assert.equal(await learnerGroup.getAttribute('aria-expanded'),'false');await learnerGroup.click();assert.equal(await learnerGroup.getAttribute('aria-expanded'),'true');await learnerGroup.click();assert.equal(await menu.getByRole('link',{name:'Inscrire',exact:true}).isVisible(),false);await learnerGroup.click();await menu.getByRole('link',{name:'Inscrire',exact:true}).click();
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
  const identity=phone.locator('#nouvelle-inscription .identity-form');

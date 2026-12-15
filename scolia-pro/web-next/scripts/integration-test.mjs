@@ -29,6 +29,9 @@ try{
  assert.equal(validType.status,401);
 
  const a=await seed('test-institution-a','a@example.test'),b=await seed('test-institution-b','b@example.test');
+ const incompleteCode=await post('activate',{code:'short',name:'Test',password});assert.equal(incompleteCode.status,400);assert.match(incompleteCode.body.error,/43 caractères/);
+ const missingName=await post('activate',{code:a.code,name:'',password});assert.equal(missingName.status,400);assert.match(missingName.body.error,/nom complet/);
+ const shortPassword=await post('activate',{code:a.code,name:'Test',password:'short1234'});assert.equal(shortPassword.status,400);assert.match(shortPassword.body.error,/12 et 128 caractères/);
  for(const i of [a,b]){
   assert.equal((await post('activate',{code:i.code,name:'Admin test',password})).status,200);
   assert.equal((await post('activate',{code:i.code,name:'Replay',password})).status,400);
