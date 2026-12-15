@@ -38,8 +38,17 @@ try{
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Encaissements',exact:true}).click();
  await desktop.getByRole('heading',{name:'Encaissements',exact:true}).waitFor();
  await noOverflow(desktop);await capture(desktop,'02-windows-encaissements');
- await desktop.getByRole('tabpanel').getByRole('link',{name:'Recouvrement',exact:true}).click();
+ const recoveryLink=desktop.getByRole('tabpanel').getByRole('link',{name:'Recouvrement',exact:true});
+ let releaseNavigation;const navigationGate=new Promise(resolve=>{releaseNavigation=resolve;});
+ const recoveryRoute=url=>url.pathname==='/finance/suivi';
+ await desktop.route(recoveryRoute,async route=>{await navigationGate;await route.continue();});
+ try{
+  await recoveryLink.click();
+  await desktop.getByRole('tabpanel').locator('.navigation-pending').filter({hasText:'Chargement…'}).waitFor();
+ }finally{releaseNavigation();await desktop.unroute(recoveryRoute);}
  await desktop.waitForURL('**/finance/suivi');
+ await desktop.getByRole('button',{name:'Actualiser',exact:true}).waitFor();
+ assert.equal(await desktop.getByRole('button',{name:'Actualiser',exact:true}).getAttribute('aria-busy'),'false');
  await sidebarNav.getByRole('link',{name:'Recouvrement',exact:true}).and(sidebarNav.locator('[aria-current=page]')).waitFor();
  assert.equal(await sidebarNav.locator('[aria-current=page]').count(),1);
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Encaissements',exact:true}).click();
