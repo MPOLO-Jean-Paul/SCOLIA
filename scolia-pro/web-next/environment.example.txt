@@ -1,0 +1,2 @@
+DATABASE_URL=
+# Set on Vercel or in a local untracked .env file; never commit credentials.
