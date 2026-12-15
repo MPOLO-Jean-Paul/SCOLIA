@@ -151,3 +151,50 @@
   .app-shell .student-detail .detail-grid,.app-shell .student-detail .detail-finance-grid{grid-template-columns:minmax(0,1fr)}
  }
 }
+
+/* Finance : a clear transaction sequence and readable, distinct amounts. */
+@media screen{
+ .app-shell .finance-page-links{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+ .app-shell .finance-page-links a{display:inline-flex;align-items:center;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:8px 12px;text-decoration:none;font-size:13px;font-weight:600}
+ .app-shell .finance-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:12px 0}
+ .app-shell .finance-steps li{display:flex;align-items:center;gap:8px;min-width:0;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:13px;color:var(--muted)}
+ .app-shell .finance-steps li span{display:grid;place-items:center;width:25px;height:25px;flex:none;border-radius:50%;background:var(--surface2);font-weight:600}
+ .app-shell .finance-steps li[aria-current=step]{background:var(--surface);color:var(--text);border-color:var(--blue);font-weight:600}
+ .app-shell .finance-steps li[aria-current=step] span{background:var(--blue);color:var(--on)}
+ .app-shell .cashier-workspace .cashier-grid{gap:16px;align-items:start}
+ .app-shell .cashier-workspace section>h2,.app-shell .monthly-workspace section>h2,.app-shell .cash-workspace section>h2{margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+ .app-shell .cashier-workspace .cashier-result{padding:10px 6px;border-radius:0;border:0;border-bottom:1px solid var(--border);background:transparent}
+ .app-shell .cashier-workspace .cashier-result[aria-current=true]{background:var(--soft)}
+ .app-shell .cashier-workspace .cashier-balances>div{padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+ .app-shell .cashier-workspace .payment-months{gap:0;border:1px solid var(--border);border-radius:8px}
+ .app-shell .cashier-workspace .payment-month{border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent;padding:10px;min-height:56px}
+ .app-shell .cashier-workspace .payment-month:last-child{border-bottom:0}
+ .app-shell .cashier-workspace .payment-month.chosen{background:var(--soft)}
+ .app-shell .cashier-workspace .finance-selection-summary{margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface2)}
+ .app-shell .finance-selection-summary>span{color:var(--muted);font-size:12px}
+ .app-shell .finance-selection-summary .selected-total{margin:6px 0 0;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px}
+ .app-shell .finance-selection-summary .selected-total strong{font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+ .app-shell .payment-subheading{margin:18px 0 8px}
+ .app-shell .finance-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:8px;margin:0 0 16px}
+ .app-shell .finance-status-grid>div{min-width:0;border:1px solid var(--border);border-radius:8px;padding:10px}
+ .app-shell .finance-status-grid dt{color:var(--muted);font-size:12px}
+ .app-shell .finance-status-grid dd{margin:5px 0 0;font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+ .app-shell .finance-overdue-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:14px 0;padding:14px;background:var(--surface2);border-radius:8px}
+ .app-shell .finance-overdue-summary strong{font-size:14px}
+ .app-shell .finance-overdue-summary p{margin:3px 0 0;font-size:12px}
+ .app-shell .finance-overdue-summary b{font-size:clamp(19px,2vw,25px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+ .app-shell .cash-expected{margin-top:0;border-left:3px solid var(--blue)}
+ .app-shell .cash-workspace section[id]{scroll-margin-top:12px}
+ .app-shell .monthly-list .learner-phone{gap:0;margin-top:8px}
+ .app-shell .monthly-list .monthly-card{border:0;border-bottom:1px solid var(--border);border-radius:0;padding:14px 2px;min-height:0}
+ .app-shell .monthly-list .monthly-card:last-child{border-bottom:0}
+ @media(max-width:820px){
+  .app-shell .finance-steps{gap:5px}
+  .app-shell .finance-steps li{flex-direction:column;align-items:flex-start;padding:8px;font-size:11px;line-height:1.35}
+  .app-shell .finance-status-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .app-shell .finance-status-grid>div{padding:8px}
+  .app-shell .finance-status-grid dd{font-size:18px}
+  .app-shell .cashier-workspace .cashier-payment>button{min-height:48px}
+ }
+ @media(max-width:360px){.app-shell .finance-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+}
