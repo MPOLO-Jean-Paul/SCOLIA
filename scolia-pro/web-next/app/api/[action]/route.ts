@@ -36,7 +36,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    const activated=await tx(async c=>{const {rows:[i]}=await c.query('SELECT * FROM invitations WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE',[digest(code)]);if(!i)return false;
     const {rows:[a]}=await c.query('INSERT INTO accounts(institution_id,email,name,role,password_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(institution_id,email) DO NOTHING RETURNING id',[i.institution_id,i.email,name,i.role,h]);if(!a)return false;
     await c.query('UPDATE invitations SET used_at=now() WHERE token_hash=$1',[digest(code)]);
-    await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'account.activate',$2::text)",[i.institution_id,a.id]);return true;});
+    await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'account.activate',$3)",[i.institution_id,a.id,a.id]);return true;});
    return activated?ok():error('Invitation expirée, utilisée ou invalide.',400);
   }
   if(action==='logout'){const jar=await cookies(),t=jar.get(cookieName)?.value;if(t)await db().query('DELETE FROM sessions WHERE token_hash=$1',[digest(t)]);jar.set(cookieName,'',{path:'/',httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:0});return ok();}
