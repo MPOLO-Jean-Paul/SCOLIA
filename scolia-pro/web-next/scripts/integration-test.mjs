@@ -79,7 +79,10 @@ try{
  assert.equal((await post('payment-collect',{...request,idempotency_key:'10000000-0000-4000-8000-000000000002',amount:'100000'},a.cookie)).status,409);
  assert.equal((await fetch(origin+'/finance/recus/'+payment.body.receipt,{headers:{cookie:b.cookie}})).status,404);
  assert.equal((await fetch(origin+'/finance/recus/'+payment.body.receipt,{headers:{cookie:a.cookie}})).status,200);
- const report=await fetch(origin+'/finance/suivi?month='+dues[0].fee_id+'&q=AONLY-TEST',{headers:{cookie:a.cookie}});assert.equal(report.status,200);assert.ok((await report.text()).includes('AONLY-TEST'));const foreignReport=await fetch(origin+'/finance/suivi?q=AONLY-TEST',{headers:{cookie:b.cookie}});assert.ok(!(await foreignReport.text()).includes('AONLY-TEST SYNTHETIQUE'));const detailView=await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:a.cookie}});assert.equal(detailView.status,200);assert.ok((await detailView.text()).includes('Compte de l’année'));assert.equal((await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:b.cookie}})).status,404);
+ const report=await fetch(origin+'/finance/suivi?month='+dues[0].fee_id+'&q=AONLY-TEST',{headers:{cookie:a.cookie}});assert.equal(report.status,200);assert.ok((await report.text()).includes('AONLY-TEST'));const monthlyUrl=origin+'/api/exports/suivi-mensuel?month='+dues[0].fee_id+'&q=AONLY-TEST';
+ const monthlyPdfResponse=await fetch(monthlyUrl,{headers:{cookie:a.cookie}});assert.equal(monthlyPdfResponse.status,200);assert.equal(Buffer.from(await monthlyPdfResponse.arrayBuffer()).subarray(0,5).toString(),'%PDF-');assert.equal((await fetch(monthlyUrl,{headers:{cookie:b.cookie}})).status,404);
+ const monthlyXlsxResponse=await fetch(monthlyUrl+'&format=xlsx',{headers:{cookie:a.cookie}});assert.equal(monthlyXlsxResponse.status,200);assert.equal(Buffer.from(await monthlyXlsxResponse.arrayBuffer()).subarray(0,2).toString(),'PK');
+ const foreignReport=await fetch(origin+'/finance/suivi?q=AONLY-TEST',{headers:{cookie:b.cookie}});assert.ok(!(await foreignReport.text()).includes('AONLY-TEST SYNTHETIQUE'));const detailView=await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:a.cookie}});assert.equal(detailView.status,200);assert.ok((await detailView.text()).includes('Compte de l’année'));assert.equal((await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:b.cookie}})).status,404);
  assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},b.cookie)).status,404);
  assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'x'},a.cookie)).status,400);
  assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},a.cookie)).status,200);
@@ -359,6 +362,7 @@ try{
  assert.equal((await post('exam-issue',issue,a.cookie)).status,200);
  assert.equal((await post('exam-issue',issue,a.cookie)).status,409);
  const {rows:[examCard]}=await db.query('SELECT id,code FROM exam_cards WHERE institution_id=$1',[a.id]);
+ const examView=await fetch(origin+'/examens?session='+examSession.id+'&state=issued',{headers:{cookie:a.cookie}});assert.equal(examView.status,200);assert.ok((await examView.text()).includes('AONLY-TEST'));
  const cardsUrl=origin+'/api/exports/cartes-examens?session='+examSession.id;
  const cardsFile=await fetch(cardsUrl,{headers:{cookie:a.cookie}});assert.equal(cardsFile.status,200);const cardBytes=Buffer.from(await cardsFile.arrayBuffer());const {PDFDocument}=await import('pdf-lib');assert.equal((await PDFDocument.load(cardBytes)).getPageCount(),1);
  assert.equal((await fetch(cardsUrl,{headers:{cookie:b.cookie}})).status,404);

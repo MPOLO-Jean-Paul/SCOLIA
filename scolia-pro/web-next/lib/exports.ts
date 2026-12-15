@@ -165,3 +165,29 @@ export async function academicPdf(data:import('./academic-documents').AcademicDo
  pdf.getPages().forEach((p,i)=>{rule(p,42);txt(p,font,'SCOLIA Pro Web — Confidentiel',M,28,8,muted);txt(p,font,'Page '+(i+1)+' / '+pdf.getPageCount(),W-105,28,8,muted);});
  return pdf.save();
 }
+
+export type MonthlyReport={institution:string;year:string;month:string;due:string;today:string;symbol:string;scope:string;rows:{code:string;name:string;promotion:string;amount:string;paid:string;covered:string;remaining:string;status:string;receipt:string}[]};
+export async function monthlyPdf(data:MonthlyReport){
+ const {pdf,font,bold}=await doc();pdf.setTitle('Suivi mensuel des paiements');
+ const pw=H,ph=W,widths=[70,190,60,75,75,75,75,80,57],labels=['Code','Nom complet','Promotion','Attendu','Payé','Couvert','Reste','État','Dernier reçu'];
+ let page:PDFPage,y=0;
+ function row(values:unknown[],header=false){const weight=header?bold:font,cells=values.map((v,k)=>wrap(v,weight,8,widths[k]-8)),height=Math.max(...cells.map(c=>c.length))*11+9;
+ if(!header&&y-height<52)head();
+ let x=M;for(const [k,cell] of cells.entries()){cell.forEach((t,n)=>txt(page!,weight,t,x+4,y-n*11,8,ink,widths[k]-8));x+=widths[k];}y-=height;page!.drawLine({start:{x:M,y:y+6},end:{x:pw-M,y:y+6},color:line,thickness:.5});}
+ function head(){page=pdf.addPage([pw,ph]);txt(page,bold,data.institution,M,ph-40,13,blue,pw-2*M);txt(page,bold,'SUIVI MENSUEL DES PAIEMENTS',M,ph-62,16,ink,pw-2*M);txt(page,font,data.year+' | '+data.month+' | Échéance : '+data.due+' | Devise : '+data.symbol,M,ph-83,10,ink,pw-2*M);y=ph-101;for(const t of wrap(data.scope,font,9,pw-2*M)){txt(page,font,t,M,y,9,muted,pw-2*M);y-=12;}txt(page,font,'Effectif filtré : '+data.rows.length+' | Édité le '+data.today,M,y,9,muted,pw-2*M);y-=20;row(labels,true);}
+ head();for(const r of data.rows)row([r.code,r.name,r.promotion,r.amount,r.paid,r.covered,r.remaining,r.status,r.receipt]);if(!data.rows.length)txt(page!,font,'Aucun résultat.',M,y);
+ pdf.getPages().forEach((p,n)=>{txt(p,font,'SCOLIA Pro Web — Document confidentiel',M,25,8,muted,400);txt(p,font,'Page '+(n+1)+' / '+pdf.getPageCount(),pw-115,25,8,muted,90);});return pdf.save();
+}
+export async function monthlyExcel(data:MonthlyReport){
+ const wb=new ExcelJS.Workbook();wb.creator='SCOLIA Pro Web';const ws=wb.addWorksheet('Suivi mensuel',{views:[{state:'frozen',ySplit:4}]});
+ ws.mergeCells('A1:J1');ws.getCell('A1').value=data.institution;ws.getRow(1).font={bold:true,size:16};
+ ws.mergeCells('A2:J2');ws.getCell('A2').value=data.year+' | '+data.month+' | '+data.scope;
+ ws.addRow(['Échéance',data.due,'Devise',data.symbol,'Effectif filtré',data.rows.length,'Édité le',data.today]);
+ ws.addRow(['N°','Code','Nom complet','Promotion','Attendu','Payé','Couvert','Reste','État','Dernier reçu']);
+ ws.columns.forEach((col,k)=>{col.width=[8,18,36,15,18,18,18,18,23,23][k];});
+ ws.getRow(4).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0B2A6F'}};});
+ const numeric=(v:string)=>/^\d{1,12}\.\d{2}$/.test(v)?Number(v):v;
+ data.rows.forEach((r,n)=>{const row=ws.addRow([n+1,r.code,r.name,r.promotion,numeric(r.amount),numeric(r.paid),numeric(r.covered),numeric(r.remaining),r.status,r.receipt]);for(let k=5;k<=8;k++)row.getCell(k).numFmt='#,##0.00';});
+ ws.autoFilter={from:'A4',to:'J'+Math.max(4,4+data.rows.length)};ws.pageSetup={paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'1:4'};
+ return new Uint8Array(await wb.xlsx.writeBuffer());
+}
