@@ -40,6 +40,7 @@ export async function cashAction(action:string,b:Record<string,unknown>,a:Accoun
    const reason=text(b.reason,500);if(!uuid(b.id)||reason.length<5)fail('Motif de cinq caractères minimum requis.');
    const {rows:[r]}=await c.query('SELECT e.id,e.status,y.closed FROM expenses e JOIN academic_years y ON y.institution_id=e.institution_id AND y.id=e.year_id WHERE e.institution_id=$1 AND e.id=$2',[i,b.id]);
    if(!r)fail('Dépense introuvable.',404);
+   if((await c.query('SELECT slip_id FROM payroll_payments WHERE institution_id=$1 AND expense_id=$2',[i,b.id])).rowCount)fail('Dépense liée à une paie soldée : correction comptable dédiée requise.',409);
    if(r.closed||r.status==='Annule'||await cashCovers(c,i,'expenses',r.id))fail('Dépense déjà annulée ou période verrouillée.',409);
    await c.query("UPDATE expenses SET status='Annule',cancelled_at=clock_timestamp(),cancelled_by=$1,cancellation_reason=$2 WHERE institution_id=$3 AND id=$4",[a.id,reason,i,r.id]);await audit(r.id);return {status:200};
   }
