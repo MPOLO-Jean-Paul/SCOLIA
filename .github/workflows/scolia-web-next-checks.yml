@@ -85,5 +85,6 @@ jobs:
             scolia-pro/web-next/design-captures/*.png
             scolia-pro/web-next/design-captures/cartes-*.pdf
             scolia-pro/web-next/design-captures/cartes-*.txt
+            scolia-pro/web-next/design-captures/performance-local.txt
           if-no-files-found: ignore
           retention-days: 7

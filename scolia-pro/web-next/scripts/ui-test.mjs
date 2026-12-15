@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,writeFileSync} from 'node:fs';
 mkdirSync('design-captures',{recursive:true});
 async function capture(page,name){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'design-captures/'+name+'.png',animations:'disabled'});}
 if(process.env.SCOLIA_TEST_DATABASE!=='disposable')throw Error('Disposable test DB required');
@@ -77,6 +77,18 @@ try{
  assert.equal(await desktop.getByRole('button',{name:'Actualiser maintenant'}).isEnabled(),true);
  await desktop.getByRole('button',{name:'Plus tard'}).click();
  assert.ok(desktop.url().endsWith('/autorisations'));
+ // Measure full navigations separately from functional assertions, on synthetic local data.
+ await desktop.unroute('**/api/version');
+ const samples=[];
+ for(const [route,heading] of [['/','Tableau de bord'],['/apprenants','Apprenants'],['/finance','Encaissements']]){
+  const started=performance.now();const response=await desktop.goto(origin+route,{waitUntil:'domcontentloaded'});
+  assert.equal(response?.status(),200);await desktop.getByRole('heading',{name:heading,exact:true}).waitFor();
+  const headingMs=Math.round(performance.now()-started);
+  const navigation=await desktop.evaluate(()=>{const n=performance.getEntriesByType('navigation')[0];return n?{ttfb_ms:Math.round(n.responseStart-n.startTime),dom_content_loaded_ms:Math.round(n.domContentLoadedEventEnd),document_transfer_bytes:n.transferSize}:null;});
+  samples.push({route,heading_visible_ms:headingMs,...navigation});
+ }
+ writeFileSync('design-captures/performance-local.txt',JSON.stringify({environment:'CI localhost, synthetic data, desktop Chromium, warm authenticated session, one sample per route; not production performance',samples},null,2)+'\n');
+ console.log('Local navigation measurements:',JSON.stringify(samples));
  await desktop.close();
  const phone=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
  await login(phone);await noOverflow(phone);await phone.emulateMedia({colorScheme:'light'});

@@ -1,0 +1,5 @@
+# Performance locale et navigation par rôle
+
+Le type d’établissement est désormais lu dans la même requête paramétrée que la session, à partir de l’établissement lié au compte. La racine de l’application n’effectue plus une seconde requête uniquement pour ce type. Aucun cache partagé ni changement des autorisations. Le lien Mes cours du tableau de bord est limité aux profils ITM/IEM, conformément au menu et aux parcours de cotation actuellement pris en charge.
+
+La recette Playwright relève trois navigations complètes authentifiées (accueil, apprenants, encaissements) avec les données fictives de la CI : temps jusqu'au titre visible, TTFB, DOMContentLoaded et octets transférés du document. Les valeurs sont consignées dans les journaux et l'artefact performance-local.txt. Une mesure par route, sur localhost et session chaude, ne constitue ni un test de charge ni un audit des performances Vercel ou des réseaux mobiles. Aucun seuil arbitraire ne fait échouer le test ; seuls les statuts HTTP et l'affichage attendu sont vérifiés. Répéter ensuite sur plusieurs appareils et tailles de base, avec une prévisualisation disponible et des données synthétiques.
