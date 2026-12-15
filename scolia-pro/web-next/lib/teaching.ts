@@ -23,9 +23,10 @@ export async function teachingAction(action:string,b:Record<string,unknown>,a:Ac
    const {rows:[r]}=await c.query('INSERT INTO staff_members(institution_id,nom,postnom,prenom,gender,function,phone,hire_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',[i,nom,postnom,prenom,gender,fn,phone||null,hire]);await audit(r.id);return {status:200};
   }
   if(action==='staff-link'){
+   if(a.role!=='admin')fail('Liaison réservée à l’administrateur.',403);
    if(!uuid(b.staff_id)||!uuid(b.account_id))fail('Fiche et compte requis.');
-   const {rows:[u]}=await c.query("SELECT id FROM accounts WHERE institution_id=$1 AND id=$2 AND role='teacher' AND active",[i,b.account_id]);
-   if(!u)fail('Compte enseignant actif introuvable.',404);
+   const {rows:[u]}=await c.query("SELECT id FROM accounts WHERE institution_id=$1 AND id=$2 AND active",[i,b.account_id]);
+   if(!u)fail('Compte actif introuvable.',404);
    const {rows:[r]}=await c.query('SELECT id,account_id FROM staff_members WHERE institution_id=$1 AND id=$2 AND active',[i,b.staff_id]);
    if(!r)fail('Fiche du personnel introuvable.',404);
    if(r.account_id&&r.account_id!==u.id)fail('La fiche est déjà liée à un autre compte.',409);

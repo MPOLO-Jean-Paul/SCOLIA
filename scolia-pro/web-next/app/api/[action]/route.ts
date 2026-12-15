@@ -17,7 +17,7 @@ import {debtAction,debtActions} from '../../../lib/lmd-debts';
 import {attendanceAction,attendanceActions} from '../../../lib/attendance';
 import {staffAttendanceAction,staffAttendanceActions} from '../../../lib/staff-attendance';
 export const runtime='nodejs';
-const roles=['secretary','accountant','teacher','promoter','admin'];
+const roles=['secretary','accountant','teacher','promoter','admin','staff'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
 const ok=(data:object={})=>NextResponse.json(data,{headers:{'Cache-Control':'no-store'}});
 const clean=(x:unknown,max=120)=>typeof x==='string'&&x.length<=max?x.trim():'';

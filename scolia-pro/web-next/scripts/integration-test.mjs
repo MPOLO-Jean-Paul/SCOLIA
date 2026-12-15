@@ -211,26 +211,49 @@ try{
  assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},teacher.cookie)).status,403);
  assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},b.cookie)).status,404);
  assert.equal((await post('account-status',{id:adminAccount.id,status:'suspended'},a.cookie)).status,404);
- // Server timestamp and scoped self-signature.
- assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Sortie'},teacher.cookie)).status,409);
- assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Entree'},b.cookie)).status,404);
- assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Entree'},teacher.cookie)).status,200);
- assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Entree'},teacher.cookie)).status,409);
- assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Sortie'},teacher.cookie)).status,200);
- // Historical synthetic marks only in disposable integration DB.
+ // Synthetic coordinates are used only in disposable CI, not actual employee locations.
+ const gps=()=>({latitude:-11,longitude:27,accuracy:3,measuredAt:Date.now()});
+ const point=(kind='Present')=>({staff_id:st.id,kind,...gps()});
+ assert.equal((await post('staff-sign',point(),teacher.cookie)).status,409);
+ const geoCfg=()=>({...gps(),radius:50,password,confirm:'yes'});
+ assert.equal((await post('staff-geofence-configure',geoCfg(),teacher.cookie)).status,403);
+ assert.equal((await post('staff-geofence-configure',{...geoCfg(),radius:51},a.cookie)).status,400);
+ assert.equal((await post('staff-geofence-configure',{...geoCfg(),accuracy:30},a.cookie)).status,409);
+ assert.equal((await post('staff-geofence-configure',geoCfg(),a.cookie)).status,200);
+ assert.equal((await post('staff-sign',point(),b.cookie)).status,404);
+ assert.equal((await post('staff-sign',point(),a.cookie)).status,404);
+ assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Present'},teacher.cookie)).status,400);
+ assert.equal((await post('staff-sign',{...point(),measuredAt:Date.now()-60000},teacher.cookie)).status,400);
+ assert.equal((await post('staff-sign',{...point(),latitude:-11.001},teacher.cookie)).status,403);
+ assert.equal((await post('staff-sign',{...point(),accuracy:60},teacher.cookie)).status,403);
+ assert.equal((await post('staff-location-check',point(),teacher.cookie)).status,200);
+ assert.equal((await post('staff-sign',point(),teacher.cookie)).status,200);
+ assert.equal((await post('staff-sign',point('Absent'),teacher.cookie)).status,409);
+ const {rows:[proof]}=await db.query("SELECT geo_revision,geo_radius_m,geo_distance_m FROM staff_attendance_marks WHERE institution_id=$1 AND staff_id=$2 AND geo_revision IS NOT NULL",[a.id,st.id]);assert.equal(proof.geo_revision,1);assert.equal(proof.geo_radius_m,50);assert.equal(proof.geo_distance_m,0);
+ const workerInvite=await post('invite',{email:'worker@example.test',role:'staff'},a.cookie);assert.equal(workerInvite.status,200);
+ assert.equal((await post('activate',{code:workerInvite.body.code,name:'Personnel fictif',password})).status,200);
+ const workerLogin=await post('login',{slug:a.slug,email:'worker@example.test',password});assert.equal(workerLogin.status,200);
+ assert.equal((await post('staff-create',{...staff,nom:'PERSONNEL-TEST',function:'Personnel'},a.cookie)).status,200);
+ const {rows:[worker]}=await db.query("SELECT id FROM staff_members WHERE institution_id=$1 AND nom='PERSONNEL-TEST'",[a.id]);
+ const {rows:[workerAccount]}=await db.query("SELECT id FROM accounts WHERE institution_id=$1 AND email='worker@example.test'",[a.id]);
+ assert.equal((await post('staff-link',{staff_id:worker.id,account_id:workerAccount.id},a.cookie)).status,200);
+ assert.equal((await post('staff-sign',{...point('Absent'),staff_id:worker.id},teacher.cookie)).status,404);
+ assert.equal((await post('staff-sign',{...point('Absent'),staff_id:worker.id},workerLogin.cookie)).status,200);
+ const {rows:[absent]}=await db.query("SELECT kind FROM staff_attendance_marks WHERE institution_id=$1 AND staff_id=$2",[a.id,worker.id]);assert.equal(absent.kind,'Absent');
+  // Historical synthetic marks only in disposable integration DB.
  for(const day of ['2026-12-07','2026-12-08','2026-12-09']){
   await db.query("INSERT INTO staff_attendance_marks(institution_id,staff_id,day,kind,signed_at,recorded_by) VALUES($1,$2,$3,'Entree',($3::date+time '08:01') AT TIME ZONE 'Africa/Lubumbashi',$4),($1,$2,$3,'Sortie',($3::date+time '16:00') AT TIME ZONE 'Africa/Lubumbashi',$4)",[a.id,st.id,day,ta.id]);
  }
- const sp=origin+'/personnel?staff='+st.id+'&from=2026-12-09&to=2026-12-09';
- const staffPage=await fetch(sp,{headers:{cookie:a.cookie}});assert.equal(staffPage.status,200);assert.ok((await staffPage.text()).includes('1 absence équivalente'));
+ const staffUrl=origin+'/personnel?staff='+st.id+'&from=2026-12-09&to=2026-12-09';
+ const staffPage=await fetch(staffUrl,{headers:{cookie:a.cookie}});assert.equal(staffPage.status,200);assert.ok((await staffPage.text()).includes('1 absence équivalente'));
  assert.equal((await post('staff-justify',{staff_id:st.id,day:'2026-12-09',reason:'Justification fictive'},teacher.cookie)).status,403);
  assert.equal((await post('staff-justify',{staff_id:st.id,day:'2026-12-09',reason:'Justification fictive'},a.cookie)).status,200);
  assert.equal((await post('staff-justify',{staff_id:st.id,day:'2026-12-09',reason:'Justification fictive'},a.cookie)).status,409);
  const {rows:[just]}=await db.query('SELECT id FROM staff_day_justifications WHERE institution_id=$1',[a.id]);
  assert.equal((await post('staff-justify-cancel',{id:just.id,reason:'Annulation fictive'},b.cookie)).status,404);
  assert.equal((await post('staff-justify-cancel',{id:just.id,reason:'Annulation fictive'},a.cookie)).status,200);
- const selfStaff=await fetch(sp,{headers:{cookie:teacher.cookie}});assert.equal(selfStaff.status,200);assert.ok((await selfStaff.text()).includes('ENSEIGNANT-TEST'));
- const foreignStaff=await fetch(sp,{headers:{cookie:b.cookie}});assert.equal(foreignStaff.status,200);assert.ok(!(await foreignStaff.text()).includes('ENSEIGNANT-TEST'));
+ const selfStaff=await fetch(staffUrl,{headers:{cookie:teacher.cookie}});assert.equal(selfStaff.status,200);assert.ok((await selfStaff.text()).includes('ENSEIGNANT-TEST'));
+ const foreignStaff=await fetch(staffUrl,{headers:{cookie:b.cookie}});assert.equal(foreignStaff.status,200);assert.ok(!(await foreignStaff.text()).includes('ENSEIGNANT-TEST'));
  assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},a.cookie)).status,200);
  assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,401);
  assert.equal((await post('login',{slug:a.slug,email:'teacher@example.test',password})).status,401);
