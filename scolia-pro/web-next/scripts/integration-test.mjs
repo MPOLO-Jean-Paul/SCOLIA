@@ -364,7 +364,12 @@ try{
  const {rows:[examCard]}=await db.query('SELECT id,code FROM exam_cards WHERE institution_id=$1',[a.id]);
  const examView=await fetch(origin+'/examens?session='+examSession.id+'&state=issued',{headers:{cookie:a.cookie}});assert.equal(examView.status,200);assert.ok((await examView.text()).includes('AONLY-TEST'));
  const cardsUrl=origin+'/api/exports/cartes-examens?session='+examSession.id;
- const cardsFile=await fetch(cardsUrl,{headers:{cookie:a.cookie}});assert.equal(cardsFile.status,200);const cardBytes=Buffer.from(await cardsFile.arrayBuffer());const {PDFDocument}=await import('pdf-lib');assert.equal((await PDFDocument.load(cardBytes)).getPageCount(),1);
+ assert.equal((await fetch(cardsUrl,{headers:{cookie:a.cookie}})).status,409);
+ const profileForm=new FormData();for(const k of ['institute','ministry','direction','division','address','city_zone','country','email','website'])profileForm.set(k,k==='institute'?'ECOLE SYNTHETIQUE':'');
+ const sharp=(await import('sharp')).default;const testLogo=await sharp({create:{width:64,height:64,channels:3,background:'#005FB8'}}).png().toBuffer();profileForm.set('logo',new Blob([testLogo],{type:'image/png'}),'fixture.png');
+ assert.equal((await fetch(origin+'/api/card-profile',{method:'POST',headers:{cookie:teacherFresh.cookie,origin},body:profileForm})).status,403);
+ assert.equal((await fetch(origin+'/api/card-profile',{method:'POST',headers:{cookie:a.cookie,origin},body:profileForm})).status,200);
+ const cardsFile=await fetch(cardsUrl,{headers:{cookie:a.cookie}});assert.equal(cardsFile.status,200);const cardBytes=Buffer.from(await cardsFile.arrayBuffer());const {PDFDocument}=await import('pdf-lib');const nativeCard=await PDFDocument.load(cardBytes);assert.equal(nativeCard.getPageCount(),1);assert.equal(nativeCard.getCreator(),'SCOLIA-CARTES-ID1-2026-11-V6');assert.ok(Math.abs(nativeCard.getPage(0).getWidth()-210*72/25.4)<.1);assert.equal((await fetch(cardsUrl+'&copies=6',{headers:{cookie:a.cookie}})).status,400);
  assert.equal((await fetch(cardsUrl,{headers:{cookie:b.cookie}})).status,404);
  const verifyUrl=origin+'/verification?code=SCOLIA-EXAM:'+examCard.code;
  const examVerify=await fetch(verifyUrl,{headers:{cookie:teacherFresh.cookie}});assert.equal(examVerify.status,200);assert.ok((await examVerify.text()).includes(anon.anonymous_code));
