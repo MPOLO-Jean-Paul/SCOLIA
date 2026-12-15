@@ -1,5 +1,6 @@
 import {randomInt,createHash} from 'node:crypto';
 import {tx} from './db';
+import {cashRefusesNew,cashCovers,cashSituation,cashToday} from './cash';
 import type {Account} from './auth';
 export const financeRoles=['admin','secretary','accountant'];
 const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -24,6 +25,7 @@ export async function collectPayment(b:Record<string,unknown>,a:Account):Promise
   if(school.whole_amounts_only&&total%100n!==0n)fail('Le montant doit être entier.');
   const {rows:[existing]}=await c.query('SELECT id,request_hash,status FROM receipts WHERE institution_id=$1 AND idempotency_key=$2',[i,b.idempotency_key]);
   if(existing){if(existing.request_hash!==hash||existing.status!=='Valide')fail('Référence déjà utilisée pour une autre opération.',409);return {status:200,receipt:existing.id};}
+  if(await cashRefusesNew(c,i,date,today()))fail('Période de caisse verrouillée.',409);
   const {rows:[en]}=await c.query("SELECT e.id,e.anonymous_code,e.status,y.label,y.closed,extract(year FROM y.start_date)::int AS calendar_year,p.code,l.nom,l.postnom,l.prenom,l.guardian_name,l.guardian_phone FROM enrollments e JOIN academic_years y ON y.institution_id=e.institution_id AND y.id=e.year_id JOIN promotions p ON p.institution_id=e.institution_id AND p.id=e.promotion_id JOIN learners l ON l.institution_id=e.institution_id AND l.id=e.learner_id WHERE e.institution_id=$1 AND e.id=$2",[i,b.enrollment_id]);
   if(!en)fail('Inscription introuvable.',404);
   if(en.closed)fail('Année clôturée.',409);
@@ -52,10 +54,12 @@ export async function cancelPayment(b:Record<string,unknown>,a:Account):Promise<
  return tx(async c=>{
   const i=a.institution_id;
   await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[i]);
-  const {rows:[r]}=await c.query('SELECT r.id,r.status,y.closed FROM receipts r JOIN enrollments e ON e.institution_id=r.institution_id AND e.id=r.enrollment_id JOIN academic_years y ON y.institution_id=e.institution_id AND y.id=e.year_id WHERE r.institution_id=$1 AND r.id=$2 FOR UPDATE OF r',[i,b.receipt_id]);
+  const {rows:[r]}=await c.query('SELECT r.id,r.status,r.method,r.amount,r.payment_date::text AS date,y.closed FROM receipts r JOIN enrollments e ON e.institution_id=r.institution_id AND e.id=r.enrollment_id JOIN academic_years y ON y.institution_id=e.institution_id AND y.id=e.year_id WHERE r.institution_id=$1 AND r.id=$2 FOR UPDATE OF r',[i,b.receipt_id]);
   if(!r)return {status:404,error:'Reçu introuvable.'};
   if(r.closed)return {status:409,error:'Annulation interdite : année clôturée.'};
   if(r.status==='Annule')return {status:409,error:'Ce reçu est déjà annulé.'};
+  if(await cashCovers(c,i,'receipts',r.id))return {status:409,error:'Ce reçu appartient à une période de caisse arrêtée.'};
+  if(r.method==='Especes'){for(const day of new Set([r.date,cashToday()])){const q=await cashSituation(c,i,day);if(BigInt(q.expected.replace('.',''))<parse(r.amount))return {status:409,error:'Espèces insuffisantes pour annuler ce reçu.'};}}
   await c.query("UPDATE receipts SET status='Annule',cancelled_at=now(),cancelled_by=$1,cancellation_reason=$2 WHERE institution_id=$3 AND id=$4",[a.id,reason,i,r.id]);
   await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'payment.cancel',$3)",[i,a.id,r.id]);
   return {status:200};

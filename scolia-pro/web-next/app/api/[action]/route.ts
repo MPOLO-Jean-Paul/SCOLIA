@@ -5,6 +5,7 @@ import {cookieName,currentAccount,digest,hashPassword,setSession,token,verifyPas
 import {catalogAction,catalogActions} from '../../../lib/catalog';
 import {learnerAction,learnerActions} from '../../../lib/learners';
 import {assignCode} from '../../../lib/anonymous';
+import {cashAction,cashActions} from '../../../lib/cash';
 import {collectPayment,cancelPayment} from '../../../lib/finance';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin'];
@@ -71,6 +72,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    });
    return changed?ok():error('Compte introuvable ou protégé.',404);
   }
+  if(cashActions.includes(action)){const r=await cashAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(action==='payment-cancel'){const r=await cancelPayment(b,a);return r.error?error(r.error,r.status):ok();}
   if(action==='payment-collect'){const r=await collectPayment(b,a);return r.error?error(r.error,r.status):ok({receipt:r.receipt});}
   if(action==='anonymous-assign'){const r=await assignCode(b,a);return r.error?error(r.error,r.status):ok();}
