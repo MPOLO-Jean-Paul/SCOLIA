@@ -3,6 +3,7 @@ import {cookies} from 'next/headers';
 import {db,tx} from '../../../lib/db';
 import {cookieName,currentAccount,digest,hashPassword,setSession,token,verifyPassword} from '../../../lib/auth';
 import {catalogAction,catalogActions} from '../../../lib/catalog';
+import {learnerAction,learnerActions} from '../../../lib/learners';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -68,11 +69,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    });
    return changed?ok():error('Compte introuvable ou protégé.',404);
   }
-  if(action==='learner'){
-   if(!['admin','secretary'].includes(a.role))return error('Accès refusé.',403);
-   const nom=clean(b.nom),postnom=clean(b.postnom),prenom=clean(b.prenom);if(!nom||!postnom||!prenom)return error('Les trois noms sont obligatoires.');
-   await tx(async c=>{const {rows:[l]}=await c.query('INSERT INTO learners(institution_id,matricule,nom,postnom,prenom) VALUES($1,$2,$3,$4,$5) RETURNING id',[a.institution_id,token().slice(0,12).toUpperCase(),nom.toUpperCase(),postnom.toUpperCase(),prenom]);await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'learner.create',$3)",[a.institution_id,a.id,l.id]);});return ok();
-  }
+  if(learnerActions.includes(action)){const r=await learnerAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   return error('Action inconnue.',404);
  }catch(e){console.error('SCOLIA request failed',action,e instanceof Error?e.name:'unknown');return error('Service temporairement indisponible.',503);}
 }

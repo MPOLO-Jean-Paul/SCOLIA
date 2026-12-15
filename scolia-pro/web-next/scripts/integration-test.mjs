@@ -19,12 +19,6 @@ try{
   const login=await post('login',{slug:i.slug,email:i.email,password});assert.equal(login.status,200);assert.ok(login.cookie);i.cookie=login.cookie;
  }
  assert.equal((await post('login',{slug:b.slug,email:a.email,password})).status,401);
- assert.equal((await post('learner',{nom:'AONLY-TEST',postnom:'SYNTHETIQUE',prenom:'A'},a.cookie,'https://other.example.test')).status,403);
- assert.equal((await post('learner',{nom:'AONLY-TEST',postnom:'SYNTHETIQUE',prenom:'A'},a.cookie)).status,200);
- assert.equal((await post('learner',{nom:'BONLY-TEST',postnom:'SYNTHETIQUE',prenom:'B'},b.cookie)).status,200);
- for(const [i,own,other] of [[a,'AONLY-TEST','BONLY-TEST'],[b,'BONLY-TEST','AONLY-TEST']]){
-  const page=await fetch(origin,{headers:{cookie:i.cookie}});assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes(own));assert.ok(!html.includes(other),'Cross-institution data leak');
- }
  const year={label:'2026-2027',start_month:'9',month_count:'10',due_day:'6'};
  assert.equal((await post('year-create',year,a.cookie)).status,200);
  assert.equal((await post('year-create',year,a.cookie)).status,409);
@@ -42,6 +36,28 @@ try{
  const {rows:[p]}=await db.query('SELECT id FROM promotions WHERE institution_id=$1',[a.id]);
  assert.equal((await post('fee-create',{promotion_id:p.id,kind:'Examen',label:'Examen test',amount:'10000',due_date:'2027-05-20'},a.cookie)).status,200);
  assert.equal((await post('fee-create',{promotion_id:p.id,kind:'Examen',label:'Examen test',amount:'10000',due_date:'2027-05-20'},b.cookie)).status,404);
+ const yrB=await post('year-create',year,b.cookie);assert.equal(yrB.status,200);
+ const {rows:[yb]}=await db.query('SELECT id FROM academic_years WHERE institution_id=$1',[b.id]);
+ assert.equal((await post('year-current',{id:yb.id},b.cookie)).status,200);
+ assert.equal((await post('promotion-create',{...promo,year_id:yb.id,section_id:'',code:'INF2'},b.cookie)).status,200);
+ const {rows:[pb]}=await db.query('SELECT id FROM promotions WHERE institution_id=$1',[b.id]);
+ const ident={nom:'AONLY-TEST',postnom:'SYNTHETIQUE',prenom:'A',gender:'F',birth_date:'2005-01-01',birth_place:'Test',guardian_phone:'0812345678',enrolled_on:'2026-01-01',promotion_id:p.id};
+ assert.equal((await post('learner',ident,a.cookie,'https://other.example.test')).status,403);
+ assert.equal((await post('learner',ident,b.cookie)).status,404);
+ assert.equal((await post('learner',{...ident,guardian_phone:'123'},a.cookie)).status,400);
+ assert.equal((await post('learner',ident,a.cookie)).status,200);
+ assert.equal((await post('learner',ident,a.cookie)).status,409);
+ assert.equal((await post('learner',{...ident,nom:'BONLY-TEST',prenom:'B',promotion_id:pb.id},b.cookie)).status,200);
+ const {rows:[la]}=await db.query('SELECT id,matricule,version FROM learners WHERE institution_id=$1',[a.id]);assert.equal(la.matricule,'INF101');
+ assert.equal((await post('learner-update',{...ident,id:la.id,version:String(la.version)},b.cookie)).status,404);
+ assert.equal((await post('learner-update',{...ident,id:la.id,version:String(la.version),guardian_name:'Parent fictif'},a.cookie)).status,200);
+ assert.equal((await post('learner-update',{...ident,id:la.id,version:String(la.version)},a.cookie)).status,409);
+ assert.equal((await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:b.cookie}})).status,404);
+ assert.equal((await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:a.cookie}})).status,200);
+ for(const [i,own,other] of [[a,'AONLY-TEST','BONLY-TEST'],[b,'BONLY-TEST','AONLY-TEST']]){
+  const page=await fetch(origin,{headers:{cookie:i.cookie}});assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes(own));assert.ok(!html.includes(other));
+ }
+ assert.equal((await post('learner-reenroll',{id:la.id,promotion_id:p.id,enrolled_on:'2026-01-01'},a.cookie)).status,409);
  const invitation=await post('invite',{email:'teacher@example.test',role:'teacher'},a.cookie);assert.equal(invitation.status,200);
  assert.equal((await post('activate',{code:invitation.body.code,name:'Teacher test',password})).status,200);
  const teacher=await post('login',{slug:a.slug,email:'teacher@example.test',password});assert.equal(teacher.status,200);

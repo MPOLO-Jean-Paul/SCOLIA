@@ -38,7 +38,7 @@ export async function catalogAction(action:string,b:Record<string,unknown>,a:Acc
   }
   if(action==='promotion-create'){
    const code=str(b.code,4).toUpperCase(),name=str(b.name),section=str(b.section_id,36),capacity=str(b.capacity,8),next=str(b.next_code,4).toUpperCase();
-   if(!uuid(b.year_id)||!name||!(/^[A-Z0-9]{1,4}$/).test(code)||!integer(b.level,1,99)||!amount(b.monthly_fee)||(section&&!uuid(section))||(capacity&&!integer(capacity,1,100000))||(next&&!/^[A-Z0-9]{1,4}$/.test(next)))fail('Promotion ou tarif invalide.');
+   if(!uuid(b.year_id)||!name||!(/^[A-Z0-9]{4}$/).test(code)||!integer(b.level,1,99)||!amount(b.monthly_fee)||(section&&!uuid(section))||(capacity&&!integer(capacity,1,100000))||(next&&!/^[A-Z0-9]{4}$/.test(next)))fail('Promotion ou tarif invalide.');
    if(!(await c.query('SELECT id FROM academic_years WHERE institution_id=$1 AND id=$2 AND NOT closed',[i,b.year_id])).rowCount)fail('Année introuvable.',404);
    if(section&&!(await c.query('SELECT id FROM sections WHERE institution_id=$1 AND id=$2 AND active',[i,section])).rowCount)fail('Section introuvable.',404);
    const {rows:[x]}=await c.query('INSERT INTO promotions(institution_id,year_id,section_id,code,name,level,capacity,monthly_fee,next_promotion_code) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',[i,b.year_id,section||null,code,name,Number(b.level),capacity?Number(capacity):null,b.monthly_fee,next||null]);await audit(x.id);return;
