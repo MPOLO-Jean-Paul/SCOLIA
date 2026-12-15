@@ -5,6 +5,7 @@ import {cookieName,currentAccount,digest,hashPassword,setSession,token,verifyPas
 import {catalogAction,catalogActions} from '../../../lib/catalog';
 import {learnerAction,learnerActions} from '../../../lib/learners';
 import {assignCode} from '../../../lib/anonymous';
+import {collectPayment} from '../../../lib/finance';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -70,6 +71,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    });
    return changed?ok():error('Compte introuvable ou protégé.',404);
   }
+  if(action==='payment-collect'){const r=await collectPayment(b,a);return r.error?error(r.error,r.status):ok({receipt:r.receipt});}
   if(action==='anonymous-assign'){const r=await assignCode(b,a);return r.error?error(r.error,r.status):ok();}
   if(action==='learner-search'){
    if(!['admin','secretary'].includes(a.role))return error('Accès refusé.',403);
