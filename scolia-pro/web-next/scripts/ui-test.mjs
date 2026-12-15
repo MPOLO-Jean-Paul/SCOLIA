@@ -8,6 +8,9 @@ const origin=process.env.TEST_ORIGIN||'http://localhost:3000';
 const browser=await chromium.launch({headless:true});
 async function login(page){
  await page.goto(origin);
+ await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
+ await noOverflow(page);await capture(page,page.viewportSize().width>820?'07-windows-connexion':'08-android-connexion');
+ await page.getByRole('button',{name:'Afficher le mot de passe',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'text');await page.getByRole('button',{name:'Masquer le mot de passe',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'password');
  await page.getByLabel('Identifiant de l’établissement').fill('test-institution-b');
  await page.getByLabel('Adresse e-mail').fill('b@example.test');
  await page.getByLabel('Mot de passe',{exact:true}).fill('Synthetic-Test-Password-2026!');
@@ -61,6 +64,7 @@ try{
  await capture(phone,'04-android-menu-clair');
  const bounds=await menu.boundingBox();assert.ok(bounds&&bounds.y===0&&bounds.height>=790&&bounds.width>=359);
  await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await trigger.evaluate(e=>e===document.activeElement));
+ const bottomMenu=phone.getByRole('button',{name:'Menu mobile',exact:true});await bottomMenu.click();await menu.waitFor();await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await bottomMenu.evaluate(e=>e===document.activeElement));
  await trigger.click();await menu.getByRole('link',{name:'Inscrire',exact:true}).click();
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
  assert.ok(await phone.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.x-b.x)<2&&b.y>a.y;}));

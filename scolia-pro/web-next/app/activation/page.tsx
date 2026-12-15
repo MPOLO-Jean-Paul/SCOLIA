@@ -1,3 +1,4 @@
 import Link from 'next/link';
 import {Form} from '../forms';
-export default function Activation(){return <main className="auth"><div className="auth-brand"><img src="/scolia.svg" alt="" width="68" height="68"/><h1>SCOLIA Pro</h1><p>Activation sécurisée de votre compte</p></div><section><h1>Activer mon compte</h1><p>Utilisez le code à usage unique de votre établissement.</p><Form action="activate" label="Activer" done="/" fields={[{name:'code',label:'Code d’invitation'},{name:'name',label:'Nom complet'},{name:'password',label:'Mot de passe (12 caractères minimum)',type:'password'}]}/><Link href="/">Retour à la connexion</Link></section></main>;}
+import {AccessFrame} from '../access-frame';
+export default function Activation(){return <AccessFrame title="Activer mon compte" description="Utilisez le code à usage unique de votre établissement."><Form action="activate" label="Activer" done="/" fields={[{name:'code',label:'Code d’invitation'},{name:'name',label:'Nom complet'},{name:'password',label:'Mot de passe (12 caractères minimum)',type:'password'}]}/><Link href="/">Retour à la connexion</Link></AccessFrame>;}
