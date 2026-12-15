@@ -211,6 +211,26 @@ try{
  assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},teacher.cookie)).status,403);
  assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},b.cookie)).status,404);
  assert.equal((await post('account-status',{id:adminAccount.id,status:'suspended'},a.cookie)).status,404);
+ // Server timestamp and scoped self-signature.
+ assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Sortie'},teacher.cookie)).status,409);
+ assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Entree'},b.cookie)).status,404);
+ assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Entree'},teacher.cookie)).status,200);
+ assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Entree'},teacher.cookie)).status,409);
+ assert.equal((await post('staff-sign',{staff_id:st.id,kind:'Sortie'},teacher.cookie)).status,200);
+ // Historical synthetic marks only in disposable integration DB.
+ for(const day of ['2026-12-07','2026-12-08','2026-12-09']){
+  await db.query("INSERT INTO staff_attendance_marks(institution_id,staff_id,day,kind,signed_at,recorded_by) VALUES($1,$2,$3,'Entree',($3::date+time '08:01') AT TIME ZONE 'Africa/Lubumbashi',$4),($1,$2,$3,'Sortie',($3::date+time '16:00') AT TIME ZONE 'Africa/Lubumbashi',$4)",[a.id,st.id,day,ta.id]);
+ }
+ const sp=origin+'/personnel?staff='+st.id+'&from=2026-12-09&to=2026-12-09';
+ const staffPage=await fetch(sp,{headers:{cookie:a.cookie}});assert.equal(staffPage.status,200);assert.ok((await staffPage.text()).includes('1 absence équivalente'));
+ assert.equal((await post('staff-justify',{staff_id:st.id,day:'2026-12-09',reason:'Justification fictive'},teacher.cookie)).status,403);
+ assert.equal((await post('staff-justify',{staff_id:st.id,day:'2026-12-09',reason:'Justification fictive'},a.cookie)).status,200);
+ assert.equal((await post('staff-justify',{staff_id:st.id,day:'2026-12-09',reason:'Justification fictive'},a.cookie)).status,409);
+ const {rows:[just]}=await db.query('SELECT id FROM staff_day_justifications WHERE institution_id=$1',[a.id]);
+ assert.equal((await post('staff-justify-cancel',{id:just.id,reason:'Annulation fictive'},b.cookie)).status,404);
+ assert.equal((await post('staff-justify-cancel',{id:just.id,reason:'Annulation fictive'},a.cookie)).status,200);
+ const selfStaff=await fetch(sp,{headers:{cookie:teacher.cookie}});assert.equal(selfStaff.status,200);assert.ok((await selfStaff.text()).includes('ENSEIGNANT-TEST'));
+ const foreignStaff=await fetch(sp,{headers:{cookie:b.cookie}});assert.equal(foreignStaff.status,200);assert.ok(!(await foreignStaff.text()).includes('ENSEIGNANT-TEST'));
  assert.equal((await post('account-status',{id:teacherAccount.id,status:'suspended'},a.cookie)).status,200);
  assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,401);
  assert.equal((await post('login',{slug:a.slug,email:'teacher@example.test',password})).status,401);
