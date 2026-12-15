@@ -35,12 +35,32 @@ export async function nativeCardPdf(cards:{code:string;snapshot:any;promotion_id
  rect(0,0,W,H,'#FFFFFF','#C9CFD8');const hx=(W-(11+1.8+41))/2,tx=hx+12.8;
  image(hx,2.9+(13.2-11)/2,11);
  let ns=school.length<=46?6.7:school.length<=60?5.9:school.length<=78?5.1:4.4;let names=split(serif,school,ns,mm(41),.02);while(names.length>2&&ns>2){ns-=.1;names=split(serif,school,ns,mm(41),.02);}
- const elements=[...names.map(t=>({t,font:serif,size:ns,tracking:.02,color:'#2B2F36'})),...(department?[{t:department,font:serif,size:3.5,tracking:.08,color:'#2B2F36'}]:[]),...contacts.map(t=>({t,font:roboto,size:3.1,tracking:0,color:'#4A5058'}))];
- const total=elements.reduce((n,e)=>n+e.size*1.05+mm(.35),0)+(contacts.length?mm(.25)+.45:0);const factor=Math.min(1,mm(13.2)/total);let y=2.9+(13.2-total*factor/mm(1))/2;
- for(let i=0;i<elements.length;i++){const e=elements[i];if(contacts.length&&i===elements.length-contacts.length){y+=.25*factor;page!.drawLine({start:{x:left+mm(tx),y:top-mm(y)},end:{x:left+mm(tx+41),y:top-mm(y)},color:col('#4A5058'),thickness:.45});y+=.45/mm(1)*factor;}text(e.t,e.font,e.size*factor,tx,y,41,e.color,e.tracking);y+=(e.size*1.05/mm(1)+.35)*factor;}
+ // Match the native HeaderText column: line height within a text block, spacing only between blocks.
+ const blocks:{lines:string[];font:PDFFont;size:number;tracking:number;color:string;lineHeight:number}[]=[
+  {lines:names,font:serif,size:ns,tracking:.02,color:'#2B2F36',lineHeight:ns*1.02},
+  ...(department?[{lines:split(serif,department,3.5,mm(41),.08),font:serif,size:3.5,tracking:.08,color:'#2B2F36',lineHeight:serif.heightAtSize(3.5,{descender:true})}]:[]),
+  ...contacts.map(t=>({lines:split(roboto,t,3.1,mm(41)),font:roboto,size:3.1,tracking:0,color:'#4A5058',lineHeight:3.1*1.05}))
+ ];
+ const ruleIndex=blocks.length-contacts.length,gap=mm(.35),ruleHeight=mm(.25)+.45;
+ const total=blocks.reduce((n,b)=>n+b.lines.length*b.lineHeight,0)+Math.max(0,blocks.length-1)*gap+(contacts.length?ruleHeight+gap:0);
+ const factor=Math.min(1,mm(13.2)/total);let y=2.9+(13.2-total*factor/mm(1))/2;
+ for(let i=0;i<blocks.length;i++){
+  if(contacts.length&&i===ruleIndex){
+   y+=.25*factor;
+   const ruleY=top-mm(y)-.225*factor;
+   page!.drawLine({start:{x:left+mm(tx),y:ruleY},end:{x:left+mm(tx+41),y:ruleY},color:col('#4A5058'),thickness:.45*factor});
+   y+=(.45+gap)*factor/mm(1);
+  }
+  const b=blocks[i],leading=(b.lineHeight-b.font.heightAtSize(b.size,{descender:true}))/2;
+  for(const line of b.lines){
+   text(line,b.font,b.size*factor,tx,y+leading*factor/mm(1),41,b.color,b.tracking);
+   y+=b.lineHeight*factor/mm(1);
+  }
+  if(i<blocks.length-1)y+=gap*factor/mm(1);
+ }
  const matrix=QRCode.create('SCOLIA-EXAM:'+card.code,{errorCorrectionLevel:'M'}).modules,qr=mm(9.4),u=qr/(matrix.size+8),qx=left+mm(W-2.1-9.4),qy=top-mm(2.1+9.4);
  for(let r=0;r<matrix.size;r++)for(let c=0;c<matrix.size;c++)if(matrix.get(r,c))page!.drawRectangle({x:qx+(c+4)*u,y:qy+(matrix.size-r+3)*u,width:u+.005,height:u+.005,color:col('#13294B')});
- const session='Session '+String(s.starts_on).slice(0,4),title=text(session,bold,15.5,0,17.6,W,'#6A6FB8',0,true);page!.drawLine({start:{x:title.start,y:title.baseline-2},end:{x:title.start+title.length,y:title.baseline-2},thickness:1.1,color:col('#6A6FB8')});
+ const session='Session '+String(s.starts_on).slice(0,4),title=text(session,bold,15.5,0,17.6,W,'#6A6FB8',0,true);page!.drawLine({start:{x:title.start,y:title.baseline-2},end:{x:title.start+title.length,y:title.baseline-2},thickness:15.5*.055,color:col('#6A6FB8')});
  const first=clean(s.prenom),display=first===upper(first)?first.toLocaleLowerCase('fr-FR').replace(/(^|[ -])\p{L}/gu,t=>t.toLocaleUpperCase('fr-FR')):first;
  const identity=['MATRICULE : '+upper(s.anonymous_code),'NOMS : '+[upper(s.nom),upper(s.postnom),display].filter(Boolean).join(' '),'PROMOTION : '+upper(s.promotion)];
  if([s.nom,s.postnom,s.prenom].some(t=>clean(t).length>60))throw Error('Identity too long');

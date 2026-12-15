@@ -45,6 +45,8 @@ jobs:
             grep -Eq '^Page size:.*\(A4\)' "design-captures/parity/$name-info.txt"
             pdffonts "design-captures/parity/$name.pdf" | tee "design-captures/parity/$name-fonts.txt"
             awk 'NR>2 && NF {n++; if ($(NF-4)!="yes") bad=1} END {exit (n==0 || bad)}' "design-captures/parity/$name-fonts.txt"
+            pdftotext -layout "design-captures/parity/$name.pdf" "design-captures/parity/$name-text.txt"
+            grep -Fq 'NOMS : DEMONSTRATION DEMONSTRATION Danny' "design-captures/parity/$name-text.txt"
             pdftoppm -r 220 -png "design-captures/parity/$name.pdf" "design-captures/parity/$name"
           done
           node scripts/card-parity-compare.mjs
