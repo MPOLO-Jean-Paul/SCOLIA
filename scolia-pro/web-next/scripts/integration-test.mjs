@@ -79,7 +79,7 @@ try{
  assert.equal((await post('payment-collect',{...request,idempotency_key:'10000000-0000-4000-8000-000000000002',amount:'100000'},a.cookie)).status,409);
  assert.equal((await fetch(origin+'/finance/recus/'+payment.body.receipt,{headers:{cookie:b.cookie}})).status,404);
  assert.equal((await fetch(origin+'/finance/recus/'+payment.body.receipt,{headers:{cookie:a.cookie}})).status,200);
- const report=await fetch(origin+'/finance/suivi?month='+dues[0].fee_id,{headers:{cookie:a.cookie}});assert.equal(report.status,200);assert.ok((await report.text()).includes('AONLY-TEST'));
+ const report=await fetch(origin+'/finance/suivi?month='+dues[0].fee_id+'&q=AONLY-TEST',{headers:{cookie:a.cookie}});assert.equal(report.status,200);assert.ok((await report.text()).includes('AONLY-TEST'));const foreignReport=await fetch(origin+'/finance/suivi?q=AONLY-TEST',{headers:{cookie:b.cookie}});assert.ok(!(await foreignReport.text()).includes('AONLY-TEST SYNTHETIQUE'));const detailView=await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:a.cookie}});assert.equal(detailView.status,200);assert.ok((await detailView.text()).includes('Compte de l’année'));assert.equal((await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:b.cookie}})).status,404);
  assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},b.cookie)).status,404);
  assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'x'},a.cookie)).status,400);
  assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},a.cookie)).status,200);

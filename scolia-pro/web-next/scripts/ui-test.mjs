@@ -73,8 +73,8 @@ try{
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
  assert.ok(await phone.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.x-b.x)<2&&b.y>a.y;}));
  await capture(phone,'05-android-inscription');
- await phone.goto(origin+'/apprenants');await phone.locator('.student-card').first().waitFor();assert.equal(await phone.locator('.learner-desktop').isVisible(),false);await noOverflow(phone);await capture(phone,'10-android-apprenants');
- await phone.goto(origin+'/finance?q=BONLY-TEST');await phone.locator('.cashier-result').first().click();await phone.locator('.cashier-selected').waitFor();await noOverflow(phone);await capture(phone,'11-android-encaisser');
+ await phone.goto(origin+'/apprenants');await phone.locator('.student-card').first().waitFor();assert.equal(await phone.locator('.learner-desktop').isVisible(),false);await noOverflow(phone);await capture(phone,'10-android-apprenants');await phone.locator('.student-card').first().click();await phone.getByRole('heading',{name:'Compte de l’année'}).waitFor();await noOverflow(phone);await capture(phone,'12-android-dossier');
+ await phone.goto(origin+'/finance?q=BONLY-TEST');await phone.locator('.cashier-result').first().click();await phone.locator('.cashier-selected').waitFor();await noOverflow(phone);await capture(phone,'11-android-encaisser');await phone.goto(origin+'/finance/suivi?q=BONLY-TEST');await phone.locator('.monthly-card').first().waitFor();await noOverflow(phone);await capture(phone,'13-android-suivi-mensuel');
  await phone.goto(origin+'/apprenants?new=1');await phone.locator('#nouvelle-inscription[open]').waitFor();
  const before=(await phone.locator('.app-chrome').boundingBox()).y;
  await phone.locator('.shell-content').evaluate(e=>e.scrollTop=e.scrollHeight);assert.equal((await phone.locator('.app-chrome').boundingBox()).y,before);
