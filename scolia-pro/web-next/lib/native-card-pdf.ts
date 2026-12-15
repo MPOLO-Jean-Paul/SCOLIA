@@ -39,7 +39,7 @@ export async function nativeCardPdf(cards:{code:string;snapshot:any;promotion_id
  const total=elements.reduce((n,e)=>n+e.size*1.05+mm(.35),0)+(contacts.length?mm(.25)+.45:0);const factor=Math.min(1,mm(13.2)/total);let y=2.9+(13.2-total*factor/mm(1))/2;
  for(let i=0;i<elements.length;i++){const e=elements[i];if(contacts.length&&i===elements.length-contacts.length){y+=.25*factor;page!.drawLine({start:{x:left+mm(tx),y:top-mm(y)},end:{x:left+mm(tx+41),y:top-mm(y)},color:col('#4A5058'),thickness:.45});y+=.45/mm(1)*factor;}text(e.t,e.font,e.size*factor,tx,y,41,e.color,e.tracking);y+=(e.size*1.05/mm(1)+.35)*factor;}
  const matrix=QRCode.create('SCOLIA-EXAM:'+card.code,{errorCorrectionLevel:'M'}).modules,qr=mm(9.4),u=qr/(matrix.size+8),qx=left+mm(W-2.1-9.4),qy=top-mm(2.1+9.4);
- for(let r=0;r<matrix.size;r++)for(let c=0;c<matrix.size;c++)if(matrix.get(r,c))page!.drawRectangle({x:qx+(c+4)*u,y:qy+(matrix.size-r+3)*u,width:u+.005,height:u+.005,color:rgb(0,0,0)});
+ for(let r=0;r<matrix.size;r++)for(let c=0;c<matrix.size;c++)if(matrix.get(r,c))page!.drawRectangle({x:qx+(c+4)*u,y:qy+(matrix.size-r+3)*u,width:u+.005,height:u+.005,color:col('#13294B')});
  const session='Session '+String(s.starts_on).slice(0,4),title=text(session,bold,15.5,0,17.6,W,'#6A6FB8',0,true);page!.drawLine({start:{x:title.start,y:title.baseline-2},end:{x:title.start+title.length,y:title.baseline-2},thickness:1.1,color:col('#6A6FB8')});
  const first=clean(s.prenom),display=first===upper(first)?first.toLocaleLowerCase('fr-FR').replace(/(^|[ -])\p{L}/gu,t=>t.toLocaleUpperCase('fr-FR')):first;
  const identity=['MATRICULE : '+upper(s.anonymous_code),'NOMS : '+join(' ',upper(s.nom),upper(s.postnom),display),'PROMOTION : '+upper(s.promotion)];

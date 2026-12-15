@@ -1,0 +1,57 @@
+name: SCOLIA Cartes - comparaison native Web
+on:
+  pull_request:
+    paths:
+      - 'scolia-pro/web-next/lib/native-card-pdf.ts'
+      - 'scolia-pro/web-next/scripts/card-parity-*.mjs'
+      - 'scolia-pro/tools/CardParity/**'
+      - 'scolia-pro/src/Scolia.Infrastructure/Documents/**'
+      - '.github/workflows/scolia-card-parity.yml'
+  push:
+    branches: ['feat/scolia-web-vercel-pwa-20261215']
+    paths:
+      - 'scolia-pro/web-next/lib/native-card-pdf.ts'
+      - 'scolia-pro/web-next/scripts/card-parity-*.mjs'
+      - 'scolia-pro/tools/CardParity/**'
+      - '.github/workflows/scolia-card-parity.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: scolia-pro/web-next
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - run: npm install --no-audit --no-fund
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+      - name: Génération des deux PDF avec les mêmes données
+        run: |
+          node --experimental-strip-types scripts/card-parity-fixture.mjs
+          dotnet run --project ../tools/CardParity/CardParity.csproj -c Release -- "$PWD/design-captures/parity"
+          for name in native web; do
+            pdfinfo "design-captures/parity/$name.pdf" | tee "design-captures/parity/$name-info.txt"
+            grep -Eq '^Pages:[[:space:]]+2$' "design-captures/parity/$name-info.txt"
+            pdffonts "design-captures/parity/$name.pdf" > "design-captures/parity/$name-fonts.txt"
+            pdftoppm -r 220 -png "design-captures/parity/$name.pdf" "design-captures/parity/$name"
+          done
+          node scripts/card-parity-compare.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cartes-comparaison-native-web
+          path: |
+            scolia-pro/web-next/design-captures/parity/*.pdf
+            scolia-pro/web-next/design-captures/parity/*.png
+            scolia-pro/web-next/design-captures/parity/*.txt
+          retention-days: 7
