@@ -28,8 +28,21 @@ const emailOf=(x:unknown)=>clean(x,254).toLowerCase();
 const validEmail=(x:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
 const passwordOf=(x:unknown)=>typeof x==='string'&&x.length<=128?x:'';
 export async function POST(req:NextRequest,{params}:{params:Promise<{action:string}>}){
- if(req.headers.get('origin')!==req.nextUrl.origin || !req.headers.get('content-type')?.startsWith('application/json'))return error('Origine non autorisée.',403);
- const raw=await req.text();if(raw.length>8192)return error('Requête trop volumineuse.',413);
+ if(req.headers.get('origin')!==req.nextUrl.origin || req.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json')return error('Origine ou type de contenu non autorisé.',403);
+ const limit=8192,declared=req.headers.get('content-length');
+ if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))return error('Requête trop volumineuse.',413);
+ if(!req.body)return error('Requête invalide.');
+ const reader=req.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+ let raw='',size=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   size+=value.byteLength;
+   if(size>limit){await reader.cancel().catch(()=>{});return error('Requête trop volumineuse.',413);}
+   raw+=decoder.decode(value,{stream:true});
+  }
+  raw+=decoder.decode();
+ }catch{await reader.cancel().catch(()=>{});return error('Requête invalide.');}finally{reader.releaseLock();}
  let b:Record<string,unknown>;try{b=JSON.parse(raw);if(!b||Array.isArray(b)||typeof b!=='object')return error('Requête invalide.');}catch{return error('Requête invalide.');}
  const {action}=await params;
  try{

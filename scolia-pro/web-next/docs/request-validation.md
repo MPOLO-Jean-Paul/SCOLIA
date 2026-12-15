@@ -1,0 +1,3 @@
+# Validation des requêtes JSON
+
+Les actions POST conservent le contrôle d'origine et la validation par rôle. Le type de média doit être application/json (paramètres autorisés). Le corps est limité à 8192 octets UTF-8, y compris sans Content-Length ; la lecture est interrompue au dépassement. Les JSON malformés et les valeurs non-objets sont refusés avant toute action. Les tests ne s'exécutent que sur PostgreSQL et serveur local de recette, sans données réelles. La limite était auparavant exprimée en caractères après lecture complète : les corps contenant des caractères multioctets peuvent désormais atteindre la limite plus tôt. Ce contrôle ne remplace ni la limitation globale de trafic, ni une politique d'authentification renforcée, ni les tests de charge.

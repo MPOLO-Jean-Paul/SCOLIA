@@ -12,6 +12,22 @@ async function seed(slug,email){const {rows:[i]}=await db.query("INSERT INTO ins
 await db.connect();
 try{
  const health=await fetch(origin+'/api/health');assert.equal(health.status,200);
+ // Bounded request parsing; exercise only the isolated CI server.
+ const validationHeaders={origin,'content-type':'application/json'};
+ const validationUrl=origin+'/api/login';
+ for(const [body,expected] of [['{',400],['[]',400],['null',400],[JSON.stringify({q:'é'.repeat(4200)}),413]]){
+  const result=await fetch(validationUrl,{method:'POST',headers:validationHeaders,body});
+  assert.equal(result.status,expected);assert.ok((result.headers.get('cache-control')??'').includes('no-store'));
+ }
+ const chunks=['{"q":"','x'.repeat(4096),'x'.repeat(4096),'"}'];
+ const stream=new ReadableStream({pull(controller){const chunk=chunks.shift();if(chunk===undefined)controller.close();else controller.enqueue(new TextEncoder().encode(chunk));}});
+ const oversizeStream=await fetch(validationUrl,{method:'POST',headers:validationHeaders,body:stream,duplex:'half'});
+ assert.equal(oversizeStream.status,413);
+ const wrongType=await fetch(validationUrl,{method:'POST',headers:{origin,'content-type':'application/json-invalid'},body:'{}'});
+ assert.equal(wrongType.status,403);
+ const validType=await fetch(validationUrl,{method:'POST',headers:{origin,'content-type':'application/json; charset=utf-8'},body:'{}'});
+ assert.equal(validType.status,401);
+
  const a=await seed('test-institution-a','a@example.test'),b=await seed('test-institution-b','b@example.test');
  for(const i of [a,b]){
   assert.equal((await post('activate',{code:i.code,name:'Admin test',password})).status,200);
