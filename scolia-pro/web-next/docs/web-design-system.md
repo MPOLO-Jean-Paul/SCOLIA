@@ -1,0 +1,9 @@
+# SCOLIA Pro Web — cohérence graphique JP Services
+
+Référence : MPOLO-Jean-Paul/JP-SERVICES-SITE, commit 19693b4f0d9388279905fd17b8cc0f105f2b1a9c, déploiement Render officiel dep-dcf9hrt9el5s73a4dc90. Sources lues : src/app/admin/console.css, src/components/admin/ui.tsx, src/components/admin/sidebar.tsx, src/components/ui/form.tsx, src/app/senior-ui.css, native-feel.css, desktop-refinement.css et consistency.css. Adaptation, pas clonage : conserver la marque SCOLIA, ses thèmes et les commandes par rôle.
+
+Phase 1 : une feuille de styles Web dédiée, importée après le thème natif et limitée aux écrans interactifs. Hiérarchie des titres, panneaux de 12 px, commandes et champs de 8 px, marges régulières, menus compacts à séparateurs, tableau de bord avec sections métier distinctes, transitions courtes et mouvement réduit. Les classes métier, les contrats API et les PDF restent inchangés. Les vues de connexion et les impressions ne sont pas restylées.
+
+Validation : contrôles géométriques existants, tests de navigation et captures desktop/mobile ; ajout d'assertions sur la hiérarchie du tableau de bord et la présentation des groupes. Les tests de parité des cartes restent obligatoires. Les captures de ce commit doivent être revues avant de considérer la refonte comme terminée.
+
+Phase 2 à traiter écran par écran : inscriptions et dossiers (recherche, actions, identité), encaissements et recouvrement (priorité au montant et à l'étape suivante), pédagogie (parcours et tableaux de cotes), personnel et paie, administration et paramètres. Chaque module doit conserver ses contrôles d'accès et son comportement métier; contrôler les thèmes et les formats étroits, intermédiaires et larges.

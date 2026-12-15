@@ -1,0 +1,99 @@
+/* SCOLIA Web workspace, based on JP Services admin console (19693b4).
+ * Scope to interactive screens: native PDF fonts, printed documents and access frame stay intact.
+ * Existing theme tokens and role-dependent commands remain the single source of truth. */
+@media screen {
+ .app-shell{--web-radius:8px;--web-panel-radius:12px;--web-gutter:clamp(16px,2.5vw,32px);--web-motion:160ms;letter-spacing:0}
+ .app-shell .app-chrome,.app-shell .app-titlebar,.app-shell .ribbon-tabs{background:var(--surface)}
+ .app-shell .app-titlebar{gap:12px;border-bottom:1px solid var(--border)}
+ .app-shell .shell-tools{gap:6px}
+ .app-shell .shell-icon{border-radius:8px}
+ .app-shell .shell-search{border-radius:8px}
+ .app-shell .ribbon-panel{min-height:82px;padding:6px 16px 19px}
+ .app-shell .ribbon-command{min-height:56px;width:104px;border-radius:8px;font-size:12px;line-height:1.25}
+ .app-shell .ribbon-command svg{width:23px;height:23px}
+ .app-shell .ribbon-group-label{font-size:11px}
+ .app-shell .desktop-sidebar{background:var(--surface);padding:10px 12px}
+ .app-shell .desktop-sidebar .nav-group-toggle{min-height:44px;padding:8px}
+ .app-shell .desktop-sidebar .nav-group-toggle small{display:none}
+ .app-shell .desktop-sidebar .nav-group-toggle strong{font-weight:600}
+ .app-shell .desktop-sidebar a{min-height:40px;border-radius:8px;padding:8px 10px 8px 16px;line-height:1.4}
+ .app-shell .desktop-sidebar a[aria-current=page]{background:var(--soft);color:var(--blue);font-weight:600}
+ .app-shell .shell-content .workspace main{max-width:1560px;padding:var(--web-gutter);margin-inline:auto}
+ .app-shell .workspace main>h1,.app-shell .workspace-page-heading h1,.app-shell .learners-panel>h1{font-size:clamp(23px,2.1vw,32px);font-weight:650;line-height:1.2;letter-spacing:-.035em;margin:0 0 8px;overflow-wrap:anywhere}
+ .app-shell .workspace main>h1{padding-bottom:12px;border-bottom:1px solid var(--border)}
+ .app-shell .workspace-page-heading{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 20px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+ .app-shell .workspace-page-heading>div{min-width:0}
+ .app-shell .workspace-page-heading p{margin:0;font-size:13px}
+ .app-shell .workspace-school-name{color:var(--muted);font-size:13px;max-width:100%;overflow-wrap:anywhere}
+ .app-shell .workspace section{border-radius:var(--web-panel-radius);box-shadow:none;margin-block:16px;padding:clamp(14px,1.6vw,22px);min-width:0}
+ .app-shell .workspace h2{font-size:18px;font-weight:650;letter-spacing:-.02em;line-height:1.3;overflow-wrap:anywhere}
+ .app-shell .workspace h3{font-size:15px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+ .app-shell .workspace label{font-size:13px;font-weight:550;line-height:1.45;min-width:0}
+ .app-shell .workspace :is(input:not([type=checkbox]):not([type=radio]),select,textarea){border-radius:var(--web-radius);min-height:42px;max-width:100%;line-height:1.4}
+ .app-shell .workspace button:not(.shell-icon):not(.access-eye){border-radius:var(--web-radius);min-height:42px;font-weight:600;line-height:1.35;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .app-shell .workspace :is(.form-fields,.filter-toolbar){gap:12px 16px}
+ .app-shell .workspace .table-scroll{border:1px solid var(--border);border-radius:var(--web-radius);max-width:100%;overscroll-behavior-inline:contain}
+ .app-shell .workspace .table-scroll table{margin:0}
+ .app-shell .workspace th{font-size:12px;font-weight:650;background:var(--table-head)}
+ .app-shell .workspace td{font-size:13px;line-height:1.45}
+ .app-shell .workspace .guided-disclosure{border-radius:var(--web-radius);box-shadow:none}
+ .app-shell .workspace .guided-disclosure>summary{font-weight:600;line-height:1.4}
+ .app-shell .workspace .context-guide{border-radius:6px;background:var(--surface2)}
+ .app-shell .workspace .dashboard-panel{display:grid;gap:18px;padding:0;border:0;background:transparent}
+ .app-shell .dashboard-panel .dash-heading{gap:12px;margin:0;padding:0}
+ .app-shell .dashboard-panel .dash-heading h2{margin:0 0 4px}
+ .app-shell .dashboard-panel .dash-heading p{font-size:13px;margin:0}
+ .app-shell .dashboard-panel .dash-heading>a{display:inline-flex;align-items:center;padding:8px 12px;min-height:40px;border:1px solid var(--border);border-radius:8px;background:var(--surface);text-decoration:none;font-size:13px;font-weight:600}
+ .app-shell .dashboard-panel .quick-actions,.app-shell .dashboard-section{padding:clamp(14px,1.6vw,20px);margin:0;border:1px solid var(--border);border-radius:var(--web-panel-radius);background:var(--surface);min-width:0}
+ .app-shell .dashboard-panel .quick-actions h2,.app-shell .dashboard-section>h3:first-child{padding-bottom:10px;border-bottom:1px solid var(--border);margin:0 0 12px}
+ .app-shell .dashboard-panel .quick-action-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:0 16px}
+ .app-shell .dashboard-panel .quick-action{padding:10px 4px;min-height:58px;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent}
+ .app-shell .dashboard-panel .quick-action:last-child{border-bottom:0}
+ .app-shell .dashboard-panel .quick-action strong{font-weight:600;font-size:14px}
+ .app-shell .dashboard-panel .quick-action small{font-size:12px;line-height:1.45}
+ .app-shell .dashboard-panel .dash-grid{gap:10px}
+ .app-shell .dashboard-panel .dash-metric{padding:12px 14px;border-radius:8px;gap:6px;box-shadow:none}
+ .app-shell .dashboard-panel .dash-metric strong{font-size:clamp(20px,2.1vw,28px);line-height:1.15;font-weight:650;letter-spacing:-.025em}
+ .app-shell .dashboard-panel .dash-metric span,.app-shell .dashboard-panel .dash-metric small{font-size:12px;line-height:1.4}
+ .app-shell .dashboard-section .dash-history{max-width:none}
+ .app-shell .dashboard-section .dash-track{height:7px;border-radius:3px}
+ .app-shell .dashboard-section>p{font-size:13px}
+ .app-shell :is(.desktop-sidebar a,.quick-action,.drawer-command,.nav-group-toggle,.workspace button,.shell-icon,.ribbon-command){transition:background-color var(--web-motion) ease,color var(--web-motion) ease,border-color var(--web-motion) ease}
+ .app-shell :is(.quick-action,.drawer-command,.nav-group-toggle,.ribbon-command):active{background:var(--pressed)}
+ @media(hover:hover) and (pointer:fine){
+  .app-shell .dashboard-panel .quick-action:hover{color:var(--blue);background:var(--hover)}
+  .app-shell .drawer-command:hover{background:var(--hover)}
+ }
+ @media(max-width:820px){
+  .app-shell .app-titlebar{height:56px;gap:6px}
+  .app-shell .desktop-ribbon,.app-shell .desktop-refresh,.app-shell .desktop-logout{display:none}
+  .app-shell .mobile-menu-trigger{display:grid}
+  .app-shell .shell-institution{display:none}
+  .app-shell .shell-content .workspace main{padding:16px 12px}
+  .app-shell .workspace section{margin-block:12px;padding:14px}
+  .app-shell .workspace :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px;min-height:44px}
+  .app-shell .workspace button:not(.shell-icon){min-height:44px}
+  .app-shell .workspace .dashboard-panel{gap:12px;padding:0}
+  .app-shell .dashboard-panel .quick-action-grid{grid-template-columns:1fr}
+  .app-shell .dashboard-panel .dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .app-shell .dashboard-panel .dash-metric{padding:11px;min-width:0}
+  .app-shell .dashboard-panel .dash-metric strong{font-size:21px}
+  .app-shell .dashboard-panel .dash-split{grid-template-columns:1fr;gap:8px}
+  .app-shell .mobile-drawer>.drawer-body{background:var(--surface);padding:8px 12px}
+  .app-shell .mobile-drawer .drawer-body>.nav-group{border:0;border-bottom:1px solid var(--border);border-radius:0;padding:2px 0 5px;margin:0;background:transparent}
+  .app-shell .mobile-drawer .nav-group-toggle{min-height:52px;padding:8px 10px;border-radius:8px;gap:11px}
+  .app-shell .mobile-drawer .nav-group-toggle strong{font-size:14px;line-height:1.4}
+  .app-shell .mobile-drawer .nav-group-toggle small{font-size:12px;line-height:1.35;margin-top:2px}
+  .app-shell .mobile-drawer .drawer-command{min-height:44px;padding:9px 10px 9px 20px;border-radius:8px}
+  .app-shell .mobile-drawer .drawer-command svg{width:18px;height:18px}
+  .app-shell .mobile-drawer>.drawer-user{background:var(--surface);border-bottom:1px solid var(--border);padding:8px 16px;font-size:14px}
+  .app-shell .mobile-drawer>.drawer-footer>button{border-radius:8px}
+ }
+ @media(max-width:360px){
+  .app-shell .dashboard-panel .dash-metric strong{font-size:19px}
+  .app-shell .dashboard-panel .dash-metric{padding:9px}
+ }
+ @media(prefers-reduced-motion:reduce){
+  .app-shell :is(.desktop-sidebar a,.quick-action,.drawer-command,.nav-group-toggle,.workspace button,.shell-icon,.ribbon-command){transition:none}
+ }
+}

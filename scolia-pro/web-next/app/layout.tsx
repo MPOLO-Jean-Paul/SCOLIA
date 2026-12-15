@@ -2,6 +2,7 @@ import type {Metadata,Viewport} from 'next';
 import '@fontsource-variable/google-sans-flex';
 import './style.css';
 import './native-theme.css';
+import './web-workspace.css';
 import {PwaProvider} from './register-worker';
 import {ReleaseProvider} from './release-control';
 import {releaseId} from '../lib/release';

@@ -22,7 +22,11 @@ try{
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
  await login(desktop);
  await desktop.emulateMedia({colorScheme:'light'});assert.equal(await desktop.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#005FB8');
- await desktop.getByRole('complementary',{name:'Volet de navigation'}).waitFor();await capture(desktop,'01-windows-accueil-clair');
+ await desktop.getByRole('complementary',{name:'Volet de navigation'}).waitFor();
+ const overview=desktop.getByRole('region',{name:'Indicateurs du tableau de bord'});
+ assert.ok(await overview.locator('.dash-heading').evaluate(e=>e.getBoundingClientRect().top<e.parentElement.querySelector('.quick-actions').getBoundingClientRect().top));
+ assert.equal(await overview.locator('.dashboard-section').count(),2);
+ await noOverflow(desktop);await capture(desktop,'01-windows-accueil-clair');
  await desktop.getByRole('button',{name:'Masquer le volet'}).click();assert.equal(await desktop.getByRole('complementary',{name:'Volet de navigation'}).count(),0);await desktop.getByRole('button',{name:'Afficher le volet'}).click();
  await desktop.getByRole('tab',{name:'Apprenants',exact:true}).click();
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Dossiers et inscriptions',exact:true}).click();
@@ -115,6 +119,8 @@ try{
   assert.ok(result.firstTop>=result.listTop-1&&result.firstBottom<=result.listBottom+1,JSON.stringify(result));
  }
  await assertDrawerLayout();
+ const navGroups=menu.locator('.drawer-body>.nav-group');
+ assert.ok(await navGroups.first().evaluate(e=>getComputedStyle(e).borderTopWidth==='0px'&&getComputedStyle(e).borderBottomWidth==='1px'));
  await capture(phone,'04-android-menu-clair');
  const bounds=await menu.boundingBox();assert.ok(bounds&&bounds.y===0&&bounds.height>=790&&bounds.width>=359);
  await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await trigger.evaluate(e=>e===document.activeElement));
