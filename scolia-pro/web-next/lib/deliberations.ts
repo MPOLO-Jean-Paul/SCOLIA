@@ -1,4 +1,5 @@
 import {tx} from './db';
+import {snapshotIdentities} from './academic-documents';
 import {verifyPassword,digest,type Account} from './auth';
 import type {PoolClient} from 'pg';
 export const deliberationActions=['jury-decision','deliberation-close','deliberation-reopen'];
@@ -6,7 +7,7 @@ const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{
 const text=(x:unknown,max:number)=>typeof x==='string'&&x.length<=max?x.trim():'';
 export async function calculateResults(c:PoolClient,i:string,promotion:string,period:string,profile:string){
  const {rows}=await c.query(`WITH inputs AS (
- SELECT e.id,e.anonymous_code,c.id AS course_id,c.max_score AS max,c.semester,
+ SELECT e.id,e.anonymous_code,c.id AS course_id,c.number AS course_number,c.name AS course_name,c.max_score AS max,c.semester,
  CASE WHEN c.semester IN ('JuryEpreuve','JuryBloc') THEN jm.value WHEN $3='S1' OR ($3='Annuel' AND c.semester='S1') THEN m1.value WHEN $3='S2' OR ($3='Annuel' AND c.semester='S2') THEN m2.value ELSE round((m1.value+m2.value)/2,2) END AS base,app.value AS support
  FROM enrollments e JOIN courses c ON c.institution_id=e.institution_id AND c.year_id=e.year_id AND c.promotion_id=e.promotion_id AND c.active AND ($3='Annuel' OR c.semester IN ($3,'Annuel'))
  LEFT JOIN course_marks m1 ON m1.institution_id=e.institution_id AND m1.enrollment_id=e.id AND m1.course_id=c.id AND m1.kind='S1'
@@ -15,7 +16,7 @@ export async function calculateResults(c:PoolClient,i:string,promotion:string,pe
  LEFT JOIN course_marks jm ON jm.institution_id=e.institution_id AND jm.enrollment_id=e.id AND jm.course_id=c.id AND jm.kind='Jury'
  WHERE e.institution_id=$1 AND e.promotion_id=$2 AND e.status='Actif'
  ), points AS (SELECT *,CASE WHEN base IS NULL THEN NULL ELSE round(base+CASE WHEN semester NOT IN ('JuryEpreuve','JuryBloc') AND base<=max*0.75 THEN least(max-base,coalesce(support,0)*max*0.025) ELSE 0 END,2) END AS retained FROM inputs),
- totals AS (SELECT id,anonymous_code,sum(max) AS max,coalesce(sum(retained),0) AS points,coalesce(sum(retained) FILTER(WHERE semester='JuryEpreuve'),0) AS total1,coalesce(sum(max) FILTER(WHERE semester='JuryEpreuve'),0) AS total1_max,coalesce(sum(retained) FILTER(WHERE semester NOT IN ('JuryEpreuve','JuryBloc')),0) AS subtotal1,coalesce(sum(max) FILTER(WHERE semester NOT IN ('JuryEpreuve','JuryBloc')),0) AS subtotal1_max,coalesce(sum(retained) FILTER(WHERE semester='JuryBloc'),0) AS subtotal2,coalesce(sum(max) FILTER(WHERE semester='JuryBloc'),0) AS subtotal2_max,count(*) FILTER(WHERE retained IS NULL)::int AS missing,count(*) FILTER(WHERE retained<max/2)::int AS failed FROM points GROUP BY id,anonymous_code),
+ totals AS (SELECT id,anonymous_code,sum(max) AS max,coalesce(sum(retained),0) AS points,coalesce(sum(retained) FILTER(WHERE semester='JuryEpreuve'),0) AS total1,coalesce(sum(max) FILTER(WHERE semester='JuryEpreuve'),0) AS total1_max,coalesce(sum(retained) FILTER(WHERE semester NOT IN ('JuryEpreuve','JuryBloc')),0) AS subtotal1,coalesce(sum(max) FILTER(WHERE semester NOT IN ('JuryEpreuve','JuryBloc')),0) AS subtotal1_max,coalesce(sum(retained) FILTER(WHERE semester='JuryBloc'),0) AS subtotal2,coalesce(sum(max) FILTER(WHERE semester='JuryBloc'),0) AS subtotal2_max,count(*) FILTER(WHERE retained IS NULL)::int AS missing,count(*) FILTER(WHERE retained<max/2)::int AS failed,jsonb_agg(jsonb_build_object('id',course_id,'name',course_name,'number',course_number,'semester',semester,'max',max,'points',retained,'base',base,'support',support) ORDER BY course_number,course_id) AS courses FROM points GROUP BY id,anonymous_code),
  results AS (SELECT *,round(points/nullif(max,0)*100,2) AS percent FROM totals)
  SELECT *,CASE WHEN missing>0 THEN 'Incomplet' WHEN scolia_promotion_eligible($4::text,percent,NULL,NULL,missing=0,failed) THEN 'Admis' ELSE 'Ajourné' END AS outcome,CASE WHEN percent>=90 THEN 'A' WHEN percent>=80 THEN 'B' WHEN percent>=70 THEN 'C' WHEN percent>=60 THEN 'D' ELSE 'E' END AS mention,CASE WHEN missing=0 THEN rank() OVER(PARTITION BY (missing=0) ORDER BY percent DESC) END AS rank FROM results ORDER BY missing,percent DESC,anonymous_code`,[i,promotion,period,profile]);return rows;
 }
@@ -73,7 +74,7 @@ export async function deliberationAction(action:string,b:Record<string,unknown>,
   if(decisions.some(d=>d.outcome==='Admis'&&rows.find(r=>r.id===d.enrollment_id)?.outcome!=='Admis'))return {status:409,error:'Une décision d’admission contredit les cotes actuelles. Corrigez-la.'};
   const result=rows.map(r=>{const d=decisions.find(x=>x.enrollment_id===r.id);return {...r,final:d?.outcome??r.outcome,jury_reason:d?.reason??null};});
   const revision=(session?.revision??0)+1;
-  await c.query('INSERT INTO deliberation_snapshots(institution_id,session_id,revision,results,president,notes,closed_by) VALUES($1,$2,$3,$4,$5,$6,$7)',[i,sid,revision,JSON.stringify(result),president,notes||null,a.id]);
+  await c.query('INSERT INTO deliberation_snapshots(institution_id,session_id,revision,results,president,notes,closed_by) VALUES($1,$2,$3,$4,$5,$6,$7)',[i,sid,revision,JSON.stringify(await snapshotIdentities(c,i,promotion,result)),president,notes||null,a.id]);
   await c.query("UPDATE deliberation_sessions SET status='Cloturee',revision=$1 WHERE institution_id=$2 AND id=$3",[revision,i,sid]);await audit(sid);return {status:200};
  });
 }

@@ -197,6 +197,14 @@ try{
  assert.equal((await post('deliberation-close',annualClose,a.cookie)).status,200);
  assert.equal((await post('mark-save',{...examMark,value:'140'},a.cookie)).status,409);
  assert.equal((await post('jury-standard',{promotion_id:p.id},a.cookie)).status,409);
+ {
+ const annualUrl=origin+'/api/exports/resultats?promotion='+p.id+'&period=Annuel';
+ for(const url of [annualUrl,annualUrl+'&enrollment='+en.id]){
+ const file=await fetch(url,{headers:{cookie:a.cookie}});assert.equal(file.status,200);assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+ assert.equal((await fetch(url,{headers:{cookie:b.cookie}})).status,404);
+ assert.equal((await fetch(url,{headers:{cookie:teacher.cookie}})).status,403);
+ }
+ }
  const {rows:[annualSnap]}=await db.query("SELECT s.results FROM deliberation_snapshots s JOIN deliberation_sessions d ON d.institution_id=s.institution_id AND d.id=s.session_id WHERE d.institution_id=$1 AND d.period='Annuel'",[a.id]);
  assert.equal(Number(annualSnap.results[0].max),715);assert.equal(Number(annualSnap.results[0].points),705);assert.equal(annualSnap.results[0].final,'Admis');
  assert.equal((await post('learner-search',{q:'AONLY-TEST'},teacher.cookie)).status,403);
@@ -328,7 +336,7 @@ try{
  const exportList=origin+'/api/exports/apprenants';
  const pdfList=await fetch(exportList+'?format=pdf',{headers:{cookie:a.cookie}});assert.equal(pdfList.status,200);assert.ok(pdfList.headers.get('content-type').includes('application/pdf'));assert.equal(Buffer.from(await pdfList.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
  const excelList=await fetch(exportList+'?format=xlsx',{headers:{cookie:a.cookie}});assert.equal(excelList.status,200);const excelBytes=Buffer.from(await excelList.arrayBuffer());assert.equal(excelBytes.subarray(0,2).toString(),'PK');
- const ExcelJS=(await import('exceljs')).default;const book=new ExcelJS.Workbook();await book.xlsx.load(excelBytes);const sheet=book.getWorksheet('Apprenants');assert.equal(sheet.getCell('B4').value,'Code anonyme');assert.ok(sheet.rowCount>4);
+ const ExcelJS=(await import('exceljs')).default;const book=new ExcelJS.Workbook();await book.xlsx.load(excelBytes);const rosterSheet=book.getWorksheet('Apprenants');assert.equal(rosterSheet.getCell('B4').value,'Code anonyme');assert.ok(rosterSheet.rowCount>4);
  assert.equal((await fetch(exportList+'?format=pdf',{headers:{cookie:teacherFresh.cookie}})).status,403);
  assert.equal((await fetch(exportList+'?format=pdf',{headers:{cookie:promoterLogin.cookie}})).status,403);
  assert.equal((await fetch(exportList+'?format=pdf&promotion='+p.id,{headers:{cookie:b.cookie}})).status,404);
@@ -430,6 +438,10 @@ try{
  assert.equal((await post('epst-repechage',{...retryMark,subject_id:es.id},el.cookie)).status,404);
  assert.equal((await post('epst-repechage',retryMark,el.cookie)).status,200);
  assert.equal((await post('epst-close-final',epClose,el.cookie)).status,200);
+ {
+ const docUrl=origin+'/api/exports/resultats?promotion='+ep.id+'&enrollment='+ee.id;
+ const docFile=await fetch(docUrl,{headers:{cookie:el.cookie}});assert.equal(docFile.status,200);assert.equal(Buffer.from(await docFile.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+ }
  const {rows:[finalEp]}=await db.query('SELECT status,final_results FROM epst_sessions WHERE institution_id=$1',[eSchool.id]);assert.equal(finalEp.status,'Cloturee');assert.equal(finalEp.final_results[0].decision,'Passe après repêchage');
  assert.equal((await post('epst-repechage',retryMark,el.cookie)).status,409);
  const uni=await seed('lmd-fixture','lmd@example.test');await db.query("UPDATE institutions SET kind='ESU' WHERE id=$1",[uni.id]);
@@ -472,6 +484,10 @@ try{
  assert.equal((await post('lmd-mark',{...lm,element_id:ucs[3].id,session:'2',score:'4'},ul.cookie)).status,200);
  assert.equal((await post('lmd-close-final',lcSession,ul.cookie)).status,400);
  assert.equal((await post('lmd-close-final',{...lcSession,confirm:'yes'},ul.cookie)).status,200);
+ {
+ const docUrl=origin+'/api/exports/resultats?promotion='+up.id+'&enrollment='+ue.id;
+ const docFile=await fetch(docUrl,{headers:{cookie:ul.cookie}});assert.equal(docFile.status,200);assert.equal(Buffer.from(await docFile.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+ }
  const {rows:[lf]}=await db.query('SELECT status,final_results FROM lmd_sessions WHERE institution_id=$1',[uni.id]);assert.equal(lf.status,'Cloturee');assert.equal(lf.final_results[0].outcome,'Admis avec dettes');assert.equal(Number(lf.final_results[0].earned),45);assert.equal(lf.final_results[0].units.find(u=>!u.acquired).average,5);
  const {rows:ld}=await db.query('SELECT credits FROM lmd_debts WHERE institution_id=$1',[uni.id]);assert.equal(ld.length,1);assert.equal(Number(ld[0].credits),15);
  assert.equal((await post('lmd-mark',{...lm,element_id:ucs[3].id,session:'2',score:'20',confirm_replace:'yes'},ul.cookie)).status,409);

@@ -108,3 +108,60 @@ export async function examCardsPdf(cards:{code:string;snapshot:any}[]){
  }
  return pdf.save();
 }
+
+export async function academicPdf(data:import('./academic-documents').AcademicDocument,individual:boolean){
+ const {pdf,font,bold}=await doc(),{promo,rows}=data;
+ const title=individual?(promo.kind==='ESU'?'RELEVÉ DE NOTES ET CRÉDITS':'BULLETIN DE RÉSULTATS'):'PROCÈS-VERBAL DE DÉLIBÉRATION';
+ pdf.setTitle(title);
+ let page:PDFPage,y=0;
+ const header=()=>{
+  page=pdf.addPage([W,H]);txt(page,bold,promo.institution,M,H-48,14,blue);
+  txt(page,bold,title,M,H-74,17);txt(page,font,promo.code+' — '+promo.name+'  |  '+promo.year+'  |  '+data.period,M,H-95,10);
+  txt(page,font,'Résultats clôturés le '+String(data.closedAt??'').slice(0,10)+(data.revision?' — Révision '+data.revision:''),M,H-112,9,muted);
+  y=H-140;rule(page,y+10);
+ };
+ const paragraph=(value:unknown,weight=font,size=10)=>{
+  for(const row of wrap(value,weight,size,W-2*M)){if(y<70)header();txt(page!,weight,row,M,y,size);y-=size+5;}
+ };
+ const tableRow=(values:unknown[],widths:number[],weight=font)=>{
+  const cells=values.map((v,k)=>wrap(v,weight,9,widths[k]-8));
+  const height=Math.max(...cells.map(c=>c.length))*12+10;
+  if(y-height<65)header();
+  let x=M;cells.forEach((cell,k)=>{cell.forEach((v,n)=>txt(page!,weight,v,x+4,y-n*12,9,ink,widths[k]-8));x+=widths[k];});y-=height;rule(page!,y+8);
+ };
+ const value=(r:any)=>promo.kind==='ESU'?String(r.earned)+' / '+String(r.planned)+' crédits':String(r.points)+' / '+String(r.max)+' — '+String(r.percent)+' %';
+ const outcome=(r:any)=>r.final??r.decision??r.outcome??'—';
+ header();
+ if(individual){
+  const r=rows[0];paragraph('Identité : '+(r.identity??'Non archivée dans cet instantané'),bold,12);
+  paragraph('Code anonyme : '+(r.anonymous_code??'Non attribué'));y-=8;
+  if(promo.kind==='ESU'){
+   tableRow(['UE / semestre','Note /20','Crédits','Validation'],[270,80,70,90],bold);
+   for(const u of r.units??[])tableRow([u.code+' — '+u.name+' ('+u.semester+')',u.average??'—',u.credits,u.acquired?'Acquise':'Non acquise'],[270,80,70,90]);
+   paragraph('Moyenne annuelle : '+(r.average??'—')+' / 20');paragraph('Crédits S1 : '+r.s1+' / 30 — S2 : '+r.s2+' / 30');paragraph('Crédits non acquis à la clôture : '+r.debt);
+  }else{
+   const details=promo.kind==='EPST'?r.subjects:r.courses;
+   if(Array.isArray(details)&&details.length){
+    tableRow([promo.kind==='EPST'?'Branche':'Cours','Points','Maxima'],[350,80,80],bold);
+    for(const u of details)tableRow([(u.code?u.code+' — ':'')+u.name,u.points??'—',u.max],[350,80,80]);
+   }else paragraph('Détail des cotes non archivé : cet ancien instantané contient uniquement les totaux.');
+   if(promo.kind==='EPST'&&Array.isArray(r.repechage)&&r.repechage.length){
+    paragraph('Repêchage — notes distinctes des résultats initiaux',bold);
+    for(const m of r.repechage)paragraph((details?.find((u:any)=>u.id===m.subject_id)?.name??'Branche non archivée')+' : '+m.score+' / '+m.max_score);
+   }
+   paragraph('Rang : '+(r.rank??'—')+'  |  Échecs initiaux : '+(r.failed??'—')+(r.mention?'  |  Mention : '+r.mention:''));
+  }
+  y-=10;paragraph('Résultat : '+value(r),bold,12);paragraph('Décision : '+outcome(r),bold,12);
+  if(r.jury_reason)paragraph('Motif du jury : '+r.jury_reason);
+ }else{
+  paragraph('Effectif délibéré : '+rows.length,bold);if(data.president)paragraph('Président du jury : '+data.president);
+  const cols=[45,115,185,165];tableRow(['N°','Code anonyme','Résultat','Décision'],cols,bold);
+  for(const [n,r] of rows.entries())tableRow([n+1,r.anonymous_code??'—',value(r),outcome(r)],cols);
+  const counts:Record<string,number>={};for(const r of rows)counts[outcome(r)]=(counts[outcome(r)]??0)+1;
+  y-=8;for(const [label,count] of Object.entries(counts))paragraph(label+' : '+count);
+  if(data.notes)paragraph('Observations du jury : '+data.notes);
+ }
+ y-=10;paragraph('Document interne issu de l’instantané de clôture. Signature et cachet de l’établissement requis.',font,9);
+ pdf.getPages().forEach((p,i)=>{rule(p,42);txt(p,font,'SCOLIA Pro Web — Confidentiel',M,28,8,muted);txt(p,font,'Page '+(i+1)+' / '+pdf.getPageCount(),W-105,28,8,muted);});
+ return pdf.save();
+}

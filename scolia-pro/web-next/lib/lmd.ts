@@ -1,4 +1,5 @@
 import {tx} from './db';
+import {snapshotIdentities} from './academic-documents';
 import {verifyPassword,digest,type Account} from './auth';
 import type {PoolClient} from 'pg';
 export const lmdActions=['lmd-program','lmd-unit','lmd-element','lmd-validate','lmd-mark','lmd-publish-s1','lmd-close-first','lmd-close-final'];
@@ -96,7 +97,7 @@ export async function lmdAction(action:string,b:Record<string,unknown>,a:Account
    if(stage!=='S1Publie')return {status:409,error:'Publiez le S1 avant de clôturer la première session.'};
    const rows=await lmdResults(c,i,p);
    if(!rows.length||rows.some(r=>r.missing>0||Number(r.planned)!==60))return {status:409,error:'Complétez toutes les notes de première session.'};
-   const first=rows.map(r=>({...r,outcome:Number(r.earned)===60?'Admis':'Deuxième session'}));
+   const first=await snapshotIdentities(c,i,p,rows.map(r=>({...r,outcome:Number(r.earned)===60?'Admis':'Deuxième session'})));
    const pending=first.some(r=>r.outcome==='Deuxième session');
    await c.query("UPDATE lmd_sessions SET status=$1,first_results=$2,first_by=$3,first_at=now(),final_results=$4,final_by=CASE WHEN $1='Cloturee' THEN $3::uuid END,final_at=CASE WHEN $1='Cloturee' THEN now() END WHERE institution_id=$5 AND promotion_id=$6",[pending?'DeuxiemeSession':'Cloturee',JSON.stringify(first),a.id,pending?null:JSON.stringify(first),i,p]);await audit(p);return {status:200};
   }
@@ -104,7 +105,8 @@ export async function lmdAction(action:string,b:Record<string,unknown>,a:Account
   if(b.confirm!=='yes')return {status:400,error:'Confirmez que les notes disponibles sont définitives. Les absences conservent la note de première session.'};
   const rows=await lmdResults(c,i,p,true);
   if(!rows.length||rows.some(r=>r.missing>0||Number(r.planned)!==60))return {status:409,error:'Dossiers incomplets.'};
-  const final=rows.map(r=>({...r,outcome:Number(r.earned)===60?'Admis':Number(r.earned)>=45?'Admis avec dettes':'Ajourné'}));
+  const frozenNames=new Map((session.first_results as any[]).map(r=>[r.id,r.identity??null]));
+  const final=rows.map(r=>({...r,identity:frozenNames.get(r.id)??null,outcome:Number(r.earned)===60?'Admis':Number(r.earned)>=45?'Admis avec dettes':'Ajourné'}));
   for(const r of final.filter(r=>r.outcome==='Admis avec dettes')){
    for(const u of r.units.filter((u:any)=>!u.acquired))await c.query('INSERT INTO lmd_debts(institution_id,promotion_id,enrollment_id,unit_id,credits,unit_code,unit_name,semester) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[i,p,r.id,u.id,u.credits,u.code,u.name,u.semester]);
   }

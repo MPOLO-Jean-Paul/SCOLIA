@@ -1,4 +1,5 @@
 import {tx} from './db';
+import {snapshotIdentities} from './academic-documents';
 import {verifyPassword,digest,type Account} from './auth';
 import type {PoolClient} from 'pg';
 export const epstActions=['epst-configure','epst-subject','epst-score','epst-observation','epst-close-first','epst-repechage','epst-close-final'];
@@ -9,17 +10,17 @@ export async function epstResults(c:PoolClient,i:string,p:string){
  const {rows}=await c.query(`WITH assessments AS (
  SELECT enrollment_id,subject_id,period_id,sum(score) AS earned,sum(max_score) AS max FROM epst_scores WHERE institution_id=$1 AND promotion_id=$2 GROUP BY enrollment_id,subject_id,period_id
  ), cells AS (
- SELECT e.id,e.anonymous_code,s.id AS subject_id,s.period_max*CASE WHEN d.is_exam THEN r.exam_factor ELSE 1 END AS max,
+ SELECT e.id,e.anonymous_code,s.id AS subject_id,s.code AS subject_code,s.name AS subject_name,s.period_max*CASE WHEN d.is_exam THEN r.exam_factor ELSE 1 END AS max,
  round(a.earned/nullif(a.max,0)*s.period_max*CASE WHEN d.is_exam THEN r.exam_factor ELSE 1 END,2) AS points
  FROM enrollments e JOIN epst_class_rules r ON r.institution_id=e.institution_id AND r.promotion_id=e.promotion_id AND r.cycle<>'Maternelle'
  JOIN epst_subjects s ON s.institution_id=r.institution_id AND s.promotion_id=r.promotion_id
  JOIN epst_periods d ON d.institution_id=r.institution_id AND d.promotion_id=r.promotion_id
  LEFT JOIN assessments a ON a.enrollment_id=e.id AND a.subject_id=s.id AND a.period_id=d.id
  WHERE e.institution_id=$1 AND e.promotion_id=$2 AND e.status='Actif'
- ), branches AS (SELECT id,anonymous_code,subject_id,sum(max) AS max,sum(points) AS points,count(*) FILTER(WHERE points IS NULL)::int AS missing FROM cells GROUP BY id,anonymous_code,subject_id),
- totals AS (SELECT id,anonymous_code,sum(max) AS max,sum(points) AS points,sum(missing)::int AS missing,count(*) FILTER(WHERE missing=0 AND points<max/2)::int AS failed,coalesce(jsonb_agg(subject_id ORDER BY subject_id) FILTER(WHERE missing=0 AND points<max/2),'[]'::jsonb) AS failed_ids FROM branches GROUP BY id,anonymous_code),
+ ), branches AS (SELECT id,anonymous_code,subject_id,subject_code,subject_name,sum(max) AS max,sum(points) AS points,count(*) FILTER(WHERE points IS NULL)::int AS missing FROM cells GROUP BY id,anonymous_code,subject_id,subject_code,subject_name),
+ totals AS (SELECT id,anonymous_code,sum(max) AS max,sum(points) AS points,sum(missing)::int AS missing,count(*) FILTER(WHERE missing=0 AND points<max/2)::int AS failed,coalesce(jsonb_agg(subject_id ORDER BY subject_id) FILTER(WHERE missing=0 AND points<max/2),'[]'::jsonb) AS failed_ids,jsonb_agg(jsonb_build_object('id',subject_id,'code',subject_code,'name',subject_name,'max',max,'points',points,'missing',missing) ORDER BY subject_code,subject_id) AS subjects FROM branches GROUP BY id,anonymous_code),
  results AS (SELECT *,CASE WHEN missing=0 THEN round(points/nullif(max,0)*100,2) END AS percent FROM totals)
- SELECT id,anonymous_code,max,CASE WHEN missing=0 THEN points END AS points,missing,failed,failed_ids,percent,
+ SELECT id,anonymous_code,max,CASE WHEN missing=0 THEN points END AS points,missing,failed,failed_ids,subjects,percent,
  CASE WHEN missing>0 THEN 'Incomplet' WHEN scolia_promotion_eligible('EPST',percent,NULL,NULL,true,failed) THEN 'Seuil atteint' ELSE 'Seuil non atteint' END AS outcome,
  CASE WHEN missing=0 THEN rank() OVER(PARTITION BY (missing=0) ORDER BY percent DESC NULLS LAST) END AS rank FROM results ORDER BY missing,percent DESC NULLS LAST,anonymous_code`,[i,p]);return rows;
 }
@@ -63,7 +64,7 @@ export async function epstAction(action:string,b:Record<string,unknown>,a:Accoun
     if(!/^[0-5]$/.test(String(b.max_repechage))||b.confirm!=='yes')return {status:400,error:'Confirmez le nombre de branches autorisées au repêchage.'};
     const limit=Number(b.max_repechage),rows=await epstResults(c,i,p);
     if(!rows.length||rows.some(r=>r.missing>0))return {status:409,error:'Complétez les évaluations avant clôture.'};
-    const first=rows.map(r=>({...r,decision:Number(r.percent)<50?'Redouble':r.failed===0?'Passe':r.failed<=limit?'Repêchage':'Redouble'}));
+    const first=await snapshotIdentities(c,i,p,rows.map(r=>({...r,decision:Number(r.percent)<50?'Redouble':r.failed===0?'Passe':r.failed<=limit?'Repêchage':'Redouble'})));
     const pending=first.some(r=>r.decision==='Repêchage');
     await c.query('INSERT INTO epst_sessions(institution_id,promotion_id,status,max_repechage,first_results,final_results,closed_by,final_closed_at,final_closed_by) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $3=\'Cloturee\' THEN now() END,CASE WHEN $3=\'Cloturee\' THEN $7::uuid END)',[i,p,pending?'Repechage':'Cloturee',limit,JSON.stringify(first),pending?null:JSON.stringify(first),a.id]);await audit(p);return {status:200};
    }
