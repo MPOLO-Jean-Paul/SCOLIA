@@ -333,5 +333,27 @@ try{
  const {rows:ld}=await db.query('SELECT credits FROM lmd_debts WHERE institution_id=$1',[uni.id]);assert.equal(ld.length,1);assert.equal(Number(ld[0].credits),15);
  assert.equal((await post('lmd-mark',{...lm,element_id:ucs[3].id,session:'2',score:'20',confirm_replace:'yes'},ul.cookie)).status,409);
  const lclosed=await fetch(lurl,{headers:{cookie:ul.cookie}});assert.equal(lclosed.status,200);assert.ok((await lclosed.text()).includes('Admis avec dettes'));
+ const {rows:[debt]}=await db.query('SELECT id FROM lmd_debts WHERE institution_id=$1',[uni.id]);
+ const {rows:[student]}=await db.query('SELECT learner_id FROM enrollments WHERE institution_id=$1 AND id=$2',[uni.id,ue.id]);
+ const dm={debt_id:debt.id,enrollment_id:ue.id,mark:'10',reason:'Évaluation du jury fictif',jury_reference:'PV-TEST-01',password};
+ assert.equal((await post('lmd-debt-attempt',dm,b.cookie)).status,404);
+ assert.equal((await post('lmd-debt-attempt',dm,ul.cookie)).status,409);
+ assert.equal((await post('year-create',{...year,label:'2027-2028'},ul.cookie)).status,200);
+ const {rows:[nextYear]}=await db.query("SELECT id FROM academic_years WHERE institution_id=$1 AND label='2027-2028'",[uni.id]);
+ assert.equal((await post('year-current',{id:nextYear.id},ul.cookie)).status,200);
+ assert.equal((await post('promotion-create',{...promo,year_id:nextYear.id,section_id:'',code:'L201',level:'2'},ul.cookie)).status,200);
+ const {rows:[nextPromo]}=await db.query("SELECT id FROM promotions WHERE institution_id=$1 AND code='L201'",[uni.id]);
+ assert.equal((await post('learner-reenroll',{id:student.learner_id,promotion_id:nextPromo.id,enrolled_on:'2026-12-15'},ul.cookie)).status,200);
+ const {rows:[nextEn]}=await db.query('SELECT id FROM enrollments WHERE institution_id=$1 AND promotion_id=$2',[uni.id,nextPromo.id]);
+ const attempt={...dm,enrollment_id:nextEn.id};
+ assert.equal((await post('lmd-debt-attempt',{...attempt,mark:'21'},ul.cookie)).status,400);
+ assert.equal((await post('lmd-debt-attempt',{...attempt,password:'wrong'},ul.cookie)).status,403);
+ assert.equal((await post('lmd-debt-attempt',{...attempt,mark:'9'},ul.cookie)).status,200);
+ assert.equal((await post('lmd-debt-attempt',attempt,ul.cookie)).status,200);
+ assert.equal((await post('lmd-debt-attempt',attempt,ul.cookie)).status,409);
+ const {rows:[cleared]}=await db.query('SELECT cleared_mark,attempt_count FROM lmd_debt_status WHERE institution_id=$1 AND id=$2',[uni.id,debt.id]);assert.equal(Number(cleared.cleared_mark),10);assert.equal(cleared.attempt_count,2);
+ const {rows:[oldFinal]}=await db.query('SELECT final_results FROM lmd_sessions WHERE institution_id=$1 AND promotion_id=$2',[uni.id,up.id]);assert.equal(Number(oldFinal.final_results[0].earned),45);
+ assert.equal((await fetch(origin+'/pedagogie/lmd/dettes',{headers:{cookie:b.cookie}})).status,404);
+ const debtPage=await fetch(origin+'/pedagogie/lmd/dettes?status=cleared',{headers:{cookie:ul.cookie}});assert.equal(debtPage.status,200);assert.ok((await debtPage.text()).includes('Régularisée'));
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}

@@ -1,0 +1,22 @@
+import Link from 'next/link';
+import {redirect,notFound} from 'next/navigation';
+import {currentAccount} from '../../../../lib/auth';
+import {db} from '../../../../lib/db';
+import {Form} from '../../../forms';
+export const dynamic='force-dynamic';
+export default async function Debts({searchParams}:{searchParams:Promise<{status?:string;page?:string}>}){
+ const a=await currentAccount();if(!a)redirect('/');if(!['admin','secretary'].includes(a.role))notFound();
+ const i=a.institution_id;const {rows:[school]}=await db().query('SELECT kind FROM institutions WHERE id=$1',[i]);if(school?.kind!=='ESU')notFound();
+ const q=await searchParams,status=['open','cleared','all'].includes(q.status??'')?q.status!:'open',page=Math.max(1,Math.min(100000,parseInt(q.page??'1',10)||1));
+ const {rows:[summary]}=await db().query('SELECT count(*) FILTER(WHERE cleared_at IS NULL)::int AS open,count(*) FILTER(WHERE cleared_at IS NOT NULL)::int AS cleared,coalesce(sum(credits) FILTER(WHERE cleared_at IS NULL),0) AS outstanding,coalesce(sum(credits) FILTER(WHERE cleared_at IS NOT NULL),0) AS recovered FROM lmd_debt_status WHERE institution_id=$1',[i]);
+ const {rows}=await db().query(`SELECT d.*,concat_ws(' ',l.nom,l.postnom,l.prenom) AS student,
+ (SELECT en.id FROM enrollments en JOIN academic_years y ON y.institution_id=en.institution_id AND y.id=en.year_id
+ JOIN enrollments original ON original.institution_id=d.institution_id AND original.id=d.enrollment_id
+ JOIN academic_years oy ON oy.institution_id=original.institution_id AND oy.id=original.year_id
+ WHERE en.institution_id=d.institution_id AND en.learner_id=d.learner_id AND en.status='Actif' AND y.is_current AND NOT y.closed AND y.start_date>oy.start_date LIMIT 1) AS current_enrollment,
+ coalesce((SELECT jsonb_agg(jsonb_build_object('attempt',t.attempt,'mark',t.mark,'reason',t.reason,'reference',t.jury_reference,'date',t.recorded_at) ORDER BY t.attempt) FROM lmd_debt_attempts t WHERE t.institution_id=d.institution_id AND t.debt_id=d.id),'[]'::jsonb) AS attempts
+ FROM lmd_debt_status d JOIN learners l ON l.institution_id=d.institution_id AND l.id=d.learner_id
+ WHERE d.institution_id=$1 AND ($2='all' OR $2='open' AND d.cleared_at IS NULL OR $2='cleared' AND d.cleared_at IS NOT NULL)
+ ORDER BY l.nom,l.postnom,d.created_at,d.id LIMIT 51 OFFSET $3`,[i,status,(page-1)*50]);
+ return <div className="workspace"><main><Link href="/pedagogie/lmd">Retour à la pédagogie LMD</Link><h1>Dettes académiques</h1><p>{summary.open} dette(s) ouverte(s) — {summary.outstanding} crédits à régulariser. {summary.cleared} dette(s) régularisée(s) — {summary.recovered} crédits récupérés.</p><p>La note définitive de l’UE, attestée par le jury, doit atteindre 10/20. Une tentative inférieure est conservée sans acquisition. Les anciens résultats restent inchangés ; les crédits récupérés ne sont pas ajoutés aux 60 crédits du programme courant.</p><form method="get"><label>Statut<select name="status" defaultValue={status}><option value="open">En attente</option><option value="cleared">Régularisées</option><option value="all">Toutes</option></select></label><button>Filtrer</button></form><div className="table-scroll"><table><thead><tr><th>Étudiant</th><th>Année d’origine</th><th>UE</th><th>Crédits</th><th>État / historique</th></tr></thead><tbody>{rows.slice(0,50).map(d=><tr key={d.id}><td><Link href={'/apprenants/'+d.learner_id}>{d.student}</Link></td><td>{d.origin_year}</td><td>{d.unit_code} — {d.unit_name}</td><td>{d.credits}</td><td>{d.cleared_at?'Régularisée : '+d.cleared_mark+'/20':'En attente'}<details><summary>{d.attempt_count} tentative(s)</summary>{(d.attempts as any[]).map(t=><p key={t.attempt}>{t.attempt}. {t.mark}/20 — {t.reference} — {t.reason} — {String(t.date).slice(0,10)}</p>)}</details>{!d.cleared_at&&a.role==='admin'&&(d.current_enrollment?<Form action="lmd-debt-attempt" label="Valider la note du jury" hidden={{debt_id:d.id,enrollment_id:d.current_enrollment}} fields={[{name:'mark',label:'Note définitive UE /20'},{name:'jury_reference',label:'Référence du procès-verbal'},{name:'reason',label:'Motif'},{name:'password',label:'Mot de passe',type:'password'}]}/>:<p>Inscription ultérieure active requise.</p>)}</td></tr>)}</tbody></table></div>{!rows.length&&<p>Aucune dette pour ce filtre.</p>}<nav>{page>1&&<Link href={'?status='+status+'&page='+(page-1)}>Précédent</Link>}{rows.length>50&&<Link href={'?status='+status+'&page='+(page+1)}>Suivant</Link>}</nav></main></div>;
+}
