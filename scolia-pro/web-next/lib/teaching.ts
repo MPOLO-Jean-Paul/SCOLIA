@@ -2,7 +2,7 @@ import {tx} from './db';
 import {periodLocked} from './deliberations';
 import type {Account} from './auth';
 import {cashToday} from './cash';
-export const teachingActions=['staff-create','staff-link','period-create','course-create','course-assign','course-unassign','course-archive'];
+export const teachingActions=['jury-standard','staff-create','staff-link','period-create','course-create','course-assign','course-unassign','course-archive'];
 export const teachingAdmins=['admin','secretary'];
 const txt=(x:unknown,max=160)=>typeof x==='string'&&x.length<=max?x.trim().normalize('NFC'):'';
 const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -40,9 +40,27 @@ export async function teachingAction(action:string,b:Record<string,unknown>,a:Ac
    if(code!=='JURY'&&(await c.query("SELECT id FROM teaching_periods WHERE institution_id=$1 AND year_id=$2 AND code<>'JURY' AND start_date<=$3::date AND end_date>=$4::date",[i,y.id,end,start])).rowCount)fail('Les semestres ne peuvent pas se chevaucher.',409);
    const {rows:[r]}=await c.query('INSERT INTO teaching_periods(institution_id,year_id,code,name,start_date,end_date) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[i,y.id,code,label,start,end]);await audit(r.id);return {status:200};
   }
+  if(action==='jury-standard'){
+   if(!uuid(b.promotion_id))fail('Promotion invalide.');
+   const {rows:[p]}=await c.query('SELECT id FROM promotions WHERE institution_id=$1 AND year_id=$2 AND id=$3 AND active',[i,y.id,b.promotion_id]);
+   if(!p)fail('Promotion introuvable.',404);
+   if(await periodLocked(c,i,p.id,'JuryEpreuve'))fail('Jury annuel clôturé.',409);
+   // Native DeliberationEngine.StandardJuryEvaluations; only provision on explicit request.
+   const standards=[['Stage',150,15,'JuryEpreuve'],["Situation d'intégration",50,5,'JuryEpreuve'],["Dossier d'évaluation",90,9,'JuryEpreuve'],["Épreuve d'intégration",225,22.5,'JuryEpreuve'],['Bloc prévention',60,6,'JuryBloc'],['Bloc diagnostic',50,5,'JuryBloc'],['Bloc gestion',50,5,'JuryBloc']] as const;
+   const {rows:existing}=await c.query('SELECT number,name,semester,active FROM courses WHERE institution_id=$1 AND year_id=$2 AND promotion_id=$3',[i,y.id,p.id]);
+   let next=Math.max(0,...existing.map(r=>r.number));let added=0;
+   for(const [name,max,coef,semester] of standards){
+    const matches=existing.filter(r=>r.name.trim().toLowerCase()===name.toLowerCase());
+    if(matches.some(r=>r.semester===semester&&r.active))continue;
+    if(matches.length)fail('Une épreuve existante doit être vérifiée : '+name,409);
+    if(++next>9999)fail('Numérotation des cours épuisée.',409);
+    await c.query('INSERT INTO courses(institution_id,year_id,promotion_id,number,name,semester,hours,coefficient,max_score) VALUES($1,$2,$3,$4,$5,$6,1,$7,$8)',[i,y.id,p.id,next,name,semester,coef,max]);added++;
+   }
+   if(added)await audit(p.id);return {status:200};
+  }
   if(action==='course-create'){
-   const title=txt(b.name),semester=txt(b.semester,10);
-   if(!uuid(b.promotion_id)||!title||!['S1','S2','Annuel'].includes(semester)||!/^\d{1,4}$/.test(txt(b.number,4))||!num(b.number,1,9999)||!num(b.hours,0.01,1000000)||!num(b.coefficient,0.01,100)||!num(b.max_score,1,2000))fail('Numéro, volume horaire, coefficient ou maxima invalide.');
+   const title=txt(b.name),semester=txt(b.semester,20);
+   if(!uuid(b.promotion_id)||!title||!['S1','S2','Annuel','JuryEpreuve','JuryBloc'].includes(semester)||!/^\d{1,4}$/.test(txt(b.number,4))||!num(b.number,1,9999)||!num(b.hours,0.01,1000000)||!num(b.coefficient,0.01,100)||!num(b.max_score,1,2000))fail('Numéro, volume horaire, coefficient ou maxima invalide.');
    if(!(await c.query('SELECT id FROM promotions WHERE institution_id=$1 AND year_id=$2 AND id=$3 AND active',[i,y.id,b.promotion_id])).rowCount)fail('Promotion active introuvable.',404);
    if(await periodLocked(c,i,String(b.promotion_id),semester))fail('Délibération clôturée : cours figés.',409);
    const {rows:[r]}=await c.query('INSERT INTO courses(institution_id,year_id,promotion_id,number,name,semester,hours,coefficient,max_score) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',[i,y.id,b.promotion_id,b.number,title,semester,b.hours,b.coefficient,b.max_score]);await audit(r.id);return {status:200};
@@ -52,6 +70,7 @@ export async function teachingAction(action:string,b:Record<string,unknown>,a:Ac
   if(!course)fail('Cours introuvable.',404);
   const {rows:[current]}=await c.query('SELECT id,staff_id FROM course_assignments WHERE institution_id=$1 AND course_id=$2 AND ended_on IS NULL',[i,course.id]);
   if(action==='course-assign'){
+   if(['JuryEpreuve','JuryBloc'].includes(course.semester))fail('Épreuve réservée au jury, sans attribution enseignant.',409);
    if(!course.active||!uuid(b.staff_id))fail('Cours ou enseignant invalide.');
    const {rows:[teacher]}=await c.query('SELECT id FROM staff_members WHERE institution_id=$1 AND id=$2 AND active AND hire_date<=$3::date AND (exit_date IS NULL OR exit_date>=$4::date)',[i,b.staff_id,y.end_date,y.start_date]);
    if(!teacher)fail('Enseignant disponible introuvable.',404);

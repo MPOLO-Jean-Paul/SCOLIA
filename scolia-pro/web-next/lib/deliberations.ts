@@ -7,14 +7,15 @@ const text=(x:unknown,max:number)=>typeof x==='string'&&x.length<=max?x.trim():'
 export async function calculateResults(c:PoolClient,i:string,promotion:string,period:string,profile:string){
  const {rows}=await c.query(`WITH inputs AS (
  SELECT e.id,e.anonymous_code,c.id AS course_id,c.max_score AS max,c.semester,
- CASE WHEN $3='S1' OR ($3='Annuel' AND c.semester='S1') THEN m1.value WHEN $3='S2' OR ($3='Annuel' AND c.semester='S2') THEN m2.value ELSE round((m1.value+m2.value)/2,2) END AS base,app.value AS support
+ CASE WHEN c.semester IN ('JuryEpreuve','JuryBloc') THEN jm.value WHEN $3='S1' OR ($3='Annuel' AND c.semester='S1') THEN m1.value WHEN $3='S2' OR ($3='Annuel' AND c.semester='S2') THEN m2.value ELSE round((m1.value+m2.value)/2,2) END AS base,app.value AS support
  FROM enrollments e JOIN courses c ON c.institution_id=e.institution_id AND c.year_id=e.year_id AND c.promotion_id=e.promotion_id AND c.active AND ($3='Annuel' OR c.semester IN ($3,'Annuel'))
  LEFT JOIN course_marks m1 ON m1.institution_id=e.institution_id AND m1.enrollment_id=e.id AND m1.course_id=c.id AND m1.kind='S1'
  LEFT JOIN course_marks m2 ON m2.institution_id=e.institution_id AND m2.enrollment_id=e.id AND m2.course_id=c.id AND m2.kind='S2'
  LEFT JOIN course_marks app ON app.institution_id=e.institution_id AND app.enrollment_id=e.id AND app.course_id=c.id AND app.kind='Appui'
+ LEFT JOIN course_marks jm ON jm.institution_id=e.institution_id AND jm.enrollment_id=e.id AND jm.course_id=c.id AND jm.kind='Jury'
  WHERE e.institution_id=$1 AND e.promotion_id=$2 AND e.status='Actif'
- ), points AS (SELECT *,CASE WHEN base IS NULL THEN NULL ELSE round(base+CASE WHEN base<=max*0.75 THEN least(max-base,coalesce(support,0)*max*0.025) ELSE 0 END,2) END AS retained FROM inputs),
- totals AS (SELECT id,anonymous_code,sum(max) AS max,coalesce(sum(retained),0) AS points,count(*) FILTER(WHERE retained IS NULL)::int AS missing,count(*) FILTER(WHERE retained<max/2)::int AS failed FROM points GROUP BY id,anonymous_code),
+ ), points AS (SELECT *,CASE WHEN base IS NULL THEN NULL ELSE round(base+CASE WHEN semester NOT IN ('JuryEpreuve','JuryBloc') AND base<=max*0.75 THEN least(max-base,coalesce(support,0)*max*0.025) ELSE 0 END,2) END AS retained FROM inputs),
+ totals AS (SELECT id,anonymous_code,sum(max) AS max,coalesce(sum(retained),0) AS points,coalesce(sum(retained) FILTER(WHERE semester='JuryEpreuve'),0) AS total1,coalesce(sum(max) FILTER(WHERE semester='JuryEpreuve'),0) AS total1_max,coalesce(sum(retained) FILTER(WHERE semester NOT IN ('JuryEpreuve','JuryBloc')),0) AS subtotal1,coalesce(sum(max) FILTER(WHERE semester NOT IN ('JuryEpreuve','JuryBloc')),0) AS subtotal1_max,coalesce(sum(retained) FILTER(WHERE semester='JuryBloc'),0) AS subtotal2,coalesce(sum(max) FILTER(WHERE semester='JuryBloc'),0) AS subtotal2_max,count(*) FILTER(WHERE retained IS NULL)::int AS missing,count(*) FILTER(WHERE retained<max/2)::int AS failed FROM points GROUP BY id,anonymous_code),
  results AS (SELECT *,round(points/nullif(max,0)*100,2) AS percent FROM totals)
  SELECT *,CASE WHEN missing>0 THEN 'Incomplet' WHEN scolia_promotion_eligible($4::text,percent,NULL,NULL,missing=0,failed) THEN 'Admis' ELSE 'Ajourné' END AS outcome,CASE WHEN percent>=90 THEN 'A' WHEN percent>=80 THEN 'B' WHEN percent>=70 THEN 'C' WHEN percent>=60 THEN 'D' ELSE 'E' END AS mention,CASE WHEN missing=0 THEN rank() OVER(PARTITION BY (missing=0) ORDER BY percent DESC) END AS rank FROM results ORDER BY missing,percent DESC,anonymous_code`,[i,promotion,period,profile]);return rows;
 }

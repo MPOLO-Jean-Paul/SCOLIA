@@ -4,10 +4,10 @@ import type {Account} from './auth';
 import type {PoolClient} from 'pg';
 export const markActions=['mark-save','mark-submit','mark-return'];
 const uuid=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-export const kindsFor=(semester:string)=>semester==='Annuel'?['S1','S2','Appui']:semester==='S1'?['S1','Appui']:semester==='S2'?['S2','Appui']:[];
+export const kindsFor=(semester:string)=>['JuryEpreuve','JuryBloc'].includes(semester)?['Jury']:semester==='Annuel'?['S1','S2','Appui']:semester==='S1'?['S1','Appui']:semester==='S2'?['S2','Appui']:[];
 export async function courseAccess(c:PoolClient,a:Account,id:string){
  if(!['admin','secretary','teacher'].includes(a.role)||!uuid(id))return null;
- const {rows:[r]}=await c.query(`SELECT c.*,y.closed,y.is_current,p.code AS promotion_code FROM courses c JOIN academic_years y ON y.institution_id=c.institution_id AND y.id=c.year_id JOIN promotions p ON p.institution_id=c.institution_id AND p.id=c.promotion_id JOIN institutions i ON i.id=c.institution_id WHERE c.institution_id=$1 AND c.id=$2 AND i.kind IN ('ITM','IEM') AND ($3::boolean OR (c.active AND EXISTS(SELECT 1 FROM course_assignments ca JOIN staff_members s ON s.institution_id=ca.institution_id AND s.id=ca.staff_id WHERE ca.institution_id=c.institution_id AND ca.course_id=c.id AND ca.ended_on IS NULL AND s.account_id=$4 AND s.active AND s.hire_date<=y.end_date AND (s.exit_date IS NULL OR s.exit_date>=y.start_date))))`,[a.institution_id,id,a.role!=='teacher',a.id]);
+ const {rows:[r]}=await c.query(`SELECT c.*,y.closed,y.is_current,p.code AS promotion_code FROM courses c JOIN academic_years y ON y.institution_id=c.institution_id AND y.id=c.year_id JOIN promotions p ON p.institution_id=c.institution_id AND p.id=c.promotion_id JOIN institutions i ON i.id=c.institution_id WHERE c.institution_id=$1 AND c.id=$2 AND i.kind IN ('ITM','IEM') AND ($3::boolean OR (c.active AND c.semester NOT IN ('JuryEpreuve','JuryBloc') AND EXISTS(SELECT 1 FROM course_assignments ca JOIN staff_members s ON s.institution_id=ca.institution_id AND s.id=ca.staff_id WHERE ca.institution_id=c.institution_id AND ca.course_id=c.id AND ca.ended_on IS NULL AND s.account_id=$4 AND s.active AND s.hire_date<=y.end_date AND (s.exit_date IS NULL OR s.exit_date>=y.start_date))))`,[a.institution_id,id,a.role!=='teacher',a.id]);
  return r??null;
 }
 export async function markAction(action:string,b:Record<string,unknown>,a:Account):Promise<{status:number;error?:string}>{
@@ -17,6 +17,7 @@ export async function markAction(action:string,b:Record<string,unknown>,a:Accoun
   const i=a.institution_id;await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[i]);
   const course=await courseAccess(c,a,id);if(!course)return {status:404,error:'Cours inaccessible.'};
   if(course.closed||!course.is_current||!course.active)return {status:409,error:'Cours ou année verrouillés.'};
+  if(kind==='Jury'&&a.role==='teacher')return {status:403,error:'Cotation réservée au jury.'};
   if(!kindsFor(course.semester).includes(kind))return {status:400,error:'Nature de cote incompatible.'};
   if(await periodLocked(c,i,course.promotion_id,course.semester,kind))return {status:409,error:'Délibération clôturée : cotes verrouillées.'};
   const {rows:[submitted]}=await c.query('SELECT submitted_at FROM mark_submissions WHERE institution_id=$1 AND course_id=$2 AND kind=$3',[i,id,kind]);
