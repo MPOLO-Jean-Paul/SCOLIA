@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {mkdirSync} from 'node:fs';
+mkdirSync('design-captures',{recursive:true});
+async function capture(page,name){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'design-captures/'+name+'.png',animations:'disabled'});}
 if(process.env.SCOLIA_TEST_DATABASE!=='disposable')throw Error('Disposable test DB required');
 const origin=process.env.TEST_ORIGIN||'http://localhost:3000';
 const browser=await chromium.launch({headless:true});
@@ -15,6 +18,9 @@ async function noOverflow(page){assert.ok(await page.evaluate(()=>document.docum
 try{
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
  await login(desktop);
+ await desktop.emulateMedia({colorScheme:'light'});assert.equal(await desktop.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#005FB8');
+ await desktop.getByRole('complementary',{name:'Volet de navigation'}).waitFor();await capture(desktop,'01-windows-accueil-clair');
+ await desktop.getByRole('button',{name:'Masquer le volet'}).click();assert.equal(await desktop.getByRole('complementary',{name:'Volet de navigation'}).count(),0);await desktop.getByRole('button',{name:'Afficher le volet'}).click();
  await desktop.getByRole('tab',{name:'Apprenants',exact:true}).click();
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Dossiers et inscriptions',exact:true}).click();
  await desktop.getByRole('heading',{name:'Apprenants',exact:true}).waitFor();await noOverflow(desktop);
@@ -25,7 +31,7 @@ try{
  await desktop.getByRole('tab',{name:'Finances',exact:true}).click();
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Encaissements',exact:true}).click();
  await desktop.getByRole('heading',{name:'Encaissements',exact:true}).waitFor();
- await noOverflow(desktop);
+ await noOverflow(desktop);await capture(desktop,'02-windows-encaissements');
  await desktop.getByRole('button',{name:'Réduire le ruban'}).click();
  assert.equal(await desktop.getByRole('tabpanel').count(),0);
  await desktop.getByRole('button',{name:'Afficher le ruban'}).click();
@@ -47,14 +53,18 @@ try{
  assert.ok(desktop.url().endsWith('/autorisations'));
  await desktop.close();
  const phone=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
- await login(phone);await noOverflow(phone);
+ await login(phone);await noOverflow(phone);await phone.emulateMedia({colorScheme:'light'});
+ assert.equal(await phone.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#0061A4');
+ await phone.getByRole('navigation',{name:'Onglets mobiles'}).waitFor();await capture(phone,'03-android-accueil-clair');
  const trigger=phone.getByRole('button',{name:'Ouvrir le menu'});await trigger.click();
  const menu=phone.getByRole('dialog',{name:'Navigation principale'});await menu.waitFor();
+ await capture(phone,'04-android-menu-clair');
  const bounds=await menu.boundingBox();assert.ok(bounds&&bounds.y===0&&bounds.height>=790&&bounds.width>=359);
  await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await trigger.evaluate(e=>e===document.activeElement));
  await trigger.click();await menu.getByRole('link',{name:'Inscrire',exact:true}).click();
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
  assert.ok(await phone.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.x-b.x)<2&&b.y>a.y;}));
+ await capture(phone,'05-android-inscription');
  const before=(await phone.locator('.app-chrome').boundingBox()).y;
  await phone.locator('.shell-content').evaluate(e=>e.scrollTop=e.scrollHeight);assert.equal((await phone.locator('.app-chrome').boundingBox()).y,before);
  assert.equal(await phone.locator('.shell-content').evaluate(e=>getComputedStyle(e).overflowY),'auto');
@@ -64,6 +74,7 @@ try{
  await phone.getByRole('button',{name:/Thème :/}).click();await phone.getByRole('button',{name:/Thème :/}).click();
  assert.equal(await phone.locator('html').getAttribute('data-theme'),'dark');
  await phone.reload();await phone.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+ assert.equal(await phone.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#9ECAFF');await capture(phone,'06-android-personnel-sombre');
  await trigger.click();await menu.getByRole('button',{name:'Se déconnecter'}).click();
  await phone.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
  await phone.evaluate(()=>navigator.serviceWorker.ready);await phone.waitForFunction(()=>!!navigator.serviceWorker.controller);

@@ -59,3 +59,11 @@ jobs:
           curl -fsS http://localhost:3000/api/health
           node scripts/integration-test.mjs
           node scripts/ui-test.mjs
+      - name: Captures réelles de l’interface SCOLIA (données fictives)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scolia-design-captures
+          path: scolia-pro/web-next/design-captures/*.png
+          if-no-files-found: ignore
+          retention-days: 7
