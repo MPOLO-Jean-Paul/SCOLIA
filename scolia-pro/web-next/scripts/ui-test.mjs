@@ -153,6 +153,22 @@ try{
  assert.equal(await phone.locator('html').getAttribute('data-theme'),'dark');
  await phone.reload();await phone.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
  assert.equal(await phone.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#9ECAFF');await capture(phone,'06-android-personnel-sombre');
+ // Test offline retry in a live authenticated synthetic session.
+ await phone.evaluate(()=>navigator.serviceWorker.ready);await phone.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ const retryTarget=origin+'/finance/suivi?q=BONLY-TEST';
+ await phone.context().setOffline(true);
+ try{
+  const offline=await phone.goto(retryTarget);
+  assert.equal(offline?.status(),503);
+  await phone.getByRole('heading',{name:'Connexion indisponible'}).waitFor();
+  assert.equal(await phone.locator('.monthly-card').count(),0);
+  const retry=phone.getByRole('link',{name:'Réessayer cette page'});
+  assert.equal(await retry.getAttribute('href'),retryTarget);
+  await phone.context().setOffline(false);
+  await retry.click();
+  await phone.locator('.monthly-card').first().waitFor();
+  assert.equal(phone.url(),retryTarget);
+ }finally{await phone.context().setOffline(false);}
  await trigger.click();await menu.getByRole('button',{name:'Se déconnecter'}).click();
  await phone.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
  await phone.evaluate(()=>navigator.serviceWorker.ready);await phone.waitForFunction(()=>!!navigator.serviceWorker.controller);

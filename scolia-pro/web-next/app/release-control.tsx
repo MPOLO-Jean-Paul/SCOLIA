@@ -18,8 +18,9 @@ export function ReleaseProvider({release,children}:{release:string;children:Reac
  },[release]);
  useEffect(()=>{
  const resume=()=>{if(document.visibilityState==='visible'&&navigator.onLine&&Date.now()-last.current>=60000)void check();};
- resume();window.addEventListener('online',resume);window.addEventListener('focus',resume);document.addEventListener('visibilitychange',resume);
- return()=>{window.removeEventListener('online',resume);window.removeEventListener('focus',resume);document.removeEventListener('visibilitychange',resume);};
+ const reconnect=()=>{if(document.visibilityState==='visible')void check();};
+ resume();window.addEventListener('online',reconnect);window.addEventListener('focus',resume);document.addEventListener('visibilitychange',resume);
+ return()=>{window.removeEventListener('online',reconnect);window.removeEventListener('focus',resume);document.removeEventListener('visibilitychange',resume);};
  },[check]);
  return <Context.Provider value={{release,state,check}}>{children}</Context.Provider>;
 }
