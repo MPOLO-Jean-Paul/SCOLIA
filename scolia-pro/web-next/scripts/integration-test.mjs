@@ -62,6 +62,9 @@ try{
  assert.equal((await post('anonymous-assign',{enrollment_id:en.id,mode:'generate'},a.cookie)).status,200);
  const {rows:[anon]}=await db.query('SELECT anonymous_code FROM enrollments WHERE id=$1',[en.id]);assert.match(anon.anonymous_code,/^[A-HJ-NP-Z][0-9]{2}[A-HJ-NP-Z][0-9][A-HJ-NP-Z]$/);
  assert.equal((await post('anonymous-assign',{enrollment_id:en.id,mode:'generate'},a.cookie)).status,409);
+ const cashierOwn=await fetch(origin+'/finance?q=AONLY-TEST',{headers:{cookie:a.cookie}});assert.equal(cashierOwn.status,200);assert.ok((await cashierOwn.text()).includes('AONLY-TEST'));
+ const cashierForeign=await fetch(origin+'/finance?q=AONLY-TEST',{headers:{cookie:b.cookie}});assert.equal(cashierForeign.status,200);assert.ok(!(await cashierForeign.text()).includes('AONLY-TEST SYNTHETIQUE'));
+ const cashierLiteral=await fetch(origin+'/finance?q=%25',{headers:{cookie:a.cookie}});assert.equal(cashierLiteral.status,200);assert.ok((await cashierLiteral.text()).includes('Aucun apprenant actif'));
  const search=await post('learner-search',{q:'AONLY-TEST'},a.cookie);assert.equal(search.status,200);assert.equal(search.body.items.length,1);
  assert.equal((await post('learner-search',{q:'AONLY-TEST'},b.cookie)).body.items.length,0);
  assert.equal((await post('learner-search',{q:anon.anonymous_code},a.cookie)).body.items.length,1);

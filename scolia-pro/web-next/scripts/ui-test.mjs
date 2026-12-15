@@ -35,6 +35,10 @@ try{
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Encaissements',exact:true}).click();
  await desktop.getByRole('heading',{name:'Encaissements',exact:true}).waitFor();
  await noOverflow(desktop);await capture(desktop,'02-windows-encaissements');
+ await desktop.getByRole('textbox',{name:'Rechercher un apprenant'}).fill('BONLY-TEST');
+ await desktop.getByRole('button',{name:'Rechercher',exact:true}).click();
+ await desktop.locator('.cashier-result').first().waitFor();assert.equal(await desktop.locator('.cashier-result').count(),1);
+ await desktop.locator('.cashier-result').first().click();await desktop.locator('.cashier-selected').waitFor();await noOverflow(desktop);await capture(desktop,'09-windows-compte-apprenant');
  await desktop.getByRole('button',{name:'Réduire le ruban'}).click();
  assert.equal(await desktop.getByRole('tabpanel').count(),0);
  await desktop.getByRole('button',{name:'Afficher le ruban'}).click();
@@ -69,6 +73,9 @@ try{
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
  assert.ok(await phone.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.x-b.x)<2&&b.y>a.y;}));
  await capture(phone,'05-android-inscription');
+ await phone.goto(origin+'/apprenants');await phone.locator('.student-card').first().waitFor();assert.equal(await phone.locator('.learner-desktop').isVisible(),false);await noOverflow(phone);await capture(phone,'10-android-apprenants');
+ await phone.goto(origin+'/finance?q=BONLY-TEST');await phone.locator('.cashier-result').first().click();await phone.locator('.cashier-selected').waitFor();await noOverflow(phone);await capture(phone,'11-android-encaisser');
+ await phone.goto(origin+'/apprenants?new=1');await phone.locator('#nouvelle-inscription[open]').waitFor();
  const before=(await phone.locator('.app-chrome').boundingBox()).y;
  await phone.locator('.shell-content').evaluate(e=>e.scrollTop=e.scrollHeight);assert.equal((await phone.locator('.app-chrome').boundingBox()).y,before);
  assert.equal(await phone.locator('.shell-content').evaluate(e=>getComputedStyle(e).overflowY),'auto');
