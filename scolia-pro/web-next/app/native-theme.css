@@ -85,3 +85,14 @@ body{background:var(--bg);color:var(--text)}.app-titlebar,.app-chrome,.ribbon-ta
 }
 .access-password-hint{font-size:12px;color:#fff;line-height:1.4}
 .access-password-hint[data-valid=true]{font-weight:600}
+
+/* Guided first-school setup uses the existing native-style colors and text hierarchy. */
+.school-setup-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));list-style:none;padding:0;margin:12px 0;gap:8px}
+.school-setup-steps li{display:flex;align-items:center;gap:10px;min-width:0;padding:8px;border:1px solid var(--border);border-radius:8px;font-size:13px}
+.school-setup-steps li[aria-current=step]{border-color:var(--blue);background:var(--surface)}
+.school-setup-steps li small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.setup-step-number{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:var(--surface);color:var(--muted);font-weight:600}
+.school-setup-steps li[aria-current=step] .setup-step-number{background:var(--blue);color:var(--on-accent,#fff)}
+.school-setup-steps li[data-complete=true] .setup-step-number{color:var(--green)}
+@media(max-width:480px){.school-setup-steps{grid-template-columns:1fr;gap:5px}}
+#annees-scolaires,#promotions{scroll-margin-top:12px}

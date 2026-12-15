@@ -561,6 +561,8 @@ try{
  const rotated=await post('login',{slug:uni.slug,email:uni.email,password:newPassword});assert.equal(rotated.status,200);
  const {rows:[audit]}=await db.query("SELECT count(*)::int AS n FROM audit_events WHERE institution_id=$1 AND action='account.password-change'",[uni.id]);assert.equal(audit.n,1);
  assert.equal((await fetch(origin+'/apprenants',{headers:{cookie:b.cookie}})).status,200);
+ const onboarding=await seed('onboarding-fixture','onboarding@example.test');
+ assert.equal((await post('activate',{code:onboarding.code,name:'Établissement fictif',password})).status,200);
  console.log('Password rotation and session revocation passed.');
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}

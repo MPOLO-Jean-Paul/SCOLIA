@@ -201,5 +201,32 @@ try{
  await phone.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
  await phone.evaluate(()=>navigator.serviceWorker.ready);await phone.waitForFunction(()=>!!navigator.serviceWorker.controller);
  await phone.context().setOffline(true);await phone.goto(origin+'/autorisations');await phone.getByRole('heading',{name:'Connexion indisponible'}).waitFor();await phone.context().setOffline(false);
- await phone.close();console.log('Responsive navigation, fixed header and offline checks passed');
+ await phone.close();
+ // Fresh institution setup through real UI; separate from existing fixtures.
+ const setup=await browser.newPage({viewport:{width:360,height:700},isMobile:true,hasTouch:true});
+ await setup.goto(origin);
+ await setup.getByLabel('Identifiant de l’établissement').fill('onboarding-fixture');
+ await setup.getByLabel('Adresse e-mail').fill('onboarding@example.test');
+ await setup.getByLabel('Mot de passe',{exact:true}).fill('Synthetic-Test-Password-2026!');
+ await setup.getByRole('button',{name:'Se connecter',exact:true}).click();
+ await setup.getByRole('link',{name:/Configurer l’année scolaire/}).click();
+ const guide=setup.getByRole('region',{name:'Préparation de l’établissement'});
+ await guide.locator('[aria-current=step]').filter({hasText:'Créer une année scolaire'}).waitFor();
+ await noOverflow(setup);await capture(setup,'22-android-premiere-configuration');
+ const years=setup.locator('#annees-scolaires');
+ await years.getByLabel('Année (2026-2027)',{exact:true}).fill('2026-2027');
+ await years.getByRole('button',{name:'Créer une année',exact:true}).click();
+ await guide.locator('[aria-current=step]').filter({hasText:'Rendre l’année courante'}).waitFor();
+ await years.getByRole('button',{name:'Rendre courante',exact:true}).click();
+ await guide.locator('[aria-current=step]').filter({hasText:'Créer une promotion active'}).waitFor();
+ const promotion=setup.locator('#promotions');
+ await promotion.getByLabel('Code (4 caractères)').fill('INF1');
+ await promotion.getByLabel('Désignation').fill('Première infirmière fictive');
+ await promotion.getByLabel('Mensualité (montant exact)').fill('55000');
+ await promotion.getByRole('button',{name:'Créer une promotion',exact:true}).click();
+ await guide.locator('[aria-current=step]').filter({hasText:'Inscrire les apprenants'}).waitFor();
+ await guide.getByRole('link',{name:'Aller aux inscriptions'}).click();
+ await setup.locator('#nouvelle-inscription[open]').waitFor();
+ await noOverflow(setup);await setup.close();
+ console.log('Responsive navigation, fixed header, offline checks and first-school setup passed');
 }finally{await browser.close();}

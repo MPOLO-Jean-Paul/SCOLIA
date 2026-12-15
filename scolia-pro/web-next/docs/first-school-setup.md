@@ -1,0 +1,3 @@
+# Première configuration d’un établissement
+
+Le tableau de bord mène à la section pertinente des paramètres. La progression est calculée sur les données de l'établissement et non sur un état local : création d'une année non clôturée, sélection de l'année courante, création d'une promotion active, puis accès aux inscriptions. Les actions métier existantes restent inchangées. Le formulaire de promotion présélectionne l'année courante, lorsqu'elle existe. La recette Playwright utilise un établissement distinct créé par le script d'intégration, sans données réelles, et vérifie les quatre étapes sur un écran 360×700. La progression ne signifie pas que les tarifs, l'identité graphique, les comptes et la politique de sauvegarde de production sont entièrement configurés.
