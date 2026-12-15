@@ -21,7 +21,7 @@ try{
  await desktop.getByRole('tab',{name:'Apprenants',exact:true}).click();
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Inscrire',exact:true}).click();
  await desktop.locator('#nouvelle-inscription[open]').waitFor();
- assert.equal(await desktop.locator('.identity-form .form-fields').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
+ assert.ok(await desktop.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.y-b.y)<2&&b.x>a.x;}));
  await desktop.getByRole('tab',{name:'Finances',exact:true}).click();
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Encaissements',exact:true}).click();
  await desktop.getByRole('heading',{name:'Encaissements',exact:true}).waitFor();
@@ -42,7 +42,11 @@ try{
  await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await trigger.evaluate(e=>e===document.activeElement));
  await trigger.click();await menu.getByRole('link',{name:'Inscrire',exact:true}).click();
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
- assert.equal(await phone.locator('.identity-form .form-fields').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),1);
+ assert.ok(await phone.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.x-b.x)<2&&b.y>a.y;}));
+ const before=(await phone.locator('.app-chrome').boundingBox()).y;
+ await phone.locator('.shell-content').evaluate(e=>e.scrollTop=e.scrollHeight);assert.equal((await phone.locator('.app-chrome').boundingBox()).y,before);
+ assert.equal(await phone.locator('.shell-content').evaluate(e=>getComputedStyle(e).overflowY),'auto');
+ assert.ok(!(await phone.locator('.app-shell').evaluate(e=>getComputedStyle(e).touchAction)).includes('pinch-zoom'));
  await trigger.click();await menu.getByRole('link',{name:'Personnel et pointage'}).click();
  await phone.getByRole('heading',{name:'Personnel et pointage'}).waitFor();await noOverflow(phone);
  await phone.getByRole('button',{name:/Thème :/}).click();await phone.getByRole('button',{name:/Thème :/}).click();
@@ -50,5 +54,7 @@ try{
  await phone.reload();await phone.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
  await trigger.click();await menu.getByRole('button',{name:'Se déconnecter'}).click();
  await phone.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
- await phone.close();console.log('Responsive navigation and theme checks passed');
+ await phone.evaluate(()=>navigator.serviceWorker.ready);await phone.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ await phone.context().setOffline(true);await phone.goto(origin+'/autorisations');await phone.getByRole('heading',{name:'Connexion indisponible'}).waitFor();await phone.context().setOffline(false);
+ await phone.close();console.log('Responsive navigation, fixed header and offline checks passed');
 }finally{await browser.close();}

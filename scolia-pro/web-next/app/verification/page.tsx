@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {QrScanner} from './scanner';
 import {redirect,notFound} from 'next/navigation';
 import {currentAccount} from '../../lib/auth';
 import {db} from '../../lib/db';
@@ -12,5 +13,5 @@ export default async function Verify({searchParams}:{searchParams:Promise<{code?
  }else if(/^SCOLIA-RECU:[A-Z0-9]{10}$/.test(input)&&['admin','secretary','accountant'].includes(a.role)){
  kind='receipt';const {rows:[r]}=await db().query("SELECT number,status,amount,snapshot->>'symbol' AS symbol,payment_date::text FROM receipts WHERE institution_id=$1 AND verification_code=$2",[i,input.slice(12)]);result=r;
  }
- return <div className="workspace"><main><Link href="/">Accueil</Link><h1>Vérification des documents</h1><p>Collez le contenu du QR Code lu avec votre téléphone. La vérification est réservée aux comptes autorisés de l’établissement.</p><form method="get"><label>Référence QR<input name="code" maxLength={80} defaultValue={input} required/></label><button>Vérifier</button></form>{input&&<section>{!result?<p>Document introuvable ou accès non autorisé.</p>:kind==='exam'?<><h2>{result.revoked_at||result.status!=='Actif'?'Carte non valide':result.in_period?'Carte valide pour la session':'Carte émise — hors dates de session'}</h2><p>Code anonyme : {result.code} · Promotion : {result.promotion} · Session : {result.session}</p></>:<><h2>{result.status==='Valide'?'Reçu valide':'Reçu annulé'}</h2><p>{result.number} — {result.amount} {result.symbol} — {result.payment_date}</p></>}</section>}</main></div>;
+ return <div className="workspace"><main><Link href="/">Accueil</Link><h1>Vérification des documents</h1><p>Collez le contenu du QR Code lu avec votre téléphone. La vérification est réservée aux comptes autorisés de l’établissement.</p><QrScanner/><form method="get"><label>Référence QR<input name="code" maxLength={80} defaultValue={input} required/></label><button>Vérifier</button></form>{input&&<section>{!result?<p>Document introuvable ou accès non autorisé.</p>:kind==='exam'?<><h2>{result.revoked_at||result.status!=='Actif'?'Carte non valide':result.in_period?'Carte valide pour la session':'Carte émise — hors dates de session'}</h2><p>Code anonyme : {result.code} · Promotion : {result.promotion} · Session : {result.session}</p></>:<><h2>{result.status==='Valide'?'Reçu valide':'Reçu annulé'}</h2><p>{result.number} — {result.amount} {result.symbol} — {result.payment_date}</p></>}</section>}</main></div>;
 }
