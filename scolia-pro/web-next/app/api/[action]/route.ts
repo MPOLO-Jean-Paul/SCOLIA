@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {cookies} from 'next/headers';
 import {db,tx} from '../../../lib/db';
 import {cookieName,currentAccount,digest,hashPassword,setSession,token,verifyPassword} from '../../../lib/auth';
+import {catalogAction,catalogActions} from '../../../lib/catalog';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -41,6 +42,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(action==='logout'){const jar=await cookies(),t=jar.get(cookieName)?.value;if(t)await db().query('DELETE FROM sessions WHERE token_hash=$1',[digest(t)]);jar.set(cookieName,'',{path:'/',httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:0});return ok();}
   const a=await currentAccount();if(!a)return error('Connexion requise.',401);
+  if(catalogActions.includes(action)){const r=await catalogAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(action==='invite'){
    if(a.role!=='admin')return error('Accès refusé.',403);
    const email=emailOf(b.email),role=clean(b.role,20);if(!validEmail(email)||!roles.includes(role))return error('Adresse ou rôle invalide.');

@@ -25,10 +25,28 @@ try{
  for(const [i,own,other] of [[a,'AONLY-TEST','BONLY-TEST'],[b,'BONLY-TEST','AONLY-TEST']]){
   const page=await fetch(origin,{headers:{cookie:i.cookie}});assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes(own));assert.ok(!html.includes(other),'Cross-institution data leak');
  }
+ const year={label:'2026-2027',start_month:'9',month_count:'10',due_day:'6'};
+ assert.equal((await post('year-create',year,a.cookie)).status,200);
+ assert.equal((await post('year-create',year,a.cookie)).status,409);
+ assert.equal((await post('year-create',{...year,due_day:'29'},a.cookie)).status,400);
+ const {rows:[y]}=await db.query('SELECT id FROM academic_years WHERE institution_id=$1',[a.id]);
+ assert.equal((await post('year-current',{id:y.id},b.cookie)).status,404);
+ assert.equal((await post('year-current',{id:y.id},a.cookie)).status,200);
+ const periods=await db.query('SELECT month_start::text,due_date::text FROM billing_periods WHERE institution_id=$1 ORDER BY month_start',[a.id]);
+ assert.equal(periods.rows.length,10);assert.equal(periods.rows[0].due_date,'2026-10-06');assert.equal(periods.rows[9].due_date,'2027-07-06');
+ assert.equal((await post('section-create',{code:'INF',name:'Infirmière'},a.cookie)).status,200);
+ const {rows:[sec]}=await db.query('SELECT id FROM sections WHERE institution_id=$1',[a.id]);
+ const promo={year_id:y.id,section_id:sec.id,code:'INF1',name:'Première infirmière',level:'1',monthly_fee:'55000',capacity:'50'};
+ assert.equal((await post('promotion-create',promo,b.cookie)).status,404);
+ assert.equal((await post('promotion-create',promo,a.cookie)).status,200);
+ const {rows:[p]}=await db.query('SELECT id FROM promotions WHERE institution_id=$1',[a.id]);
+ assert.equal((await post('fee-create',{promotion_id:p.id,kind:'Examen',label:'Examen test',amount:'10000',due_date:'2027-05-20'},a.cookie)).status,200);
+ assert.equal((await post('fee-create',{promotion_id:p.id,kind:'Examen',label:'Examen test',amount:'10000',due_date:'2027-05-20'},b.cookie)).status,404);
  const invitation=await post('invite',{email:'teacher@example.test',role:'teacher'},a.cookie);assert.equal(invitation.status,200);
  assert.equal((await post('activate',{code:invitation.body.code,name:'Teacher test',password})).status,200);
  const teacher=await post('login',{slug:a.slug,email:'teacher@example.test',password});assert.equal(teacher.status,200);
  assert.equal((await post('invite',{email:'x@example.test',role:'admin'},teacher.cookie)).status,403);
+ assert.equal((await post('year-create',year,teacher.cookie)).status,403);
  assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,403);
  const {rows:[teacherAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND email=$2',[a.id,'teacher@example.test']);
  const {rows:[adminAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND role=$2',[a.id,'admin']);
