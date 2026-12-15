@@ -76,6 +76,14 @@ try{
  assert.equal((await post('payment-collect',{...request,idempotency_key:'10000000-0000-4000-8000-000000000002',amount:'100000'},a.cookie)).status,409);
  assert.equal((await fetch(origin+'/finance/recus/'+payment.body.receipt,{headers:{cookie:b.cookie}})).status,404);
  assert.equal((await fetch(origin+'/finance/recus/'+payment.body.receipt,{headers:{cookie:a.cookie}})).status,200);
+ const report=await fetch(origin+'/finance/suivi?month='+dues[0].fee_id,{headers:{cookie:a.cookie}});assert.equal(report.status,200);assert.ok((await report.text()).includes('AONLY-TEST'));
+ assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},b.cookie)).status,404);
+ assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'x'},a.cookie)).status,400);
+ assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},a.cookie)).status,200);
+ assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},a.cookie)).status,409);
+ assert.equal((await post('payment-collect',request,a.cookie)).status,409);
+ const {rows:[cancelled]}=await db.query('SELECT status,cancellation_reason FROM receipts WHERE id=$1',[payment.body.receipt]);assert.equal(cancelled.status,'Annule');assert.equal(cancelled.cancellation_reason,'Erreur test');
+ const {rows:[restored]}=await db.query('SELECT paid::text,remaining::text FROM enrollment_fee_lines WHERE institution_id=$1 AND enrollment_id=$2 AND fee_id=$3',[a.id,en.id,dues[0].fee_id]);assert.equal(restored.paid,'0.00');assert.equal(restored.remaining,'55000.00');
  const invitation=await post('invite',{email:'teacher@example.test',role:'teacher'},a.cookie);assert.equal(invitation.status,200);
  assert.equal((await post('activate',{code:invitation.body.code,name:'Teacher test',password})).status,200);
  const teacher=await post('login',{slug:a.slug,email:'teacher@example.test',password});assert.equal(teacher.status,200);
@@ -83,6 +91,7 @@ try{
  assert.equal((await post('year-create',year,teacher.cookie)).status,403);
  assert.equal((await post('learner-search',{q:'AONLY-TEST'},teacher.cookie)).status,403);
  assert.equal((await post('payment-collect',request,teacher.cookie)).status,403);
+ assert.equal((await post('payment-cancel',{receipt_id:payment.body.receipt,reason:'Erreur test'},teacher.cookie)).status,403);
  assert.equal((await post('learner',{nom:'DENIED',postnom:'TEST',prenom:'X'},teacher.cookie)).status,403);
  const {rows:[teacherAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND email=$2',[a.id,'teacher@example.test']);
  const {rows:[adminAccount]}=await db.query('SELECT id FROM accounts WHERE institution_id=$1 AND role=$2',[a.id,'admin']);

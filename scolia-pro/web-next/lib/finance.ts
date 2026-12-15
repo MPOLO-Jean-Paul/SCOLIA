@@ -45,3 +45,19 @@ export async function collectPayment(b:Record<string,unknown>,a:Account):Promise
   return {status:200,receipt:r.id};
  });}catch(e){if(e instanceof PaymentError)return {status:e.status,error:e.message};if((e as {code?:string}).code==='23505')return {status:409,error:'Conflit d’enregistrement, réessayez avec la même référence.'};throw e;}
 }
+
+export async function cancelPayment(b:Record<string,unknown>,a:Account):Promise<{status:number;error?:string}>{
+ if(!financeRoles.includes(a.role))return {status:403,error:'Accès refusé.'};
+ const reason=str(b.reason,500);if(!uuid(b.receipt_id)||reason.length<5)return {status:400,error:'Reçu et motif d’annulation (5 caractères minimum) requis.'};
+ return tx(async c=>{
+  const i=a.institution_id;
+  await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[i]);
+  const {rows:[r]}=await c.query('SELECT r.id,r.status,y.closed FROM receipts r JOIN enrollments e ON e.institution_id=r.institution_id AND e.id=r.enrollment_id JOIN academic_years y ON y.institution_id=e.institution_id AND y.id=e.year_id WHERE r.institution_id=$1 AND r.id=$2 FOR UPDATE OF r',[i,b.receipt_id]);
+  if(!r)return {status:404,error:'Reçu introuvable.'};
+  if(r.closed)return {status:409,error:'Annulation interdite : année clôturée.'};
+  if(r.status==='Annule')return {status:409,error:'Ce reçu est déjà annulé.'};
+  await c.query("UPDATE receipts SET status='Annule',cancelled_at=now(),cancelled_by=$1,cancellation_reason=$2 WHERE institution_id=$3 AND id=$4",[a.id,reason,i,r.id]);
+  await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'payment.cancel',$3)",[i,a.id,r.id]);
+  return {status:200};
+ });
+}
