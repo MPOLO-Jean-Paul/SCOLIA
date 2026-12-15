@@ -1,0 +1,21 @@
+import Link from 'next/link';
+import {redirect,notFound} from 'next/navigation';
+import {currentAccount} from '../../../../lib/auth';
+import {tx} from '../../../../lib/db';
+import {courseAccess,kindsFor} from '../../../../lib/marks';
+import {Form} from '../../../forms';
+export const dynamic='force-dynamic';
+export default async function MarkPage({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<{kind?:string}>}){
+ const a=await currentAccount();if(!a)redirect('/');const {id}=await params;const requested=(await searchParams).kind;
+ const data=await tx(async c=>{
+  const course=await courseAccess(c,a,id);if(!course)return null;
+  const kinds=kindsFor(course.semester),kind=kinds.includes(requested??'')?requested!:kinds[0];
+  if(!kind)return null;
+  const {rows}=await c.query("SELECT e.anonymous_code,m.value::text FROM enrollments e LEFT JOIN course_marks m ON m.institution_id=e.institution_id AND m.enrollment_id=e.id AND m.course_id=$3 AND m.kind=$4 WHERE e.institution_id=$1 AND e.promotion_id=$2 AND e.year_id=$5 AND e.status='Actif' ORDER BY e.anonymous_code NULLS LAST",[a.institution_id,course.promotion_id,id,kind,course.year_id]);
+  const {rows:[submission]}=await c.query('SELECT submitted_at::text FROM mark_submissions WHERE institution_id=$1 AND course_id=$2 AND kind=$3',[a.institution_id,id,kind]);
+  return {course,kinds,kind,rows,submission};
+ });if(!data)notFound();
+ const {course,kinds,kind,rows,submission}=data,write=course.active&&course.is_current&&!course.closed&&!submission,admin=a.role!=='teacher';
+ const graded=rows.filter(r=>r.value!==null).length,missingCode=rows.filter(r=>!r.anonymous_code).length;
+ return <div className="workspace"><main><Link href="/pedagogie">Retour aux cours</Link><h1>{course.name} — Cotation anonyme</h1><p>{course.promotion_code} · {kind} · Maxima {kind==='Appui'?10:course.max_score}</p><nav>{kinds.map(k=><Link key={k} href={'/pedagogie/cotes/'+id+'?kind='+k}>{k}</Link>)}</nav><p>{graded} / {rows.length} cotes · {missingCode} code(s) à attribuer</p>{submission&&<p>Feuille remise le {submission.submitted_at}. Encodage verrouillé.</p>}{write&&<Form action="mark-save" label="Enregistrer la cote" hidden={{course_id:id,kind}} fields={[{name:'code',label:'Code anonyme'},{name:'value',label:admin?'Cote (vide pour effacer)':'Cote',optional:admin}]}/>}<table><thead><tr><th>Code anonyme</th><th>Cote</th></tr></thead><tbody>{rows.filter(r=>r.anonymous_code).map(r=><tr key={r.anonymous_code}><td>{r.anonymous_code}</td><td>{r.value??'—'}</td></tr>)}</tbody></table>{write&&rows.length>0&&graded===rows.length&&<Form action="mark-submit" label="Remettre définitivement la feuille" fields={[]} hidden={{course_id:id,kind}}/>}{admin&&submission&&course.active&&course.is_current&&!course.closed&&<Form action="mark-return" label="Renvoyer la feuille" hidden={{course_id:id,kind}} fields={[{name:'reason',label:'Motif du renvoi'}]}/>}</main></div>;
+}
