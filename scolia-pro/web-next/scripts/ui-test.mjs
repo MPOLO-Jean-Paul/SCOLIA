@@ -15,6 +15,13 @@ async function noOverflow(page){assert.ok(await page.evaluate(()=>document.docum
 try{
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
  await login(desktop);
+ await desktop.getByRole('tab',{name:'Apprenants',exact:true}).click();
+ await desktop.getByRole('tabpanel').getByRole('link',{name:'Dossiers et inscriptions',exact:true}).click();
+ await desktop.getByRole('heading',{name:'Apprenants',exact:true}).waitFor();await noOverflow(desktop);
+ await desktop.getByRole('tab',{name:'Apprenants',exact:true}).click();
+ await desktop.getByRole('tabpanel').getByRole('link',{name:'Inscrire',exact:true}).click();
+ await desktop.locator('#nouvelle-inscription[open]').waitFor();
+ assert.equal(await desktop.locator('.identity-form .form-fields').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
  await desktop.getByRole('tab',{name:'Finances',exact:true}).click();
  await desktop.getByRole('tabpanel').getByRole('link',{name:'Encaissements',exact:true}).click();
  await desktop.getByRole('heading',{name:'Encaissements',exact:true}).waitFor();
@@ -33,6 +40,9 @@ try{
  const menu=phone.getByRole('dialog',{name:'Navigation principale'});await menu.waitFor();
  const bounds=await menu.boundingBox();assert.ok(bounds&&bounds.y===0&&bounds.height>=790&&bounds.width>=359);
  await phone.keyboard.press('Escape');await menu.waitFor({state:'hidden'});assert.ok(await trigger.evaluate(e=>e===document.activeElement));
+ await trigger.click();await menu.getByRole('link',{name:'Inscrire',exact:true}).click();
+ await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
+ assert.equal(await phone.locator('.identity-form .form-fields').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),1);
  await trigger.click();await menu.getByRole('link',{name:'Personnel et pointage'}).click();
  await phone.getByRole('heading',{name:'Personnel et pointage'}).waitFor();await noOverflow(phone);
  await phone.getByRole('button',{name:/Thème :/}).click();await phone.getByRole('button',{name:/Thème :/}).click();

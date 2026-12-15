@@ -1,0 +1,7 @@
+import {redirect,notFound} from 'next/navigation';
+import {currentAccount} from '../../lib/auth';
+import {db} from '../../lib/db';
+import {Form} from '../forms';
+export const dynamic='force-dynamic';
+const roleNames:Record<string,string>={admin:'Administrateur',secretary:'Secrétariat',accountant:'Comptabilité',teacher:'Enseignant',promoter:'Promoteur',staff:'Personnel'};
+export default async function UsersPage(){const a=await currentAccount();if(!a)redirect('/');if(a.role!=='admin')notFound();const accounts=(await db().query('SELECT id,name,email,role,active FROM accounts WHERE institution_id=$1 ORDER BY name,email',[a.institution_id])).rows;return <div className="workspace"><main><h1>Utilisateurs</h1><section id="comptes"><h2>Utilisateurs de l’établissement</h2><div className="table-scroll"><table><thead><tr><th>Nom</th><th>Adresse e-mail</th><th>Rôle</th><th>Statut</th><th>Action</th></tr></thead><tbody>{accounts.map(u=><tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{roleNames[u.role]}</td><td>{u.active?'Actif':'Suspendu'}</td><td>{u.role==='admin'?'Compte protégé':<Form action="account-status" label={u.active?'Suspendre':'Réactiver'} fields={[]} hidden={{id:u.id,status:u.active?'suspended':'active'}}/>}</td></tr>)}</tbody></table></div><h2>Inviter un utilisateur</h2><Form action="invite" label="Générer une invitation" fields={[{name:'email',label:'Adresse e-mail',type:'email'},{name:'role',label:'Rôle',options:Object.entries(roleNames)}]}/></section></main></div>;}

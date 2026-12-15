@@ -55,7 +55,7 @@ try{
  assert.equal((await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:b.cookie}})).status,404);
  assert.equal((await fetch(origin+'/apprenants/'+la.id,{headers:{cookie:a.cookie}})).status,200);
  for(const [i,own,other] of [[a,'AONLY-TEST','BONLY-TEST'],[b,'BONLY-TEST','AONLY-TEST']]){
-  const page=await fetch(origin,{headers:{cookie:i.cookie}});assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes(own));assert.ok(!html.includes(other));
+  const page=await fetch(origin+'/apprenants',{headers:{cookie:i.cookie}});assert.equal(page.status,200);const html=await page.text();assert.ok(html.includes(own));assert.ok(!html.includes(other));
  }
  const {rows:[en]}=await db.query('SELECT id FROM enrollments WHERE institution_id=$1 AND learner_id=$2',[a.id,la.id]);
  assert.equal((await post('anonymous-assign',{enrollment_id:en.id,mode:'generate'},b.cookie)).status,404);
@@ -325,7 +325,7 @@ try{
  const ownPrint=await fetch(printUrl,{headers:{cookie:teacherFresh.cookie}});assert.equal(ownPrint.status,200);assert.ok((await ownPrint.text()).includes('Soldé le'));
  assert.equal((await fetch(printUrl,{headers:{cookie:b.cookie}})).status,404);
  // Role-scoped dashboards; no real data, only CI fixtures.
- const homeAdmin=await fetch(origin+'/',{headers:{cookie:a.cookie}});assert.equal(homeAdmin.status,200);const adminDash=await homeAdmin.text();assert.ok(adminDash.includes('data-testid="dashboard-school"'));assert.ok(adminDash.includes('data-testid="dashboard-finance"'));assert.ok(adminDash.includes('Flux des six derniers mois'));
+ const homeAdmin=await fetch(origin+'/',{headers:{cookie:a.cookie}});assert.equal(homeAdmin.status,200);const adminDash=await homeAdmin.text();assert.ok(adminDash.includes('data-testid="dashboard-school"'));assert.ok(adminDash.includes('data-testid="dashboard-finance"'));assert.ok(adminDash.includes('Flux des six derniers mois'));assert.ok(!adminDash.includes('AONLY-TEST'));assert.ok(!adminDash.includes('teacher@example.test'));assert.equal((await fetch(origin+'/apprenants',{headers:{cookie:teacherFresh.cookie}})).status,404);assert.equal((await fetch(origin+'/utilisateurs',{headers:{cookie:teacherFresh.cookie}})).status,404);assert.equal((await fetch(origin+'/parametres',{headers:{cookie:teacherFresh.cookie}})).status,404);
  const homeTeacher=await fetch(origin+'/',{headers:{cookie:teacherFresh.cookie}});assert.equal(homeTeacher.status,200);const teacherDash=await homeTeacher.text();assert.ok(teacherDash.includes('data-testid="dashboard-teacher"'));assert.ok(!teacherDash.includes('data-testid="dashboard-finance"'));assert.ok(!teacherDash.includes('data-testid="dashboard-school"'));
  const promoterInvite=await post('invite',{email:'promoter@example.test',role:'promoter'},a.cookie);assert.equal(promoterInvite.status,200);
  assert.equal((await post('activate',{code:promoterInvite.body.code,name:'Promoteur fictif',password})).status,200);
