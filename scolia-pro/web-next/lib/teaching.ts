@@ -67,6 +67,6 @@ export async function teachingAction(action:string,b:Record<string,unknown>,a:Ac
    if(!['archive','restore'].includes(String(b.mode)))fail('Mode invalide.');
    await c.query('UPDATE courses SET active=$1 WHERE institution_id=$2 AND id=$3',[b.mode==='restore',i,course.id]);await audit(course.id);return {status:200};
   }
-  fail('Action inconnue.',404);
+  return fail('Action inconnue.',404);
  });}catch(e){if(e instanceof TeachingError)return {status:e.status,error:e.message};if((e as {code?:string}).code==='23505')return {status:409,error:'Numéro, intitulé, période ou liaison déjà utilisé.'};throw e;}
 }
