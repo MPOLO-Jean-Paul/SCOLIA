@@ -241,5 +241,33 @@ try{
  scolia_promotion_eligible('EPST',50,NULL,NULL,true,NULL) AS epst_pass,
  scolia_promotion_eligible('ESU',NULL,45,60,true,NULL) AS esu_pass`);
  assert.deepEqual(eligible.rows[0],{high_failed:false,itm_pass:true,itm_low:false,iem_failed:false,unknown:null,incomplete:null,epst_pass:true,esu_pass:true});
+ // Separate fictitious EPST tenant after existing learner-count checks.
+ const eSchool=await seed('epst-fixture','epst@example.test');await db.query("UPDATE institutions SET kind='EPST' WHERE id=$1",[eSchool.id]);
+ assert.equal((await post('activate',{code:eSchool.code,name:'EPST test',password})).status,200);
+ const el=await post('login',{slug:eSchool.slug,email:eSchool.email,password});assert.equal(el.status,200);
+ assert.equal((await post('year-create',year,el.cookie)).status,200);
+ const {rows:[ey]}=await db.query('SELECT id FROM academic_years WHERE institution_id=$1',[eSchool.id]);
+ assert.equal((await post('year-current',{id:ey.id},el.cookie)).status,200);
+ assert.equal((await post('promotion-create',{...promo,year_id:ey.id,section_id:'',code:'PR01'},el.cookie)).status,200);
+ const {rows:[ep]}=await db.query('SELECT id FROM promotions WHERE institution_id=$1',[eSchool.id]);
+ const config={promotion_id:ep.id,cycle:'Primaire',work_periods:'2',exam_factor:'2',confirm:'yes'};
+ assert.equal((await post('epst-configure',config,a.cookie)).status,404);
+ assert.equal((await post('epst-configure',config,el.cookie)).status,200);
+ assert.equal((await post('epst-configure',config,el.cookie)).status,409);
+ assert.equal((await post('learner',{...ident,nom:'EPST-TEST',promotion_id:ep.id},el.cookie)).status,200);
+ const {rows:[ee]}=await db.query('SELECT id FROM enrollments WHERE institution_id=$1',[eSchool.id]);
+ assert.equal((await post('epst-subject',{promotion_id:ep.id,code:'MATH',name:'Mathématiques',period_max:'20'},el.cookie)).status,200);
+ const {rows:[es]}=await db.query('SELECT id FROM epst_subjects WHERE institution_id=$1',[eSchool.id]);
+ const {rows:ed}=await db.query('SELECT id FROM epst_periods WHERE institution_id=$1 ORDER BY ordinal',[eSchool.id]);assert.equal(ed.length,9);
+ const ec={promotion_id:ep.id,enrollment_id:ee.id,subject_id:es.id,period_id:ed[0].id,evaluation_code:'DEV1',score:'5',max_score:'10'};
+ assert.equal((await post('epst-score',{...ec,score:'11'},el.cookie)).status,400);
+ assert.equal((await post('epst-score',ec,a.cookie)).status,404);
+ assert.equal((await post('epst-score',ec,el.cookie)).status,200);
+ assert.equal((await post('epst-score',ec,el.cookie)).status,409);
+ const eu=origin+'/pedagogie/epst?promotion='+ep.id;
+ const partial=await fetch(eu,{headers:{cookie:el.cookie}});assert.equal(partial.status,200);assert.ok((await partial.text()).includes('Incomplet'));
+ for(const d of ed.slice(1))assert.equal((await post('epst-score',{...ec,period_id:d.id},el.cookie)).status,200);
+ const done=await fetch(eu,{headers:{cookie:el.cookie}});assert.equal(done.status,200);const eh=await done.text();assert.ok(eh.includes('50.00'));assert.ok(eh.includes('Seuil atteint'));
+ assert.equal((await fetch(eu,{headers:{cookie:a.cookie}})).status,404);
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}

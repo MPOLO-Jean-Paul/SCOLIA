@@ -11,6 +11,7 @@ import {sponsorshipAction,sponsorshipActions} from '../../../lib/sponsorships';
 import {teachingAction,teachingActions} from '../../../lib/teaching';
 import {markAction,markActions} from '../../../lib/marks';
 import {deliberationAction,deliberationActions} from '../../../lib/deliberations';
+import {epstAction,epstActions} from '../../../lib/epst';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -78,6 +79,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(deliberationActions.includes(action)){const r=await deliberationAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(markActions.includes(action)){const r=await markAction(action,b,a);return r.error?error(r.error,r.status):ok();}
+  if(epstActions.includes(action)){const r=await epstAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(teachingActions.includes(action)){const r=await teachingAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(sponsorshipActions.includes(action)){const r=await sponsorshipAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(cashActions.includes(action)){const r=await cashAction(action,b,a);return r.error?error(r.error,r.status):ok();}

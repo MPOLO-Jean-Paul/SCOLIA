@@ -1,0 +1,69 @@
+import {tx} from './db';
+import type {Account} from './auth';
+import type {PoolClient} from 'pg';
+export const epstActions=['epst-configure','epst-subject','epst-score','epst-observation'];
+const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+const text=(x:unknown,max:number)=>typeof x==='string'&&x.length<=max?x.trim():'';
+const decimal=(x:unknown)=>typeof x==='string'&&/^\d{1,4}(\.\d{1,2})?$/.test(x)&&Number(x)<=1000;
+export async function epstResults(c:PoolClient,i:string,p:string){
+ const {rows}=await c.query(`WITH assessments AS (
+ SELECT enrollment_id,subject_id,period_id,sum(score) AS earned,sum(max_score) AS max FROM epst_scores WHERE institution_id=$1 AND promotion_id=$2 GROUP BY enrollment_id,subject_id,period_id
+ ), cells AS (
+ SELECT e.id,e.anonymous_code,s.id AS subject_id,s.period_max*CASE WHEN d.is_exam THEN r.exam_factor ELSE 1 END AS max,
+ round(a.earned/nullif(a.max,0)*s.period_max*CASE WHEN d.is_exam THEN r.exam_factor ELSE 1 END,2) AS points
+ FROM enrollments e JOIN epst_class_rules r ON r.institution_id=e.institution_id AND r.promotion_id=e.promotion_id AND r.cycle<>'Maternelle'
+ JOIN epst_subjects s ON s.institution_id=r.institution_id AND s.promotion_id=r.promotion_id
+ JOIN epst_periods d ON d.institution_id=r.institution_id AND d.promotion_id=r.promotion_id
+ LEFT JOIN assessments a ON a.enrollment_id=e.id AND a.subject_id=s.id AND a.period_id=d.id
+ WHERE e.institution_id=$1 AND e.promotion_id=$2 AND e.status='Actif'
+ ), branches AS (SELECT id,anonymous_code,subject_id,sum(max) AS max,sum(points) AS points,count(*) FILTER(WHERE points IS NULL)::int AS missing FROM cells GROUP BY id,anonymous_code,subject_id),
+ totals AS (SELECT id,anonymous_code,sum(max) AS max,sum(points) AS points,sum(missing)::int AS missing,count(*) FILTER(WHERE missing=0 AND points<max/2)::int AS failed FROM branches GROUP BY id,anonymous_code),
+ results AS (SELECT *,CASE WHEN missing=0 THEN round(points/nullif(max,0)*100,2) END AS percent FROM totals)
+ SELECT id,anonymous_code,max,CASE WHEN missing=0 THEN points END AS points,missing,failed,percent,
+ CASE WHEN missing>0 THEN 'Incomplet' WHEN scolia_promotion_eligible('EPST',percent,NULL,NULL,true,failed) THEN 'Seuil atteint' ELSE 'Seuil non atteint' END AS outcome,
+ CASE WHEN missing=0 THEN rank() OVER(PARTITION BY (missing=0) ORDER BY percent DESC NULLS LAST) END AS rank FROM results ORDER BY missing,percent DESC NULLS LAST,anonymous_code`,[i,p]);return rows;
+}
+export async function epstAction(action:string,b:Record<string,unknown>,a:Account):Promise<{status:number;error?:string}>{
+ if(!['admin','secretary'].includes(a.role))return {status:403,error:'Accès refusé.'};
+ const p=text(b.promotion_id,36);if(!uuid(p))return {status:400,error:'Promotion invalide.'};
+ try{return await tx(async c=>{
+  const i=a.institution_id;await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[i]);
+  const {rows:[promo]}=await c.query("SELECT p.id,p.year_id FROM promotions p JOIN institutions s ON s.id=p.institution_id JOIN academic_years y ON y.institution_id=p.institution_id AND y.id=p.year_id WHERE p.institution_id=$1 AND p.id=$2 AND s.kind='EPST' AND y.is_current AND NOT y.closed AND p.active",[i,p]);if(!promo)return {status:404,error:'Classe EPST ouverte introuvable.'};
+  const {rows:[rule]}=await c.query('SELECT * FROM epst_class_rules WHERE institution_id=$1 AND promotion_id=$2',[i,p]);
+  const audit=async(id:string)=>{await c.query('INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,$3,$4)',[i,a.id,action,id]);};
+  if(action==='epst-configure'){
+   if(a.role!=='admin')return {status:403,error:'Validation réservée à l’administrateur.'};
+   if(rule)return {status:409,error:'Règlement déjà validé.'};
+   const cycle=text(b.cycle,20),work=Number(b.work_periods),factor=Number(b.exam_factor);
+   if(!['Primaire','Secondaire','Maternelle'].includes(cycle)||!['1','2','3'].includes(String(b.work_periods))||!decimal(b.exam_factor)||factor<1||factor>4||Math.round(factor*10)!==factor*10||b.confirm!=='yes')return {status:400,error:'Paramètres et confirmation requis.'};
+   const terms=cycle==='Secondaire'?2:3;
+   await c.query('INSERT INTO epst_class_rules(institution_id,year_id,promotion_id,cycle,terms,work_periods,exam_factor,validated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[i,promo.year_id,p,cycle,terms,work,factor,a.id]);
+   let ordinal=0;for(let t=1;t<=terms;t++){
+    if(cycle==='Maternelle'){await c.query('INSERT INTO epst_periods(institution_id,promotion_id,ordinal,term,code,is_exam) VALUES($1,$2,$3,$4,$5,false)',[i,p,++ordinal,t,'OBS'+t]);continue;}
+    for(let w=1;w<=work;w++)await c.query('INSERT INTO epst_periods(institution_id,promotion_id,ordinal,term,code,is_exam) VALUES($1,$2,$3,$4,$5,false)',[i,p,++ordinal,t,'T'+t+'P'+w]);
+    await c.query('INSERT INTO epst_periods(institution_id,promotion_id,ordinal,term,code,is_exam) VALUES($1,$2,$3,$4,$5,true)',[i,p,++ordinal,t,'EX'+t]);
+   }
+   await audit(p);return {status:200};
+  }
+  if(!rule)return {status:409,error:'Validez d’abord le règlement de la classe.'};
+  if(action==='epst-subject'){
+   const code=text(b.code,16).toUpperCase(),name=text(b.name,120);
+   if(rule.cycle==='Maternelle'||! /^[A-Z0-9]{1,16}$/.test(code)||!name||!decimal(b.period_max)||Number(b.period_max)<=0)return {status:400,error:'Branche ou maxima invalide.'};
+   const {rows:[r]}=await c.query('INSERT INTO epst_subjects(institution_id,promotion_id,code,name,period_max) VALUES($1,$2,$3,$4,$5) RETURNING id',[i,p,code,name,b.period_max]);await audit(r.id);return {status:200};
+  }
+  const enrollment=text(b.enrollment_id,36),period=text(b.period_id,36);
+  if(!uuid(enrollment)||!uuid(period))return {status:400,error:'Élève ou période invalide.'};
+  if(!(await c.query("SELECT id FROM enrollments WHERE institution_id=$1 AND promotion_id=$2 AND id=$3 AND status='Actif'",[i,p,enrollment])).rowCount||!(await c.query('SELECT id FROM epst_periods WHERE institution_id=$1 AND promotion_id=$2 AND id=$3',[i,p,period])).rowCount)return {status:404,error:'Élève ou période introuvable.'};
+  if(action==='epst-observation'){
+   const observation=text(b.observation,1000);if(rule.cycle!=='Maternelle'||!observation)return {status:400,error:'Observation maternelle obligatoire.'};
+   await c.query('INSERT INTO epst_observations(institution_id,promotion_id,enrollment_id,period_id,observation,recorded_by) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(institution_id,promotion_id,enrollment_id,period_id) DO UPDATE SET observation=excluded.observation,recorded_by=excluded.recorded_by,updated_at=now()',[i,p,enrollment,period,observation,a.id]);await audit(enrollment+':'+period);return {status:200};
+  }
+  if(action!=='epst-score')return {status:404,error:'Action inconnue.'};
+  const subject=text(b.subject_id,36),code=text(b.evaluation_code,16).toUpperCase();
+  if(rule.cycle==='Maternelle'||!uuid(subject)||! /^[A-Z0-9]{1,16}$/.test(code)||!decimal(b.score)||!decimal(b.max_score)||Number(b.max_score)<=0||Number(b.score)>Number(b.max_score))return {status:400,error:'Cote ou évaluation invalide.'};
+  if(!(await c.query('SELECT id FROM epst_subjects WHERE institution_id=$1 AND promotion_id=$2 AND id=$3',[i,p,subject])).rowCount)return {status:404,error:'Branche introuvable.'};
+  const {rows:[old]}=await c.query('SELECT score,max_score FROM epst_scores WHERE institution_id=$1 AND promotion_id=$2 AND enrollment_id=$3 AND subject_id=$4 AND period_id=$5 AND evaluation_code=$6',[i,p,enrollment,subject,period,code]);
+  if(old&&b.confirm_replace!=='yes')return {status:409,error:'Confirmez la correction de cette évaluation.'};
+  await c.query('INSERT INTO epst_scores(institution_id,promotion_id,enrollment_id,subject_id,period_id,evaluation_code,score,max_score,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(institution_id,promotion_id,enrollment_id,subject_id,period_id,evaluation_code) DO UPDATE SET score=excluded.score,max_score=excluded.max_score,recorded_by=excluded.recorded_by,updated_at=now()',[i,p,enrollment,subject,period,code,b.score,b.max_score,a.id]);await audit(enrollment+':'+subject+':'+period+':'+code+':'+(old?old.score+'/'+old.max_score:'absent')+'→'+b.score+'/'+b.max_score);return {status:200};
+ });}catch(e){if((e as {code?:string}).code==='23505')return {status:409,error:'Code déjà utilisé.'};throw e;}
+}
