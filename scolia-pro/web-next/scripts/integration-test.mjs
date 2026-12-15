@@ -316,5 +316,22 @@ try{
  const lurl=origin+'/pedagogie/lmd?promotion='+up.id;
  const lresult=await fetch(lurl,{headers:{cookie:ul.cookie}});assert.equal(lresult.status,200);const lh=await lresult.text();assert.ok(lh.includes('45.00'));assert.ok(lh.includes('Admissible avec dettes'));
  assert.equal((await fetch(lurl,{headers:{cookie:b.cookie}})).status,404);
+ const lcSession={promotion_id:up.id,password};
+ assert.equal((await post('lmd-close-first',lcSession,ul.cookie)).status,409);
+ assert.equal((await post('lmd-publish-s1',{...lcSession,password:'incorrect'},ul.cookie)).status,403);
+ assert.equal((await post('lmd-publish-s1',lcSession,b.cookie)).status,404);
+ assert.equal((await post('lmd-publish-s1',lcSession,ul.cookie)).status,200);
+ assert.equal((await post('lmd-mark',{...lm,score:'13',confirm_replace:'yes'},ul.cookie)).status,409);
+ assert.equal((await post('lmd-mark',{...lm,element_id:ucs[3].id,session:'2',score:'4'},ul.cookie)).status,409);
+ assert.equal((await post('lmd-close-first',lcSession,ul.cookie)).status,200);
+ const {rows:[ls]}=await db.query('SELECT status,first_results FROM lmd_sessions WHERE institution_id=$1',[uni.id]);assert.equal(ls.status,'DeuxiemeSession');assert.equal(ls.first_results[0].outcome,'Deuxième session');
+ assert.equal((await post('lmd-mark',{...lm,session:'2'},ul.cookie)).status,409);
+ assert.equal((await post('lmd-mark',{...lm,element_id:ucs[3].id,session:'2',score:'4'},ul.cookie)).status,200);
+ assert.equal((await post('lmd-close-final',lcSession,ul.cookie)).status,400);
+ assert.equal((await post('lmd-close-final',{...lcSession,confirm:'yes'},ul.cookie)).status,200);
+ const {rows:[lf]}=await db.query('SELECT status,final_results FROM lmd_sessions WHERE institution_id=$1',[uni.id]);assert.equal(lf.status,'Cloturee');assert.equal(lf.final_results[0].outcome,'Admis avec dettes');assert.equal(Number(lf.final_results[0].earned),45);assert.equal(lf.final_results[0].units.find(u=>!u.acquired).average,5);
+ const {rows:ld}=await db.query('SELECT credits FROM lmd_debts WHERE institution_id=$1',[uni.id]);assert.equal(ld.length,1);assert.equal(Number(ld[0].credits),15);
+ assert.equal((await post('lmd-mark',{...lm,element_id:ucs[3].id,session:'2',score:'20',confirm_replace:'yes'},ul.cookie)).status,409);
+ const lclosed=await fetch(lurl,{headers:{cookie:ul.cookie}});assert.equal(lclosed.status,200);assert.ok((await lclosed.text()).includes('Admis avec dettes'));
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}

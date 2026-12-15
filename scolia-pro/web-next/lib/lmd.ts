@@ -1,7 +1,7 @@
 import {tx} from './db';
-import type {Account} from './auth';
+import {verifyPassword,digest,type Account} from './auth';
 import type {PoolClient} from 'pg';
-export const lmdActions=['lmd-program','lmd-unit','lmd-element','lmd-validate','lmd-mark'];
+export const lmdActions=['lmd-program','lmd-unit','lmd-element','lmd-validate','lmd-mark','lmd-publish-s1','lmd-close-first','lmd-close-final'];
 const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const text=(x:unknown,max:number)=>typeof x==='string'&&x.length<=max?x.trim():'';
 const dec=(x:unknown,max:number)=>typeof x==='string'&&/^\d{1,5}(\.\d{1,2})?$/.test(x)&&Number(x)<=max;
@@ -74,13 +74,59 @@ export async function lmdAction(action:string,b:Record<string,unknown>,a:Account
   if(!(await c.query('SELECT id FROM lmd_units WHERE institution_id=$1 AND promotion_id=$2 AND id=$3',[i,p,b.unit_id])).rowCount)return {status:404,error:'UE introuvable.'};
   const {rows:[e]}=await c.query('INSERT INTO lmd_elements(institution_id,promotion_id,unit_id,code,name,weight) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[i,p,b.unit_id,code,name,b.weight]);await audit(e.id);return {status:200};
  }
+ if(['lmd-publish-s1','lmd-close-first','lmd-close-final'].includes(action)){
+  if(a.role!=='admin')return {status:403,error:'Publication réservée à l’administrateur.'};
+  if(!program.validated_at)return {status:409,error:'Maquette non validée.'};
+  const {rows:[session]}=await c.query('SELECT * FROM lmd_sessions WHERE institution_id=$1 AND promotion_id=$2',[i,p]);
+  const stage=session?.status??'Ouverte';
+  const password=typeof b.password==='string'&&b.password.length<=128?b.password:'',key=digest('lmd-confirm|'+i+'|'+a.id);
+  const {rows:[lim]}=await c.query("INSERT INTO login_limits(key,window_start,attempts) VALUES($1,now(),1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN 1 ELSE login_limits.attempts+1 END,window_start=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN now() ELSE login_limits.window_start END RETURNING attempts",[key]);
+  if(lim.attempts>5)return {status:429,error:'Réessayez dans 15 minutes.'};
+  const {rows:[actor]}=await c.query("SELECT password_hash FROM accounts WHERE institution_id=$1 AND id=$2 AND active AND role='admin'",[i,a.id]);
+  if(!actor||!password||!await verifyPassword(password,actor.password_hash))return {status:403,error:'Mot de passe incorrect.'};
+  await c.query('DELETE FROM login_limits WHERE key=$1',[key]);
+  if(action==='lmd-publish-s1'){
+   if(stage!=='Ouverte')return {status:409,error:'Premier semestre déjà publié.'};
+   const rows=await lmdResults(c,i,p);
+   if(!rows.length||rows.some(r=>r.units.filter((u:any)=>u.semester==='S1').some((u:any)=>u.average===null)))return {status:409,error:'Complétez toutes les notes du S1.'};
+   const snap=rows.map(r=>({id:r.id,credits:r.s1,units:r.units.filter((u:any)=>u.semester==='S1')}));
+   await c.query("INSERT INTO lmd_sessions(institution_id,promotion_id,status,s1_results,s1_by,s1_at) VALUES($1,$2,'S1Publie',$3,$4,now())",[i,p,JSON.stringify(snap),a.id]);await audit(p);return {status:200};
+  }
+  if(action==='lmd-close-first'){
+   if(stage!=='S1Publie')return {status:409,error:'Publiez le S1 avant de clôturer la première session.'};
+   const rows=await lmdResults(c,i,p);
+   if(!rows.length||rows.some(r=>r.missing>0||Number(r.planned)!==60))return {status:409,error:'Complétez toutes les notes de première session.'};
+   const first=rows.map(r=>({...r,outcome:Number(r.earned)===60?'Admis':'Deuxième session'}));
+   const pending=first.some(r=>r.outcome==='Deuxième session');
+   await c.query("UPDATE lmd_sessions SET status=$1,first_results=$2,first_by=$3,first_at=now(),final_results=$4,final_by=CASE WHEN $1='Cloturee' THEN $3::uuid END,final_at=CASE WHEN $1='Cloturee' THEN now() END WHERE institution_id=$5 AND promotion_id=$6",[pending?'DeuxiemeSession':'Cloturee',JSON.stringify(first),a.id,pending?null:JSON.stringify(first),i,p]);await audit(p);return {status:200};
+  }
+  if(stage!=='DeuxiemeSession')return {status:409,error:'Deuxième session non ouverte.'};
+  if(b.confirm!=='yes')return {status:400,error:'Confirmez que les notes disponibles sont définitives. Les absences conservent la note de première session.'};
+  const rows=await lmdResults(c,i,p,true);
+  if(!rows.length||rows.some(r=>r.missing>0||Number(r.planned)!==60))return {status:409,error:'Dossiers incomplets.'};
+  const final=rows.map(r=>({...r,outcome:Number(r.earned)===60?'Admis':Number(r.earned)>=45?'Admis avec dettes':'Ajourné'}));
+  for(const r of final.filter(r=>r.outcome==='Admis avec dettes')){
+   for(const u of r.units.filter((u:any)=>!u.acquired))await c.query('INSERT INTO lmd_debts(institution_id,promotion_id,enrollment_id,unit_id,credits,unit_code,unit_name,semester) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[i,p,r.id,u.id,u.credits,u.code,u.name,u.semester]);
+  }
+  await c.query("UPDATE lmd_sessions SET status='Cloturee',final_results=$1,final_by=$2,final_at=now() WHERE institution_id=$3 AND promotion_id=$4",[JSON.stringify(final),a.id,i,p]);await audit(p);return {status:200};
+ }
  if(action!=='lmd-mark')return {status:404,error:'Action inconnue.'};
  if(!program.validated_at)return {status:409,error:'Validez la maquette avant les cotations.'};
  const enrollment=text(b.enrollment_id,36),element=text(b.element_id,36);
  if(!uuid(enrollment)||!uuid(element)||!dec(b.score,20))return {status:400,error:'Note ou identifiant invalide.'};
  if(!(await c.query("SELECT id FROM enrollments WHERE institution_id=$1 AND promotion_id=$2 AND id=$3 AND status='Actif'",[i,p,enrollment])).rowCount||!(await c.query('SELECT id FROM lmd_elements WHERE institution_id=$1 AND promotion_id=$2 AND id=$3',[i,p,element])).rowCount)return {status:404,error:'Étudiant ou EC introuvable.'};
- const {rows:[old]}=await c.query('SELECT score FROM lmd_marks WHERE institution_id=$1 AND promotion_id=$2 AND enrollment_id=$3 AND element_id=$4 AND session=1',[i,p,enrollment,element]);
+ const {rows:[session]}=await c.query('SELECT * FROM lmd_sessions WHERE institution_id=$1 AND promotion_id=$2',[i,p]);
+ const {rows:[elementInfo]}=await c.query('SELECT u.id AS unit_id,u.semester FROM lmd_elements e JOIN lmd_units u ON u.institution_id=e.institution_id AND u.promotion_id=e.promotion_id AND u.id=e.unit_id WHERE e.institution_id=$1 AND e.promotion_id=$2 AND e.id=$3',[i,p,element]);
+ const stage=session?.status??'Ouverte',attempt=Number(b.session??1);
+ if(![1,2].includes(attempt))return {status:400,error:'Session invalide.'};
+ if(attempt===1&&(stage==='Cloturee'||stage==='DeuxiemeSession'||stage==='S1Publie'&&elementInfo.semester==='S1'))return {status:409,error:'Notes de première session verrouillées.'};
+ if(attempt===2){
+  if(stage!=='DeuxiemeSession')return {status:409,error:'Deuxième session non ouverte.'};
+  const first=(session.first_results as any[]).find(r=>r.id===enrollment);
+  if(!first||!first.units.some((u:any)=>u.id===elementInfo.unit_id&&!u.acquired))return {status:409,error:'UE déjà acquise ou étudiant non autorisé au rattrapage.'};
+ }
+ const {rows:[old]}=await c.query('SELECT score FROM lmd_marks WHERE institution_id=$1 AND promotion_id=$2 AND enrollment_id=$3 AND element_id=$4 AND session=$5',[i,p,enrollment,element,attempt]);
  if(old&&b.confirm_replace!=='yes')return {status:409,error:'Confirmez la correction.'};
- await c.query('INSERT INTO lmd_marks(institution_id,promotion_id,enrollment_id,element_id,session,score,recorded_by) VALUES($1,$2,$3,$4,1,$5,$6) ON CONFLICT(institution_id,promotion_id,enrollment_id,element_id,session) DO UPDATE SET score=excluded.score,recorded_by=excluded.recorded_by,updated_at=now()',[i,p,enrollment,element,b.score,a.id]);await audit(enrollment+':'+element+':'+(old?.score??'absent')+'→'+b.score);return {status:200};
+ await c.query('INSERT INTO lmd_marks(institution_id,promotion_id,enrollment_id,element_id,session,score,recorded_by) VALUES($1,$2,$3,$4,$7,$5,$6) ON CONFLICT(institution_id,promotion_id,enrollment_id,element_id,session) DO UPDATE SET score=excluded.score,recorded_by=excluded.recorded_by,updated_at=now()',[i,p,enrollment,element,b.score,a.id,attempt]);await audit(enrollment+':'+element+':S'+attempt+':'+(old?.score??'absent')+'→'+b.score);return {status:200};
  });}catch(e){if((e as {code?:string}).code==='23505')return {status:409,error:'Code déjà utilisé.'};throw e;}
 }

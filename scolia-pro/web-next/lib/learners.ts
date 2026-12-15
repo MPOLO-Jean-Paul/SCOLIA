@@ -42,6 +42,7 @@ export async function learnerAction(action:string,b:Record<string,unknown>,a:Acc
   const {rows:[p]}=await c.query('SELECT p.id,p.code,p.year_id,p.capacity,y.start_date::text AS start_date FROM promotions p JOIN academic_years y ON y.institution_id=p.institution_id AND y.id=p.year_id WHERE p.institution_id=$1 AND p.id=$2 AND p.active AND NOT y.closed AND y.is_current',[i,b.promotion_id]);
   if(!p)fail('Promotion active de l’année courante introuvable.',404);
   if((await c.query('SELECT promotion_id FROM epst_sessions WHERE institution_id=$1 AND promotion_id=$2',[i,p.id])).rowCount)fail('Classe verrouillée par la délibération EPST.',409);
+  if((await c.query('SELECT promotion_id FROM lmd_sessions WHERE institution_id=$1 AND promotion_id=$2',[i,p.id])).rowCount)fail('Promotion verrouillée par une publication LMD.',409);
   if(await periodLocked(c,i,p.id))fail('Promotion verrouillée par une délibération clôturée.',409);
   if(p.capacity!==null){const {rows:[n]}=await c.query("SELECT count(*)::int AS total FROM enrollments WHERE institution_id=$1 AND promotion_id=$2 AND status='Actif'",[i,p.id]);if(n.total>=p.capacity)fail('Capacité de la promotion atteinte.',409);}
   let learnerId:string;
