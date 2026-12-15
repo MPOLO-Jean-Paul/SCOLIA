@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import {InstallControl} from './register-worker';
+import {UpdateNotice} from './release-control';
 import {usePathname,useRouter} from 'next/navigation';
 import {useEffect,useRef,useState,type ReactNode,type KeyboardEvent} from 'react';
 import {LayoutDashboard,Users,UserPlus,GraduationCap,Wallet,HandCoins,Receipt,CalendarCheck,ClipboardList,UserRound,Settings,ShieldCheck,FileCheck,FileSpreadsheet,Search,Menu,X,ChevronDown,ChevronUp,RefreshCw,Sun,Moon,Monitor,Wifi,WifiOff,LogOut,BookOpen,type LucideIcon} from 'lucide-react';
@@ -50,7 +51,7 @@ export function AppShell({user,children}:{user:User|null;children:ReactNode}){
  const active=items.find(g=>g.id===tab)??items.find(g=>g.id===targetGroup(items,path,hash))??items[0];
  const activeHref=path+hash;
  useEffect(()=>{const update=()=>{setHash(window.location.hash);setTab(null);};update();window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update);},[path]);
- useEffect(()=>{drawer.current?.close();search.current?.close();setQuery('');},[path]);
+ useEffect(()=>{drawer.current?.close();search.current?.close();setQuery('');if(!window.location.hash)document.getElementById('scolia-content')?.scrollTo({top:0,behavior:'instant'});},[path]);
  useEffect(()=>{const keyboard=(e:globalThis.KeyboardEvent)=>{if(user&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!search.current?.open)search.current?.showModal();}if(user&&e.ctrlKey&&e.key==='F1'){e.preventDefault();setCollapsed(c=>!c);}};window.addEventListener('keydown',keyboard);return()=>window.removeEventListener('keydown',keyboard);},[user]);
  function navigate(){drawer.current?.close();search.current?.close();setQuery('');setTab(null);}
  function ribbonKey(e:KeyboardEvent<HTMLDivElement>){const at=items.findIndex(g=>g.id===active?.id);const next=e.key==='ArrowRight'?(at+1)%items.length:e.key==='ArrowLeft'?(at-1+items.length)%items.length:e.key==='Home'?0:e.key==='End'?items.length-1:-1;if(next<0)return;e.preventDefault();setTab(items[next].id);document.getElementById('shell-tab-'+items[next].id)?.focus();}
@@ -67,7 +68,7 @@ export function AppShell({user,children}:{user:User|null;children:ReactNode}){
  {!collapsed&&active&&<div className="ribbon-panel" role="tabpanel" id="shell-ribbon-panel" aria-labelledby={'shell-tab-'+active.id}>{active.commands.map(c=>command(c))}<span className="ribbon-group-label">{active.label}</span></div>}</div>
  {logoutError&&<p className="shell-error" role="alert">{logoutError}</p>}</header>
  <div id="scolia-content" className="shell-content" tabIndex={-1}>{children}</div>
- <footer className="shell-status"><span>{user.name} · {roles[user.role]??user.role}</span><NetworkStatus/><span>SCOLIA Pro Web</span></footer>
+ <footer className="shell-status"><span>{user.name} · {roles[user.role]??user.role}</span><NetworkStatus/><UpdateNotice/><span>SCOLIA Pro Web</span></footer>
  <dialog ref={drawer} className="mobile-drawer" aria-label="Navigation principale" onClose={()=>menuTrigger.current?.focus()}><div className="dialog-heading"><img src="/scolia.svg" alt="" width="34" height="34"/><div><strong>SCOLIA Pro</strong><small>{user.institution}</small></div><button className="shell-icon" type="button" aria-label="Fermer le menu" onClick={()=>drawer.current?.close()}><X size={24}/></button></div><div className="drawer-user">{user.name}<small>{roles[user.role]??user.role}</small></div><div className="drawer-body">{items.map(g=><section key={g.id}><h2>{g.label}</h2>{g.commands.map(c=>command(c,true))}</section>)}</div><div className="drawer-footer"><div className="drawer-install"><InstallControl/><span>Installation de l’application</span></div><button type="button" disabled={logoutBusy} onClick={logout}><LogOut size={18}/> Se déconnecter</button>{logoutError&&<p role="alert">{logoutError}</p>}</div></dialog>
  <dialog ref={search} className="command-dialog" aria-label="Recherche de commandes" onClose={()=>{setQuery('');searchTrigger.current?.focus();}}><div className="dialog-heading"><strong>Rechercher une commande</strong><button className="shell-icon" type="button" aria-label="Fermer la recherche" onClick={()=>search.current?.close()}><X size={22}/></button></div><label className="command-search"><Search size={20} aria-hidden="true"/><input aria-label="Filtrer les commandes" placeholder="Ex. encaissements, examens…" value={query} onChange={e=>setQuery(e.target.value)} autoFocus/></label><div className="command-results">{matches.map(c=><Link key={c.href} href={c.href} onClick={navigate} prefetch={false}><c.icon size={20} aria-hidden="true"/><span>{c.label}<small>{c.group}</small></span></Link>)}{!matches.length&&<p>Aucune commande disponible.</p>}</div><p className="command-hint">Échap pour fermer · Recherche limitée aux commandes autorisées.</p></dialog>
  </div>;

@@ -33,6 +33,18 @@ try{
  await desktop.getByRole('textbox',{name:'Filtrer les commandes'}).fill('examens');
  await desktop.getByRole('dialog',{name:'Recherche de commandes'}).getByRole('link',{name:'Cartes d’examens'}).click();
  await desktop.getByRole('heading',{name:'Cartes d’accès aux examens'}).waitFor();
+ // Version endpoint reports the actual compilation; a newer response never forces a reload.
+ const releaseResponse=await desktop.request.get(origin+'/api/version');assert.equal(releaseResponse.status(),200);const release=await releaseResponse.json();assert.match(release.release,/^[a-f0-9]{16}$/);assert.ok(releaseResponse.headers()['cache-control'].includes('no-store'));
+ await desktop.goto(origin+'/autorisations');await desktop.getByRole('heading',{name:'Autorisations de l’application'}).waitFor();
+ await desktop.getByRole('button',{name:'Tester la connexion'}).click();await desktop.getByText('Serveur et base de données disponibles',{exact:true}).waitFor();
+ await desktop.route('**/api/version',route=>route.fulfill({json:{release:release.release==='aaaaaaaaaaaaaaaa'?'bbbbbbbbbbbbbbbb':'aaaaaaaaaaaaaaaa'}}));
+ await desktop.getByRole('button',{name:'Rechercher une mise à jour'}).click();await desktop.waitForFunction(()=>document.querySelector('[data-testid=release-state]')?.textContent==='Nouvelle version disponible');
+ await desktop.getByRole('button',{name:'Installer la mise à jour'}).click();
+ assert.equal(await desktop.getByRole('button',{name:'Actualiser maintenant'}).isEnabled(),false);
+ await desktop.getByRole('checkbox',{name:'J’ai terminé mes opérations en cours.'}).check();
+ assert.equal(await desktop.getByRole('button',{name:'Actualiser maintenant'}).isEnabled(),true);
+ await desktop.getByRole('button',{name:'Plus tard'}).click();
+ assert.ok(desktop.url().endsWith('/autorisations'));
  await desktop.close();
  const phone=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
  await login(phone);await noOverflow(phone);

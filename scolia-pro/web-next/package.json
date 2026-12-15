@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "migrate": "node scripts/migrate.mjs",
-    "bootstrap": "node scripts/bootstrap.mjs"
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "prebuild": "node scripts/build-release.mjs"
   },
   "engines": {
     "node": ">=22"
