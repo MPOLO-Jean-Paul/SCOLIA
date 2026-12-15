@@ -55,7 +55,7 @@ export async function rosterExcel(data:Roster){
 export async function receiptPdf(r:any){
  const {pdf,font,bold}=await doc(),s=r.snapshot;pdf.setTitle('Reçu '+r.number);
  const qr=await pdf.embedPng(await QRCode.toBuffer('SCOLIA-RECU:'+r.verification_code,{width:180,margin:2,errorCorrectionLevel:'M'}));
- let page:PDFPage,y:number;
+ let page:PDFPage,y=0;
  const header=()=>{
  page=pdf.addPage([W,H]);txt(page,bold,s.institution,M,H-48,14,blue);txt(page,bold,'REÇU DE PAIEMENT',M,H-75,19);
  txt(page,bold,r.number+' — '+r.status,M,H-99,11,r.status==='Annule'?rgb(.7,.1,.1):ink);
@@ -72,10 +72,39 @@ export async function receiptPdf(r:any){
  txt(page!,bold,'Total : '+r.amount+' '+s.symbol,M,y-8,14);y-=32;
  txt(page!,font,'Solde à l’émission : '+s.balance_after+' '+s.symbol,M,y);y-=22;
  if(r.status==='Annule'){for(const row of wrap('ANNULÉ — '+(r.cancellation_reason??'Motif non renseigné'),bold,10,W-2*M)){if(y<165)header();txt(page!,bold,row,M,y,10,rgb(.7,.1,.1));y-=15;}}
- page!.drawImage(qr,{x:M,y:62,width:82,height:82});txt(page!,font,'Code de contrôle : '+r.verification_code,M+95,119,10);txt(page!,font,'QR : référence du reçu, pas une preuve autonome de validité.',M+95,101,9,muted);
+ page!.drawImage(qr,{x:M,y:62,width:82,height:82});txt(page!,font,'Code de contrôle : '+r.verification_code,M+95,119,10);txt(page!,font,'Vérifier le code dans SCOLIA — rubrique Vérification.',M+95,101,9,muted);
  pdf.getPages().forEach((p,i)=>{rule(p,42);txt(p,font,'SCOLIA Pro Web — Reçu confidentiel',M,28,8,muted);txt(p,font,'Page '+(i+1)+' / '+pdf.getPageCount(),W-105,28,8,muted);});
  return pdf.save();
 }
 export function download(bytes:Uint8Array,name:string,type:string){
  return new Response(Uint8Array.from(bytes),{headers:{'Content-Type':type,'Content-Disposition':'attachment; filename="'+name+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+}
+
+const bands:Record<string,number[]>={TLM1:[0,.41,.71],ACC1:[.96,.81,.08],ACC2:[.51,.32,.71],ACC3:[.72,.89,.47],INF1:[.54,.81,.94],INF2:[.95,.71,.78],INF3:[.31,.60,.45]};
+function band(code:string){const b=bands[code]??[.75,.80,.88];return rgb(b[0],b[1],b[2]);}
+export async function examCardsPdf(cards:{code:string;snapshot:any}[]){
+ const {pdf,font,bold}=await doc();pdf.setTitle('Cartes d’accès aux examens');
+ // 2 columns x 4 rows; 92 x 63 mm, cut gaps and outer margins on A4.
+ const mm=72/25.4,cw=92*mm,ch=63*mm,gapX=6*mm,gapY=7*mm,left=(W-2*cw-gapX)/2,top=(H-4*ch-3*gapY)/2;
+ let page:PDFPage;
+ for(const [index,card] of cards.entries()){
+  if(index%8===0)page=pdf.addPage([W,H]);
+  const slot=index%8,x=left+(slot%2)*(cw+gapX),y=H-top-(Math.floor(slot/2)+1)*ch-Math.floor(slot/2)*gapY,s=card.snapshot;
+  page!.drawRectangle({x,y,width:cw,height:ch,borderWidth:.7,borderColor:blue,color:rgb(1,1,1)});
+  page!.drawRectangle({x:x+.5,y:y+ch-35,width:cw-1,height:34,color:rgb(.94,.96,.98)});
+  txt(page!,bold,s.institution,x+9,y+ch-14,9,blue,cw-18);
+  txt(page!,bold,'CARTE D’ACCÈS AUX EXAMENS',x+9,y+ch-27,10,ink,cw-18);
+  txt(page!,bold,'SESSION : '+s.session,x+9,y+ch-49,11,ink,cw-18);
+  txt(page!,font,'Année : '+s.year,x+9,y+ch-63,8,muted,cw-18);
+  const names=[s.nom,s.postnom,s.prenom];
+  names.forEach((n,k)=>{const value=String(n);bold.encodeText(value);let size=10;while(size>6&&bold.widthOfTextAtSize(value,size)>cw-90)size-=.5;if(bold.widthOfTextAtSize(value,size)>cw-90)throw Error('Identity too long');page!.drawText(value,{x:x+9,y:y+ch-80-k*13,font:bold,size,color:ink});});
+  txt(page!,bold,'Code : '+s.anonymous_code,x+9,y+39,10,ink,cw-92);
+  const matrix=QRCode.create('SCOLIA-EXAM:'+card.code,{errorCorrectionLevel:'M'}).modules;
+  const size=59,unit=size/(matrix.size+8),qx=x+cw-70,qy=y+24;
+  page!.drawRectangle({x:qx,y:qy,width:size,height:size,color:rgb(1,1,1)});
+  for(let row=0;row<matrix.size;row++)for(let col=0;col<matrix.size;col++)if(matrix.get(row,col))page!.drawRectangle({x:qx+(col+4)*unit,y:qy+(matrix.size-row+3)*unit,width:unit+.01,height:unit+.01,color:rgb(0,0,0)});
+  page!.drawRectangle({x:x+.5,y:y+.5,width:cw-1,height:18,color:band(s.promotion)});
+  txt(page!,bold,s.promotion+'  |  '+s.starts_on+' – '+s.ends_on,x+9,y+6,9,ink,cw-18);
+ }
+ return pdf.save();
 }
