@@ -65,6 +65,10 @@ jobs:
           curl -fsS http://localhost:3000/api/health
           node scripts/integration-test.mjs
           node scripts/ui-test.mjs
+      - name: Vérifier la sauvegarde et la restauration PostgreSQL
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/restore-test.sh
       - name: Vérifier le PDF des cartes ID-1
         if: always()
         run: |
@@ -86,5 +90,6 @@ jobs:
             scolia-pro/web-next/design-captures/cartes-*.pdf
             scolia-pro/web-next/design-captures/cartes-*.txt
             scolia-pro/web-next/design-captures/performance-local.txt
+            scolia-pro/web-next/design-captures/restore-test.txt
           if-no-files-found: ignore
           retention-days: 7
