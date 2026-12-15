@@ -82,6 +82,29 @@ try{
  await phone.locator('#nouvelle-inscription[open]').waitFor();await noOverflow(phone);
  assert.ok(await phone.locator('.identity-form .form-fields').evaluate(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.x-b.x)<2&&b.y>a.y;}));
  await capture(phone,'05-android-inscription');
+ await phone.goto(origin+'/apprenants');
+ const searchPanel=phone.locator('details').filter({has:phone.locator('summary').filter({hasText:'Recherche nominative'})});
+ await searchPanel.locator('summary').click();
+ const nameInput=searchPanel.getByRole('textbox',{name:'Nom, prénom, code ou téléphone'});
+ assert.equal(await searchPanel.getByRole('button',{name:'Rechercher',exact:true}).isEnabled(),false);
+ let releaseOld;const oldResponse=new Promise(resolve=>{releaseOld=resolve;});let oldStarted;
+ const oldRequest=new Promise(resolve=>{oldStarted=resolve;});
+ await phone.route('**/api/learner-search',async route=>{
+  const query=route.request().postDataJSON().q;
+  if(query==='ANCIEN-TEST'){oldStarted();await oldResponse;}
+  try{await route.fulfill({json:{items:[{id:'synthetic-search',nom:query==='ANCIEN-TEST'?'ANCIEN':'NOUVEAU',postnom:'TEST',prenom:'Fictif',anonymous_code:'TEST',promotion:'TEST'}],more:false}});}catch{}
+ });
+ try{
+  await nameInput.fill('ANCIEN-TEST');await searchPanel.getByRole('button',{name:'Rechercher',exact:true}).click();await oldRequest;
+  await nameInput.fill('NOUVEAU-TEST');await searchPanel.getByRole('button',{name:'Rechercher',exact:true}).click();
+  const results=searchPanel.getByRole('region',{name:'Résultats de la recherche nominative'});
+  await results.getByRole('link',{name:/NOUVEAU TEST Fictif/}).waitFor();
+  assert.equal(await results.locator('.learner-desktop').isVisible(),false);
+  assert.equal(await results.locator('.learner-phone .student-card').count(),1);
+  releaseOld();
+  await searchPanel.getByRole('button',{name:'Effacer',exact:true}).click();
+  assert.equal(await nameInput.inputValue(),'');assert.equal(await results.count(),0);
+ }finally{releaseOld();await phone.unroute('**/api/learner-search');}
  await phone.goto(origin+'/apprenants');await phone.locator('.student-card').first().waitFor();assert.equal(await phone.locator('.learner-desktop').isVisible(),false);await noOverflow(phone);await capture(phone,'10-android-apprenants');await phone.locator('.student-card').first().click();await phone.getByRole('heading',{name:'Compte de l’année'}).waitFor();await noOverflow(phone);await capture(phone,'12-android-dossier');
  await phone.goto(origin+'/finance?q=BONLY-TEST');await phone.locator('.cashier-result').first().click();await phone.locator('.cashier-selected').waitFor();await noOverflow(phone);await capture(phone,'11-android-encaisser');const payForm=phone.locator('.cashier-payment');if(await payForm.count()){await payForm.getByRole('checkbox').first().check();await payForm.getByRole('button',{name:'Utiliser le total sélectionné'}).click();assert.ok(await payForm.getByRole('button',{name:'Encaisser',exact:true}).isEnabled());await payForm.getByRole('checkbox').first().uncheck();assert.equal(await payForm.getByRole('button',{name:'Encaisser',exact:true}).isEnabled(),false);}await phone.goto(origin+'/finance/suivi?q=BONLY-TEST');await phone.locator('.monthly-card').first().waitFor();await noOverflow(phone);await capture(phone,'13-android-suivi-mensuel');
  await phone.goto(origin+'/pedagogie');await phone.getByRole('heading',{name:'Enseignants et cours'}).waitFor();await noOverflow(phone);await capture(phone,'14-android-pedagogie');
