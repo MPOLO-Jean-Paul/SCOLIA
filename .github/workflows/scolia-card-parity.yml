@@ -42,10 +42,13 @@ jobs:
           for name in native web; do
             pdfinfo "design-captures/parity/$name.pdf" | tee "design-captures/parity/$name-info.txt"
             grep -Eq '^Pages:[[:space:]]+2$' "design-captures/parity/$name-info.txt"
-            pdffonts "design-captures/parity/$name.pdf" > "design-captures/parity/$name-fonts.txt"
+            grep -Eq '^Page size:.*\(A4\)' "design-captures/parity/$name-info.txt"
+            pdffonts "design-captures/parity/$name.pdf" | tee "design-captures/parity/$name-fonts.txt"
+            awk 'NR>2 && NF {n++; if ($(NF-4)!="yes") bad=1} END {exit (n==0 || bad)}' "design-captures/parity/$name-fonts.txt"
             pdftoppm -r 220 -png "design-captures/parity/$name.pdf" "design-captures/parity/$name"
           done
           node scripts/card-parity-compare.mjs
+          cat design-captures/parity/mesures-*.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
