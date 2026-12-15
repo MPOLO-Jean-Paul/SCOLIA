@@ -151,6 +151,15 @@ try{
  assert.equal((await post('mark-return',{course_id:co.id,kind:'S1',reason:'Correction test'},a.cookie)).status,200);
  const result=await fetch(origin+'/pedagogie/resultats?promotion='+p.id+'&period=S1',{headers:{cookie:a.cookie}});assert.equal(result.status,200);const resultHtml=await result.text();assert.ok(resultHtml.includes('70.00'));assert.ok(resultHtml.includes('Admis'));
  assert.equal((await fetch(origin+'/pedagogie/resultats?promotion='+p.id,{headers:{cookie:teacher.cookie}})).status,404);
+ assert.equal((await post('course-create',{...course,number:'2',name:'Anatomie TEST'},a.cookie)).status,200);
+ const {rows:[co2]}=await db.query('SELECT id FROM courses WHERE institution_id=$1 AND number=2',[a.id]);
+ assert.equal((await post('mark-save',{...mark,value:'20'},a.cookie)).status,200);
+ const resultUrl=origin+'/pedagogie/resultats?promotion='+p.id+'&period=S1';
+ const incompleteResult=await fetch(resultUrl,{headers:{cookie:a.cookie}});assert.equal(incompleteResult.status,200);assert.ok((await incompleteResult.text()).includes('Incomplet'));
+ assert.equal((await post('mark-save',{...mark,course_id:co2.id,value:'8'},a.cookie)).status,200);
+ const failedResult=await fetch(resultUrl,{headers:{cookie:a.cookie}});assert.equal(failedResult.status,200);const failedHtml=await failedResult.text();assert.ok(failedHtml.includes('70.00'));assert.ok(failedHtml.includes('Ajourné'));assert.ok(failedHtml.includes('Cours en échec'));
+ assert.equal((await post('mark-save',{...mark,course_id:co2.id,value:'10'},a.cookie)).status,200);
+ const passedResult=await fetch(resultUrl,{headers:{cookie:a.cookie}});assert.equal(passedResult.status,200);const passedHtml=await passedResult.text();assert.ok(passedHtml.includes('75.00'));assert.ok(passedHtml.includes('Admis'));
  assert.equal((await post('course-unassign',{course_id:co.id,reason:'Fin test'},a.cookie)).status,200);
  const removed=await fetch(origin+'/pedagogie',{headers:{cookie:teacher.cookie}});assert.equal(removed.status,200);assert.ok(!(await removed.text()).includes('Epidemiologie TEST'));
  assert.equal((await post('course-archive',{course_id:co.id,mode:'archive'},a.cookie)).status,200);
@@ -188,5 +197,14 @@ try{
  scolia_promotion_threshold_met('ESU',75,45,30,true) AS esu_invalid,
  scolia_promotion_threshold_met('ITM',90,NULL,NULL,false) AS incomplete`);
  assert.deepEqual(thresholdChecks.rows[0],{itm_fail:false,itm_pass:true,iem_pass:true,epst_fail:false,epst_pass:true,esu_fail:false,esu_pass:true,esu_all:true,esu_unknown:null,esu_invalid:null,incomplete:null});
+ const eligible=await db.query(`SELECT scolia_promotion_eligible('ITM',85,NULL,NULL,true,1) AS high_failed,
+ scolia_promotion_eligible('ITM',60,NULL,NULL,true,0) AS itm_pass,
+ scolia_promotion_eligible('ITM',59.99,NULL,NULL,true,0) AS itm_low,
+ scolia_promotion_eligible('IEM',90,NULL,NULL,true,2) AS iem_failed,
+ scolia_promotion_eligible('ITM',80,NULL,NULL,true,NULL) AS unknown,
+ scolia_promotion_eligible('ITM',80,NULL,NULL,false,0) AS incomplete,
+ scolia_promotion_eligible('EPST',50,NULL,NULL,true,NULL) AS epst_pass,
+ scolia_promotion_eligible('ESU',NULL,45,60,true,NULL) AS esu_pass`);
+ assert.deepEqual(eligible.rows[0],{high_failed:false,itm_pass:true,itm_low:false,iem_failed:false,unknown:null,incomplete:null,epst_pass:true,esu_pass:true});
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}
