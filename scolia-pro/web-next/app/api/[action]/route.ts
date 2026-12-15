@@ -56,7 +56,13 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    const valid=await verifyPassword(password,a?.password_hash??('00000000000000000000000000000000:'+ '00'.repeat(64)));
    if(!a||!valid)return error('Identifiants invalides.',401);
    const t=token();
-   await tx(async c=>{await c.query("INSERT INTO sessions(token_hash,institution_id,account_id,expires_at) VALUES($1,$2,$3,now()+interval '8 hours')",[digest(t),a.institution_id,a.id]);await c.query('DELETE FROM login_limits WHERE key=$1',[key]);});
+   const issued=await tx(async c=>{
+    const {rows:[fresh]}=await c.query('SELECT password_hash FROM accounts WHERE id=$1 AND institution_id=$2 AND active FOR UPDATE',[a.id,a.institution_id]);
+    if(!fresh||fresh.password_hash!==a.password_hash)return false;
+    await c.query("INSERT INTO sessions(token_hash,institution_id,account_id,expires_at) VALUES($1,$2,$3,now()+interval '8 hours')",[digest(t),a.institution_id,a.id]);
+    await c.query('DELETE FROM login_limits WHERE key=$1',[key]);return true;
+   });
+   if(!issued)return error('Identifiants invalides.',401);
    await setSession(t);return ok();
   }
   if(action==='activate'){
@@ -71,6 +77,31 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(action==='logout'){const jar=await cookies(),t=jar.get(cookieName)?.value;if(t)await db().query('DELETE FROM sessions WHERE token_hash=$1',[digest(t)]);jar.set(cookieName,'',{path:'/',httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:0});return ok();}
   const a=await currentAccount();if(!a)return error('Connexion requise.',401);
+  if(action==='password-change'){
+   const previous=passwordOf(b.current_password),next=passwordOf(b.new_password),confirmation=passwordOf(b.confirm_password);
+   if(!previous||next.length<12||next!==confirmation||previous===next)return error('Saisissez un nouveau mot de passe différent, de 12 caractères minimum, et confirmez-le.');
+   const key=digest('password-change|'+a.institution_id+'|'+a.id);
+   const limit=await db().query("INSERT INTO login_limits(key,window_start,attempts) VALUES($1,now(),1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN 1 ELSE login_limits.attempts+1 END,window_start=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN now() ELSE login_limits.window_start END RETURNING attempts",[key]);
+   if(limit.rows[0].attempts>5)return error('Réessayez dans 15 minutes.',429);
+   const {rows:[account]}=await db().query('SELECT password_hash FROM accounts WHERE id=$1 AND institution_id=$2 AND active',[a.id,a.institution_id]);
+   if(!account||!await verifyPassword(previous,account.password_hash))return error('Mot de passe actuel incorrect.',403);
+   const jar=await cookies(),session=jar.get(cookieName)?.value;
+   if(!session)return error('Connexion requise.',401);
+   const replacement=await hashPassword(next);
+   const changed=await tx(async c=>{
+    const {rows:[fresh]}=await c.query('SELECT password_hash FROM accounts WHERE id=$1 AND institution_id=$2 AND active FOR UPDATE',[a.id,a.institution_id]);
+    if(!fresh||fresh.password_hash!==account.password_hash)return false;
+    const activeSession=await c.query('SELECT 1 FROM sessions WHERE token_hash=$1 AND institution_id=$2 AND account_id=$3 AND expires_at>now() FOR UPDATE',[digest(session),a.institution_id,a.id]);
+    if(!activeSession.rowCount)return false;
+    await c.query('UPDATE accounts SET password_hash=$1 WHERE institution_id=$2 AND id=$3',[replacement,a.institution_id,a.id]);
+    await c.query('DELETE FROM sessions WHERE institution_id=$1 AND account_id=$2',[a.institution_id,a.id]);
+    await c.query('DELETE FROM login_limits WHERE key=$1',[key]);
+    await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'account.password-change',$3)",[a.institution_id,a.id,a.id]);return true;
+   });
+   if(!changed)return error('Session ou mot de passe modifié. Reconnectez-vous.',409);
+   jar.set(cookieName,'',{path:'/',httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:0});
+   return ok();
+  }
   if(catalogActions.includes(action)){const r=await catalogAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   if(action==='invite'){
    if(a.role!=='admin')return error('Accès refusé.',403);

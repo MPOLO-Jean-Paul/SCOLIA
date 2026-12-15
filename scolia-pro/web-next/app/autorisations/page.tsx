@@ -1,5 +1,6 @@
 import {currentAccount} from '../../lib/auth';
 import {redirect} from 'next/navigation';
 import {DevicePermissions} from './permissions';
+import {Form} from '../forms';
 import {ReleasePanel} from '../release-control';
-export default async function Permissions(){if(!await currentAccount())redirect('/');return <div className="workspace"><main><h1>Autorisations de l’application</h1><DevicePermissions/><ReleasePanel/></main></div>;}
+export default async function Permissions(){if(!await currentAccount())redirect('/');return <div className="workspace"><main><h1>Autorisations de l’application</h1><DevicePermissions/><ReleasePanel/><section id="securite-compte"><h2>Sécurité du compte</h2><details className="guided-disclosure"><summary>Changer mon mot de passe</summary><div className="context-guide"><strong>Avant de continuer</strong><p>Choisissez au moins 12 caractères. Après confirmation, toutes vos sessions seront fermées, y compris sur cet appareil. Vous devrez vous reconnecter avec le nouveau mot de passe. Terminez vos opérations en cours.</p></div><Form action="password-change" label="Changer le mot de passe et me déconnecter" done="/" fields={[{name:'current_password',label:'Mot de passe actuel',type:'password'},{name:'new_password',label:'Nouveau mot de passe',type:'password'},{name:'confirm_password',label:'Confirmer le nouveau mot de passe',type:'password'}]}/></details></section></main></div>;}

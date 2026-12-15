@@ -545,5 +545,19 @@ try{
  const {rows:[oldFinal]}=await db.query('SELECT final_results FROM lmd_sessions WHERE institution_id=$1 AND promotion_id=$2',[uni.id,up.id]);assert.equal(Number(oldFinal.final_results[0].earned),45);
  assert.equal((await fetch(origin+'/pedagogie/lmd/dettes',{headers:{cookie:b.cookie}})).status,404);
  const debtPage=await fetch(origin+'/pedagogie/lmd/dettes?status=cleared',{headers:{cookie:ul.cookie}});assert.equal(debtPage.status,200);assert.ok((await debtPage.text()).includes('Régularisée'));
+ // Password rotation for one synthetic institution: all its sessions revoked, other school unaffected.
+ const secondLogin=await post('login',{slug:uni.slug,email:uni.email,password});assert.equal(secondLogin.status,200);
+ const newPassword='Synthetic-Rotated-Password-2026!';
+ const rotation={current_password:password,new_password:newPassword,confirm_password:newPassword};
+ assert.equal((await post('password-change',rotation)).status,401);
+ assert.equal((await post('password-change',{...rotation,confirm_password:'different'},ul.cookie)).status,400);
+ assert.equal((await post('password-change',{...rotation,current_password:'incorrect'},ul.cookie)).status,403);
+ assert.equal((await post('password-change',rotation,ul.cookie)).status,200);
+ for(const stale of [ul.cookie,secondLogin.cookie])assert.equal((await post('password-change',rotation,stale)).status,401);
+ assert.equal((await post('login',{slug:uni.slug,email:uni.email,password})).status,401);
+ const rotated=await post('login',{slug:uni.slug,email:uni.email,password:newPassword});assert.equal(rotated.status,200);
+ const {rows:[audit]}=await db.query("SELECT count(*)::int AS n FROM audit_events WHERE institution_id=$1 AND action='account.password-change'",[uni.id]);assert.equal(audit.n,1);
+ assert.equal((await fetch(origin+'/apprenants',{headers:{cookie:b.cookie}})).status,200);
+ console.log('Password rotation and session revocation passed.');
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}
