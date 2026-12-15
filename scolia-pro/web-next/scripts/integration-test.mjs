@@ -251,7 +251,7 @@ try{
  assert.equal((await post('promotion-create',{...promo,year_id:ey.id,section_id:'',code:'PR01'},el.cookie)).status,200);
  const {rows:[ep]}=await db.query('SELECT id FROM promotions WHERE institution_id=$1',[eSchool.id]);
  const config={promotion_id:ep.id,cycle:'Primaire',work_periods:'2',exam_factor:'2',confirm:'yes'};
- assert.equal((await post('epst-configure',config,a.cookie)).status,404);
+ assert.equal((await post('epst-configure',config,b.cookie)).status,404);
  assert.equal((await post('epst-configure',config,el.cookie)).status,200);
  assert.equal((await post('epst-configure',config,el.cookie)).status,409);
  assert.equal((await post('learner',{...ident,nom:'EPST-TEST',promotion_id:ep.id},el.cookie)).status,200);
@@ -261,13 +261,33 @@ try{
  const {rows:ed}=await db.query('SELECT id FROM epst_periods WHERE institution_id=$1 ORDER BY ordinal',[eSchool.id]);assert.equal(ed.length,9);
  const ec={promotion_id:ep.id,enrollment_id:ee.id,subject_id:es.id,period_id:ed[0].id,evaluation_code:'DEV1',score:'5',max_score:'10'};
  assert.equal((await post('epst-score',{...ec,score:'11'},el.cookie)).status,400);
- assert.equal((await post('epst-score',ec,a.cookie)).status,404);
+ assert.equal((await post('epst-score',ec,b.cookie)).status,404);
  assert.equal((await post('epst-score',ec,el.cookie)).status,200);
  assert.equal((await post('epst-score',ec,el.cookie)).status,409);
  const eu=origin+'/pedagogie/epst?promotion='+ep.id;
  const partial=await fetch(eu,{headers:{cookie:el.cookie}});assert.equal(partial.status,200);assert.ok((await partial.text()).includes('Incomplet'));
  for(const d of ed.slice(1))assert.equal((await post('epst-score',{...ec,period_id:d.id},el.cookie)).status,200);
  const done=await fetch(eu,{headers:{cookie:el.cookie}});assert.equal(done.status,200);const eh=await done.text();assert.ok(eh.includes('50.00'));assert.ok(eh.includes('Seuil atteint'));
- assert.equal((await fetch(eu,{headers:{cookie:a.cookie}})).status,404);
+ assert.equal((await fetch(eu,{headers:{cookie:b.cookie}})).status,404);
+ const epClose={promotion_id:ep.id,max_repechage:'2',confirm:'yes',password};
+ assert.equal((await post('epst-subject',{promotion_id:ep.id,code:'FR',name:'Français',period_max:'20'},el.cookie)).status,200);
+ const {rows:[fr]}=await db.query("SELECT id FROM epst_subjects WHERE institution_id=$1 AND code='FR'",[eSchool.id]);
+ assert.equal((await post('epst-close-first',epClose,el.cookie)).status,409);
+ for(const d of ed){
+  assert.equal((await post('epst-score',{...ec,period_id:d.id,score:'8',confirm_replace:'yes'},el.cookie)).status,200);
+  assert.equal((await post('epst-score',{...ec,subject_id:fr.id,period_id:d.id,score:'2'},el.cookie)).status,200);
+ }
+ assert.equal((await post('epst-close-first',{...epClose,password:'incorrect'},el.cookie)).status,403);
+ assert.equal((await post('epst-close-first',epClose,b.cookie)).status,404);
+ assert.equal((await post('epst-close-first',epClose,el.cookie)).status,200);
+ const {rows:[epSession]}=await db.query('SELECT status,first_results FROM epst_sessions WHERE institution_id=$1',[eSchool.id]);assert.equal(epSession.status,'Repechage');assert.equal(epSession.first_results[0].decision,'Repêchage');
+ assert.equal((await post('epst-score',{...ec,score:'10',confirm_replace:'yes'},el.cookie)).status,409);
+ assert.equal((await post('epst-close-final',epClose,el.cookie)).status,409);
+ const retryMark={promotion_id:ep.id,enrollment_id:ee.id,subject_id:fr.id,score:'5',max_score:'10'};
+ assert.equal((await post('epst-repechage',{...retryMark,subject_id:es.id},el.cookie)).status,404);
+ assert.equal((await post('epst-repechage',retryMark,el.cookie)).status,200);
+ assert.equal((await post('epst-close-final',epClose,el.cookie)).status,200);
+ const {rows:[finalEp]}=await db.query('SELECT status,final_results FROM epst_sessions WHERE institution_id=$1',[eSchool.id]);assert.equal(finalEp.status,'Cloturee');assert.equal(finalEp.final_results[0].decision,'Passe après repêchage');
+ assert.equal((await post('epst-repechage',retryMark,el.cookie)).status,409);
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
 }finally{await db.end();}
