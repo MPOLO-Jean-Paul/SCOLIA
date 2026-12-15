@@ -44,6 +44,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
       - run: npm run migrate
       - run: npm run build
       - name: Integration tests on local server
@@ -57,3 +58,4 @@ jobs:
           done
           curl -fsS http://localhost:3000/api/health
           node scripts/integration-test.mjs
+          node scripts/ui-test.mjs

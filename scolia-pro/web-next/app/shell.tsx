@@ -1,0 +1,72 @@
+'use client';
+import Link from 'next/link';
+import {usePathname,useRouter} from 'next/navigation';
+import {useEffect,useRef,useState,type ReactNode,type KeyboardEvent} from 'react';
+import {LayoutDashboard,Users,GraduationCap,Wallet,HandCoins,Receipt,CalendarCheck,ClipboardList,UserRound,Settings,ShieldCheck,FileCheck,FileSpreadsheet,Search,Menu,X,ChevronDown,ChevronUp,RefreshCw,Sun,Moon,Monitor,Wifi,WifiOff,LogOut,BookOpen,type LucideIcon} from 'lucide-react';
+type User={name:string;role:string;institution:string;kind:string};
+type Command={label:string;href:string;icon:LucideIcon};
+type Group={id:string;label:string;commands:Command[]};
+const roles:Record<string,string>={admin:'Administrateur',secretary:'Secrétariat',accountant:'Comptabilité',teacher:'Enseignant',promoter:'Promoteur',staff:'Personnel'};
+const cmd=(label:string,href:string,icon:LucideIcon):Command=>({label,href,icon});
+function groups(user:User):Group[]{
+ const r=user.role,manage=['admin','secretary'].includes(r),finance=['admin','secretary','accountant'].includes(r),teach=manage||r==='teacher'&&['ITM','IEM'].includes(user.kind);
+ const items:Group[]=[{id:'accueil',label:'Accueil',commands:[cmd('Tableau de bord','/#accueil',LayoutDashboard)]}];
+ if(manage)items.push({id:'apprenants',label:'Apprenants',commands:[cmd('Dossiers et inscriptions','/#apprenants',Users),cmd('Présences et discipline','/vie-scolaire',CalendarCheck),cmd('Cartes d’examens','/examens',FileCheck)]});
+ if(finance)items.push({id:'finance',label:'Finances',commands:[cmd('Encaissements','/finance',HandCoins),cmd('Recouvrement','/finance/suivi',Receipt),cmd('Caisse et dépenses','/finance/caisse',Wallet)]});
+ if(teach)items.push({id:'pedagogie',label:'Pédagogie',commands:[cmd(r==='teacher'?'Mes cours':'Cours et évaluations','/pedagogie',BookOpen),...(manage&&['ITM','IEM'].includes(user.kind)?[cmd('Délibérations','/pedagogie/resultats',GraduationCap)]:[]),...(manage&&user.kind==='ESU'?[cmd('Dettes académiques','/pedagogie/lmd/dettes',ClipboardList)]:[])]});
+ items.push({id:'personnel',label:'Personnel',commands:[cmd(manage?'Personnel et pointage':'Mon pointage','/personnel',UserRound),cmd(['admin','accountant'].includes(r)?'Gestion de la paie':'Mes bulletins','/personnel/paie',FileSpreadsheet)]});
+ const admin:Command[]=[];if(manage)admin.push(cmd('Paramètres de l’établissement','/#parametres',Settings));if(r==='admin')admin.push(cmd('Utilisateurs','/#comptes',Users));if(['admin','secretary','accountant','teacher'].includes(r))admin.push(cmd('Vérifier un document','/verification',ShieldCheck));
+ if(admin.length)items.push({id:'administration',label:'Administration',commands:admin});
+ return items;
+}
+type Theme='system'|'light'|'dark';
+const themes:Theme[]=['system','light','dark'];
+const themeLabels={system:'Système',light:'Clair',dark:'Sombre'};
+function ThemeControl(){
+ const [theme,setTheme]=useState<Theme>('system');
+ useEffect(()=>{try{const v=localStorage.getItem('scolia.web.theme') as Theme;if(themes.includes(v)){setTheme(v);document.documentElement.dataset.theme=v;}}catch{}},[]);
+ function cycle(){const next=themes[(themes.indexOf(theme)+1)%themes.length];setTheme(next);document.documentElement.dataset.theme=next;try{localStorage.setItem('scolia.web.theme',next);}catch{}}
+ const Icon=theme==='dark'?Moon:theme==='light'?Sun:Monitor;
+ return <button type="button" className="shell-icon" onClick={cycle} aria-label={'Thème : '+themeLabels[theme]+'. Changer le thème'} title={'Thème : '+themeLabels[theme]}><Icon size={19} aria-hidden="true"/></button>;
+}
+function NetworkStatus(){
+ const [online,setOnline]=useState(true);
+ useEffect(()=>{const update=()=>setOnline(navigator.onLine);update();window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
+ const Icon=online?Wifi:WifiOff;
+ return <span className="network-status" role="status"><Icon size={15} aria-hidden="true"/>{online?'Réseau disponible':'Hors connexion'}</span>;
+}
+function targetGroup(items:Group[],path:string,hash:string){
+ const exact=items.find(g=>g.commands.some(c=>c.href===path+hash));
+ if(exact)return exact.id;
+ const prefixes=items.flatMap(g=>g.commands.filter(c=>!c.href.includes('#')).map(c=>({id:g.id,path:c.href}))).sort((a,b)=>b.path.length-a.path.length);
+ return prefixes.find(p=>path===p.path||path.startsWith(p.path+'/'))?.id??'accueil';
+}
+export function AppShell({user,children}:{user:User|null;children:ReactNode}){
+ const path=usePathname(),router=useRouter(),items=user?groups(user):[];
+ const [hash,setHash]=useState(''),[tab,setTab]=useState<string|null>(null),[collapsed,setCollapsed]=useState(false),[query,setQuery]=useState(''),[logoutBusy,setLogoutBusy]=useState(false),[logoutError,setLogoutError]=useState('');
+ const drawer=useRef<HTMLDialogElement>(null),search=useRef<HTMLDialogElement>(null),menuTrigger=useRef<HTMLButtonElement>(null),searchTrigger=useRef<HTMLButtonElement>(null);
+ const active=items.find(g=>g.id===tab)??items.find(g=>g.id===targetGroup(items,path,hash))??items[0];
+ const activeHref=path+hash;
+ useEffect(()=>{const update=()=>{setHash(window.location.hash);setTab(null);};update();window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update);},[path]);
+ useEffect(()=>{drawer.current?.close();search.current?.close();setQuery('');},[path]);
+ useEffect(()=>{const keyboard=(e:globalThis.KeyboardEvent)=>{if(user&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!search.current?.open)search.current?.showModal();}if(user&&e.ctrlKey&&e.key==='F1'){e.preventDefault();setCollapsed(c=>!c);}};window.addEventListener('keydown',keyboard);return()=>window.removeEventListener('keydown',keyboard);},[user]);
+ function navigate(){drawer.current?.close();search.current?.close();setQuery('');setTab(null);}
+ function ribbonKey(e:KeyboardEvent<HTMLDivElement>){const at=items.findIndex(g=>g.id===active?.id);const next=e.key==='ArrowRight'?(at+1)%items.length:e.key==='ArrowLeft'?(at-1+items.length)%items.length:e.key==='Home'?0:e.key==='End'?items.length-1:-1;if(next<0)return;e.preventDefault();setTab(items[next].id);document.getElementById('shell-tab-'+items[next].id)?.focus();}
+ async function logout(){setLogoutBusy(true);setLogoutError('');try{const r=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error();navigate();router.replace('/');router.refresh();}catch{setLogoutError('Déconnexion impossible. Réessayez.');}finally{setLogoutBusy(false);}}
+ if(!user||path==='/activation')return <><div className="auth-theme"><ThemeControl/></div>{children}</>;
+ if(path.startsWith('/personnel/paie/bulletin/'))return <>{children}</>;
+ const flat=items.flatMap(g=>g.commands.map(c=>({...c,group:g.label}))),normalized=query.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const matches=flat.filter(c=>(c.label+' '+c.group).toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(normalized));
+ const current=(href:string)=>href===activeHref||(href==='/#accueil'&&path==='/'&&!hash);
+ const command=(c:Command,mobile=false)=><Link key={c.href} href={c.href} onClick={navigate} className={mobile?'drawer-command':'ribbon-command'} aria-current={current(c.href)?'page':undefined}><c.icon size={mobile?22:28} aria-hidden="true"/><span>{c.label}</span></Link>;
+ return <div className="app-shell"><a href="#scolia-content" className="skip-link">Aller au contenu</a>
+ <header className="app-chrome"><div className="app-titlebar"><button type="button" ref={menuTrigger} className="shell-icon mobile-menu-trigger" aria-label="Ouvrir le menu" onClick={()=>drawer.current?.showModal()}><Menu size={24}/></button><Link href="/" className="shell-brand" aria-label="SCOLIA Pro, accueil"><img src="/scolia.svg" alt="" width="30" height="30"/><strong>SCOLIA Pro</strong></Link><span className="shell-institution" title={user.institution}>{user.institution}</span><div className="shell-tools"><button ref={searchTrigger} className="shell-icon" type="button" aria-label="Rechercher une commande" title="Rechercher (Ctrl+K)" onClick={()=>search.current?.showModal()}><Search size={20}/></button><button className="shell-icon desktop-refresh" type="button" aria-label="Actualiser" onClick={()=>router.refresh()}><RefreshCw size={18}/></button><ThemeControl/><button type="button" className="shell-icon desktop-logout" aria-label="Se déconnecter" disabled={logoutBusy} onClick={logout}><LogOut size={19}/></button></div></div>
+ <div className="desktop-ribbon"><div className="ribbon-tabs"><div role="tablist" aria-label="Ruban SCOLIA" onKeyDown={ribbonKey}>{items.map(g=><button key={g.id} type="button" role="tab" id={'shell-tab-'+g.id} aria-selected={g.id===active?.id} aria-controls="shell-ribbon-panel" tabIndex={g.id===active?.id?0:-1} onClick={()=>{setTab(g.id);setCollapsed(false);}}>{g.label}</button>)}</div><button type="button" className="shell-icon" aria-expanded={!collapsed} aria-label={collapsed?'Afficher le ruban':'Réduire le ruban'} onClick={()=>setCollapsed(c=>!c)}>{collapsed?<ChevronDown size={18}/>:<ChevronUp size={18}/>}</button></div>
+ {!collapsed&&active&&<div className="ribbon-panel" role="tabpanel" id="shell-ribbon-panel" aria-labelledby={'shell-tab-'+active.id}>{active.commands.map(c=>command(c))}<span className="ribbon-group-label">{active.label}</span></div>}</div>
+ {logoutError&&<p className="shell-error" role="alert">{logoutError}</p>}</header>
+ <div id="scolia-content" className="shell-content" tabIndex={-1}>{children}</div>
+ <footer className="shell-status"><span>{user.name} · {roles[user.role]??user.role}</span><NetworkStatus/><span>SCOLIA Pro Web</span></footer>
+ <dialog ref={drawer} className="mobile-drawer" aria-label="Navigation principale" onClose={()=>menuTrigger.current?.focus()}><div className="dialog-heading"><img src="/scolia.svg" alt="" width="34" height="34"/><div><strong>SCOLIA Pro</strong><small>{user.institution}</small></div><button className="shell-icon" type="button" aria-label="Fermer le menu" onClick={()=>drawer.current?.close()}><X size={24}/></button></div><div className="drawer-user">{user.name}<small>{roles[user.role]??user.role}</small></div><div className="drawer-body">{items.map(g=><section key={g.id}><h2>{g.label}</h2>{g.commands.map(c=>command(c,true))}</section>)}</div><div className="drawer-footer"><button type="button" disabled={logoutBusy} onClick={logout}><LogOut size={18}/> Se déconnecter</button>{logoutError&&<p role="alert">{logoutError}</p>}</div></dialog>
+ <dialog ref={search} className="command-dialog" aria-label="Recherche de commandes" onClose={()=>{setQuery('');searchTrigger.current?.focus();}}><div className="dialog-heading"><strong>Rechercher une commande</strong><button className="shell-icon" type="button" aria-label="Fermer la recherche" onClick={()=>search.current?.close()}><X size={22}/></button></div><label className="command-search"><Search size={20} aria-hidden="true"/><input aria-label="Filtrer les commandes" placeholder="Ex. encaissements, examens…" value={query} onChange={e=>setQuery(e.target.value)} autoFocus/></label><div className="command-results">{matches.map(c=><Link key={c.href} href={c.href} onClick={navigate}><c.icon size={20} aria-hidden="true"/><span>{c.label}<small>{c.group}</small></span></Link>)}{!matches.length&&<p>Aucune commande disponible.</p>}</div><p className="command-hint">Échap pour fermer · Recherche limitée aux commandes autorisées.</p></dialog>
+ </div>;
+}
