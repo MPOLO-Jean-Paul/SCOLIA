@@ -97,6 +97,18 @@ try{
  await configuration.getByRole('button',{name:'Se connecter',exact:true}).click();
  await configuration.getByRole('heading',{name:'Tableau de bord',exact:true}).waitFor();
  await configuration.close();
+ // Verify Android Edge guidance and independently exercise the standalone display branch.
+ const edge=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.0.0'});
+ await edge.goto(origin);await edge.locator('.startup-screen').waitFor({state:'hidden'});
+ await edge.getByRole('button',{name:'Installer SCOLIA',exact:true}).click();
+ await edge.getByRole('dialog',{name:'Installation de SCOLIA'}).getByText(/simple raccourci/).waitFor();
+ await noOverflow(edge);await capture(edge,'32-android-installation-guide');await edge.close();
+ const standalone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ await standalone.addInitScript(()=>{const original=window.matchMedia.bind(window);window.matchMedia=(q)=>q==='(display-mode: standalone)'?{matches:true,media:q,addEventListener(){},removeEventListener(){}}:original(q);});
+ await standalone.goto(origin);await standalone.locator('html[data-installed=yes]').waitFor();
+ await standalone.locator('.startup-screen').waitFor({state:'hidden'});
+ assert.equal(await standalone.getByRole('button',{name:'Installer SCOLIA',exact:true}).count(),0);
+ await noOverflow(standalone);await standalone.close();
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
  await login(desktop);
  await desktop.emulateMedia({colorScheme:'light'});assert.equal(await desktop.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#005FB8');

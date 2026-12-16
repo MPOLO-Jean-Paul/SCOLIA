@@ -242,3 +242,16 @@
  }
  @media(prefers-reduced-motion:reduce){.native-access .access-field input,.setup-profile{transition:none}}
 }
+
+/* Installation guidance, never simulate browser or OS chrome. */
+@media screen{
+ .pwa-install-dialog .install-guide{display:grid;gap:12px}
+ .pwa-install-heading{display:flex;gap:12px;align-items:center}
+ .pwa-install-heading img{flex:none;background:#fff;border-radius:12px;padding:5px}
+ .pwa-install-heading p,.pwa-install-dialog .install-guide>p{margin:0;font-size:14px;line-height:1.5}
+ .pwa-install-heading strong{font-weight:600}
+ .pwa-install-dialog .pwa-install-url{display:block;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface2)}
+ .pwa-install-dialog .install-guide>button{min-height:44px}
+ .pwa-install-dialog .pwa-install-note{color:var(--muted);font-size:12px!important}
+ :root[data-installed=yes] .desktop-install,:root[data-installed=yes] .drawer-install{display:none!important}
+}
