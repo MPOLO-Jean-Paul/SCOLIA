@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
+import {ScanLine} from 'lucide-react';
 type Detector={detect:(source:HTMLVideoElement)=>Promise<{rawValue:string}[]>};
 export function QrScanner(){
  const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),timer=useRef<ReturnType<typeof setTimeout>|null>(null),generation=useRef(0),[active,setActive]=useState(false),[msg,setMsg]=useState(''),router=useRouter();
@@ -15,5 +16,5 @@ export function QrScanner(){
  const scan=async()=>{if(id!==generation.current)return;try{const codes=await detector.detect(el);if(id!==generation.current)return;const code=codes.map(c=>c.rawValue.trim().toUpperCase()).find(c=>/^SCOLIA-(EXAM:[A-F0-9]{32}|RECU:[A-Z0-9]{10})$/.test(c));if(code){stop();setActive(false);router.push('/verification?code='+encodeURIComponent(code));return;}}catch{}if(id===generation.current)timer.current=setTimeout(scan,180);};void scan();
  }catch{if(id===generation.current){stop();setActive(false);setMsg('Caméra indisponible ou refusée. La saisie manuelle reste possible.');}}
  }
- return <div className="qr-scanner"><button type="button" onClick={active?()=>{stop();setActive(false);}:start}>{active?'Fermer la caméra':'Scanner un QR Code'}</button><video ref={video} muted playsInline hidden={!active} aria-label="Aperçu du scanner QR"/><p role="status">{msg}</p></div>;
+ return <div className="qr-scanner"><div className="scanner-description"><ScanLine size={24} aria-hidden="true"/><div><strong>Utiliser la caméra</strong><p>Placez le QR Code dans le champ de la caméra. Aucun enregistrement vidéo.</p></div></div><button type="button" onClick={active?()=>{stop();setActive(false);}:start}>{active?'Fermer la caméra':'Scanner un QR Code'}</button><video ref={video} muted playsInline hidden={!active} aria-label="Aperçu du scanner QR"/><p role="status">{msg}</p></div>;
 }

@@ -339,3 +339,32 @@
   .app-shell .dashboard-panel .quick-action{min-height:44px}
  }
 }
+
+/* School operations: compact registers, clear session context, verification methods. */
+@media screen{
+ .app-shell .school-life-workspace .workspace-segments{margin-top:16px}
+ .app-shell :is(.school-life-filter,.exam-session-filter)>h2{margin:0 0 12px}
+ .app-shell :is(.school-life-filter,.exam-session-filter) .filter-toolbar{margin:0}
+ .app-shell :is(.school-life-workspace,.exam-workspace) .academic-class-heading{margin:14px 0}
+ .app-shell :is(.school-life-workspace,.exam-workspace) .academic-class-heading p{margin:4px 0;font-size:13px}
+ .app-shell .school-life-alerts>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;padding:12px 0;border-bottom:1px solid var(--border)}
+ .app-shell .school-life-alerts>div span{font-size:13px;color:var(--muted)}
+ .app-shell .school-life-alerts>div strong{font-size:14px;overflow-wrap:anywhere}
+ .app-shell .exam-workspace>.guided-disclosure{background:var(--surface)}
+ .app-shell .exam-workspace .learner-list-heading{margin:20px 0 12px}
+ .app-shell .exam-workspace .dash-metric strong{font-variant-numeric:tabular-nums}
+ .app-shell .verification-methods>h2{margin:0 0 12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+ .app-shell .verification-methods .qr-scanner{display:grid;gap:12px;padding:8px 0;min-width:0}
+ .app-shell .scanner-description{display:flex;gap:12px;align-items:flex-start}
+ .app-shell .scanner-description svg{flex:none;color:var(--blue)}
+ .app-shell .scanner-description p{margin:4px 0 0;font-size:13px}
+ .app-shell .qr-scanner video:not([hidden]){display:block;max-width:100%;max-height:360px;width:100%;object-fit:contain;border-radius:8px}
+ .app-shell .qr-scanner p[role=status]:empty{display:none}
+ .app-shell .verification-methods .guided-disclosure{margin-top:12px}
+ .app-shell .verification-result .identity-details{margin-bottom:12px}
+ @media(max-width:820px){
+  .app-shell :is(.school-life-workspace,.exam-workspace) .responsive-records tbody{gap:0}
+  .app-shell :is(.school-life-workspace,.exam-workspace) .responsive-records tr{border:0;border-bottom:1px solid var(--border);border-radius:0;padding:8px 4px}
+  .app-shell .verification-methods .qr-scanner button{width:100%}
+ }
+}
