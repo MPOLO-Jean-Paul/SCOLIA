@@ -66,7 +66,14 @@ try{
  const cookieParts=login.cookie.split('=');await ownerPage.context().addCookies([{name:cookieParts.shift(),value:cookieParts.join('='),url:origin,httpOnly:true,secure:true,sameSite:'Strict'}]);
  await ownerPage.goto(origin+'/plateforme');await ownerPage.getByRole('heading',{name:'Administration générale'}).waitFor();
  const noOverflow=async p=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
- await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-mobile.png'});
+ await noOverflow(ownerPage);assert.equal(await ownerPage.locator('.owner-shell').evaluate(e=>getComputedStyle(e).fontFamily.includes('SCOLIA Roboto')),true);
+ await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='light';localStorage.setItem('scolia.web.theme','light');});
+ assert.equal(await ownerPage.locator('.owner-shell').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(244, 244, 245)');
+ await ownerPage.screenshot({path:'design-captures/owner-mobile.png'});
+ await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='dark';localStorage.setItem('scolia.web.theme','dark');});
+ assert.equal(await ownerPage.locator('.owner-shell').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(0, 0, 0)');
+ await ownerPage.screenshot({path:'design-captures/owner-mobile-dark.png'});
+ await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='light';localStorage.setItem('scolia.web.theme','light');});
  await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Écoles'}).click();
  await ownerPage.getByRole('textbox',{name:'Rechercher un établissement'}).fill(school.slug);
  const card=ownerPage.locator('.owner-school');await card.getByRole('heading',{name:school.institution_name}).waitFor();
