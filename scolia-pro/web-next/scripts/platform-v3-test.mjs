@@ -61,6 +61,23 @@ try{
  assert.equal((await post('login',{slug:school.slug,email:school.email,password:pass})).status,401);
  assert.equal((await post('year-create',{label:'2026-2027',start_month:'9',month_count:'10',due_day:'6'},s.cookie)).status,401);
  assert.equal((await post('platform-school-status',{id:i.id,state:'active'},login.cookie)).status,200);
+ // Verify authenticated owner layout at mobile and desktop widths, with a disposable session.
+ const ownerPage=await browser.newPage({viewport:{width:360,height:740},isMobile:true,hasTouch:true});
+ const cookieParts=login.cookie.split('=');await ownerPage.context().addCookies([{name:cookieParts.shift(),value:cookieParts.join('='),url:origin,httpOnly:true,secure:true,sameSite:'Strict'}]);
+ await ownerPage.goto(origin+'/plateforme');await ownerPage.getByRole('heading',{name:'Administration générale'}).waitFor();
+ const noOverflow=async p=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+ await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-mobile.png'});
+ await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Écoles'}).click();
+ await ownerPage.getByRole('textbox',{name:'Rechercher un établissement'}).fill(school.slug);
+ const card=ownerPage.locator('.owner-school');await card.getByRole('heading',{name:school.institution_name}).waitFor();
+ await card.getByText('Gérer l’accès',{exact:true}).click();await card.getByRole('button',{name:'Passer en lecture seule'}).click();
+ await ownerPage.getByRole('dialog').getByRole('button',{name:'Annuler'}).click();assert.equal(await ownerPage.getByRole('dialog').count(),0);
+ await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-schools-mobile.png'});
+ await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Activité'}).click();
+ await ownerPage.getByRole('heading',{name:'Journal d’activité'}).waitFor();
+ await ownerPage.setViewportSize({width:1280,height:850});await ownerPage.getByRole('navigation',{name:'Administration',exact:true}).getByRole('button',{name:'Vue d’ensemble'}).click();
+ await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-desktop.png'});
+ await ownerPage.close();
  const again=await post('login',{slug:school.slug,email:school.email,password:pass});assert.equal(again.status,200);
  assert.equal((await post('year-create',{label:'2026-2027',start_month:'9',month_count:'10',due_day:'6'},again.cookie)).status,200);
  await db.query('UPDATE platform_owner SET last_step=-1');
