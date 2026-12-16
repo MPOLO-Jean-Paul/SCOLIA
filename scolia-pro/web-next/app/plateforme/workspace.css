@@ -69,3 +69,30 @@ body:has(.owner-shell){margin:0}
 }
 @media(max-width:360px){.owner-content{padding-inline:12px}}
 @media(prefers-reduced-motion:no-preference){.owner-content>section,.owner-content>.owner-overview-grid,.owner-content>.owner-school-grid{animation:owner-appear 150ms ease-out}}
+
+/* Owner console application layer — Material 3 surfaces, native Avalonia tokens.
+   The toolbar AND view title stay outside the scroll host. */
+.owner-shell{grid-template-areas:"header header" "sidebar pagebar" "sidebar content";grid-template-rows:auto auto minmax(0,1fr)}
+.owner-shell>.owner-header{min-height:56px;padding-block:7px;background:var(--surface);color:var(--text);border-color:var(--border)}
+.owner-header .owner-brand small{color:var(--muted)}.owner-header .owner-tools .shell-icon,.owner-header .owner-icon-button{color:var(--text-2)}
+.owner-pagebar{grid-area:pagebar;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bg);padding:16px clamp(20px,3vw,36px) 12px;border-bottom:1px solid var(--border);z-index:10;min-width:0}
+.owner-pagebar h1{font-size:26px;line-height:1.25;font-weight:600;letter-spacing:-.02em;margin:0 0 4px;overflow-wrap:anywhere}.owner-pagebar p{font-size:13px;line-height:1.4;margin:0;color:var(--muted)}.owner-pagebar .owner-secure{padding:0}
+.owner-content{padding-top:20px}.owner-section{margin-bottom:24px}.owner-section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}.owner-section-title h2{font-size:17px;font-weight:600;margin:0}.owner-section-title>span{font-size:12px;color:var(--muted);text-align:right}
+.owner-metrics{margin:0;gap:10px}.owner-metric{min-height:116px;border-radius:12px;padding:14px;gap:8px}.owner-metric strong{font-size:28px;line-height:1.15}.owner-metric-label{font-weight:500}.owner-metric-icon{width:32px;height:32px}.owner-metric small{font-size:12px}
+.owner-panel-heading{padding-bottom:6px}.owner-school-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}.owner-school{padding:18px}.owner-school-top{align-items:center;flex-wrap:nowrap}.owner-school-identity{min-width:0}.owner-school-identity h3{font-size:15px;font-weight:600;line-height:1.4}.owner-school-icon{border-radius:10px;background:var(--neutral-soft)}.owner-school-meta{margin:12px 0;font-size:13px}.owner-school-details{padding-top:6px}
+.owner-expand{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:10px 0;text-align:left;background:transparent;color:var(--blue);font-size:14px;font-weight:500;min-height:48px;border-radius:8px}.owner-expand[aria-expanded=true] svg{transform:rotate(90deg)}.owner-access-detail[hidden]{display:none!important}.owner-access-detail{padding:4px 0 8px}.owner-actions button{font-weight:500;min-height:44px}
+.owner-single-filter{grid-template-columns:minmax(0,1fr)}.owner-audit-panel .owner-event{min-height:68px;align-items:center}.owner-event-icon{background:var(--neutral-soft)}.owner-event strong{font-weight:500;font-size:14px}.owner-event small{font-size:12px}
+.owner-account-details{gap:0;margin:20px 0 12px}.owner-account-details>div{display:grid;gap:5px;border-bottom:1px solid var(--border);padding:12px 0}.owner-account-details dt{font-size:12px}.owner-account-details dd{font-size:14px;margin:0}.owner-security-info{display:flex;align-items:flex-start;gap:12px;background:var(--surface2);padding:14px;border-radius:12px}.owner-security-info svg{flex:none;color:var(--blue)}.owner-security-info strong{font-size:14px;font-weight:600}.owner-security-info p{font-size:13px;line-height:1.5;color:var(--muted);margin:4px 0 0}.owner-logout{font-weight:500;min-height:48px}
+.owner-shell .scolia-select-trigger{font-size:14px;min-height:46px;border-radius:10px}.owner-shell .scolia-picker{box-shadow:none}.owner-shell .scolia-picker-options>button{font-weight:400}.owner-shell .scolia-picker-options>button[aria-checked=true]{font-weight:500}
+@media(max-width:760px){
+ .owner-shell{grid-template-areas:"header" "pagebar" "content" "bottom";grid-template-rows:auto auto minmax(0,1fr) auto}
+ .owner-shell>.owner-header{background:var(--phone-bg);padding:5px 12px;min-height:54px}
+ .owner-pagebar{background:var(--phone-bg);padding:5px 16px 13px;border:0}
+ .owner-pagebar h1{font-size:23px;line-height:1.3;font-weight:500;letter-spacing:0;margin-bottom:3px}.owner-pagebar p{font-size:12px;line-height:1.4}.owner-pagebar .owner-secure{display:none}
+ .owner-content{padding:8px 16px 24px}.owner-section-title h2{font-size:16px}.owner-section-title>span{font-size:11px}.owner-section-title{margin-bottom:10px}
+ .owner-metrics{gap:1px;overflow:hidden;background:var(--phone-divider);border-radius:20px}.owner-metric{border-radius:0;background:var(--phone-surface);min-height:112px;padding:13px;gap:6px}.owner-metric strong{font-size:24px}.owner-metric-label{font-size:13px}.owner-metric small{font-size:11px}.owner-metric-icon{width:30px;height:30px}
+ .owner-school-grid{grid-template-columns:1fr;gap:10px}.owner-school{padding:16px}.owner-school-top{align-items:flex-start}.owner-school-identity h3{font-size:15px}.owner-school-top .owner-status{font-size:10px;padding:5px 7px}.owner-school-icon{width:36px;height:36px}
+ .owner-school-details{border-color:var(--phone-divider)}.owner-actions{display:grid;grid-template-columns:1fr}.owner-actions button{border-radius:24px}.owner-account-details>div{border-color:var(--phone-divider)}.owner-logout{width:100%;justify-content:center;border-radius:24px}
+ .owner-dialog::before{content:"";display:block;width:32px;height:4px;border-radius:4px;background:var(--muted);margin:-6px auto 14px}.owner-shell .scolia-picker-options>button{min-height:52px;font-size:15px}.owner-shell .scolia-select-trigger{font-size:14px}
+}
+@media(max-width:360px){.owner-content{padding-inline:12px}.owner-pagebar{padding-inline:12px}.owner-school-top{flex-wrap:wrap}.owner-school-identity{min-width:110px}.owner-metric{padding:10px}.owner-metric-label{font-size:12px}}
