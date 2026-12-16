@@ -37,3 +37,5 @@ Phase 4e — volet, ruban, tableau de bord, apprenants, recherche, dossier indiv
 Phase 4f — suivi mensuel, pédagogie, personnel, examens, vie scolaire, vérification et utilisateurs : même catalogue natif, sans changement des règles métier ou des exports. Les autorisations et commandes de mise à jour restent à migrer.
 
 Phase 4g — autorisations, installation et mise à jour : migration des derniers imports Lucide recensés, pictogrammes locaux natifs ou Material Symbols Rounded. Assertion de non-régression sur le volet et l’accueil. Validation CI à confirmer.
+
+Phase 4h — ITM et IEM regroupés en un seul profil de configuration « ITM / IEM », conformément à la vue native Phone/SetupView.axaml (ItmIm). Même glyphe ShieldCheck natif. Les créations depuis ce profil utilisent le type ITM déjà compatible avec le parcours commun; les établissements IEM existants et le contrat API restent inchangés. Test des trois choix et du libellé commun.

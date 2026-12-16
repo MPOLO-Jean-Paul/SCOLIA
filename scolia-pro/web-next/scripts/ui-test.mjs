@@ -48,8 +48,11 @@ try{
  await configuration.getByRole('heading',{name:'Type d’établissement',exact:true}).waitFor();
  assert.equal(await configuration.getByRole('button',{name:'Suivant',exact:true}).isDisabled(),true);
  await configuration.getByRole('radio',{name:/ITM/}).check();
- assert.equal(await configuration.locator('.setup-profile-icon svg[data-icon-family="material-symbols-rounded"]').count(),4);
- assert.equal(await configuration.locator('.setup-profile>svg[data-icon-family="avalonia-fluent"]').count(),4);
+ assert.equal(await configuration.getByRole('radio').count(),3);
+ assert.equal(await configuration.locator('.setup-profile-icon svg[data-icon-family="material-symbols-rounded"]').count(),2);
+ assert.equal(await configuration.locator('.setup-profile[data-profile="ITM"] .setup-profile-icon svg[data-icon-family="avalonia-fluent"]').count(),1);
+ assert.equal(await configuration.getByRole('radio',{name:/ITM \/ IEM/}).count(),1);
+ assert.equal(await configuration.locator('.setup-profile>svg[data-icon-family="avalonia-fluent"]').count(),3);
  await noOverflow(configuration);await capture(configuration,'29-android-configuration-profils');
  await configuration.getByRole('button',{name:'Suivant',exact:true}).click();
  await configuration.getByRole('heading',{name:'Identité de l’établissement',exact:true}).waitFor();
