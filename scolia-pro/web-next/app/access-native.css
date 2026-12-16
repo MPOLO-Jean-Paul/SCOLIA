@@ -74,3 +74,48 @@
  .native-access .access-form select{min-height:52px;border:1px solid var(--access-line);border-radius:17px;background:var(--access-field);color:var(--access-ink);font-size:16px}
  .native-access .setup-explainer{font-size:13px;color:var(--access-muted);line-height:1.5}
 }
+
+/* Native mobile setup: persistent header, independently scrolling step, fixed commands. */
+@media screen{
+ .native-access.auth.setup-wizard-page{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;min-height:0;padding:0;overflow:hidden;align-items:stretch;justify-content:stretch}
+ .setup-wizard-header{padding:12px 20px 10px;border-bottom:1px solid var(--access-line);background:var(--access-bg);min-width:0}
+ .setup-wizard-brand{display:flex;align-items:center;gap:10px;padding-right:106px}
+ .setup-wizard-brand img{flex:none}
+ .setup-wizard-brand h1{font-size:19px;line-height:1.3;margin:0;font-weight:700;color:var(--access-ink)}
+ .setup-wizard-brand span{font-size:12px;color:var(--access-accent);font-weight:500}
+ .setup-wizard-header progress{display:block;width:100%;height:5px;margin-top:10px;accent-color:var(--access-accent);border:0;border-radius:4px;overflow:hidden}
+ .setup-wizard-form{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:0;min-width:0;min-height:0}
+ .setup-wizard-body{overflow:auto;min-height:0;overscroll-behavior:contain;padding:22px 24px}
+ .setup-wizard-inner{max-width:520px;margin:auto;min-width:0}
+ .setup-wizard-inner h2{font-size:23px;line-height:1.25;margin:0 0 10px;color:var(--access-ink);outline:none}
+ .setup-wizard-fields{padding:0;margin:0;border:0;display:grid;gap:13px;min-width:0}
+ .setup-wizard-fields>p{margin:0 0 3px;font-size:14px;line-height:1.5;color:var(--access-muted)}
+ .setup-profile-list{display:grid;gap:8px}
+ .setup-profile{position:relative;display:flex;align-items:center;gap:12px;padding:12px;min-height:76px;border:1px solid transparent;border-radius:16px;background:var(--access-field);color:var(--access-ink);cursor:pointer;min-width:0}
+ .setup-profile[data-selected=true]{border-color:var(--access-accent)}
+ .setup-profile:has(input:focus-visible){outline:2px solid var(--access-accent);outline-offset:2px}
+ .setup-profile input{position:absolute;width:1px;height:1px;min-height:0;opacity:0;margin:0}
+ .setup-profile-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--access-button);color:var(--access-accent);flex:none}
+ .setup-profile-copy{display:grid;gap:4px;flex:1;min-width:0}
+ .setup-profile-copy strong{font-size:15px;line-height:1.3}
+ .setup-profile-copy small{font-size:12px;color:var(--access-muted);line-height:1.4}
+ .setup-profile>svg{flex:none;color:var(--access-accent)}
+ .setup-existing{display:grid;gap:4px;margin-top:3px}
+ .setup-existing a{display:flex;align-items:center;min-height:44px;color:var(--access-accent);text-decoration:none;font-size:14px}
+ .setup-field{display:block;position:relative;min-width:0}
+ .setup-selection,.setup-review{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:var(--access-field);font-size:13px;color:var(--access-muted)}
+ .setup-selection svg{flex:none;color:var(--access-accent)}
+ .setup-review{display:grid;gap:5px;overflow-wrap:anywhere}
+ .setup-review strong{font-size:15px;color:var(--access-ink)}
+ .setup-hint{font-size:12px;color:var(--access-muted);line-height:1.5;margin-top:-5px}
+ .setup-error{color:var(--access-ink)!important;border:1px solid var(--access-line);border-left:3px solid #d44f4f;padding:10px;border-radius:8px;font-size:13px}
+ .setup-wizard-footer{padding:10px 20px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--access-line);background:var(--access-bg)}
+ .setup-wizard-footer>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;max-width:520px;margin:auto}
+ .setup-wizard-footer :is(button,a){display:flex;justify-content:center;align-items:center;gap:6px;min-height:52px;border-radius:26px;font:500 14px "SCOLIA Roboto",Roboto,system-ui,sans-serif;text-align:center;text-decoration:none;white-space:normal}
+ .setup-wizard-footer svg{flex:none}
+ .setup-wizard-footer .setup-secondary{background:var(--access-button);color:var(--access-ink);border:1px solid var(--access-line)}
+ .setup-wizard-footer .setup-primary{background:var(--access-accent);color:var(--access-on);border:1px solid transparent}
+ .setup-wizard-footer button:active{opacity:.8}
+ @media(max-width:380px){.setup-wizard-body{padding:16px}.setup-wizard-header{padding-inline:16px}.setup-wizard-footer{padding-inline:12px}.setup-profile{padding:10px;gap:8px}.setup-profile-icon{width:38px;height:38px}}
+ @media(max-height:500px){.setup-wizard-header{padding-block:6px}.setup-wizard-footer{padding-block:6px}.setup-wizard-footer :is(button,a){min-height:44px}.setup-wizard-body{padding-block:10px}}
+}
