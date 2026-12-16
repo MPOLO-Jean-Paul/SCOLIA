@@ -30,6 +30,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
         with:
           gradle-version: '8.13'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
       - name: Android SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Compiler et vérifier les deux variantes
@@ -53,23 +54,41 @@ jobs:
           path: scolia-pro/android-twa/app/build/outputs/apk/release/app-release-unsigned.apk
           retention-days: 7
           if-no-files-found: error
-      - name: Signer la distribution sur demande explicite
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/scolia-web-vercel-pwa-20261215'
+      - name: Vérifier si la signature est configurée
+        id: signing
+        if: github.ref == 'refs/heads/feat/scolia-web-vercel-pwa-20261215' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
         env:
-          KEYSTORE_B64: ${{ secrets.SCOLIA_TWA_KEYSTORE_B64 }}
-          KS_PASS: ${{ secrets.SCOLIA_TWA_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.SCOLIA_TWA_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.SCOLIA_TWA_KEY_PASSWORD }}
+          SIGNING_BUNDLE: ${{ secrets.SCOLIA_TWA_SIGNING_BUNDLE }}
+        run: |
+          if [ -n "$SIGNING_BUNDLE" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::error::Clé de distribution absente. Exécuter le workflow de création dédié."
+            exit 1
+          else
+            echo "::notice::Compilation sans signature de distribution : clé non configurée."
+          fi
+      - name: Signer avec la clé persistante
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          SIGNING_BUNDLE: ${{ secrets.SCOLIA_TWA_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
-          : "${KEYSTORE_B64:?Clé TWA dédiée absente}"
-          : "${KS_PASS:?Mot de passe du magasin absent}"
-          : "${KEY_ALIAS:?Alias absent}"
-          : "${KEY_PASS:?Mot de passe de la clé absent}"
           umask 077
           ks="$(mktemp "$RUNNER_TEMP/scolia-twa-XXXXXX")"
           trap 'rm -f "$ks"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          python3 - "$ks" <<'PY'
+          import os,json,base64,pathlib,sys
+          bundle=json.loads(os.environ['SIGNING_BUNDLE'])
+          assert bundle['version']==1 and bundle['alias']=='scolia-twa'
+          pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(bundle['keystore_b64'],validate=True))
+          PY
+          KS_PASS="$(python3 -c 'import os,json; print(json.loads(os.environ["SIGNING_BUNDLE"])["password"])')"
+          KEY_PASS="$KS_PASS"
+          KEY_ALIAS=scolia-twa
+          printf '::add-mask::%s\n' "$KS_PASS"
+          export KS_PASS KEY_PASS
+          unset SIGNING_BUNDLE
           mkdir -p distribution
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/scolia-aligned.apk"
@@ -85,7 +104,7 @@ jobs:
           PY
           sha256sum distribution/SCOLIA-Pro-Android.apk > distribution/SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/scolia-web-vercel-pwa-20261215'
+        if: steps.signing.outputs.ready == 'true'
         with:
           name: SCOLIA-TWA-distribution-signee
           path: scolia-pro/android-twa/distribution/
