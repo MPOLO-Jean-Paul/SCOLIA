@@ -19,6 +19,8 @@ import {staffAttendanceAction,staffAttendanceActions} from '../../../lib/staff-a
 import {payrollAction,payrollActions} from '../../../lib/payroll';
 import {recordPayrollPayment} from '../../../lib/payroll-payment';
 import {examAction,examActions} from '../../../lib/exams';
+import {platformAction} from '../../../lib/platform';
+import {platformEnabled,platformReady} from '../../../lib/platform-state';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin','staff'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -46,13 +48,15 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
  let b:Record<string,unknown>;try{b=JSON.parse(raw);if(!b||Array.isArray(b)||typeof b!=='object')return error('Requête invalide.');}catch{return error('Requête invalide.');}
  const {action}=await params;
  try{
+  if(action.startsWith('platform-')){const result=await platformAction(action,b);return NextResponse.json(result.data,{status:result.status,headers:{'Cache-Control':'no-store'}});}
+  if(action!=='logout'&&!await platformReady())return error('La plateforme doit être initialisée par JP Services.',423);
   if(action==='login'){
    const slug=clean(b.slug,60).toLowerCase(),email=emailOf(b.email),password=passwordOf(b.password);
    if(!slug||!validEmail(email)||!password)return error('Identifiants invalides.',401);
    const key=digest(slug+'|'+email);
    const lim=await db().query("INSERT INTO login_limits(key,window_start,attempts) VALUES($1,now(),1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN 1 ELSE login_limits.attempts+1 END,window_start=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN now() ELSE login_limits.window_start END RETURNING attempts",[key]);
    if(lim.rows[0].attempts>10)return error('Réessayez dans 15 minutes.',429);
-   const {rows:[a]}=await db().query('SELECT a.* FROM accounts a JOIN institutions i ON i.id=a.institution_id WHERE i.slug=$1 AND a.email=$2 AND a.active',[slug,email]);
+   const {rows:[a]}=await db().query('SELECT a.* FROM accounts a JOIN institutions i ON i.id=a.institution_id WHERE i.slug=$1 AND a.email=$2 AND a.active'+(platformEnabled()?" AND i.access_state<>'suspended'":''),[slug,email]);
    const valid=await verifyPassword(password,a?.password_hash??('00000000000000000000000000000000:'+ '00'.repeat(64)));
    if(!a||!valid)return error('Identifiants invalides.',401);
    const t=token(),remember=b.remember==='yes';
@@ -68,19 +72,20 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   if(action==='institution-setup'){
    if(await currentAccount())return error('Déconnectez-vous avant de configurer un nouvel établissement.',409);
    const code=clean(b.setup_code,43),slug=clean(b.slug,60).toLowerCase(),name=clean(b.institution_name),kind=clean(b.kind,12),admin=clean(b.name),email=emailOf(b.email),password=passwordOf(b.password);
-   if(!/^[A-Za-z0-9_-]{43}$/.test(code))return error('Code de configuration invalide.');
+   const self=platformEnabled();
+   if(!self&&!/^[A-Za-z0-9_-]{43}$/.test(code))return error('Code de configuration invalide.');
+   if(self){const {rows:[r]}=await db().query("INSERT INTO login_limits(key,window_start,attempts) VALUES($1,now(),1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN 1 ELSE login_limits.attempts+1 END,window_start=CASE WHEN login_limits.window_start<now()-interval '15 minutes' THEN now() ELSE login_limits.window_start END RETURNING attempts",[digest('school-signup-global')]);if(r.attempts>20)return error('Réessayez dans 15 minutes.',429);}
    if(!/^[a-z0-9-]{3,60}$/.test(slug)||!name||!['ITM','IEM','EPST','ESU'].includes(kind)||!admin||!validEmail(email))return error('Vérifiez les informations de l’établissement et de son administrateur.');
    if(password.length<12||password!==passwordOf(b.confirm_password))return error('Choisissez un mot de passe de 12 caractères minimum et confirmez-le.');
    const codeHash=digest(code);
-   if(!(await db().query('SELECT 1 FROM institution_setup_codes WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()',[codeHash])).rowCount)return error('Code de configuration expiré, utilisé ou invalide.',403);
+   if(!self&&!(await db().query('SELECT 1 FROM institution_setup_codes WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()',[codeHash])).rowCount)return error('Code de configuration expiré, utilisé ou invalide.',403);
    const h=await hashPassword(password);
    const result=await tx(async c=>{
-    const grant=await c.query('SELECT 1 FROM institution_setup_codes WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE',[codeHash]);
-    if(!grant.rowCount)return 'invalid';
+    if(!self){const grant=await c.query('SELECT 1 FROM institution_setup_codes WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE',[codeHash]);if(!grant.rowCount)return 'invalid';}
     const {rows:[i]}=await c.query('INSERT INTO institutions(slug,name,kind) VALUES($1,$2,$3) ON CONFLICT(slug) DO NOTHING RETURNING id',[slug,name,kind]);
     if(!i)return 'duplicate';
     const {rows:[a]}=await c.query("INSERT INTO accounts(institution_id,email,name,role,password_hash) VALUES($1,$2,$3,'admin',$4) RETURNING id",[i.id,email,admin,h]);
-    await c.query('UPDATE institution_setup_codes SET used_at=now(),institution_id=$2 WHERE token_hash=$1',[codeHash,i.id]);
+    if(!self)await c.query('UPDATE institution_setup_codes SET used_at=now(),institution_id=$2 WHERE token_hash=$1',[codeHash,i.id]);
     await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'institution.setup',$3)",[i.id,a.id,i.id]);
     return 'created';
    });
@@ -100,6 +105,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(action==='logout'){const jar=await cookies(),t=jar.get(cookieName)?.value;if(t)await db().query('DELETE FROM sessions WHERE token_hash=$1',[digest(t)]);jar.set(cookieName,'',{path:'/',httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:0});return ok();}
   const a=await currentAccount();if(!a)return error('Connexion requise.',401);
+  if(a.access_state==='readonly'&&action!=='learner-search')return error('Votre établissement est en lecture seule.',423);
   if(action==='password-change'){
    const previous=passwordOf(b.current_password),next=passwordOf(b.new_password),confirmation=passwordOf(b.confirm_password);
    if(!previous||next.length<12||next!==confirmation||previous===next)return error('Saisissez un nouveau mot de passe différent, de 12 caractères minimum, et confirmez-le.');
@@ -176,5 +182,5 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(learnerActions.includes(action)){const r=await learnerAction(action,b,a);return r.error?error(r.error,r.status):ok();}
   return error('Action inconnue.',404);
- }catch(e){console.error('SCOLIA request failed',action,e instanceof Error?e.name:'unknown');return error('Service temporairement indisponible.',503);}
+ }catch(e){if(typeof e==='object'&&e!==null&&'code' in e&&e.code==='42501')return error('Accès en écriture interdit.',423);console.error('SCOLIA request failed',action,e instanceof Error?e.name:'unknown');return error('Service temporairement indisponible.',503);}
 }

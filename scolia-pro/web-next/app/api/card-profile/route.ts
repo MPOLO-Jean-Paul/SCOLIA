@@ -5,7 +5,7 @@ import {tx} from '../../../lib/db';
 export const runtime='nodejs';
 const reply=(error:string,status:number)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
 export async function POST(req:NextRequest){
- const a=await currentAccount();if(!a)return reply('Connexion requise',401);if(a.role!=='admin'||req.headers.get('origin')!==req.nextUrl.origin)return reply('Accès refusé',403);
+ const a=await currentAccount();if(!a)return reply('Connexion requise',401);if(a.access_state==='readonly')return reply('Votre établissement est en lecture seule.',423);if(a.role!=='admin'||req.headers.get('origin')!==req.nextUrl.origin)return reply('Accès refusé',403);
  if(!req.headers.get('content-type')?.startsWith('multipart/form-data'))return reply('Format invalide',400);
  if(Number(req.headers.get('content-length')??0)>2200000)return reply('Fichier trop volumineux',413);
  try{
