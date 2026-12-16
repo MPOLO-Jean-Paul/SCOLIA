@@ -1,0 +1,62 @@
+/* Native SCOLIA access reference, mobile StartupScreen.cs and screenshots (16 Dec).
+   Isolated from authenticated workspace and all print styles. */
+@font-face{font-family:"SCOLIA Roboto";src:url("/access-fonts/Roboto-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"SCOLIA Roboto";src:url("/access-fonts/Roboto-Medium.ttf") format("truetype");font-style:normal;font-weight:500;font-display:swap}
+@font-face{font-family:"SCOLIA Roboto";src:url("/access-fonts/Roboto-Bold.ttf") format("truetype");font-style:normal;font-weight:600 900;font-display:swap}
+@media screen{
+ .startup-screen{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;overflow:auto;background:#f6f8fc;color:#0f2b6b;padding:24px;font-family:"SCOLIA Roboto",Roboto,system-ui,sans-serif}
+ .startup-content{display:flex;flex-direction:column;align-items:center;position:relative;text-align:center;width:100%;max-width:380px}
+ .startup-logo{width:88px;height:88px;display:grid;place-items:center;background:#fff;border:1px solid #dbe5f3;border-radius:24px;margin-bottom:22px}
+ .startup-logo img{width:62px;height:62px;display:block}
+ .startup-title{font-size:26px;font-weight:500;letter-spacing:.015em;line-height:1.25;color:#0f2b6b;margin:0}
+ .startup-dots{display:flex;align-items:center;justify-content:center;gap:10px;height:24px;margin-top:18px}
+ .startup-dot{height:7px;width:7px;border-radius:50%;background:#2467dc;animation:scolia-startup-pulse 960ms ease-in-out infinite}
+ .startup-dot:nth-child(2){animation-delay:140ms}
+ .startup-dot:nth-child(3){background:#169d84;animation-delay:280ms}
+ @keyframes scolia-startup-pulse{0%,100%{opacity:.25}50%{opacity:1}}
+ .startup-retry{position:absolute;top:100%;left:0;right:0;text-align:center;visibility:hidden;animation:startup-reveal 1ms 12s forwards}
+ .startup-retry p{font-size:13px;color:#536278;margin:10px 0 4px}
+ .startup-retry a{display:inline-flex;align-items:center;min-height:44px;color:#005fb8;font-weight:500}
+ @keyframes startup-reveal{to{visibility:visible}}
+ @media(prefers-reduced-motion:reduce){.startup-dot{animation:none;opacity:1}}
+ .native-access.auth{
+  --access-bg:#f6f8fc;--access-ink:#172337;--access-muted:#536278;--access-field:#fff;--access-line:#8793a4;--access-button:#dce6f1;--access-button-ink:#23354d;--access-accent:#005fb8;--access-on:#fff;
+  background:var(--access-bg);color:var(--access-ink);font-family:"SCOLIA Roboto",Roboto,system-ui,sans-serif;
+  align-items:center;justify-content:center;min-height:100dvh;padding:max(64px,env(safe-area-inset-top)) 24px max(36px,env(safe-area-inset-bottom));box-sizing:border-box
+ }
+ :root[data-theme="dark"] .native-access.auth{--access-bg:#000;--access-ink:#eef3fa;--access-muted:#aebccd;--access-field:#191e2a;--access-line:#929aa7;--access-button:#191e2a;--access-button-ink:#d0d7e2;--access-accent:#85b9f4;--access-on:#092c54}
+ @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .native-access.auth{--access-bg:#000;--access-ink:#eef3fa;--access-muted:#aebccd;--access-field:#191e2a;--access-line:#929aa7;--access-button:#191e2a;--access-button-ink:#d0d7e2;--access-accent:#85b9f4;--access-on:#092c54}}
+ .native-access .access-content{width:min(100%,420px);min-width:0}
+ .native-access .access-brand{margin:0 0 16px}
+ .native-access .access-logo{width:76px;height:76px;border-radius:22px;background:#fff;box-shadow:none;border:1px solid #dbe0ea;margin:0 auto}
+ .native-access .access-logo img{width:56px;height:56px}
+ .native-access.auth section{max-width:none;width:100%;padding:0;background:transparent}
+ .native-access section h1{font-size:28px;line-height:1.2;letter-spacing:-.02em;font-weight:700;color:var(--access-ink);margin:0 0 8px}
+ .native-access section>p{color:var(--access-muted);font-size:14px;line-height:1.5;margin:0 0 26px}
+ .native-access .access-form{gap:14px}
+ .native-access .access-form label{font-size:14px;color:var(--access-ink);font-weight:500;gap:6px}
+ .native-access .access-form .form-fields{gap:15px}
+ .native-access .access-field>svg{color:var(--access-muted);left:15px;width:19px;height:19px}
+ .native-access .access-field input{width:100%;min-height:52px;border:1px solid var(--access-line);border-radius:17px;background:var(--access-field);color:var(--access-ink);padding:10px 14px 10px 46px;font-size:16px;line-height:1.4;caret-color:var(--access-accent);font-weight:400;box-shadow:none}
+ .native-access .access-field input::placeholder{color:var(--access-muted);opacity:1}
+ .native-access .access-field input:focus{border-color:var(--access-accent)}
+ .native-access .access-field input:focus-visible{outline:2px solid var(--access-accent);outline-offset:1px}
+ .native-access .access-field:has(.access-eye) input{padding-right:54px}
+ .native-access .access-eye{color:var(--access-muted);border-radius:50%;background:transparent}
+ .native-access .access-eye:active{background:var(--access-button)}
+ .native-access .access-form>button{min-height:52px;border-radius:999px;background:var(--access-button);color:var(--access-button-ink);border:1px solid var(--access-line);font-size:16px;font-weight:500;margin:2px 0 0;transition:background-color 140ms ease,color 140ms ease}
+ .native-access .access-form:not(:has(input:placeholder-shown))>button:not(:disabled){background:var(--access-accent);color:var(--access-on);border-color:var(--access-accent)}
+ .native-access .access-form>button:active{opacity:.85}
+ .native-access section>a{color:var(--access-accent);font-size:15px;font-weight:400;text-decoration:none;margin:18px 0 0;min-height:44px;display:flex;align-items:center;justify-content:center}
+ .native-access .access-password-hint{color:var(--access-muted)}
+ .native-access .form-feedback{color:var(--access-ink);font-size:13px}
+ .native-access .form-feedback:empty{display:none}
+ .native-access .form-feedback:not(:empty){background:var(--access-field);border:1px solid var(--access-line);color:var(--access-ink);border-radius:10px;padding:10px}
+ .native-access a:focus-visible,.native-access button:focus-visible{outline-color:var(--access-accent)}
+ .native-access .access-field input:-webkit-autofill{-webkit-text-fill-color:var(--access-ink);box-shadow:0 0 0 1000px var(--access-field) inset}
+ .auth-theme:has(+.native-access) .shell-icon{color:var(--text)}
+ .auth-theme:has(+.native-access) .shell-icon:active{background:var(--pressed)}
+ @media(max-width:820px){.native-access.auth{padding:64px 24px 28px}.native-access .access-content{width:min(100%,380px)}}
+ @media(max-height:650px){.native-access.auth{align-items:flex-start;padding-top:56px}.native-access .access-brand{margin-bottom:12px}.native-access .access-logo{width:62px;height:62px;border-radius:18px}.native-access .access-logo img{width:46px;height:46px}.native-access section>p{margin-bottom:18px}.native-access .access-form .form-fields{gap:10px}}
+ @media(prefers-reduced-motion:reduce){.native-access .access-form>button{transition:none}}
+}

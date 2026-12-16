@@ -9,6 +9,7 @@ const browser=await chromium.launch({headless:true});
 async function login(page){
  await page.goto(origin);
  await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
+ await page.locator('.startup-screen').waitFor({state:'hidden'});assert.equal(await page.locator('.access-brand img').count(),1);
  await noOverflow(page);await capture(page,page.viewportSize().width>820?'07-windows-connexion':'08-android-connexion');
  await page.getByRole('button',{name:'Afficher le mot de passe',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'text');await page.getByRole('button',{name:'Masquer le mot de passe',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'password');
  await page.getByLabel('Identifiant de l’établissement').fill('test-institution-b');
@@ -19,6 +20,24 @@ async function login(page){
 }
 async function noOverflow(page){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Unexpected horizontal page overflow');}
 try{
+ // Hold the actual hydration scripts to exercise the launch screen, not an artificial application delay.
+ const launch=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark',reducedMotion:'reduce'});
+ let releaseScripts;const scriptsGate=new Promise(resolve=>{releaseScripts=resolve;});
+ await launch.route(/\/_next\/static\/.*\.js(?:\?|$)/,async route=>{await scriptsGate;await route.continue();});
+ try{
+  await launch.goto(origin,{waitUntil:'commit'});
+  await launch.getByRole('status',{name:'Démarrage de SCOLIA Pro'}).waitFor();
+  assert.equal(await launch.locator('.startup-dot').count(),3);
+  assert.equal(await launch.locator('.startup-dot').first().evaluate(e=>getComputedStyle(e).animationName),'none');
+  await capture(launch,'26-android-demarrage');
+ }finally{releaseScripts();await launch.unrouteAll({behavior:'wait'});}
+ await launch.locator('.startup-screen').waitFor({state:'hidden'});
+ await launch.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
+ assert.equal(await launch.locator('.access-brand img').count(),1);
+ assert.equal(await launch.locator('.native-access').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(0, 0, 0)');
+ assert.equal(await launch.locator('input[name=password]').getAttribute('placeholder'),'Votre mot de passe');
+ await noOverflow(launch);await capture(launch,'27-android-connexion-native-sombre');
+ await launch.emulateMedia({colorScheme:'light'});await launch.setViewportSize({width:320,height:600});await noOverflow(launch);await capture(launch,'28-android-connexion-native-clair');await launch.close();
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
  await login(desktop);
  await desktop.emulateMedia({colorScheme:'light'});assert.equal(await desktop.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#005FB8');
