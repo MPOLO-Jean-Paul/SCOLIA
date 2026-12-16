@@ -198,3 +198,39 @@
  }
  @media(max-width:360px){.app-shell .finance-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 }
+
+/* Pedagogy — restrained workspace, anonymous grade entry, explicit result state. */
+@media screen{
+ .app-shell .academic-workspace .workspace-page-heading{align-items:center}
+ .app-shell .academic-workspace>.guided-disclosure{background:var(--surface);margin:12px 0}
+ .app-shell .academic-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;margin:16px 0}
+ .app-shell .academic-overview>div{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+ .app-shell .academic-overview dt{font-size:12px;color:var(--muted);line-height:1.4}
+ .app-shell .academic-overview dd{margin:6px 0 0;font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+ .app-shell .academic-workspace section>h2{margin:0 0 12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+ .app-shell .academic-course-name a{font-weight:600}
+ .app-shell .academic-attribution{min-width:180px}
+ .app-shell .academic-attribution details{margin-top:8px}
+ .app-shell .academic-attribution summary{font-size:12px}
+ .app-shell .academic-course-panel .table-scroll{margin-top:12px}
+ .app-shell .academic-workspace .academic-steps{gap:8px}
+ .app-shell .academic-workspace .academic-steps li{border:1px solid var(--border);border-radius:8px;padding:10px;line-height:1.4}
+ .app-shell .academic-workspace .academic-steps li.current{border-color:var(--blue);background:var(--surface)}
+ .app-shell .academic-sheet-status{font-size:13px;font-weight:600;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}
+ .app-shell .academic-workspace .academic-periods{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0;background:transparent;border:0;white-space:normal}
+ .app-shell .academic-periods a{display:flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:14px;color:var(--text)}
+ .app-shell .academic-periods a[aria-current=page]{border-color:var(--blue);background:var(--soft);color:var(--blue)}
+ .app-shell .mark-progress progress{width:100%;height:10px;accent-color:var(--blue);margin:14px 0 0}
+ .app-shell .mark-entry-panel p{font-size:13px}
+ .app-shell .academic-filter-panel .filter-toolbar{margin:0}
+ .app-shell .academic-result-panel td,.app-shell .academic-course-table td{vertical-align:top}
+ .app-shell .academic-result-panel td details{min-width:150px}
+ @media(max-width:820px){
+  .app-shell .academic-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .app-shell .academic-overview dd{font-size:20px}
+  .app-shell .academic-workspace .workspace-page-heading>.web-primary-action{width:100%}
+  .app-shell .academic-workspace .academic-steps{grid-template-columns:1fr}
+  .app-shell .academic-workspace .academic-steps li{padding:8px;min-height:44px}
+  .app-shell .academic-periods a{flex:1 1 auto}
+ }
+}
