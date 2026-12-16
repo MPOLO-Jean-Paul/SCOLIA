@@ -114,3 +114,27 @@ body:has(.owner-shell){margin:0}
 @media(max-width:760px){.owner-shell .owner-search{min-height:52px;border-color:transparent;border-radius:26px;background:var(--phone-capsule);padding-inline:14px}.owner-shell .owner-search input{min-height:50px}.owner-shell .owner-search:focus-within{border-color:var(--blue)}.owner-shell .owner-filters{gap:10px}.owner-shell .scolia-select-trigger{min-height:48px;border-radius:12px}}
 @media(max-width:360px){.owner-shell .owner-filter-row{grid-template-columns:minmax(0,1fr)}}
 @media(forced-colors:active){.owner-shell .owner-search:focus-within{outline:2px solid Highlight}}
+
+/* Keep the page host and search layout stable throughout typing and navigation. */
+.owner-shell .owner-search>button[data-empty=true]{visibility:hidden;pointer-events:none}
+.owner-shell .owner-search>button:active{background:var(--pressed)}
+.owner-resultbar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;margin:4px 0 8px}
+.owner-resultbar .owner-results{margin:0;flex:1;min-width:0;font-size:13px}
+.owner-resultbar .owner-filter-reset{flex:none;white-space:nowrap;padding-inline:10px}
+.owner-shell button:active:not(:disabled){filter:none}
+.owner-shell .owner-dialog-actions button[data-state=suspended]{background:var(--tone-red);color:var(--surface)}
+.owner-shell .owner-dialog-actions button[data-state=suspended]:active{background:var(--tone-red)}
+.owner-dialog-error{border:1px solid var(--tone-red);background:var(--red-soft);color:var(--tone-red)!important;padding:12px;border-radius:10px}
+.owner-shell .owner-dialog-heading button{width:44px;height:44px;min-height:44px;border-radius:50%;padding:0}
+.owner-expand:active{background:var(--pressed)}
+@media(max-width:760px){
+ .owner-shell[data-keyboard=yes]{grid-template-areas:"header" "pagebar" "content";grid-template-rows:auto auto minmax(0,1fr)}
+ .owner-shell>.owner-header{padding-top:max(5px,env(safe-area-inset-top,0px));padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+ .owner-pagebar,.owner-content{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+ .owner-shell .owner-filter-row:not(.owner-single-filter){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .owner-shell .scolia-select-trigger{padding-inline:10px;gap:6px}
+ .owner-shell .owner-search{gap:8px;padding-inline:12px}
+ .owner-shell .owner-panel.owner-filters{padding:12px}
+}
+@media(max-width:339px){.owner-shell .owner-filter-row:not(.owner-single-filter){grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.owner-expand>svg{transition:transform 120ms ease}}
