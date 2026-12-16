@@ -96,3 +96,21 @@ body:has(.owner-shell){margin:0}
  .owner-dialog::before{content:"";display:block;width:32px;height:4px;border-radius:4px;background:var(--muted);margin:-6px auto 14px}.owner-shell .scolia-picker-options>button{min-height:52px;font-size:15px}.owner-shell .scolia-select-trigger{font-size:14px}
 }
 @media(max-width:360px){.owner-content{padding-inline:12px}.owner-pagebar{padding-inline:12px}.owner-school-top{flex-wrap:wrap}.owner-school-identity{min-width:110px}.owner-metric{padding:10px}.owner-metric-label{font-size:12px}}
+
+/* Unified search field: stable geometry, native text editing, one accessible focus ring. */
+.owner-shell .owner-search{display:flex;align-items:center;gap:10px;min-width:0;min-height:48px;padding:0 12px;border:1px solid var(--border-strong);border-radius:10px;background:var(--field);box-shadow:none;cursor:text}
+.owner-shell .owner-search:focus-within{border-color:var(--blue);outline:2px solid var(--blue);outline-offset:-2px;color:var(--blue)}
+.owner-shell .owner-search input,.owner-shell .owner-search input:focus,.owner-shell .owner-search input:focus-visible{appearance:none;flex:1 1 0;width:0;min-width:0;min-height:46px;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:none;color:var(--text);font-family:inherit;font-size:16px;font-weight:400;line-height:1.4;caret-color:var(--blue)}
+.owner-shell .owner-search input::placeholder{color:var(--muted);font-weight:400;opacity:1}
+.owner-shell .owner-search>button{width:44px;height:44px;min-height:44px;border-radius:50%;padding:0;color:var(--muted)}
+.owner-shell .owner-search>button:focus-visible{outline-offset:-3px}
+.owner-shell .owner-filter-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.owner-shell .owner-single-filter{grid-template-columns:minmax(0,1fr)}
+.owner-shell .owner-filter-row label{font-weight:500}
+.owner-shell .scolia-select-trigger{font-weight:400}
+.owner-shell .scolia-select-trigger[aria-expanded=true]{border-color:var(--blue);background:var(--soft)}
+.owner-shell .owner-filter-reset{justify-self:end;min-height:44px;padding:8px 14px;background:transparent;color:var(--blue);font-size:13px;font-weight:500;border-radius:20px}
+.owner-shell .owner-filter-reset:active{background:var(--pressed)}
+@media(max-width:760px){.owner-shell .owner-search{min-height:52px;border-color:transparent;border-radius:26px;background:var(--phone-capsule);padding-inline:14px}.owner-shell .owner-search input{min-height:50px}.owner-shell .owner-search:focus-within{border-color:var(--blue)}.owner-shell .owner-filters{gap:10px}.owner-shell .scolia-select-trigger{min-height:48px;border-radius:12px}}
+@media(max-width:360px){.owner-shell .owner-filter-row{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){.owner-shell .owner-search:focus-within{outline:2px solid Highlight}}
