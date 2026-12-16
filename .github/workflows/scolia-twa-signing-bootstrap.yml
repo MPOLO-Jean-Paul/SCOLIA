@@ -25,7 +25,7 @@ jobs:
             echo "::notice::Ajouter le secret temporaire SCOLIA_TWA_BOOTSTRAP_TOKEN puis relancer ce job."
             echo "### Autorisation requise" >> "$GITHUB_STEP_SUMMARY"
             echo "Un jeton GitHub limité au dépôt SCOLIA, avec permission Secrets: Read and write, est nécessaire. Aucune clé n'a été créée." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           fi
           names="$(gh secret list --repo "$GITHUB_REPOSITORY" --json name --jq '.[].name')"
           if grep -Fxq SCOLIA_TWA_SIGNING_BUNDLE <<< "$names"; then
@@ -68,4 +68,5 @@ jobs:
           PY
           gh secret list --repo "$GITHUB_REPOSITORY" --json name --jq '.[].name' | grep -Fx SCOLIA_TWA_SIGNING_BUNDLE
           fingerprint="$(openssl x509 -inform DER -in "$dir/cert.der" -noout -fingerprint -sha256 | cut -d= -f2)"
+          printf 'Empreinte publique du certificat SCOLIA TWA SHA-256 : %s\n' "$fingerprint"
           printf '### Clé SCOLIA TWA enregistrée\n\nEmpreinte publique SHA-256 : `%s`\n\nSupprimer le secret temporaire SCOLIA_TWA_BOOTSTRAP_TOKEN et révoquer le jeton. Lancer une nouvelle compilation TWA.\n' "$fingerprint" >> "$GITHUB_STEP_SUMMARY"
