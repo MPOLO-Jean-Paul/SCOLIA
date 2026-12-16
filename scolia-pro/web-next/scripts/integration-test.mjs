@@ -418,6 +418,7 @@ try{
  assert.equal((await post('logout',{},a.cookie)).status,200);
  assert.equal((await post('invite',{email:'x@example.test',role:'admin'},a.cookie)).status,401);
  const counts=await db.query('SELECT institution_id,count(*)::int AS count FROM learners GROUP BY institution_id');assert.equal(counts.rows.length,2);assert.ok(counts.rows.every(r=>r.count===1));
+ const assetLinks=await fetch(origin+'/.well-known/assetlinks.json');assert.equal(assetLinks.status,200);assert.match(assetLinks.headers.get('content-type')||'',/application\/json/);assert.deepEqual(await assetLinks.json(),[]); // CI deliberately has no signing fingerprint.
  const manifest=await fetch(origin+'/manifest.webmanifest');assert.equal(manifest.status,200);assert.match(manifest.headers.get('content-type')||'',/application\/manifest\+json/);const pwaManifest=await manifest.json();assert.equal(pwaManifest.display,'standalone');assert.equal(pwaManifest.scope,'/');assert.equal(pwaManifest.id,'/');assert.equal(pwaManifest.start_url,'/');assert.equal(pwaManifest.short_name,'SCOLIA Pro');assert.equal(pwaManifest.theme_color,'#131722');
  for(const purpose of ['any','maskable'])for(const size of [192,512]){
   const icon=pwaManifest.icons.find(i=>i.purpose===purpose&&i.sizes===size+'x'+size&&i.type==='image/png');assert.ok(icon);

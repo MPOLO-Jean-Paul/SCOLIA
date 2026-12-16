@@ -1,0 +1,93 @@
+name: SCOLIA Android TWA
+on:
+  pull_request:
+    paths:
+      - 'scolia-pro/android-twa/**'
+      - '.github/workflows/scolia-android-twa.yml'
+  push:
+    branches: ['feat/scolia-web-vercel-pwa-20261215']
+    paths:
+      - 'scolia-pro/android-twa/**'
+      - '.github/workflows/scolia-android-twa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: scolia-pro/android-twa
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.13'
+      - name: Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Compiler et vérifier les deux variantes
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:lintRelease
+      - name: Vérifier identité et signature de validation
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "^package: name='org.jpservices.scolia.web.validation'"
+          "$tools/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep "^package: name='org.jpservices.scolia.web'"
+          "$tools/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SCOLIA-TWA-validation-NON-ASSOCIEE
+          path: scolia-pro/android-twa/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SCOLIA-TWA-release-NON-SIGNEE
+          path: scolia-pro/android-twa/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 7
+          if-no-files-found: error
+      - name: Signer la distribution sur demande explicite
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/scolia-web-vercel-pwa-20261215'
+        env:
+          KEYSTORE_B64: ${{ secrets.SCOLIA_TWA_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.SCOLIA_TWA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SCOLIA_TWA_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SCOLIA_TWA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Clé TWA dédiée absente}"
+          : "${KS_PASS:?Mot de passe du magasin absent}"
+          : "${KEY_ALIAS:?Alias absent}"
+          : "${KEY_PASS:?Mot de passe de la clé absent}"
+          umask 077
+          ks="$(mktemp "$RUNNER_TEMP/scolia-twa-XXXXXX")"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          mkdir -p distribution
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/scolia-aligned.apk"
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out distribution/SCOLIA-Pro-Android.apk "$RUNNER_TEMP/scolia-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs distribution/SCOLIA-Pro-Android.apk | tee distribution/certificate.txt
+          python3 - <<'PY'
+          import json,re,pathlib
+          p=pathlib.Path('distribution')
+          hashes=re.findall(r'Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})', (p/'certificate.txt').read_text())
+          assert len(hashes)==1
+          fingerprint=':'.join(hashes[0][i:i+2].upper() for i in range(0,64,2))
+          (p/'assetlinks.json').write_text(json.dumps([{'relation':['delegate_permission/common.handle_all_urls'],'target':{'namespace':'android_app','package_name':'org.jpservices.scolia.web','sha256_cert_fingerprints':[fingerprint]}}],indent=2))
+          PY
+          sha256sum distribution/SCOLIA-Pro-Android.apk > distribution/SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/scolia-web-vercel-pwa-20261215'
+        with:
+          name: SCOLIA-TWA-distribution-signee
+          path: scolia-pro/android-twa/distribution/
+          if-no-files-found: error
+          retention-days: 7
