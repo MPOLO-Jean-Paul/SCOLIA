@@ -3,7 +3,7 @@ import {QrScanner} from './scanner';
 import {redirect,notFound} from 'next/navigation';
 import {currentAccount} from '../../lib/auth';
 import {db} from '../../lib/db';
-import {ShieldCheck,ShieldAlert} from 'lucide-react';
+import {ShieldCheck,ShieldAlert} from '../access-icons';
 import {money} from '../../lib/money-display';
 export const dynamic='force-dynamic';
 export default async function Verify({searchParams}:{searchParams:Promise<{code?:string}>}){

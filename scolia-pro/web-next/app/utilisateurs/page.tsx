@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {UserPlus} from 'lucide-react';
+import {UserPlus} from '../access-icons';
 import {redirect,notFound} from 'next/navigation';
 import {currentAccount} from '../../lib/auth';
 import {db} from '../../lib/db';

@@ -4,7 +4,7 @@ import {currentAccount} from '../../lib/auth';
 import {db,tx} from '../../lib/db';
 import {staffDays,validDay} from '../../lib/staff-attendance';
 import {Form} from '../forms';
-import {CalendarCheck,UserRound,ChevronRight,UserPlus} from 'lucide-react';
+import {CalendarCheck,UserRound,ChevronRight,UserPlus} from '../access-icons';
 import {GeofenceSetup,MobileCheckin} from './geolocation';
 export const dynamic='force-dynamic';
 const labels:Record<string,string>={Present:'Présent',Retard:'Présent en retard',Absent:'Absent',Justifie:'Absence justifiée',EnAttente:'En attente',SansObjet:'—'};

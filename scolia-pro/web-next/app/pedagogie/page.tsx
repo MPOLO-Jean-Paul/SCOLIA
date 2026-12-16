@@ -4,7 +4,7 @@ import {currentAccount} from '../../lib/auth';
 import {db} from '../../lib/db';
 import {Form} from '../forms';
 import {Guide} from './guide';
-import {BookOpen,ChevronRight} from 'lucide-react';
+import {BookOpen,ChevronRight} from '../access-icons';
 import {cashToday} from '../../lib/cash';
 export const dynamic='force-dynamic';
 export default async function TeachingPage(){

@@ -3,7 +3,7 @@ import {redirect,notFound} from 'next/navigation';
 import {currentAccount} from '../../lib/auth';
 import {db} from '../../lib/db';
 import {Form} from '../forms';
-import {CalendarCheck,ClipboardList} from 'lucide-react';
+import {CalendarCheck,ClipboardList} from '../access-icons';
 export const dynamic='force-dynamic';
 const labels:Record<string,string>={Present:'Présent',Retard:'Retard',Absent:'Absent',Justifie:'Absence justifiée',NonSigne:'Absence non signée',EnAttente:'En attente',Exclu:'Exclu',RenvoiTemporaire:'Renvoi temporaire',RenvoiDefinitif:'Renvoi définitif',Convocation:'Convocation'};
 export default async function SchoolLife({searchParams}:{searchParams:Promise<{promotion?:string;day?:string;view?:string}>}){

@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {ScanLine} from 'lucide-react';
+import {ScanLine} from '../access-icons';
 type Detector={detect:(source:HTMLVideoElement)=>Promise<{rawValue:string}[]>};
 export function QrScanner(){
  const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),timer=useRef<ReturnType<typeof setTimeout>|null>(null),generation=useRef(0),[active,setActive]=useState(false),[msg,setMsg]=useState(''),router=useRouter();

@@ -4,7 +4,7 @@ import {currentAccount} from '../../../lib/auth';
 import {financeRoles} from '../../../lib/finance';
 import {db,tx} from '../../../lib/db';
 import {money} from '../../../lib/money-display';
-import {CalendarCheck,ChevronRight} from 'lucide-react';
+import {CalendarCheck,ChevronRight} from '../../access-icons';
 export const dynamic='force-dynamic';
 import {monthlyBase as base,monthlyFilter as filter,monthlyStatus,monthlyStates as states,monthlyColumns,monthlySearch} from '../../../lib/monthly-report';
 export default async function Monthly({searchParams}:{searchParams:Promise<{month?:string;promotion?:string;state?:string;page?:string;q?:string}>}){

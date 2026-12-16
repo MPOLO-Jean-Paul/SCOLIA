@@ -4,7 +4,7 @@ import {currentAccount} from '../../lib/auth';
 import {tx} from '../../lib/db';
 import {Form} from '../forms';
 import {Guide} from '../pedagogie/guide';
-import {FileCheck,FileDown} from 'lucide-react';
+import {FileCheck,FileDown} from '../access-icons';
 export const dynamic='force-dynamic';
 const states=['all','ready','issued','revoked','missing'];
 export default async function Exams({searchParams}:{searchParams:Promise<{session?:string;promotion?:string;state?:string;q?:string;page?:string}>}){
