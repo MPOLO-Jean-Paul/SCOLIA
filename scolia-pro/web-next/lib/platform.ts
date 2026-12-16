@@ -26,17 +26,19 @@ export async function platformAction(action:string,b:Record<string,unknown>){
  const jar=await cookies();
  if(action==='platform-enroll'){
   if(await platformReady())return fail('Environnement déjà initialisé.',409);
-  if(!await allowed('bootstrap',8))return fail('Réessayez dans 15 minutes.',429);
+  if(!await allowed('bootstrap',8)){console.warn('SCOLIA owner enrollment: rate limited');return fail('Trop de tentatives. Réessayez après la fenêtre de sécurité de 15 minutes.',429);}
   const expected=process.env.SCOLIA_PLATFORM_BOOTSTRAP_TOKEN??'',provided=clean(b.authorization,256);
-  if(expected.length<32||!provided||!equal(expected,provided))return fail('Autorisation propriétaire invalide.',403);
+  if(expected.length<32){console.error('SCOLIA owner enrollment: bootstrap configuration missing');return fail('Initialisation non configurée sur le serveur.',503);}
+  if(!provided||!equal(expected,provided)){console.warn('SCOLIA owner enrollment: authorization rejected');return fail('Autorisation propriétaire invalide. Copiez la valeur exacte de SCOLIA_PLATFORM_BOOTSTRAP_TOKEN depuis Vercel.',403);}
   const name=clean(b.name),email=clean(b.email,254).toLowerCase(),pass=password(b.password);
-  if(!name||!/^\S+@\S+\.\S+$/.test(email)||pass.length<12||pass!==password(b.confirm_password))return fail('Vérifiez le nom, l’adresse e-mail et les mots de passe.');
+  if(!name||!/^\S+@\S+\.\S+$/.test(email)||pass.length<12||pass!==password(b.confirm_password)){console.warn('SCOLIA owner enrollment: form validation rejected');return fail('Vérifiez votre nom, votre adresse e-mail et les deux mots de passe identiques (12 à 128 caractères).');}
+  if(!/^[0-9a-f]{64}$/i.test(process.env.SCOLIA_PLATFORM_MFA_KEY??'')){console.error('SCOLIA owner enrollment: MFA configuration missing');return fail('La configuration sécurisée Authenticator est indisponible sur le serveur.',503);}
   const seed=randomBytes(20),secret=base32(seed),cipher=encrypt(seed),t=token(),h=await hashPassword(pass);
   const uri='otpauth://totp/'+encodeURIComponent('SCOLIA JP Services:'+email)+'?secret='+secret+'&issuer='+encodeURIComponent('SCOLIA JP Services')+'&algorithm=SHA1&digits=6&period=30';
   const qr=await QRCode.toDataURL(uri,{width:256,margin:2});
   const started=await tx(async c=>{await c.query('SELECT singleton FROM platform_state WHERE singleton FOR UPDATE');if((await c.query('SELECT 1 FROM platform_owner')).rowCount)return false;await c.query('DELETE FROM platform_enrollment');await c.query("INSERT INTO platform_enrollment(token_hash,name,email,password_hash,totp_cipher,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '10 minutes')",[digest(t),name,email,h,cipher]);return true;});
   if(!started)return fail('Environnement déjà initialisé.',409);
-  jar.set(pendingCookie,t,{...opts,maxAge:600});return ok({uri,secret,qr});
+  jar.set(pendingCookie,t,{...opts,maxAge:600});console.info('SCOLIA owner enrollment: QR prepared');return ok({uri,secret,qr});
  }
  if(action==='platform-confirm'){
   if(await platformReady())return fail('Environnement déjà initialisé.',409);

@@ -22,6 +22,19 @@ try{
  await page.goto(origin);await page.getByRole('link',{name:'Créer l’environnement'}).waitFor();
  await page.getByRole('link',{name:'Créer l’environnement'}).click();
  await page.getByRole('heading',{name:'Créer l’environnement'}).waitFor();
+ // Exercise the actual client form, not just the API. Invalid authorization must be visible and unlock the button.
+ await page.getByLabel('Autorisation privée du propriétaire').fill('invalid-fixture-authorization-000000000000');
+ await page.getByLabel('Nom complet').fill(fields.name);
+ await page.getByLabel('Adresse e-mail').fill(email);
+ await page.getByLabel('Mot de passe',{exact:true}).fill(pass);
+ await page.getByLabel('Confirmer le mot de passe').fill(pass);
+ await page.getByRole('button',{name:'Générer mon Authenticator'}).click();
+ await page.getByRole('alert').filter({hasText:'Autorisation propriétaire invalide'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Générer mon Authenticator'}).isEnabled(),true);
+ await page.getByLabel('Autorisation privée du propriétaire').fill(authorization);
+ await page.getByRole('button',{name:'Générer mon Authenticator'}).click();
+ await page.getByRole('img',{name:'QR privé de configuration Authenticator'}).waitFor();
+ await page.getByRole('button',{name:'Activer l’environnement'}).waitFor();
  const begin=await post('platform-enroll',fields);assert.equal(begin.status,200);assert.ok(begin.cookie);assert.match(begin.body.uri,/^otpauth:\/\/totp\//);assert.match(begin.body.secret,/^[A-Z2-7]{32}$/);assert.match(begin.body.qr,/^data:image\/png;base64,/);
  let step=Math.floor(Date.now()/30000);const code=otp(begin.body.secret,step);
  const concurrent=await Promise.all([post('platform-confirm',{otp:code},begin.cookie),post('platform-confirm',{otp:code},begin.cookie)]);
