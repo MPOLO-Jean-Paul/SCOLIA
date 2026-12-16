@@ -255,3 +255,8 @@
  .pwa-install-dialog .pwa-install-note{color:var(--muted);font-size:12px!important}
  :root[data-installed=yes] .desktop-install,:root[data-installed=yes] .drawer-install{display:none!important}
 }
+
+/* Discreet owner entry: the existing logo is the link, with no added visual chrome. */
+.native-access .access-owner-entry{display:grid;place-items:center;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.native-access .access-owner-entry:focus-visible{outline:2px solid var(--access-accent);outline-offset:4px}
+.native-access .access-owner-entry:active{background:#eaf1fa}

@@ -41,8 +41,11 @@ try{
  assert.equal(concurrent.filter(v=>v.status===200).length,1);
  const recovery=concurrent.find(v=>v.status===200).body.recovery;assert.match(recovery,/^[A-Za-z0-9_-]{43}$/);
  assert.equal((await post('platform-enroll',fields)).status,409);
- await page.goto(origin);await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();assert.equal(await page.locator('a[href="/plateforme"]').count(),0);assert.equal(await page.getByRole('link',{name:'Créer l’environnement'}).count(),0);
- await page.goto(origin+'/plateforme');await page.getByRole('heading',{name:'Super-administration'}).waitFor();assert.match(await page.locator('meta[name="robots"]').getAttribute('content'),/noindex/);
+ await page.goto(origin);await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();assert.equal(await page.locator('a[href="/plateforme"]').count(),1);assert.equal(await page.getByRole('link',{name:'Créer l’environnement'}).count(),0);
+ const ownerEntry=page.getByRole('link',{name:'SCOLIA Pro — accès super-administrateur',exact:true});assert.equal(await ownerEntry.locator('img[src="/scolia.svg"]').count(),1);
+ await ownerEntry.tap();await page.getByRole('heading',{name:'Super-administration'}).waitFor();assert.match(await page.locator('meta[name="robots"]').getAttribute('content'),/noindex/);
+ await page.getByLabel('Adresse e-mail').waitFor();await page.getByLabel('Mot de passe',{exact:true}).waitFor();await page.getByLabel('Code Authenticator à six chiffres').waitFor();assert.equal(await page.locator('.owner-shell').count(),0);
+ await page.getByRole('link',{name:'Connexion établissement'}).click();await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();await ownerEntry.focus();await ownerEntry.press('Enter');await page.getByRole('heading',{name:'Super-administration'}).waitFor();
  assert.equal((await post('platform-login',{email,password:pass,otp:code})).status,401);
  // Test fixture advances the stored replay counter only; no production database is reachable.
  await db.query('UPDATE platform_owner SET last_step=-1');
@@ -81,7 +84,17 @@ try{
  await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='light';localStorage.setItem('scolia.web.theme','light');});
  await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Écoles'}).click();
  await ownerPage.getByRole('button',{name:'Type: Tous les types'}).click();await ownerPage.getByRole('dialog',{name:'Type'}).getByRole('radio',{name:'ITM',exact:true}).click();await ownerPage.getByRole('button',{name:'Type: ITM'}).waitFor();assert.equal(await ownerPage.locator('.scolia-picker[open]').count(),0);
- await ownerPage.getByRole('textbox',{name:'Rechercher un établissement'}).fill(school.slug);
+
+ const ownerSearch=ownerPage.getByRole('textbox',{name:'Rechercher un établissement'});
+ const searchFocus=async input=>{await input.focus();const style=await input.evaluate(e=>{const i=getComputedStyle(e),p=getComputedStyle(e.parentElement);return {inner:i.outlineStyle,outer:p.outlineStyle,width:p.outlineWidth,weight:i.fontWeight,placeholder:getComputedStyle(e,'::placeholder').fontWeight};});assert.equal(style.inner,'none');assert.equal(style.outer,'solid');assert.equal(style.width,'2px');assert.equal(style.weight,'400');assert.equal(style.placeholder,'400');};
+ await ownerPage.locator('.owner-search>svg').click();assert.equal(await ownerSearch.evaluate(e=>e===document.activeElement),true);
+ await searchFocus(ownerSearch);const initialSearchBox=await ownerSearch.boundingBox();const initialResultsBox=await ownerPage.locator('.owner-resultbar').boundingBox();await ownerSearch.fill('aucun-resultat-fixture');const typedSearchBox=await ownerSearch.boundingBox();const typedResultsBox=await ownerPage.locator('.owner-resultbar').boundingBox();assert.ok(Math.abs(initialSearchBox.width-typedSearchBox.width)<1,'search text area must not jump');assert.ok(Math.abs(initialResultsBox.y-typedResultsBox.y)<1,'result bar must not jump');await ownerPage.getByRole('heading',{name:'Aucun résultat'}).waitFor();await ownerPage.getByRole('button',{name:'Effacer la recherche'}).click();assert.equal(await ownerSearch.inputValue(),'');assert.equal(await ownerSearch.evaluate(e=>e===document.activeElement),true);
+ await ownerSearch.fill(school.slug);await ownerSearch.press('Escape');assert.equal(await ownerSearch.inputValue(),'');
+ await ownerPage.getByRole('button',{name:'Tout effacer'}).click();await ownerPage.getByRole('button',{name:'Type: Tous les types'}).waitFor();
+ await ownerSearch.fill(school.slug);await searchFocus(ownerSearch);await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-search-focus-mobile.png'});
+ await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='dark';localStorage.setItem('scolia.web.theme','dark');});await searchFocus(ownerSearch);await ownerPage.screenshot({path:'design-captures/owner-search-focus-dark.png'});
+ await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='light';localStorage.setItem('scolia.web.theme','light');});await ownerSearch.press('Enter');assert.equal(await ownerSearch.evaluate(e=>e===document.activeElement),false);
+
  const card=ownerPage.locator('.owner-school');await card.getByRole('heading',{name:school.institution_name}).waitFor();
  await card.getByText('Gérer l’accès',{exact:true}).click();await card.getByRole('button',{name:'Passer en lecture seule'}).click();
  await ownerPage.getByRole('dialog').getByRole('button',{name:'Annuler'}).click();assert.equal(await ownerPage.getByRole('dialog').count(),0);
@@ -89,10 +102,11 @@ try{
  await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Activité'}).click();
  await ownerPage.getByRole('heading',{name:'Journal d’activité'}).waitFor();
  await ownerPage.getByRole('button',{name:'Catégorie: Toutes les opérations'}).click();await ownerPage.getByRole('dialog',{name:'Catégorie'}).getByRole('radio',{name:'Accès des établissements'}).click();await ownerPage.getByRole('button',{name:'Catégorie: Accès des établissements'}).waitFor();
- await ownerPage.getByRole('textbox',{name:'Rechercher une opération'}).fill('aucun-resultat-fixture');await ownerPage.getByRole('heading',{name:'Aucune opération'}).waitFor();await ownerPage.getByRole('button',{name:'Réinitialiser les filtres'}).click();await ownerPage.screenshot({path:'design-captures/owner-activity-mobile.png'});
+ await searchFocus(ownerPage.getByRole('textbox',{name:'Rechercher une opération'}));await ownerPage.getByRole('textbox',{name:'Rechercher une opération'}).fill('aucun-resultat-fixture');await ownerPage.getByRole('heading',{name:'Aucune opération'}).waitFor();await ownerPage.getByRole('button',{name:'Réinitialiser les filtres'}).click();await ownerPage.screenshot({path:'design-captures/owner-activity-mobile.png'});
+ await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Écoles'}).click();assert.equal(await ownerSearch.inputValue(),school.slug,'returning to schools preserves search');await ownerPage.getByRole('button',{name:'Tout effacer'}).click();assert.equal(await ownerSearch.inputValue(),'');
  await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Compte'}).click();await ownerPage.getByRole('heading',{name:'Compte et sécurité'}).waitFor();await ownerPage.getByText('Authentification à deux facteurs',{exact:true}).waitFor();await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-account-mobile.png'});
  await ownerPage.setViewportSize({width:1280,height:850});await ownerPage.getByRole('navigation',{name:'Administration',exact:true}).getByRole('button',{name:'Vue d’ensemble'}).click();
- await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-desktop.png'});
+ await noOverflow(ownerPage);await ownerPage.screenshot({path:'design-captures/owner-desktop.png'});await ownerPage.getByRole('navigation',{name:'Administration',exact:true}).getByRole('button',{name:'Établissements'}).click();await searchFocus(ownerPage.getByRole('textbox',{name:'Rechercher un établissement'}));await noOverflow(ownerPage);
  await ownerPage.close();
  const again=await post('login',{slug:school.slug,email:school.email,password:pass});assert.equal(again.status,200);
  assert.equal((await post('year-create',{label:'2026-2027',start_month:'9',month_count:'10',due_day:'6'},again.cookie)).status,200);
