@@ -283,3 +283,30 @@
   .app-shell .staff-workspace .responsive-records tbody,.app-shell .payroll-workspace .responsive-records tbody{gap:0}
  }
 }
+
+/* Administration: shared page hierarchy and distinct access management. */
+@media screen{
+ .app-shell .settings-workspace #parametres{background:transparent;border:0;padding:0;margin:16px 0}
+ .app-shell .settings-workspace #parametres>h2{margin:0 0 12px}
+ .app-shell .settings-workspace .guided-disclosure{background:var(--surface);margin:12px 0}
+ .app-shell .settings-workspace .academic-overview dd{font-size:clamp(15px,1.6vw,22px);overflow-wrap:anywhere}
+ .app-shell .settings-workspace .guided-disclosure>.table-scroll{margin-bottom:16px}
+ .app-shell .settings-workspace .guided-disclosure form{margin-top:12px}
+ .app-shell .settings-workspace #profil-cartes{padding-inline:14px}
+ .app-shell .settings-workspace #profil-cartes form{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+ .app-shell .settings-workspace #profil-cartes form>button,.app-shell .settings-workspace #profil-cartes form>p{grid-column:1/-1}
+ .app-shell .users-workspace #invitation-panel{padding:0;border:0;background:transparent}
+ .app-shell .users-workspace #invitation{background:var(--surface);margin:0}
+ .app-shell .users-workspace #comptes .table-scroll{margin-top:12px}
+ .app-shell .users-workspace .account-state{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}
+ .app-shell .permissions-workspace .learner-detail-nav{display:flex;flex-wrap:wrap;white-space:normal;gap:8px;background:transparent;padding:10px 0 0}
+ .app-shell .permissions-workspace section[id],.app-shell .settings-workspace details[id],.app-shell .users-workspace details[id]{scroll-margin-top:12px}
+ .app-shell .permissions-workspace section>h2{margin:0 0 12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+ .app-shell .permissions-workspace .permission-row{min-width:0;gap:12px;border-radius:0}
+ .app-shell .permissions-workspace .permission-row>div{min-width:0;overflow-wrap:anywhere}
+ @media(max-width:820px){
+ .app-shell .users-workspace .workspace-page-heading>.web-primary-action{width:100%}
+ .app-shell .settings-workspace #profil-cartes form{grid-template-columns:1fr}
+ .app-shell .permissions-workspace .permission-row{flex-wrap:wrap}
+ }
+}

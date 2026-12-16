@@ -71,7 +71,7 @@ try{
  await desktop.getByRole('heading',{name:'Cartes d’accès aux examens'}).waitFor();
  // Version endpoint reports the actual compilation; a newer response never forces a reload.
  const releaseResponse=await desktop.request.get(origin+'/api/version');assert.equal(releaseResponse.status(),200);const release=await releaseResponse.json();assert.match(release.release,/^[a-f0-9]{16}$/);assert.ok(releaseResponse.headers()['cache-control'].includes('no-store'));
- await desktop.goto(origin+'/autorisations');await desktop.getByRole('heading',{name:'Autorisations de l’application'}).waitFor();
+ await desktop.goto(origin+'/autorisations');await desktop.getByRole('heading',{name:'Autorisations de l’application'}).waitFor();await desktop.getByRole('navigation',{name:'Réglages de l’application'}).waitFor();await desktop.getByRole('heading',{name:'Autorisations de cet appareil'}).waitFor();
  await desktop.getByRole('button',{name:'Tester la connexion'}).click();await desktop.getByText('Serveur et base de données disponibles',{exact:true}).waitFor();
  await desktop.route('**/api/version',route=>route.fulfill({json:{release:release.release==='aaaaaaaaaaaaaaaa'?'bbbbbbbbbbbbbbbb':'aaaaaaaaaaaaaaaa'}}));
  await desktop.getByRole('button',{name:'Rechercher une mise à jour'}).click();await desktop.waitForFunction(()=>document.querySelector('[data-testid=release-state]')?.textContent==='Nouvelle version disponible');
@@ -218,7 +218,7 @@ try{
  await setup.getByRole('link',{name:/Configurer l’année scolaire/}).click();
  const guide=setup.getByRole('region',{name:'Préparation de l’établissement'});
  await guide.locator('[aria-current=step]').filter({hasText:'Créer une année scolaire'}).waitFor();
- await noOverflow(setup);await capture(setup,'22-android-premiere-configuration');
+ await noOverflow(setup);assert.equal(await setup.locator('.settings-workspace .academic-overview>div').count(),4);await capture(setup,'22-android-premiere-configuration');
  const years=setup.locator('#annees-scolaires');
  await years.getByLabel('Année (2026-2027)',{exact:true}).fill('2026-2027');
  await years.getByRole('button',{name:'Créer une année',exact:true}).click();

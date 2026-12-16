@@ -325,15 +325,15 @@ try{
  assert.equal((await post('payroll-draft',draft,a.cookie)).status,409);
  const {rows:[paySlip]}=await db.query('SELECT id,net,version FROM payroll_slips WHERE institution_id=$1',[a.id]);assert.equal(Number(paySlip.net),100000);
  const payUrl=origin+'/personnel/paie?month='+payrollMonth+'&staff='+st.id;
- const privateDraft=await fetch(payUrl,{headers:{cookie:teacherFresh.cookie}});assert.equal(privateDraft.status,200);assert.ok(!(await privateDraft.text()).includes('100000.00'));
+ const privateDraft=await fetch(payUrl,{headers:{cookie:teacherFresh.cookie}});assert.equal(privateDraft.status,200);const privateDraftHtml=await privateDraft.text();const salaryVisible=html=>/100(?:[\u00a0\u202f ]|&nbsp;|&#8239;|&#160;)?000(?:\.00)?(?=\s|<|&)/u.test(html);assert.ok(!salaryVisible(privateDraftHtml));assert.ok(!privateDraftHtml.includes('data-testid="payroll-net"'));
  const approve={month:payrollMonth,staff_id:st.id,version:String(paySlip.version),confirm:'yes',password};
  assert.equal((await post('payroll-approve',{...approve,password:'wrong'},a.cookie)).status,403);
  assert.equal((await post('payroll-approve',approve,a.cookie)).status,200);
  assert.equal((await post('payroll-approve',approve,a.cookie)).status,409);
  assert.equal((await post('payroll-calendar',payCalendar,a.cookie)).status,409);
  const {rows:[approved]}=await db.query('SELECT status,snapshot FROM payroll_slips WHERE institution_id=$1',[a.id]);assert.equal(approved.status,'Valide');assert.equal(approved.snapshot.attendance.length,5);
- const selfPay=await fetch(payUrl,{headers:{cookie:teacherFresh.cookie}});assert.equal(selfPay.status,200);assert.ok((await selfPay.text()).includes('100000.00'));
- const foreignPay=await fetch(payUrl,{headers:{cookie:b.cookie}});assert.equal(foreignPay.status,200);assert.ok(!(await foreignPay.text()).includes('100000.00'));
+ const selfPay=await fetch(payUrl,{headers:{cookie:teacherFresh.cookie}});assert.equal(selfPay.status,200);const selfPayHtml=await selfPay.text();assert.ok(salaryVisible(selfPayHtml));assert.ok(selfPayHtml.includes('data-testid="payroll-net"'));
+ const foreignPay=await fetch(payUrl,{headers:{cookie:b.cookie}});assert.equal(foreignPay.status,200);const foreignPayHtml=await foreignPay.text();assert.ok(!salaryVisible(foreignPayHtml));assert.ok(!foreignPayHtml.includes('data-testid="payroll-net"'));
  const payRecord={slip_id:paySlip.id,method:'Especes',confirm:'yes',password};
  assert.equal((await post('payroll-payment',payRecord,teacherFresh.cookie)).status,403);
  assert.equal((await post('payroll-payment',payRecord,b.cookie)).status,404);
