@@ -63,7 +63,9 @@ try{
  assert.equal((await post('platform-school-status',{id:i.id,state:'active'},login.cookie)).status,200);
  // Verify authenticated owner layout at mobile and desktop widths, with a disposable session.
  const ownerPage=await browser.newPage({viewport:{width:360,height:740},isMobile:true,hasTouch:true});
- const cookieParts=login.cookie.split('=');await ownerPage.context().addCookies([{name:cookieParts.shift(),value:cookieParts.join('='),url:origin,httpOnly:true,secure:true,sameSite:'Strict'}]);
+ // Use the real login form and let Chromium accept the server's cookie, instead of injecting a __Host- cookie on HTTP.
+ await db.query('UPDATE platform_owner SET last_step=-1');
+ await ownerPage.goto(origin+'/plateforme');await ownerPage.getByLabel('Adresse e-mail').fill(email);await ownerPage.getByLabel('Mot de passe',{exact:true}).fill(pass);await ownerPage.getByLabel('Code Authenticator à six chiffres').fill(otp(begin.body.secret));await ownerPage.getByRole('button',{name:'Se connecter',exact:true}).click();
  await ownerPage.goto(origin+'/plateforme');await ownerPage.getByRole('heading',{name:'Administration générale'}).waitFor();
  const noOverflow=async p=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
  await noOverflow(ownerPage);assert.equal(await ownerPage.locator('.owner-shell').evaluate(e=>getComputedStyle(e).fontFamily.includes('SCOLIA Roboto')),true);
