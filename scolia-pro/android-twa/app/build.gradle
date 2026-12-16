@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'org.jpservices.scolia.web'
+ compileSdk 36
+ defaultConfig {
+  applicationId 'org.jpservices.scolia.web'
+  minSdk 24
+  targetSdk 36
+  versionCode 1
+  versionName '1.0.0'
+  resValue 'string', 'app_name', 'SCOLIA Pro'
+ }
+ buildTypes {
+  debug {
+   applicationIdSuffix '.validation'
+   versionNameSuffix '-validation'
+   resValue 'string', 'app_name', 'SCOLIA Pro Test'
+  }
+  release { minifyEnabled false }
+ }
+ compileOptions {
+  sourceCompatibility JavaVersion.VERSION_17
+  targetCompatibility JavaVersion.VERSION_17
+ }
+}
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0' }

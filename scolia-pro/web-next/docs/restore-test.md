@@ -1,0 +1,5 @@
+# Recette de restauration PostgreSQL
+
+La CI Web exécute une restauration après les tests d’intégration et d’interface. Le script refuse de démarrer hors de la base locale fictive du workflow. Il vérifie que les établissements, apprenants et reçus de test existent, crée un export PostgreSQL custom puis le restaure dans une base distincte du même conteneur PostgreSQL 17. Il compare le schéma (hors jetons aléatoires de pg_dump), le nombre de lignes et les empreintes de toutes les tables publiques, ainsi que les valeurs des séquences. Les archives et manifestes temporaires sont supprimés à la fin ; seul le résultat global est conservé.
+
+Ce contrôle ne configure pas de sauvegarde de production, ne garantit pas une restauration interversions ou après perte de région et ne mesure pas encore le RPO/RTO. Avant mise en production : décider avec le propriétaire de la fréquence, de la rétention, du chiffrement, du stockage séparé et du contrôle des accès ; réaliser un exercice de restauration sur un environnement isolé. Ne jamais placer un dump d’établissement dans GitHub Actions ou dans un dépôt public.

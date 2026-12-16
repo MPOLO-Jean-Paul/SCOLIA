@@ -1,0 +1,3 @@
+# Fidélité SCOLIA Pro Web
+Références : scolia-pro/web/src/theme.css, ribbon.css, components/Layout.tsx, components/Ribbon.tsx. Conserver la palette Material 3 Android 16, le ruban Excel, Google Sans Flex, les icônes monochromes, les bordures fines et les formes existantes. Pas de gradients décoratifs ni d'illustrations générées.
+Accueil dédié aux indicateurs, apprenants, paramètres et utilisateurs dans des routes autonomes autorisées côté serveur. Formulaire d'inscription sur deux colonnes bureau, une colonne mobile. Blocage des doubles clics et retour explicite. Les tests CI ne garantissent pas la fidélité pixel par pixel ni une latence réelle sur réseau mobile.

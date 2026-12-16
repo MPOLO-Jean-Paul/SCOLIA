@@ -1,0 +1,72 @@
+name: SCOLIA TWA - initialiser la clé de signature
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feat/scolia-web-vercel-pwa-20261215']
+    paths:
+      - '.github/workflows/scolia-twa-signing-bootstrap.yml'
+permissions:
+  contents: read
+concurrency:
+  group: scolia-twa-signing-bootstrap
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/feat/scolia-web-vercel-pwa-20261215'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Vérifier l'autorisation de création
+        id: permission
+        env:
+          GH_TOKEN: ${{ secrets.SCOLIA_TWA_BOOTSTRAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::Ajouter le secret temporaire SCOLIA_TWA_BOOTSTRAP_TOKEN puis relancer ce job."
+            echo "### Autorisation requise" >> "$GITHUB_STEP_SUMMARY"
+            echo "Un jeton GitHub limité au dépôt SCOLIA, avec permission Secrets: Read and write, est nécessaire. Aucune clé n'a été créée." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          names="$(gh secret list --repo "$GITHUB_REPOSITORY" --json name --jq '.[].name')"
+          if grep -Fxq SCOLIA_TWA_SIGNING_BUNDLE <<< "$names"; then
+            echo "::notice::La clé persistante existe déjà ; aucune modification."
+            exit 0
+          fi
+          if grep -Eq '^SCOLIA_TWA_(KEYSTORE_B64|STORE_PASSWORD|KEY_ALIAS|KEY_PASSWORD)$' <<< "$names"; then
+            echo "::error::Secrets de signature historiques détectés : migration manuelle nécessaire, aucune rotation."
+            exit 1
+          fi
+          echo "create=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        if: steps.permission.outputs.create == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Créer et conserver la clé une seule fois
+        if: steps.permission.outputs.create == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SCOLIA_TWA_BOOTSTRAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/scolia-twa-key-XXXXXX")"
+          trap 'rm -rf "$dir"' EXIT
+          KS_PASS="$(openssl rand -hex 32)"
+          printf '::add-mask::%s\n' "$KS_PASS"
+          export KS_PASS
+          keytool -genkeypair -alias scolia-twa -keyalg RSA -keysize 3072 -sigalg SHA256withRSA -validity 10950 -storetype PKCS12 -keystore "$dir/signing.p12" -storepass:env KS_PASS -keypass:env KS_PASS -dname 'CN=SCOLIA Pro Android,O=JP Services,C=CD' -noprompt
+          keytool -exportcert -alias scolia-twa -keystore "$dir/signing.p12" -storepass:env KS_PASS -file "$dir/cert.der"
+          # Recheck before writing. Never overwrite a configured signing identity.
+          names="$(gh secret list --repo "$GITHUB_REPOSITORY" --json name --jq '.[].name')"
+          if grep -Fxq SCOLIA_TWA_SIGNING_BUNDLE <<< "$names"; then
+            echo "::error::Clé créée ailleurs ; arrêt sans écrasement."
+            exit 1
+          fi
+          python3 - "$dir/signing.p12" <<'PY' | gh secret set SCOLIA_TWA_SIGNING_BUNDLE --repo "$GITHUB_REPOSITORY"
+          import os,json,base64,pathlib,sys
+          print(json.dumps({'version':1,'alias':'scolia-twa','password':os.environ['KS_PASS'],'keystore_b64':base64.b64encode(pathlib.Path(sys.argv[1]).read_bytes()).decode()},separators=(',',':')))
+          PY
+          gh secret list --repo "$GITHUB_REPOSITORY" --json name --jq '.[].name' | grep -Fx SCOLIA_TWA_SIGNING_BUNDLE
+          fingerprint="$(openssl x509 -inform DER -in "$dir/cert.der" -noout -fingerprint -sha256 | cut -d= -f2)"
+          printf 'Empreinte publique du certificat SCOLIA TWA SHA-256 : %s\n' "$fingerprint"
+          printf '### Clé SCOLIA TWA enregistrée\n\nEmpreinte publique SHA-256 : `%s`\n\nSupprimer le secret temporaire SCOLIA_TWA_BOOTSTRAP_TOKEN et révoquer le jeton. Lancer une nouvelle compilation TWA.\n' "$fingerprint" >> "$GITHUB_STEP_SUMMARY"
