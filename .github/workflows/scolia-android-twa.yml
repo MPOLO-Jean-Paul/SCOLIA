@@ -79,6 +79,7 @@ jobs:
           else
             echo "::notice::Compilation sans signature de distribution : clé non configurée."
           fi
+      # Distribution: first persistent signing identity provisioned on 2026-12-16.
       - name: Signer avec la clé persistante
         if: steps.signing.outputs.ready == 'true'
         env:
