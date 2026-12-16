@@ -30,7 +30,7 @@ const themes:Theme[]=['system','light','dark'];
 const themeLabels={system:'Système',light:'Clair',dark:'Sombre'};
 function ThemeControl({native=false}:{native?:boolean}={}){
  const [theme,setTheme]=useState<Theme>('system');
- useEffect(()=>{try{const v=localStorage.getItem('scolia.web.theme') as Theme;if(themes.includes(v)){setTheme(v);document.documentElement.dataset.theme=v;}}catch{}},[]);
+ useEffect(()=>{const sync=()=>{try{const saved=localStorage.getItem('scolia.web.theme') as Theme;const v=themes.includes(saved)?saved:'system';setTheme(v);document.documentElement.dataset.theme=v;}catch{}};sync();window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync);},[]);
  function cycle(){const next=themes[(themes.indexOf(theme)+1)%themes.length];setTheme(next);document.documentElement.dataset.theme=next;try{localStorage.setItem('scolia.web.theme',next);}catch{}}
  const Icon=native?(theme==='dark'?NativeMoon:theme==='light'?NativeSun:NativeMonitor):(theme==='dark'?Moon:theme==='light'?Sun:Monitor);
  return <button type="button" className="shell-icon" onClick={cycle} aria-label={'Thème : '+themeLabels[theme]+'. Changer le thème'} title={'Thème : '+themeLabels[theme]}><Icon size={19} aria-hidden="true"/></button>;
