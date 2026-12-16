@@ -10,7 +10,8 @@ import {ReleaseProvider} from './release-control';
 import {releaseId} from '../lib/release';
 import {currentAccount} from '../lib/auth';
 import {AppShell} from './shell';
-export const viewport:Viewport={width:'device-width',initialScale:1,viewportFit:'cover',interactiveWidget:'resizes-content',themeColor:[{media:'(prefers-color-scheme: light)',color:'#f8fafd'},{media:'(prefers-color-scheme: dark)',color:'#131314'}]};
+import {systemBarColor} from '../lib/system-bar';
+export const viewport:Viewport={width:'device-width',initialScale:1,viewportFit:'cover',interactiveWidget:'resizes-content',themeColor:systemBarColor};
 export const metadata:Metadata={title:'SCOLIA Pro Web',description:'Gestion scolaire centralisée',icons:{icon:'/scolia.png',apple:'/scolia.png'},appleWebApp:{capable:true,title:'SCOLIA Pro',statusBarStyle:'default'}};
 export default async function Layout({children}:{children:React.ReactNode}){
  const a=await currentAccount();

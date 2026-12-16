@@ -28,6 +28,8 @@ try{
   await launch.goto(origin,{waitUntil:'commit'});
   await launch.getByRole('status',{name:'Démarrage de SCOLIA Pro'}).waitFor();
   assert.equal(await launch.locator('.startup-dot').count(),3);
+  assert.equal(await launch.locator('meta[name="theme-color"]').count(),1);
+  assert.equal(await launch.locator('meta[name="theme-color"]').getAttribute('content'),'#131722');
   assert.equal(await launch.locator('.startup-dot').first().evaluate(e=>getComputedStyle(e).animationName),'none');
   await capture(launch,'26-android-demarrage');
  }finally{releaseScripts();await launch.unrouteAll({behavior:'wait'});}
@@ -35,6 +37,7 @@ try{
  await launch.getByRole('heading',{name:'Connexion',exact:true}).waitFor();
  assert.equal(await launch.locator('.access-brand img').count(),1);
  assert.equal(await launch.locator('.native-access').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(0, 0, 0)');
+ assert.equal(await launch.locator('meta[name="theme-color"]').getAttribute('content'),'#131722');
  assert.equal(await launch.locator('input[name=password]').getAttribute('placeholder'),'Votre mot de passe');
  await noOverflow(launch);await capture(launch,'27-android-connexion-native-sombre');
  await launch.emulateMedia({colorScheme:'light'});await launch.setViewportSize({width:320,height:600});await noOverflow(launch);await capture(launch,'28-android-connexion-native-clair');await launch.close();
@@ -45,6 +48,7 @@ try{
  assert.equal(await configuration.getByRole('checkbox',{name:/Rester connecté/}).isChecked(),false);
  const themeButton=configuration.getByRole('button',{name:/Changer le thème/});
  await themeButton.click();await configuration.locator('html[data-theme="light"]').waitFor();
+ assert.equal(await configuration.locator('meta[name="theme-color"]').count(),1);assert.equal(await configuration.locator('meta[name="theme-color"]').getAttribute('content'),'#131722');
  const loginBg=await configuration.locator('.native-access').evaluate(e=>getComputedStyle(e).backgroundColor);
  await configuration.getByRole('link',{name:'Configuration',exact:true}).click();
  await configuration.getByRole('heading',{name:'Configuration',exact:true}).waitFor();
@@ -53,6 +57,7 @@ try{
  assert.equal(await configuration.locator('.setup-profile-copy small').first().evaluate(e=>getComputedStyle(e).fontWeight),'400');
  assert.match(await configuration.locator('.setup-stage-labels [aria-current=step]').innerText(),/Profil/);
  await themeButton.click();await configuration.locator('html[data-theme="dark"]').waitFor();
+ assert.equal(await configuration.locator('meta[name="theme-color"]').count(),1);assert.equal(await configuration.locator('meta[name="theme-color"]').getAttribute('content'),'#131722');
  assert.equal(await configuration.locator('.native-access').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(0, 0, 0)');
  await noOverflow(configuration);
  assert.equal(await configuration.getByRole('button',{name:'Suivant',exact:true}).isDisabled(),true);
@@ -107,6 +112,7 @@ try{
  await standalone.addInitScript(()=>{const original=window.matchMedia.bind(window);window.matchMedia=(q)=>q==='(display-mode: standalone)'?{matches:true,media:q,addEventListener(){},removeEventListener(){}}:original(q);});
  await standalone.goto(origin);await standalone.locator('html[data-installed=yes]').waitFor();
  await standalone.locator('.startup-screen').waitFor({state:'hidden'});
+ assert.equal(await standalone.locator('meta[name="theme-color"]').getAttribute('content'),'#131722');
  assert.equal(await standalone.getByRole('button',{name:'Installer SCOLIA',exact:true}).count(),0);
  await noOverflow(standalone);await standalone.close();
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
