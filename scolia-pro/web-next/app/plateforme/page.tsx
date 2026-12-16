@@ -7,6 +7,7 @@ import {ownerSession} from '../../lib/platform';
 import {platformEnabled,platformReady} from '../../lib/platform-state';
 import {db} from '../../lib/db';
 export const dynamic='force-dynamic';
+export const metadata={robots:{index:false,follow:false,nocache:true}};
 export default async function Platform({searchParams}:{searchParams:Promise<{reset?:string}>}){
  if(!platformEnabled())notFound();
  const ready=await platformReady(),owner=await ownerSession(),q=await searchParams;
