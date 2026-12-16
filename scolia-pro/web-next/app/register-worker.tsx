@@ -1,6 +1,6 @@
 'use client';
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
-import {Download} from 'lucide-react';
+import {Download} from './access-icons';
 import {NativeDownload} from './access-icons';
 type InstallEvent=Event&{prompt:()=>Promise<unknown>;userChoice:Promise<{outcome:'accepted'|'dismissed'}>};
 const Pwa=createContext<{available:boolean;installed:boolean;install:()=>Promise<void>}>({available:false,installed:false,install:async()=>{}});

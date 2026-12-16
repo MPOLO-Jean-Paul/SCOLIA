@@ -1,6 +1,6 @@
 'use client';
 import {createContext,useContext,useEffect,useRef,useState,useCallback,type ReactNode} from 'react';
-import {RefreshCw,Wifi,Download} from 'lucide-react';
+import {RefreshCw,Wifi,Download} from './access-icons';
 type State='unknown'|'checking'|'current'|'available'|'unavailable';
 type ReleaseContext={release:string;state:State;check:()=>Promise<void>};
 const Context=createContext<ReleaseContext>({release:'',state:'unknown',check:async()=>{}});

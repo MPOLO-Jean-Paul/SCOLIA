@@ -86,6 +86,7 @@ try{
  await login(desktop);
  await desktop.emulateMedia({colorScheme:'light'});assert.equal(await desktop.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#005FB8');
  await desktop.getByRole('complementary',{name:'Volet de navigation'}).waitFor();
+ assert.ok(await desktop.locator('.desktop-sidebar svg[data-icon-family="avalonia-fluent"]').count()>0);assert.equal(await desktop.locator('.app-shell svg.lucide').count(),0);
  const overview=desktop.getByRole('region',{name:'Indicateurs du tableau de bord'});
  assert.ok(await overview.locator('.dash-heading').evaluate(e=>e.getBoundingClientRect().top<e.parentElement.querySelector('.quick-actions').getBoundingClientRect().top));
  assert.equal(await overview.locator('.dashboard-section').count(),2);

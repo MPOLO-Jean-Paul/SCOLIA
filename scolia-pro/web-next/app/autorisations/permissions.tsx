@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {MapPin,Camera,Bell,FileDown} from 'lucide-react';
+import {MapPin,Camera,Bell,FileDown} from '../access-icons';
 type PermissionKey='geolocation'|'camera'|'notifications';
 const names:Record<string,string>={granted:'Autorisée',denied:'Refusée',prompt:'À autoriser',unknown:'À vérifier',unsupported:'Non disponible'};
 export function DevicePermissions(){

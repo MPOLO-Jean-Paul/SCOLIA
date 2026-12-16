@@ -35,3 +35,5 @@ Phase 4d — icônes de l'accès et de la configuration : Material Symbols Round
 Phase 4e — volet, ruban, tableau de bord, apprenants, recherche, dossier individuel et encaissements : migration des commandes vers les géométries exactes FluentGlyphs.Data.cs natives, Material Symbols Rounded pour WifiOff. Les autres écrans et leurs PDF restent inchangés. Validation CI et rendu à confirmer.
 
 Phase 4f — suivi mensuel, pédagogie, personnel, examens, vie scolaire, vérification et utilisateurs : même catalogue natif, sans changement des règles métier ou des exports. Les autorisations et commandes de mise à jour restent à migrer.
+
+Phase 4g — autorisations, installation et mise à jour : migration des derniers imports Lucide recensés, pictogrammes locaux natifs ou Material Symbols Rounded. Assertion de non-régression sur le volet et l’accueil. Validation CI à confirmer.
