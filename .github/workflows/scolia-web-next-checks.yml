@@ -65,6 +65,21 @@ jobs:
           curl -fsS http://localhost:3000/api/health
           node scripts/integration-test.mjs
           node scripts/ui-test.mjs
+      - name: Recette isolée V3 — propriétaire et restrictions
+        env:
+          SCOLIA_PLATFORM_V3: '1'
+          SCOLIA_PLATFORM_BOOTSTRAP_TOKEN: synthetic-ci-bootstrap-token-only-not-for-production
+          SCOLIA_PLATFORM_MFA_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        run: |
+          npm run start > /tmp/scolia-v3-test.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS http://localhost:3000/api/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:3000/api/health
+          node scripts/platform-v3-test.mjs
       - name: Vérifier la sauvegarde et la restauration PostgreSQL
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
