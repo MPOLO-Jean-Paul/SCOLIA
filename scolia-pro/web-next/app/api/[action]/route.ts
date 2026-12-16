@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {cookies} from 'next/headers';
 import {db,tx} from '../../../lib/db';
-import {cookieName,currentAccount,digest,hashPassword,setSession,token,verifyPassword} from '../../../lib/auth';
+import {cookieName,currentAccount,digest,hashPassword,setSession,sessionSeconds,token,verifyPassword} from '../../../lib/auth';
 import {catalogAction,catalogActions} from '../../../lib/catalog';
 import {learnerAction,learnerActions} from '../../../lib/learners';
 import {assignCode} from '../../../lib/anonymous';
@@ -55,15 +55,36 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    const {rows:[a]}=await db().query('SELECT a.* FROM accounts a JOIN institutions i ON i.id=a.institution_id WHERE i.slug=$1 AND a.email=$2 AND a.active',[slug,email]);
    const valid=await verifyPassword(password,a?.password_hash??('00000000000000000000000000000000:'+ '00'.repeat(64)));
    if(!a||!valid)return error('Identifiants invalides.',401);
-   const t=token();
+   const t=token(),remember=b.remember==='yes';
    const issued=await tx(async c=>{
     const {rows:[fresh]}=await c.query('SELECT password_hash FROM accounts WHERE id=$1 AND institution_id=$2 AND active FOR UPDATE',[a.id,a.institution_id]);
     if(!fresh||fresh.password_hash!==a.password_hash)return false;
-    await c.query("INSERT INTO sessions(token_hash,institution_id,account_id,expires_at) VALUES($1,$2,$3,now()+interval '8 hours')",[digest(t),a.institution_id,a.id]);
+    await c.query("INSERT INTO sessions(token_hash,institution_id,account_id,expires_at) VALUES($1,$2,$3,now()+$4::int*interval '1 second')",[digest(t),a.institution_id,a.id,sessionSeconds(remember)]);
     await c.query('DELETE FROM login_limits WHERE key=$1',[key]);return true;
    });
    if(!issued)return error('Identifiants invalides.',401);
-   await setSession(t);return ok();
+   await setSession(t,remember);return ok();
+  }
+  if(action==='institution-setup'){
+   if(await currentAccount())return error('Déconnectez-vous avant de configurer un nouvel établissement.',409);
+   const code=clean(b.setup_code,43),slug=clean(b.slug,60).toLowerCase(),name=clean(b.institution_name),kind=clean(b.kind,12),admin=clean(b.name),email=emailOf(b.email),password=passwordOf(b.password);
+   if(!/^[A-Za-z0-9_-]{43}$/.test(code))return error('Code de configuration invalide.');
+   if(!/^[a-z0-9-]{3,60}$/.test(slug)||!name||!['ITM','IEM','EPST','ESU'].includes(kind)||!admin||!validEmail(email))return error('Vérifiez les informations de l’établissement et de son administrateur.');
+   if(password.length<12||password!==passwordOf(b.confirm_password))return error('Choisissez un mot de passe de 12 caractères minimum et confirmez-le.');
+   const codeHash=digest(code);
+   if(!(await db().query('SELECT 1 FROM institution_setup_codes WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()',[codeHash])).rowCount)return error('Code de configuration expiré, utilisé ou invalide.',403);
+   const h=await hashPassword(password);
+   const result=await tx(async c=>{
+    const grant=await c.query('SELECT 1 FROM institution_setup_codes WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE',[codeHash]);
+    if(!grant.rowCount)return 'invalid';
+    const {rows:[i]}=await c.query('INSERT INTO institutions(slug,name,kind) VALUES($1,$2,$3) ON CONFLICT(slug) DO NOTHING RETURNING id',[slug,name,kind]);
+    if(!i)return 'duplicate';
+    const {rows:[a]}=await c.query("INSERT INTO accounts(institution_id,email,name,role,password_hash) VALUES($1,$2,$3,'admin',$4) RETURNING id",[i.id,email,admin,h]);
+    await c.query('UPDATE institution_setup_codes SET used_at=now(),institution_id=$2 WHERE token_hash=$1',[codeHash,i.id]);
+    await c.query("INSERT INTO audit_events(institution_id,actor_id,action,subject_id) VALUES($1,$2,'institution.setup',$3)",[i.id,a.id,i.id]);
+    return 'created';
+   });
+   return result==='created'?ok():result==='duplicate'?error('Cet identifiant est déjà utilisé. Choisissez-en un autre.',409):error('Code de configuration expiré, utilisé ou invalide.',403);
   }
   if(action==='activate'){
    const code=clean(b.code,128),name=clean(b.name),password=passwordOf(b.password);

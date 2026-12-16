@@ -60,3 +60,17 @@
  @media(max-height:650px){.native-access.auth{align-items:flex-start;padding-top:56px}.native-access .access-brand{margin-bottom:12px}.native-access .access-logo{width:62px;height:62px;border-radius:18px}.native-access .access-logo img{width:46px;height:46px}.native-access section>p{margin-bottom:18px}.native-access .access-form .form-fields{gap:10px}}
  @media(prefers-reduced-motion:reduce){.native-access .access-form>button{transition:none}}
 }
+
+@media screen{
+ .native-access .access-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:-1px;padding:0;border:0}
+ .native-access .access-label-hidden{display:block;position:relative}
+ .native-access .access-remember{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;font-weight:400}
+ .native-access .access-remember input[type=checkbox]{width:20px;height:20px;min-height:20px;margin:0;flex:none;accent-color:var(--access-accent)}
+ .native-access .access-remember small{display:block;font-size:12px;color:var(--access-muted);margin-top:3px}
+ .native-access section>a.access-configuration{display:flex;gap:8px;min-height:48px;border:1px solid var(--access-line);border-radius:999px;margin-top:12px;color:var(--access-accent)}
+ .native-access .setup-notice{padding:10px;border-radius:10px;border:1px solid var(--access-line);color:var(--access-ink)}
+ .native-access .setup-options{display:grid;gap:8px;margin-top:16px}
+ .native-access .setup-options a{display:flex;align-items:center;justify-content:center;min-height:44px;color:var(--access-accent);text-decoration:none}
+ .native-access .access-form select{min-height:52px;border:1px solid var(--access-line);border-radius:17px;background:var(--access-field);color:var(--access-ink);font-size:16px}
+ .native-access .setup-explainer{font-size:13px;color:var(--access-muted);line-height:1.5}
+}

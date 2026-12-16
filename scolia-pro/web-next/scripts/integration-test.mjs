@@ -7,7 +7,7 @@ const db=new pg.Client({connectionString:process.env.DATABASE_URL});
 const origin=process.env.TEST_ORIGIN||'http://localhost:3000';
 const password='Synthetic-Test-Password-2026!';
 const digest=t=>createHash('sha256').update(t).digest('hex');
-async function post(action,body,cookie='',requestOrigin=origin){const res=await fetch(origin+'/api/'+action,{method:'POST',headers:{origin:requestOrigin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body),redirect:'manual'});return {status:res.status,body:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]||''};}
+async function post(action,body,cookie='',requestOrigin=origin){const res=await fetch(origin+'/api/'+action,{method:'POST',headers:{origin:requestOrigin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body),redirect:'manual'});return {status:res.status,body:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]||'',cookieHeader:res.headers.get('set-cookie')||''};}
 async function seed(slug,email){const {rows:[i]}=await db.query("INSERT INTO institutions(slug,name,kind) VALUES($1,$2,'ITM') RETURNING id",[slug,slug]);const code=randomBytes(32).toString('base64url');await db.query("INSERT INTO invitations(token_hash,institution_id,email,role,expires_at) VALUES($1,$2,$3,'admin',now()+interval '1 hour')",[digest(code),i.id,email]);return {id:i.id,code,slug,email};}
 await db.connect();
 try{
@@ -38,6 +38,20 @@ try{
   const login=await post('login',{slug:i.slug,email:i.email,password});assert.equal(login.status,200);assert.ok(login.cookie);i.cookie=login.cookie;
  }
  assert.equal((await post('login',{slug:b.slug,email:a.email,password})).status,401);
+ const setupCode=randomBytes(32).toString('base64url');
+ await db.query("INSERT INTO institution_setup_codes(token_hash,expires_at) VALUES($1,now()+interval '1 hour')",[digest(setupCode)]);
+ const setup={setup_code:setupCode,slug:'self-setup-fixture',institution_name:'École fictive',kind:'ITM',name:'Admin fictif',email:'setup@example.test',password,confirm_password:password};
+ assert.equal((await post('institution-setup',{...setup,setup_code:randomBytes(32).toString('base64url')})).status,403);
+ assert.equal((await post('institution-setup',{...setup,slug:a.slug})).status,409);
+ const attempts=await Promise.all([post('institution-setup',setup),post('institution-setup',setup)]);
+ assert.deepEqual(attempts.map(x=>x.status).sort(),[200,403]);
+ const sessionOnly=await post('login',{slug:setup.slug,email:setup.email,password});assert.equal(sessionOnly.status,200);assert.ok(!/Max-Age=/i.test(sessionOnly.cookieHeader));
+ const remembered=await post('login',{slug:setup.slug,email:setup.email,password,remember:'yes'});assert.equal(remembered.status,200);assert.match(remembered.cookieHeader,/Max-Age=604800/i);
+ assert.equal((await post('year-create',{label:'2026-2027',start_month:'9',month_count:'10',due_day:'6'},remembered.cookie)).status,200);
+ assert.equal((await post('logout',{},remembered.cookie)).status,200);
+ assert.equal((await post('year-create',{label:'2027-2028',start_month:'9',month_count:'10',due_day:'6'},remembered.cookie)).status,401);
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM accounts a JOIN institutions i ON i.id=a.institution_id WHERE i.slug=$1 AND a.role='admin'",[setup.slug])).rows[0].n,1);
+ await db.query("INSERT INTO institution_setup_codes(token_hash,expires_at) VALUES($1,now()+interval '1 hour')",[digest('A'.repeat(43))]);
  const year={label:'2026-2027',start_month:'9',month_count:'10',due_day:'6'};
  assert.equal((await post('year-create',year,a.cookie)).status,200);
  assert.equal((await post('year-create',year,a.cookie)).status,409);
