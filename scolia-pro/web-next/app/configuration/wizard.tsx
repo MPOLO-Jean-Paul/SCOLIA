@@ -2,12 +2,12 @@
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useRef,useState,useEffect,type FormEvent,type ReactNode} from 'react';
-import {Building2,SchoolProfile,UniversityProfile,ShieldCheck,ChevronRight,ArrowLeft,ArrowRight,Check,KeyRound,UserRound,Mail,LockKeyhole,Eye,EyeOff} from '../access-icons';
+import {Building2,SchoolActivity,UniversityProfile,MedicalProfile,ChevronRight,ArrowLeft,ArrowRight,Check,KeyRound,UserRound,Mail,LockKeyhole,Eye,EyeOff} from '../access-icons';
 
 const profiles=[
  // The native ItmIm profile shares one workflow. ITM is the canonical Web creation kind; existing IEM tenants remain supported.
- {value:'ITM',title:'ITM / IEM',description:'Instituts techniques médicaux et d’enseignement médical',Icon:ShieldCheck},
- {value:'EPST',title:'Établissement scolaire',description:'Maternelle, primaire, secondaire et complexes scolaires',Icon:SchoolProfile},
+ {value:'ITM',title:'ITM / IEM',description:'Instituts techniques médicaux et d’enseignement médical',Icon:MedicalProfile},
+ {value:'EPST',title:'Établissement scolaire',description:'Maternelle, primaire, secondaire et complexes scolaires',Icon:SchoolActivity},
  {value:'ESU',title:'Université / institut supérieur',description:'Enseignement supérieur et système LMD',Icon:UniversityProfile}
 ] as const;
 const titles=['Type d’établissement','Identité de l’établissement','Compte et sécurité'];

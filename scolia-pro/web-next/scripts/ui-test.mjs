@@ -50,7 +50,9 @@ try{
  await configuration.getByRole('radio',{name:/ITM/}).check();
  assert.equal(await configuration.getByRole('radio').count(),3);
  assert.equal(await configuration.locator('.setup-profile-icon svg[data-icon-family="material-symbols-rounded"]').count(),2);
- assert.equal(await configuration.locator('.setup-profile[data-profile="ITM"] .setup-profile-icon svg[data-icon-family="avalonia-fluent"]').count(),1);
+ assert.equal(await configuration.locator('.setup-profile[data-profile="ITM"] .setup-profile-icon svg[data-icon-name="MedicalProfile"]').count(),1);
+ assert.equal(await configuration.locator('.setup-profile[data-profile="EPST"] .setup-profile-icon svg[data-icon-name="SchoolActivity"]').count(),1);
+ assert.equal(await configuration.locator('.setup-profile[data-profile="ESU"] .setup-profile-icon svg[data-icon-name="UniversityProfile"]').count(),1);
  assert.equal(await configuration.getByRole('radio',{name:/ITM \/ IEM/}).count(),1);
  assert.equal(await configuration.locator('.setup-profile>svg[data-icon-family="avalonia-fluent"]').count(),3);
  await noOverflow(configuration);await capture(configuration,'29-android-configuration-profils');
@@ -89,6 +91,9 @@ try{
  await login(desktop);
  await desktop.emulateMedia({colorScheme:'light'});assert.equal(await desktop.locator('html').evaluate(e=>getComputedStyle(e).getPropertyValue('--blue').trim().toUpperCase()),'#005FB8');
  await desktop.getByRole('complementary',{name:'Volet de navigation'}).waitFor();
+ assert.equal(await desktop.locator('.desktop-sidebar a[href="/finance/caisse"] svg[data-icon-name="CashRegister"]').count(),1);
+ assert.equal(await desktop.locator('.desktop-sidebar a[href="/examens"] svg[data-icon-name="ExamCard"]').count(),1);
+ assert.equal(await desktop.locator('.desktop-sidebar a[href="/autorisations"] svg[data-icon-name="AppPermissions"]').count(),1);
  assert.ok(await desktop.locator('.desktop-sidebar svg[data-icon-family="avalonia-fluent"]').count()>0);assert.equal(await desktop.locator('.app-shell svg.lucide').count(),0);
  const overview=desktop.getByRole('region',{name:'Indicateurs du tableau de bord'});
  assert.ok(await overview.locator('.dash-heading').evaluate(e=>e.getBoundingClientRect().top<e.parentElement.querySelector('.quick-actions').getBoundingClientRect().top));
