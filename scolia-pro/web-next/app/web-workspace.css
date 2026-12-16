@@ -251,3 +251,35 @@
  .app-shell .debt-workspace .table-scroll td:last-child{min-width:220px}
  @media(max-width:480px){.app-shell .academic-credit-grid{grid-template-columns:1fr;gap:8px}}
 }
+
+/* Personnel and payroll: compact directory, attendance status and payroll hierarchy. */
+@media screen{
+ .app-shell .staff-workspace .workspace-page-heading,.app-shell .payroll-workspace .workspace-page-heading{align-items:center}
+ .app-shell .staff-workspace>.guided-disclosure,.app-shell .payroll-workspace>.guided-disclosure{background:var(--surface)}
+ .app-shell .staff-filter-panel h2{margin:0 0 12px}
+ .app-shell .staff-filter-panel .filter-toolbar{margin:0}
+ .app-shell .staff-roster{gap:0;margin-top:8px}
+ .app-shell .staff-roster-row{padding:12px 4px;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent;min-height:64px}
+ .app-shell .staff-roster-row:last-child{border-bottom:0}
+ .app-shell .staff-roster-row:active{background:var(--pressed)}
+ .app-shell .staff-roster-row>svg:first-child{width:22px;height:22px}
+ .app-shell .staff-day-status{display:grid;gap:5px;padding:12px 14px;border:1px solid var(--border);background:var(--surface2);border-radius:8px}
+ .app-shell .staff-day-status span,.app-shell .staff-period-label{font-size:13px;color:var(--muted)}
+ .app-shell .staff-day-status strong{font-size:18px;font-weight:650;overflow-wrap:anywhere}
+ .app-shell .staff-workspace .academic-class-heading p{margin:5px 0 0;font-size:13px}
+ .app-shell .daily-checkin .mobile-checkin-panel{border:0;border-top:1px solid var(--border);border-radius:0;padding:14px 0 0;margin:14px 0 0}
+ .app-shell .mobile-checkin-panel .checkin-step{padding:10px 12px;background:var(--surface2);border-radius:8px;font-weight:600}
+ .app-shell .payroll-net{margin:14px 0}
+ .app-shell .payroll-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;margin:12px 0}
+ .app-shell .payroll-breakdown>div{min-width:0;display:grid;gap:5px;border-bottom:1px solid var(--border);padding:10px 0}
+ .app-shell .payroll-breakdown dt{color:var(--muted);font-size:12px}
+ .app-shell .payroll-breakdown dd{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:0}
+ .app-shell .payroll-register .table-scroll{margin-top:12px}
+ .app-shell .staff-workspace #nouveau-personnel{scroll-margin-top:12px}
+ @media(max-width:820px){
+  .app-shell .staff-workspace .finance-page-links{width:100%}
+  .app-shell .staff-workspace .finance-page-links a{flex:1 1 auto;justify-content:center}
+  .app-shell .staff-workspace .responsive-records tr,.app-shell .payroll-workspace .responsive-records tr{border-radius:0;border:0;border-bottom:1px solid var(--border);padding:8px 4px}
+  .app-shell .staff-workspace .responsive-records tbody,.app-shell .payroll-workspace .responsive-records tbody{gap:0}
+ }
+}
