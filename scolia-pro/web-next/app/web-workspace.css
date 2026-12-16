@@ -234,3 +234,20 @@
   .app-shell .academic-periods a{flex:1 1 auto}
  }
 }
+
+/* EPST / LMD: class context, semester credits and registry presentation. */
+@media screen{
+ .app-shell .academic-class-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:18px 0 0}
+ .app-shell .academic-class-heading h2{margin:0}
+ .app-shell .academic-period-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:12px 0}
+ .app-shell .academic-period-list li{padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px}
+ .app-shell .academic-credit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 20px}
+ .app-shell .academic-credit-grid>div{display:grid;gap:8px;min-width:0;padding:14px;border:1px solid var(--border);border-radius:8px}
+ .app-shell .academic-credit-grid span{font-size:13px;color:var(--muted)}
+ .app-shell .academic-credit-grid strong{font-size:18px;font-variant-numeric:tabular-nums}
+ .app-shell .academic-credit-grid progress{width:100%;height:8px;accent-color:var(--blue)}
+ .app-shell .debt-workspace .learner-list-heading{margin-bottom:12px}
+ .app-shell .debt-workspace .table-scroll td{vertical-align:top}
+ .app-shell .debt-workspace .table-scroll td:last-child{min-width:220px}
+ @media(max-width:480px){.app-shell .academic-credit-grid{grid-template-columns:1fr;gap:8px}}
+}

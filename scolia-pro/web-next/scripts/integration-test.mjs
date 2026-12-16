@@ -547,7 +547,7 @@ try{
  const {rows:[cleared]}=await db.query('SELECT cleared_mark,attempt_count FROM lmd_debt_status WHERE institution_id=$1 AND id=$2',[uni.id,debt.id]);assert.equal(Number(cleared.cleared_mark),10);assert.equal(cleared.attempt_count,2);
  const {rows:[oldFinal]}=await db.query('SELECT final_results FROM lmd_sessions WHERE institution_id=$1 AND promotion_id=$2',[uni.id,up.id]);assert.equal(Number(oldFinal.final_results[0].earned),45);
  assert.equal((await fetch(origin+'/pedagogie/lmd/dettes',{headers:{cookie:b.cookie}})).status,404);
- const debtPage=await fetch(origin+'/pedagogie/lmd/dettes?status=cleared',{headers:{cookie:ul.cookie}});assert.equal(debtPage.status,200);assert.ok((await debtPage.text()).includes('Régularisée'));
+ const debtPage=await fetch(origin+'/pedagogie/lmd/dettes?status=cleared',{headers:{cookie:ul.cookie}});assert.equal(debtPage.status,200);const debtHtml=await debtPage.text();assert.ok(debtHtml.includes('Régularisée'));assert.ok(debtHtml.includes('Situation des dettes'));assert.ok(debtHtml.includes('Registre des dettes'));
  // Password rotation for one synthetic institution: all its sessions revoked, other school unaffected.
  const secondLogin=await post('login',{slug:uni.slug,email:uni.email,password});assert.equal(secondLogin.status,200);
  const newPassword='Synthetic-Rotated-Password-2026!';
