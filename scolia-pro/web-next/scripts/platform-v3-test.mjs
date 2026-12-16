@@ -41,8 +41,11 @@ try{
  assert.equal(concurrent.filter(v=>v.status===200).length,1);
  const recovery=concurrent.find(v=>v.status===200).body.recovery;assert.match(recovery,/^[A-Za-z0-9_-]{43}$/);
  assert.equal((await post('platform-enroll',fields)).status,409);
- await page.goto(origin);await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();assert.equal(await page.locator('a[href="/plateforme"]').count(),0);assert.equal(await page.getByRole('link',{name:'Créer l’environnement'}).count(),0);
- await page.goto(origin+'/plateforme');await page.getByRole('heading',{name:'Super-administration'}).waitFor();assert.match(await page.locator('meta[name="robots"]').getAttribute('content'),/noindex/);
+ await page.goto(origin);await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();assert.equal(await page.locator('a[href="/plateforme"]').count(),1);assert.equal(await page.getByRole('link',{name:'Créer l’environnement'}).count(),0);
+ const ownerEntry=page.getByRole('link',{name:'SCOLIA Pro — accès super-administrateur',exact:true});assert.equal(await ownerEntry.locator('img[src="/scolia.svg"]').count(),1);
+ await ownerEntry.tap();await page.getByRole('heading',{name:'Super-administration'}).waitFor();assert.match(await page.locator('meta[name="robots"]').getAttribute('content'),/noindex/);
+ await page.getByLabel('Adresse e-mail').waitFor();await page.getByLabel('Mot de passe',{exact:true}).waitFor();await page.getByLabel('Code Authenticator à six chiffres').waitFor();assert.equal(await page.locator('.owner-shell').count(),0);
+ await page.getByRole('link',{name:'Connexion établissement'}).click();await page.getByRole('heading',{name:'Connexion',exact:true}).waitFor();await ownerEntry.focus();await ownerEntry.press('Enter');await page.getByRole('heading',{name:'Super-administration'}).waitFor();
  assert.equal((await post('platform-login',{email,password:pass,otp:code})).status,401);
  // Test fixture advances the stored replay counter only; no production database is reachable.
  await db.query('UPDATE platform_owner SET last_step=-1');
