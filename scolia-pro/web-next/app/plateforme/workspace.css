@@ -43,3 +43,29 @@
 @media(max-width:760px){.owner-shell{background:var(--phone-bg)}.owner-header{background:var(--phone-bg);color:var(--text);border:0;padding:6px 12px;min-height:62px}.owner-brand small{color:var(--muted)}.owner-tools .shell-icon,.owner-icon-button{color:var(--text-2);width:48px;height:48px}.owner-main{padding:14px 16px calc(90px + env(safe-area-inset-bottom,0px))}.owner-page-heading h1{font-size:26px;font-weight:500;line-height:32px;letter-spacing:0}.owner-eyebrow{font-size:12px}.owner-page-heading p{font-size:14px;line-height:22px}.owner-metric,.owner-panel,.owner-school,.owner-quick-grid button{background:var(--phone-surface);border:0;border-radius:20px}.owner-metric{min-height:136px;padding:14px;gap:8px}.owner-metric strong{font-size:22px;font-weight:600}.owner-metric-label{font-size:13px}.owner-metric>small{font-size:12px}.owner-metrics{gap:8px;margin-bottom:20px}.owner-panel,.owner-school{padding:16px}.owner-quick-grid{grid-template-columns:1fr;gap:0;background:var(--phone-surface);border-radius:20px;overflow:hidden}.owner-quick-grid button{border-radius:0;padding:12px 16px;min-height:72px}.owner-quick-grid button+button{border-top:1px solid var(--phone-divider)}.owner-quick-section{margin-bottom:20px}.owner-search{background:var(--phone-capsule);border:0;border-radius:26px;padding:0 16px;min-height:52px}.owner-search input{min-height:52px}.owner-filter-row select{border-radius:12px;min-height:46px}.owner-bottom-nav{background:var(--phone-surface);border:0;padding:4px 4px max(6px,env(safe-area-inset-bottom,0px));gap:0}.owner-bottom-nav button{background:transparent!important;color:var(--text-2);font-weight:500;font-size:12px;min-height:62px;gap:3px;border-radius:0}.owner-bottom-nav .owner-nav-icon{width:56px;height:30px;border-radius:16px}.owner-bottom-nav button[aria-current=page]{color:var(--blue)}.owner-bottom-nav button[aria-current=page] .owner-nav-icon{background:var(--soft)}.owner-bottom-nav button:active .owner-nav-icon{background:var(--pressed)}.owner-dialog{margin:auto auto 0;max-width:100%;width:100%;border-radius:28px 28px 0 0;padding:20px 16px max(20px,env(safe-area-inset-bottom,0px));background:var(--phone-surface)}.owner-dialog-actions{display:grid;grid-template-columns:1fr 1fr}.owner-dialog-actions button{border-radius:24px;min-height:48px}.owner-metric:hover{border:0}}
 @media(prefers-reduced-motion:no-preference){.owner-shell button,.owner-shell summary{transition:background-color 120ms ease,color 120ms ease}.owner-main>section,.owner-overview-grid,.owner-school-grid{animation:owner-appear 150ms ease-out}@keyframes owner-appear{from{opacity:.5}to{opacity:1}}}
 @media(max-width:360px){.owner-main{padding-inline:12px}.owner-tools .shell-icon,.owner-icon-button{width:44px;height:44px}.owner-metric{padding:12px}.owner-metric-label{font-size:12px}.owner-metric-head{gap:4px}}
+
+/* Application shell: the document never scrolls. Only the content host and
+   independent modal lists scroll, as in SCOLIA's native PageHost. */
+html:has(.owner-shell),body:has(.owner-shell){width:100%;height:100%;min-height:0;overflow:hidden;overscroll-behavior:none}
+body:has(.owner-shell){margin:0}
+.owner-shell{display:grid;grid-template-areas:"header header" "sidebar content";grid-template-columns:250px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;min-height:0;max-height:100dvh;width:100%;overflow:hidden;overscroll-behavior:none;isolation:isolate}
+.owner-shell>.owner-header{grid-area:header;position:relative;inset:auto;flex:none;min-width:0;z-index:20;padding-top:max(12px,env(safe-area-inset-top,0px));user-select:none}
+.owner-shell>.owner-sidebar{grid-area:sidebar;position:relative;inset:auto;min-height:0;height:100%;align-self:stretch;overflow-y:auto;overscroll-behavior:contain}
+.owner-shell>.owner-main{grid-area:content;align-self:stretch;max-width:none;width:100%;height:100%;min-height:0;margin:0;padding:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-block:16px;touch-action:pan-y;outline:none}
+.owner-content{max-width:1440px;margin-inline:auto;padding:24px clamp(20px,3vw,36px) 40px;min-width:0}
+.owner-shell>.owner-bottom-nav{grid-area:bottom;position:relative;inset:auto;z-index:25}
+.owner-shell .owner-skip-link{position:absolute;top:8px;left:8px;z-index:40;padding:12px;background:var(--surface);color:var(--text);transform:translateY(-200%)}
+.owner-shell .owner-skip-link:focus{transform:none}
+.owner-shell .owner-brand{overflow:hidden}.owner-brand strong,.owner-brand small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.owner-shell .scolia-picker-options{overscroll-behavior:contain;touch-action:pan-y}
+@media(max-width:760px){
+ .owner-shell{grid-template-areas:"header" "content" "bottom";grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+ .owner-shell>.owner-header{padding:6px max(12px,env(safe-area-inset-right,0px)) 6px max(12px,env(safe-area-inset-left,0px));padding-top:max(6px,env(safe-area-inset-top,0px));min-height:62px}
+ .owner-shell>.owner-main{padding:0}
+ .owner-content{padding:14px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+ .owner-shell>.owner-bottom-nav{display:grid;min-height:0;flex:none}
+ .owner-shell[data-keyboard=yes]>.owner-bottom-nav{display:none}
+ .owner-shell button,.owner-shell summary{touch-action:manipulation}
+}
+@media(max-width:360px){.owner-content{padding-inline:12px}}
+@media(prefers-reduced-motion:no-preference){.owner-content>section,.owner-content>.owner-overview-grid,.owner-content>.owner-school-grid{animation:owner-appear 150ms ease-out}}

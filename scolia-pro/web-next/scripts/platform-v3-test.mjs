@@ -66,10 +66,12 @@ try{
  const ownerPage=await browser.newPage({viewport:{width:360,height:740},isMobile:true,hasTouch:true});
  // Use the real login form and let Chromium accept the server's cookie, instead of injecting a __Host- cookie on HTTP.
  await db.query('UPDATE platform_owner SET last_step=-1');
- await ownerPage.goto(origin+'/plateforme');await ownerPage.getByLabel('Adresse e-mail').fill(email);await ownerPage.getByLabel('Mot de passe',{exact:true}).fill(pass);await ownerPage.getByLabel('Code Authenticator à six chiffres').fill(otp(begin.body.secret));await ownerPage.getByRole('button',{name:'Se connecter',exact:true}).click();
- await ownerPage.goto(origin+'/plateforme');await ownerPage.getByRole('heading',{name:'Administration générale'}).waitFor();
+ await ownerPage.goto(origin+'/plateforme');await ownerPage.getByLabel('Adresse e-mail').fill(email);await ownerPage.getByLabel('Mot de passe',{exact:true}).fill(pass);await ownerPage.getByLabel('Code Authenticator à six chiffres').fill(otp(begin.body.secret));const response=ownerPage.waitForResponse(r=>r.url().endsWith('/api/platform-login')&&r.request().method()==='POST');await ownerPage.getByRole('button',{name:'Se connecter',exact:true}).click();assert.equal((await response).status(),200);await ownerPage.getByRole('heading',{name:'Administration générale'}).waitFor();
  const noOverflow=async p=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
- await noOverflow(ownerPage);assert.equal(await ownerPage.locator('.owner-shell').evaluate(e=>getComputedStyle(e).fontFamily.includes('SCOLIA Roboto')),true);
+ await noOverflow(ownerPage);
+ // Real mobile content scroll: header and bottom navigation stay in place.
+ const fixedBars=async p=>{const before=await p.evaluate(()=>{const h=document.querySelector('.owner-header'),n=document.querySelector('.owner-bottom-nav'),m=document.querySelector('.owner-main');return {header:h.getBoundingClientRect().top,nav:n.getBoundingClientRect().top,overflow:m.scrollHeight-m.clientHeight};});assert.ok(before.overflow>0,'scrollable content expected');await p.locator('.owner-main').evaluate(e=>e.scrollTop=e.scrollHeight);const after=await p.evaluate(()=>({header:document.querySelector('.owner-header').getBoundingClientRect().top,nav:document.querySelector('.owner-bottom-nav').getBoundingClientRect().top,scroll:document.querySelector('.owner-main').scrollTop,root:window.scrollY}));assert.ok(after.scroll>0);assert.equal(after.root,0);assert.ok(Math.abs(after.header-before.header)<1);assert.ok(Math.abs(after.nav-before.nav)<1);await p.locator('.owner-main').evaluate(e=>e.scrollTop=0);};
+ await fixedBars(ownerPage);assert.equal(await ownerPage.locator('.owner-shell').evaluate(e=>getComputedStyle(e).fontFamily.includes('SCOLIA Roboto')),true);
  await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='light';localStorage.setItem('scolia.web.theme','light');});
  assert.equal(await ownerPage.locator('.owner-shell').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(244, 244, 245)');
  await ownerPage.screenshot({path:'design-captures/owner-mobile.png'});
@@ -78,6 +80,7 @@ try{
  await ownerPage.screenshot({path:'design-captures/owner-mobile-dark.png'});
  await ownerPage.evaluate(()=>{document.documentElement.dataset.theme='light';localStorage.setItem('scolia.web.theme','light');});
  await ownerPage.getByRole('navigation',{name:'Navigation mobile'}).getByRole('button',{name:'Écoles'}).click();
+ await ownerPage.getByRole('button',{name:'Type: Tous les types'}).click();await ownerPage.getByRole('dialog',{name:'Type'}).getByRole('radio',{name:'ITM',exact:true}).click();await ownerPage.getByRole('button',{name:'Type: ITM'}).waitFor();assert.equal(await ownerPage.locator('.scolia-picker[open]').count(),0);
  await ownerPage.getByRole('textbox',{name:'Rechercher un établissement'}).fill(school.slug);
  const card=ownerPage.locator('.owner-school');await card.getByRole('heading',{name:school.institution_name}).waitFor();
  await card.getByText('Gérer l’accès',{exact:true}).click();await card.getByRole('button',{name:'Passer en lecture seule'}).click();
