@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {redirect,notFound} from 'next/navigation';
-import {Search,ChevronRight,Wallet,UserRound,Receipt} from 'lucide-react';
+import {Search,ChevronRight,Wallet,UserRound,Receipt} from '../access-icons';
 import {currentAccount} from '../../lib/auth';
 import {financeRoles} from '../../lib/finance';
 import {db} from '../../lib/db';

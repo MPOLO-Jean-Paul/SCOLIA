@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {ChevronRight,Users,FileDown,UserRound,UserPlus} from 'lucide-react';
+import {ChevronRight,Users,FileDown,UserRound,UserPlus} from './access-icons';
 import {db} from '../lib/db';
 import {Form} from './forms';
 import {LearnerSearch} from './learner-search';

@@ -3,7 +3,7 @@ import {notFound,redirect} from 'next/navigation';
 import {currentAccount} from '../../../lib/auth';
 import {db,tx} from '../../../lib/db';
 import {money} from '../../../lib/money-display';
-import {UserRound,ChevronRight,Receipt,ArrowLeft} from 'lucide-react';
+import {UserRound,ChevronRight,Receipt,ArrowLeft} from '../../access-icons';
 import {Form} from '../../forms';
 import {identityFields} from '../../learner-fields';
 export const dynamic='force-dynamic';

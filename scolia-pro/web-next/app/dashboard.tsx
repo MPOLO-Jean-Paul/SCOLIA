@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {ChevronRight,UserPlus,HandCoins,CalendarCheck,Settings,BookOpen,Users,Wallet,FileSpreadsheet,type LucideIcon} from 'lucide-react';
+import {ChevronRight,UserPlus,HandCoins,CalendarCheck,Settings,BookOpen,Users,Wallet,FileSpreadsheet,type NativeIcon} from './access-icons';
 import type {Account} from '../lib/auth';
 import {dashboard} from '../lib/dashboard';
 const integer=(n:unknown)=>new Intl.NumberFormat('fr-FR').format(Number(n??0));
@@ -10,7 +10,7 @@ export async function Dashboard({account}:{account:Account}){
  const total=d.classes.reduce((n,r)=>n+r.total,0),girls=d.classes.reduce((n,r)=>n+r.girls,0),boys=d.classes.reduce((n,r)=>n+r.boys,0);
  const max=Math.max(1,...d.months.flatMap(r=>[Number(r.receipts),Number(r.expenses)])),latest=d.months.at(-1);
  const operations=['admin','secretary','accountant'].includes(account.role),manage=['admin','secretary'].includes(account.role);
- const tasks:{label:string;description:string;href:string;Icon:LucideIcon}[]=[];
+ const tasks:{label:string;description:string;href:string;Icon:NativeIcon}[]=[];
  if(manage){if(!d.year||!d.classes.length)tasks.push({label:!d.year?'Configurer l’année scolaire':'Créer une promotion',description:!d.year?'Commencez par définir l’année et ses échéances.':'Préparez les classes avant les inscriptions.',href:!d.year?'/parametres#annees-scolaires':'/parametres#promotions',Icon:Settings});else{tasks.push({label:'Inscrire un apprenant',description:'Choisir une promotion et renseigner son identité.',href:'/apprenants?new=1#nouvelle-inscription',Icon:UserPlus},{label:'Faire l’appel',description:'Consulter et enregistrer les présences.',href:'/vie-scolaire',Icon:CalendarCheck});}}
  if(operations&&d.year)tasks.push({label:'Encaisser un versement',description:'Rechercher un apprenant et choisir les rubriques.',href:'/finance',Icon:HandCoins},{label:'Suivre les paiements',description:'Consulter les mensualités et les restes dus.',href:'/finance/suivi',Icon:Wallet});
  if(account.role==='teacher'&&['ITM','IEM'].includes(d.school.kind))tasks.push({label:'Ouvrir mes cours',description:'Sélectionner un cours attribué pour saisir les cotes.',href:'/pedagogie',Icon:BookOpen});

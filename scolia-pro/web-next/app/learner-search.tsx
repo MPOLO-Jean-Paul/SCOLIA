@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import Link from 'next/link';
-import {ChevronRight,UserRound,Search} from 'lucide-react';
+import {ChevronRight,UserRound,Search} from './access-icons';
 type Result={id:string;nom:string;postnom:string;prenom:string;anonymous_code:string|null;promotion:string|null};
 export function LearnerSearch(){
  const [q,setQ]=useState(''),[results,setResults]=useState<Result[]|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');

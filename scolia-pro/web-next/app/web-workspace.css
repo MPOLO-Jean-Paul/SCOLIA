@@ -368,3 +368,5 @@
   .app-shell .verification-methods .qr-scanner button{width:100%}
  }
 }
+
+@media screen{.app-shell svg[data-icon-family],.native-access svg[data-icon-family]{flex-shrink:0;stroke:none;fill:currentColor}.app-shell .ribbon-command svg[data-icon-family]{width:23px;height:23px}.app-shell .desktop-sidebar svg[data-icon-family]{width:20px;height:20px}}

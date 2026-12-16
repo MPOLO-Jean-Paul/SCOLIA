@@ -5,13 +5,13 @@ import {NativeMoon,NativeSun,NativeMonitor} from './access-icons';
 import {UpdateNotice} from './release-control';
 import {usePathname,useRouter} from 'next/navigation';
 import {useEffect,useRef,useState,useTransition,type ReactNode,type KeyboardEvent} from 'react';
-import {LayoutDashboard,Users,UserPlus,GraduationCap,Wallet,HandCoins,Receipt,CalendarCheck,ClipboardList,UserRound,Settings,ShieldCheck,FileCheck,FileSpreadsheet,Search,Menu,X,ChevronDown,ChevronUp,RefreshCw,Sun,Moon,Monitor,Wifi,WifiOff,LogOut,BookOpen,ChevronRight,type LucideIcon} from 'lucide-react';
+import {LayoutDashboard,Users,UserPlus,GraduationCap,Wallet,HandCoins,Receipt,CalendarCheck,ClipboardList,UserRound,Settings,ShieldCheck,FileCheck,FileSpreadsheet,Search,Menu,X,ChevronDown,ChevronUp,RefreshCw,Sun,Moon,Monitor,Wifi,WifiOff,LogOut,BookOpen,ChevronRight,type NativeIcon} from './access-icons';
 type User={name:string;role:string;institution:string;kind:string};
-type Command={label:string;href:string;icon:LucideIcon};
+type Command={label:string;href:string;icon:NativeIcon};
 type Group={id:string;label:string;commands:Command[]};
 const groupHint:Record<string,string>={accueil:'Indicateurs et actions rapides',apprenants:'Inscriptions, dossiers, vie scolaire',finance:'Versements, suivi et caisse',pedagogie:'Cours, notes et résultats',personnel:'Pointage et salaires',administration:'Comptes, réglages et sécurité'};
 const roles:Record<string,string>={admin:'Administrateur',secretary:'Secrétariat',accountant:'Comptabilité',teacher:'Enseignant',promoter:'Promoteur',staff:'Personnel'};
-const cmd=(label:string,href:string,icon:LucideIcon):Command=>({label,href,icon});
+const cmd=(label:string,href:string,icon:NativeIcon):Command=>({label,href,icon});
 function groups(user:User):Group[]{
  const r=user.role,manage=['admin','secretary'].includes(r),finance=['admin','secretary','accountant'].includes(r),teach=manage||r==='teacher'&&['ITM','IEM'].includes(user.kind);
  const items:Group[]=[{id:'accueil',label:'Accueil',commands:[cmd('Tableau de bord','/',LayoutDashboard)]}];
