@@ -310,3 +310,32 @@
  .app-shell .permissions-workspace .permission-row{flex-wrap:wrap}
  }
 }
+
+/* Visual QA of actual 26a0fce screenshots: compact actions and a direct payment continuation. */
+@media screen {
+ .app-shell .dashboard-panel .quick-action-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .app-shell .dashboard-panel .quick-action{min-width:0}
+ .app-shell .cashier-selected-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;width:100%;min-width:0}
+ .app-shell .cashier-selected-actions>a{min-height:44px;display:inline-flex;align-items:center;font-size:13px}
+ .app-shell .cashier-next{display:none!important}
+ .app-shell .cashier-workspace #compte{scroll-margin-top:12px}
+ .app-shell .cashier-workspace .payment-month b{font-variant-numeric:tabular-nums;font-weight:600}
+ @media(min-width:821px) and (max-width:1120px){
+  .app-shell .dashboard-panel .quick-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ }
+ @media(max-width:820px){
+  .app-shell .dashboard-panel .quick-action-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .app-shell .dashboard-panel .quick-action{min-height:64px;display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;gap:7px;padding:8px;border:1px solid var(--border);border-radius:8px}
+  .app-shell .dashboard-panel .quick-action:last-child{border-bottom:1px solid var(--border)}
+  .app-shell .dashboard-panel .quick-action>svg:first-child{width:20px;height:20px}
+  .app-shell .dashboard-panel .quick-action>svg:last-child{display:none}
+  .app-shell .dashboard-panel .quick-action strong{font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+  .app-shell .dashboard-panel .quick-action small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .app-shell .cashier-next{display:inline-flex!important;width:100%}
+  .app-shell .cashier-selected-actions{gap:4px}
+ }
+ @media(max-width:340px){
+  .app-shell .dashboard-panel .quick-action-grid{grid-template-columns:1fr}
+  .app-shell .dashboard-panel .quick-action{min-height:44px}
+ }
+}
