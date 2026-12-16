@@ -119,3 +119,23 @@
  @media(max-width:380px){.setup-wizard-body{padding:16px}.setup-wizard-header{padding-inline:16px}.setup-wizard-footer{padding-inline:12px}.setup-profile{padding:10px;gap:8px}.setup-profile-icon{width:38px;height:38px}}
  @media(max-height:500px){.setup-wizard-header{padding-block:6px}.setup-wizard-footer{padding-block:6px}.setup-wizard-footer :is(button,a){min-height:44px}.setup-wizard-body{padding-block:10px}}
 }
+
+/* Native icon geometry + Material 3 profile symbols, with distinct semantic tones. */
+@media screen{
+ .setup-profile{gap:12px;padding:12px;min-height:80px;border-radius:20px;transition:background-color 140ms ease,border-color 140ms ease}
+ .setup-profile-icon{width:52px;height:52px;border-radius:12px;position:relative;isolation:isolate;background:color-mix(in srgb,var(--profile-tone) 13%,var(--access-field));color:#fff}
+ .setup-profile-icon::before{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--profile-tone);z-index:-1}
+ .setup-profile-icon svg{width:24px;height:24px}
+ .setup-profile[data-profile=ITM],.setup-profile[data-profile=IEM]{--profile-tone:#245bc5}
+ .setup-profile[data-profile=EPST]{--profile-tone:#16734f}
+ .setup-profile[data-profile=ESU]{--profile-tone:#5145b8}
+ .setup-profile[data-selected=true]{background:color-mix(in srgb,var(--access-accent) 10%,var(--access-field));border-color:var(--access-accent)}
+ .setup-profile>svg{width:20px;height:20px;color:var(--access-muted)}
+ .setup-profile[data-selected=true]>svg{color:var(--access-accent)}
+ .setup-wizard-footer button:disabled{opacity:.5;cursor:not-allowed}
+ .setup-wizard-page .access-field svg[data-icon-family]{width:20px;height:20px}
+ .setup-wizard-page .access-eye svg[data-icon-family]{position:static}
+ .auth-theme:has(+.setup-wizard-page){top:8px;right:12px}
+ @media(max-width:380px){.setup-profile{min-height:72px;padding:10px;gap:10px}.setup-profile-icon{width:44px;height:44px}.setup-profile-icon::before{inset:6px}.setup-profile-icon svg{width:21px;height:21px}}
+ @media(prefers-reduced-motion:reduce){.setup-profile{transition:none}}
+}

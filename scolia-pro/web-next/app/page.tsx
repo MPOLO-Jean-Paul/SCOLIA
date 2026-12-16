@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {Settings} from 'lucide-react';
+import {Settings} from './access-icons';
 import {currentAccount} from '../lib/auth';
 import {Form} from './forms';
 import {Dashboard} from './dashboard';

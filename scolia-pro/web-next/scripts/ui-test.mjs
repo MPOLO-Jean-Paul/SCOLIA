@@ -41,12 +41,15 @@ try{
  const configuration=await browser.newPage({viewport:{width:360,height:740},isMobile:true,hasTouch:true});
  await configuration.goto(origin);await configuration.locator('.startup-screen').waitFor({state:'hidden'});
  assert.equal(await configuration.locator('.access-label-hidden .access-sr-only').count(),3);
+ assert.equal(await configuration.locator('.access-field>svg[data-icon-family="avalonia-fluent"]').count(),3);
  assert.equal(await configuration.getByRole('checkbox',{name:/Rester connecté/}).isChecked(),false);
  await configuration.getByRole('link',{name:'Configuration',exact:true}).click();
  await configuration.getByRole('heading',{name:'Configuration',exact:true}).waitFor();
  await configuration.getByRole('heading',{name:'Type d’établissement',exact:true}).waitFor();
  assert.equal(await configuration.getByRole('button',{name:'Suivant',exact:true}).isDisabled(),true);
  await configuration.getByRole('radio',{name:/ITM/}).check();
+ assert.equal(await configuration.locator('.setup-profile-icon svg[data-icon-family="material-symbols-rounded"]').count(),4);
+ assert.equal(await configuration.locator('.setup-profile>svg[data-icon-family="avalonia-fluent"]').count(),4);
  await noOverflow(configuration);await capture(configuration,'29-android-configuration-profils');
  await configuration.getByRole('button',{name:'Suivant',exact:true}).click();
  await configuration.getByRole('heading',{name:'Identité de l’établissement',exact:true}).waitFor();

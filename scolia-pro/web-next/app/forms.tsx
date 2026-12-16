@@ -1,7 +1,7 @@
 'use client';
 import {useRef,useState,type FormEvent} from 'react';
 import {useRouter} from 'next/navigation';
-import {Building2,Mail,LockKeyhole,Eye,EyeOff,UserRound,KeyRound} from 'lucide-react';
+import {Building2,Mail,LockKeyhole,Eye,EyeOff,UserRound,KeyRound} from './access-icons';
 type Field={name:string;label:string;type?:string;options?:[string,string][];initial?:string;optional?:boolean;placeholder?:string};
 export function Form({action,fields,label,done,hidden={}}:{action:string;fields:Field[];label:string;done?:string;hidden?:Record<string,string>}){const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[code,setCode]=useState('');const router=useRouter();const inFlight=useRef(false);const [revealed,setRevealed]=useState<Record<string,boolean>>({});const access=action==='login'||action==='activate'||action==='institution-setup';const [activationLength,setActivationLength]=useState(0);
  const parentPhone=(f:Field)=>f.type==='tel'&&['guardian_phone','guardian_phone2'].includes(f.name);

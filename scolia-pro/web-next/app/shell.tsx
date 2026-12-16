@@ -1,6 +1,7 @@
 'use client';
 import Link,{useLinkStatus} from 'next/link';
 import {InstallControl} from './register-worker';
+import {NativeMoon,NativeSun,NativeMonitor} from './access-icons';
 import {UpdateNotice} from './release-control';
 import {usePathname,useRouter} from 'next/navigation';
 import {useEffect,useRef,useState,useTransition,type ReactNode,type KeyboardEvent} from 'react';
@@ -26,11 +27,11 @@ function groups(user:User):Group[]{
 type Theme='system'|'light'|'dark';
 const themes:Theme[]=['system','light','dark'];
 const themeLabels={system:'Système',light:'Clair',dark:'Sombre'};
-function ThemeControl(){
+function ThemeControl({native=false}:{native?:boolean}={}){
  const [theme,setTheme]=useState<Theme>('system');
  useEffect(()=>{try{const v=localStorage.getItem('scolia.web.theme') as Theme;if(themes.includes(v)){setTheme(v);document.documentElement.dataset.theme=v;}}catch{}},[]);
  function cycle(){const next=themes[(themes.indexOf(theme)+1)%themes.length];setTheme(next);document.documentElement.dataset.theme=next;try{localStorage.setItem('scolia.web.theme',next);}catch{}}
- const Icon=theme==='dark'?Moon:theme==='light'?Sun:Monitor;
+ const Icon=native?(theme==='dark'?NativeMoon:theme==='light'?NativeSun:NativeMonitor):(theme==='dark'?Moon:theme==='light'?Sun:Monitor);
  return <button type="button" className="shell-icon" onClick={cycle} aria-label={'Thème : '+themeLabels[theme]+'. Changer le thème'} title={'Thème : '+themeLabels[theme]}><Icon size={19} aria-hidden="true"/></button>;
 }
 function NavigationPending(){
@@ -78,7 +79,7 @@ export function AppShell({user,children}:{user:User|null;children:ReactNode}){
  function navigate(href?:string){drawer.current?.close();search.current?.close();setQuery('');setTab(null);if(href&&href.split(/[?#]/)[0]===path)setHash(href.includes('#')?'#'+href.split('#')[1]:'');}
  function ribbonKey(e:KeyboardEvent<HTMLDivElement>){const at=items.findIndex(g=>g.id===active?.id);const next=e.key==='ArrowRight'?(at+1)%items.length:e.key==='ArrowLeft'?(at-1+items.length)%items.length:e.key==='Home'?0:e.key==='End'?items.length-1:-1;if(next<0)return;e.preventDefault();setTab(items[next].id);document.getElementById('shell-tab-'+items[next].id)?.focus();}
  async function logout(){setLogoutBusy(true);setLogoutError('');try{const r=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error();navigate();router.replace('/');router.refresh();}catch{setLogoutError('Déconnexion impossible. Réessayez.');}finally{setLogoutBusy(false);}}
- if(!user||path==='/activation')return <><div className="auth-theme"><InstallControl/><ThemeControl/></div>{children}</>;
+ if(!user||path==='/activation')return <><div className="auth-theme"><InstallControl native/><ThemeControl native/></div>{children}</>;
  if(path.startsWith('/personnel/paie/bulletin/'))return <>{children}</>;
  const flat=items.flatMap(g=>g.commands.map(c=>({...c,group:g.label}))),normalized=query.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  const matches=flat.filter(c=>(c.label+' '+c.group).toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(normalized));
