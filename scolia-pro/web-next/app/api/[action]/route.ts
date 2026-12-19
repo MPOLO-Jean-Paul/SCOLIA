@@ -21,6 +21,7 @@ import {recordPayrollPayment} from '../../../lib/payroll-payment';
 import {examAction,examActions} from '../../../lib/exams';
 import {platformAction} from '../../../lib/platform';
 import {platformEnabled,platformReady} from '../../../lib/platform-state';
+import {nativeActions} from '../../../lib/native-api-policy';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin','staff'];
 const error=(message:string,status=400)=>NextResponse.json({error:message},{status,headers:{'Cache-Control':'no-store'}});
@@ -30,6 +31,8 @@ const emailOf=(x:unknown)=>clean(x,254).toLowerCase();
 const validEmail=(x:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
 const passwordOf=(x:unknown)=>typeof x==='string'&&x.length<=128?x:'';
 export async function POST(req:NextRequest,{params}:{params:Promise<{action:string}>}){
+ const {action}=await params;
+ if(!nativeActions.has(action))return error('Route indisponible.',404);
  if(req.headers.get('origin')!==req.nextUrl.origin || req.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json')return error('Origine ou type de contenu non autorisé.',403);
  const limit=8192,declared=req.headers.get('content-length');
  if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>limit))return error('Requête trop volumineuse.',413);
@@ -46,7 +49,6 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   raw+=decoder.decode();
  }catch{await reader.cancel().catch(()=>{});return error('Requête invalide.');}finally{reader.releaseLock();}
  let b:Record<string,unknown>;try{b=JSON.parse(raw);if(!b||Array.isArray(b)||typeof b!=='object')return error('Requête invalide.');}catch{return error('Requête invalide.');}
- const {action}=await params;
  try{
   if(action.startsWith('platform-')){const result=await platformAction(action,b);return NextResponse.json(result.data,{status:result.status,headers:{'Cache-Control':'no-store'}});}
   if(action!=='logout'&&!await platformReady())return error('La plateforme doit être initialisée par JP Services.',423);
