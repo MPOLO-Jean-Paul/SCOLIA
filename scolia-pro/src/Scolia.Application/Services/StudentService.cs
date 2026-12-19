@@ -25,12 +25,13 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
     /// <param name="payment">Situation de paiement : « en_ordre », « en_retard », « jamais_paye » ou « pris_en_charge ».
     /// Avec <paramref name="periodId"/>, elle porte sur ce mois précis : payé, non soldé, ou rien versé.</param>
     public async Task<PagedResult<StudentListItem>> SearchAsync(string? search, Guid? promotionId, string? status, Guid? yearId, int page, int pageSize,
-        Guid? sectionId = null, string? gender = null, string? payment = null, Guid? periodId = null, CancellationToken ct = default)
+        Guid? sectionId = null, string? gender = null, string? payment = null, Guid? periodId = null, DateOnly? enrolledMonth = null, CancellationToken ct = default)
     {
         var year = await YearContext.GetAsync(db, yearId, ct);
         pageSize = Math.Clamp(pageSize, 1, 500);
         page = Math.Max(1, page);
-        var query = from e in db.Enrollments.AsNoTracking()
+        var enrollments = EnrolledInMonth(db.Enrollments.AsNoTracking(), enrolledMonth);
+        var query = from e in enrollments
                     join s in db.Students.AsNoTracking() on e.StudentId equals s.Id
                     join p in db.Promotions.AsNoTracking() on e.PromotionId equals p.Id
                     where e.AcademicYearId == year.Id
@@ -59,7 +60,9 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                 db.AnonymousCodes.Any(c => c.EnrollmentId == x.e.Id &&
                     c.AcademicYearId == year.Id && c.IsActive && c.Code.Contains(t)));
         }
-        var ordered = query.OrderBy(x => x.p.Code).ThenBy(x => x.s.LastName).ThenBy(x => x.s.MiddleName).ThenBy(x => x.s.FirstName);
+        var byPromotion = query.OrderBy(x => x.p.Code);
+        var byMonth = enrolledMonth is not null ? byPromotion.ThenBy(x => x.e.EnrolledOn) : byPromotion;
+        var ordered = byMonth.ThenBy(x => x.s.LastName).ThenBy(x => x.s.MiddleName).ThenBy(x => x.s.FirstName).ThenBy(x => x.e.Id);
         var filter = PaymentFilter.Parse(payment);
         if (filter is null && periodId is not null)
             throw new DomainException("payment", "Choisissez la situation de paiement à vérifier pour ce mois.");
@@ -103,9 +106,19 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
             return new StudentListItem(r.s.Id, r.e.Id,
                 activeCodes.GetValueOrDefault(r.e.Id) ?? string.Empty, r.s.LastName, r.s.MiddleName, r.s.FirstName, r.s.Gender.ToString(), r.p.Code,
                 Labels.Of(r.e.Status), r.s.GuardianPhone, account?.Balance ?? 0, account?.Overdue ?? 0,
-                entry is null ? null : CoverageText.Of(entry.Coverage));
+                entry is null ? null : CoverageText.Of(entry.Coverage), r.e.EnrolledOn);
         }).ToList();
         return new PagedResult<StudentListItem>(items, total, page, pageSize);
+    }
+
+    /// <summary>Mêmes bornes calendaires pour la liste et le classeur du registre.</summary>
+    public static IQueryable<Enrollment> EnrolledInMonth(IQueryable<Enrollment> query, DateOnly? month)
+    {
+        if (month is not { } start) return query;
+        if (start.Day != 1 || start == new DateOnly(9999, 12, 1))
+            throw new DomainException("inscritMois", "Le mois d’inscription doit être indiqué par son premier jour.");
+        var end = start.AddMonths(1);
+        return query.Where(e => e.EnrolledOn >= start && e.EnrolledOn < end);
     }
 
     public async Task<StudentDto> GetAsync(Guid id, CancellationToken ct = default)

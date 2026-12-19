@@ -86,6 +86,51 @@ public sealed class OfflinePreparationTests
     }
 
     [Fact]
+    public void Registre_local_filtre_par_mois_et_promotion_apres_reouverture()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "scolia-registre-local-" + Guid.NewGuid().ToString("N"));
+        var server = new Uri("https://school.example:5080/");
+        try
+        {
+            var store = new OfflineStore(server, folder) { User = "secretariat" };
+            var month = new DateOnly(2026, 9, 1);
+            var newer = new StudentListItem(Guid.NewGuid(), Guid.NewGuid(), "INF102", "BETA", "", "PAUL", "M",
+                "INF1", "Actif", null, 0m, 0m, EnrolledOn: month.AddDays(1));
+            var earlier = newer with { Id = Guid.NewGuid(), Matricule = "INF101", LastName = "ZULU", EnrolledOn = month };
+            var other = newer with { Id = Guid.NewGuid(), Matricule = "INF201", PromotionCode = "INF2" };
+            var oldCache = newer with { Id = Guid.NewGuid(), Matricule = "INF202", PromotionCode = "INF2", EnrolledOn = null };
+            var wrongMonth = newer with { Id = Guid.NewGuid(), Matricule = "INF103", EnrolledOn = month.AddDays(-1) };
+            store.SavePage(OfflinePreparation.PagePath(1), JsonSerializer.Serialize(
+                new PagedResult<StudentListItem>([newer, earlier, other, oldCache, wrongMonth], 5, 1, 50, null), Json.Options));
+
+            var reopened = new OfflineStore(server, folder) { User = "secretariat" };
+            var all = OfflineStudentSearch.Search(reopened, null, null, null, 1, enrolledMonth: month)!;
+            Assert.Equal(["INF101", "INF102", "INF201"], all.Page.Items.Select(row => row.Matricule));
+            Assert.False(all.Complete);
+            var group = OfflineStudentSearch.Search(reopened, null, "INF2", null, 1, enrolledMonth: month)!;
+            Assert.Equal("INF201", Assert.Single(group.Page.Items).Matricule);
+            Assert.Equal(5, OfflineStudentSearch.Search(reopened, null, null, null, 1)!.Page.Total);
+            Assert.True(OfflineStudentSearch.Search(reopened, null, "INF1", null, 1, enrolledMonth: month)!.Complete);
+
+            var detailsPath = $"api/apprenants/{oldCache.Id}";
+            var detail = new
+            {
+                oldCache.Id,
+                enrollments = new[] { new { id = oldCache.EnrollmentId, enrolledOn = month.AddDays(2) } },
+            };
+            reopened.SavePage(detailsPath, JsonSerializer.Serialize(detail, Json.Options));
+            var recovered = OfflineStudentSearch.Search(reopened, null, "INF2", null, 1, enrolledMonth: month)!;
+            Assert.Equal(["INF201", "INF202"], recovered.Page.Items.Select(row => row.Matricule));
+            Assert.True(recovered.Complete);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Index_en_memoire_se_met_a_jour_apres_saisie_locale_et_copie_serveur()
     {
         var folder = Path.Combine(Path.GetTempPath(), "scolia-index-fast-" + Guid.NewGuid().ToString("N"));

@@ -19,6 +19,7 @@ public static class OfflineStudentSearch
         public object Gate { get; } = new();
         public long Revision = -1;
         public string User = string.Empty;
+        public bool HasEnrollmentDates;
         public Snapshot? Value;
     }
 
@@ -26,20 +27,26 @@ public static class OfflineStudentSearch
 
     /// <summary>Filtre en mémoire sans refaire des centaines de requêtes SQLite.</summary>
     public static Result? Search(OfflineStore store, string? query, string? promotionCode,
-        string? status, int requestedPage, int pageSize = 50)
+        string? status, int requestedPage, int pageSize = 50, DateOnly? enrolledMonth = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
-        var snapshot = LoadIndex(store);
+        var snapshot = LoadIndex(store, enrolledMonth is not null);
         if (snapshot is null) return null;
 
         var term = (query ?? string.Empty).Trim();
-        var matches = snapshot.Rows.Where(x =>
+        var filtered = snapshot.Rows.Where(x =>
+            (enrolledMonth is not { } month || x.Student.EnrolledOn is { } signed &&
+                signed.Year == month.Year && signed.Month == month.Month) &&
             (string.IsNullOrWhiteSpace(promotionCode) ||
              string.Equals(x.Student.PromotionCode, promotionCode, StringComparison.OrdinalIgnoreCase)) &&
             (string.IsNullOrWhiteSpace(status) ||
              string.Equals(x.Student.Status, status, StringComparison.OrdinalIgnoreCase)) &&
-            (term.Length == 0 || x.SearchKey.Contains(term, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+            (term.Length == 0 || x.SearchKey.Contains(term, StringComparison.OrdinalIgnoreCase)));
+        var matches = (enrolledMonth is null ? filtered : filtered.OrderBy(x => x.Student.PromotionCode, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Student.EnrolledOn)).ToList();
+        var complete = snapshot.Complete && (enrolledMonth is null || snapshot.Rows.All(x =>
+            x.Student.EnrolledOn is not null || !string.IsNullOrWhiteSpace(promotionCode) &&
+            !string.Equals(x.Student.PromotionCode, promotionCode, StringComparison.OrdinalIgnoreCase)));
 
         var safePage = Math.Clamp(requestedPage, 1,
             Math.Max(1, (int)Math.Ceiling(matches.Count / (double)pageSize)));
@@ -47,28 +54,31 @@ public static class OfflineStudentSearch
             .Select(x => x.Student).ToList();
         return new Result(
             new PagedResult<StudentListItem>(items, matches.Count, safePage, pageSize, null),
-            snapshot.Loaded, snapshot.Registered, snapshot.Complete);
+            snapshot.Loaded, snapshot.Registered, complete);
     }
 
-    private static Snapshot? LoadIndex(OfflineStore store)
+    private static Snapshot? LoadIndex(OfflineStore store, bool needDates)
     {
         var cache = Indexes.GetValue(store, _ => new CachedIndex());
         lock (cache.Gate)
         {
             var revision = store.SearchRevision;
             var user = store.User;
-            if (cache.Revision == revision && cache.User == user) return cache.Value;
-            var index = BuildIndex(store, user);
+            var generation = store.ReadGeneration;
+            if (cache.Revision == revision && cache.User == user && (!needDates || cache.HasEnrollmentDates)) return cache.Value;
+            var index = BuildIndex(store, user, needDates);
+            if (user != store.User || generation != store.ReadGeneration) return null;
             // Si une synchronisation est arrivée pendant la lecture, la
             // prochaine recherche rebâtit l'index à partir du nouvel état.
             cache.Revision = store.SearchRevision == revision ? revision : -1;
             cache.User = user;
+            cache.HasEnrollmentDates = needDates;
             cache.Value = index;
-            return user == store.User ? index : null;
+            return index;
         }
     }
 
-    private static Snapshot? BuildIndex(OfflineStore store, string user)
+    private static Snapshot? BuildIndex(OfflineStore store, string user, bool needDates)
     {
         if (user.Length == 0) return null;
         var pending = store.Outbox();
@@ -94,6 +104,24 @@ public static class OfflineStudentSearch
             if (items.Count >= registered) break;
         }
         if (!snapshotFound && provisional.Count == 0) return null;
+        if (needDates)
+        {
+            var missing = items.Values.Where(row => row.EnrolledOn is null && row.EnrollmentId is not null)
+                .ToDictionary(row => $"api/apprenants/{row.Id}", StringComparer.Ordinal);
+            foreach (var batch in missing.Keys.Chunk(OfflineDatabase.MaximumReadKeys))
+            foreach (var (path, json) in store.ReadPages(batch))
+            {
+                try
+                {
+                    var row = missing[path];
+                    var details = JsonSerializer.Deserialize<StudentDto>(json, Json.Options);
+                    var enrollment = details?.Enrollments?.FirstOrDefault(item => item.Id == row.EnrollmentId);
+                    if (details?.Id == row.Id && enrollment is not null)
+                        items[row.Id] = row with { EnrolledOn = enrollment.EnrolledOn };
+                }
+                catch (JsonException) { /* Une fiche illisible reste signalée comme incomplète. */ }
+            }
+        }
         var loadedFromServer = items.Count;
         foreach (var row in provisional) items[row.Id] = row;
         var ordered = items.Values

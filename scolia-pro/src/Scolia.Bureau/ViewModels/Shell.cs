@@ -1862,7 +1862,11 @@ public sealed class ShellViewModel : Observable
     /// <summary>Télécharge un document servi par l'API, l'enregistre et l'ouvre.</summary>
     public async Task Download(string apiPath, string fileName)
     {
+        var account = session;
+        var store = api.Offline;
+        var generation = store?.ReadGeneration;
         var data = await api.DownloadAsync(apiPath);
+        if (!ReferenceEquals(session, account) || !ReferenceEquals(api.Offline, store) || store?.ReadGeneration != generation) return;
         var path = Files.Save(data, fileName);
         Notify($"Document enregistré : {path}");
         Files.Open(path);

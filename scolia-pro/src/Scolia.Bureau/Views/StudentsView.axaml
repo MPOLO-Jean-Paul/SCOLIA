@@ -16,9 +16,6 @@
       <Setter Property="MinHeight" Value="88" />
       <Setter Property="Margin" Value="0,0,0,9" />
     </Style>
-    <Style Selector="Button.studentcard:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.studentcard:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-    </Style>
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*">
     <!-- Barre de commande WinUI 3 : titre, filtres adaptatifs, navigation sur sa propre ligne.
@@ -38,6 +35,11 @@
             <TextBlock Text="Promotion" Classes="fieldlabel" />
             <ComboBox Width="230" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Filtrer par promotion" />
           </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Text="Mois d’inscription" Classes="fieldlabel" />
+            <ComboBox Width="190" ItemsSource="{Binding EnrollmentMonths}" SelectedItem="{Binding EnrollmentMonth}"
+                      AutomationProperties.Name="Mois d’inscription" />
+          </StackPanel>
           <StackPanel Classes="field" IsVisible="{Binding HasSections}">
             <TextBlock Text="Section" Classes="fieldlabel" />
             <ComboBox Width="220" ItemsSource="{Binding Sections}" SelectedItem="{Binding SectionChoice}" AutomationProperties.Name="Filtrer par section" />
@@ -56,8 +58,8 @@
             <ComboBox Width="190" ItemsSource="{Binding PaymentChoices}" SelectedItem="{Binding Payment}" AutomationProperties.Name="Filtrer par paiement" />
           </StackPanel>
           <StackPanel Classes="field" IsVisible="{Binding HasMonthFilter}">
-            <TextBlock Text="Mois" Classes="fieldlabel" />
-            <ComboBox Width="170" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Filtrer par mois" />
+            <TextBlock Text="Mois des frais" Classes="fieldlabel" />
+            <ComboBox Width="170" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Mois des frais" />
           </StackPanel>
           <Button Classes="ghost" Command="{Binding ClearFilters}" VerticalAlignment="Bottom" Margin="0,0,12,12"
                   ToolTip.Tip="{Binding ResetFiltersTooltip}">
@@ -72,6 +74,11 @@
               <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Promotion" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Filtrer par promotion" />
+              </StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
+                <TextBlock Text="Mois d’inscription" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding EnrollmentMonths}"
+                          SelectedItem="{Binding EnrollmentMonth}" AutomationProperties.Name="Mois d’inscription" />
               </StackPanel>
               <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasSections}">
                 <TextBlock Text="Section" Classes="fieldlabel" />
@@ -90,8 +97,8 @@
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding PaymentChoices}" SelectedItem="{Binding Payment}" AutomationProperties.Name="Filtrer par paiement" />
               </StackPanel>
               <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasMonthFilter}">
-                <TextBlock Text="Mois" Classes="fieldlabel" />
-                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Filtrer par mois" />
+                <TextBlock Text="Mois des frais" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Mois des frais" />
               </StackPanel>
               <Button Classes="ghost" Command="{Binding ClearFilters}" HorizontalAlignment="Stretch" Content="Effacer les filtres" />
           </StackPanel>
@@ -120,6 +127,8 @@
                 <StackPanel Spacing="3">
                   <TextBlock Text="{Binding Promotion}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Matricule}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding EnrollmentDate, StringFormat='Inscription le {0}'}" IsVisible="{Binding HasEnrollmentDate}"
+                             Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="7">
                   <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
@@ -151,6 +160,7 @@
         <DataGridTextColumn Header="Nom complet" Binding="{Binding Name}" Width="*" MinWidth="210" />
         <DataGridTextColumn infra:GridPriority.Level="3" Header="Sexe" Binding="{Binding Gender}" Width="Auto" MinWidth="100" />
         <DataGridTextColumn infra:GridPriority.Level="2" Header="Promotion" Binding="{Binding Promotion}" Width="Auto" MinWidth="130" />
+        <DataGridTextColumn infra:GridPriority.Level="3" Header="Inscription" Binding="{Binding EnrollmentDate}" Width="Auto" MinWidth="100" />
         <DataGridTemplateColumn infra:GridPriority.Level="1" Header="Statut" Width="Auto" MinWidth="120">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
