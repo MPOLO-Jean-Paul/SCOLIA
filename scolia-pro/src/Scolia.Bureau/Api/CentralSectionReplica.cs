@@ -15,6 +15,7 @@ namespace Scolia.Bureau.Api;
 /// </summary>
 public sealed class CentralSectionReplica : IDisposable
 {
+    private const int MaxWritesPerPass = 8;
     internal const string CachePathPrefix = "central:sections:v2:";
     private readonly HttpClient http;
     private readonly long generation;
@@ -28,6 +29,7 @@ public sealed class CentralSectionReplica : IDisposable
     private sealed class Snapshot
     {
         public long Revision { get; set; }
+        public string? AccessEpoch { get; set; }
         public List<CentralSectionRow> Sections { get; set; } = [];
         public List<CentralSectionPendingChange> Pending { get; set; } = [];
     }
@@ -81,7 +83,18 @@ public sealed class CentralSectionReplica : IDisposable
     private Snapshot Read()
     {
         CheckUser();
-        return Decode(store.ReadPage(cacheKey)?.Json);
+        var snapshot = Decode(store.ReadPage(cacheKey)?.Json);
+        ApplyAccessEpoch(snapshot, CentralCatalogAccess.Epoch(store, user, schoolId, centralOrigin));
+        CheckUser();
+        return snapshot;
+    }
+
+    private static void ApplyAccessEpoch(Snapshot snapshot, string? epoch)
+    {
+        if (snapshot.AccessEpoch == epoch) return;
+        snapshot.Sections.Clear();
+        snapshot.Revision = 0;
+        snapshot.AccessEpoch = epoch;
     }
 
     /// <summary>
@@ -89,7 +102,7 @@ public sealed class CentralSectionReplica : IDisposable
     /// une réponse réseau ne remplace jamais la file ajoutée entre-temps.
     /// Aucune attente réseau n'a lieu dans la transaction.
     /// </summary>
-    private Snapshot Update(Func<Snapshot, Snapshot> change)
+    private Snapshot Update(Func<Snapshot, Snapshot> change, Action? verifyAccess = null)
     {
         CheckUser();
         Snapshot? updated = null;
@@ -98,7 +111,10 @@ public sealed class CentralSectionReplica : IDisposable
             store.UpdatePageFor(user, cacheKey, previous =>
             {
                 CheckUser();
-                updated = change(Decode(previous));
+                verifyAccess?.Invoke();
+                var snapshot = Decode(previous);
+                ApplyAccessEpoch(snapshot, CentralCatalogAccess.Epoch(store, user, schoolId, centralOrigin));
+                updated = change(snapshot);
                 CheckUser();
                 return JsonSerializer.Serialize(updated);
             });
@@ -115,6 +131,11 @@ public sealed class CentralSectionReplica : IDisposable
 
     public CentralSectionLocalState Local()
     {
+        return Status(offline: true);
+    }
+
+    private CentralSectionLocalState Status(bool offline, bool hasMorePages = false)
+    {
         var snapshot = Read();
         var visible = snapshot.Sections.ToDictionary(x => x.Id, x => x,
             StringComparer.OrdinalIgnoreCase);
@@ -123,8 +144,9 @@ public sealed class CentralSectionReplica : IDisposable
                 item.Code, item.Name, item.IsActive, item.ExpectedRevision, IsPending: true);
         return new CentralSectionLocalState(
             visible.Values.OrderBy(x => x.Code, StringComparer.Ordinal).ToArray(),
-            snapshot.Pending.Count, snapshot.Revision, Offline: true,
-            HasConflict: snapshot.Pending.Any(x => x.HasConflict));
+            snapshot.Pending.Count, snapshot.Revision, Offline: offline,
+            HasConflict: snapshot.Pending.Any(x => x.HasConflict), HasMorePages: hasMorePages,
+            HasPendingWrites: snapshot.Pending.Any(x => !x.HasConflict));
     }
 
     /// <summary>
@@ -269,8 +291,13 @@ public sealed class CentralSectionReplica : IDisposable
     /// le cache local. Jamais d'ACK avant un véritable moteur métier ; seules
     /// les réponses "applied" retirent une opération de la file.
     /// </summary>
+    public Task<CentralSectionLocalState> SyncAsync(
+        Uri trustedCentralOrigin, string centralSessionJwt, CancellationToken ct = default) =>
+        SyncAsync(trustedCentralOrigin, centralSessionJwt, null, null, ct);
+
     public async Task<CentralSectionLocalState> SyncAsync(
-        Uri trustedCentralOrigin, string centralSessionJwt, CancellationToken ct = default)
+        Uri trustedCentralOrigin, string centralSessionJwt, Action? verifyAccess,
+        Func<bool>? canWrite, CancellationToken ct = default)
     {
         var origin = CentralPairingClient.RequireTrustedHttps(trustedCentralOrigin);
         if (!string.Equals(origin.AbsoluteUri, centralOrigin.AbsoluteUri,
@@ -288,12 +315,22 @@ public sealed class CentralSectionReplica : IDisposable
         try
         {
             var snapshot = Read();
+            var epoch = snapshot.AccessEpoch;
+            void VerifyRead()
+            {
+                ct.ThrowIfCancellationRequested();
+                CheckUser();
+                verifyAccess?.Invoke();
+                if (CentralCatalogAccess.Epoch(store, user, schoolId, centralOrigin) != epoch)
+                    throw new InvalidOperationException("Accès central modifié pendant la synchronisation.");
+            }
+
             try
             {
-                foreach (var operation in snapshot.Pending.Where(x => !x.HasConflict).ToArray())
+                foreach (var operation in snapshot.Pending.Where(x => !x.HasConflict).Take(MaxWritesPerPass))
                 {
-                    CheckUser();
-                    ct.ThrowIfCancellationRequested();
+                    VerifyRead();
+                    if (canWrite?.Invoke() == false) break;
                     using var request = new HttpRequestMessage(HttpMethod.Post,
                         new Uri(origin, "v1/catalog/sections"))
                     {
@@ -309,12 +346,15 @@ public sealed class CentralSectionReplica : IDisposable
                     request.Headers.Authorization =
                         new AuthenticationHeaderValue("Bearer", centralSessionJwt);
                     using var result = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-                    if (result.StatusCode == HttpStatusCode.Conflict)
+                    if (result.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest or
+                        HttpStatusCode.RequestEntityTooLarge)
                     {
                         // Le serveur ne transmet qu'un code d'erreur de
                         // domaine connu. Un message imprévu n'est jamais
                         // recopié dans le cache chiffré ou l'interface.
                         var conflictCode = await ReadConflictCodeAsync(result, ct);
+                        if (result.StatusCode != HttpStatusCode.Conflict && conflictCode != "invalid_section")
+                            return Status(offline: true);
                         // Conserver la saisie et son identifiant pour arbitrage :
                         // ne pas rejouer un conflit à chaque reconnexion.
                         snapshot = Update(current =>
@@ -329,7 +369,7 @@ public sealed class CentralSectionReplica : IDisposable
                                         ConflictCode = conflictCode,
                                     };
                             return current;
-                        });
+                        }, VerifyRead);
                         // Les sections indépendantes peuvent être validées
                         // sans attendre l'arbitrage de celle-ci. Le conflit
                         // est durablement enregistré et ne sera pas rejoué.
@@ -341,7 +381,7 @@ public sealed class CentralSectionReplica : IDisposable
                         throw new CentralPairingException((int)result.StatusCode,
                             "La session centrale a été retirée ou a expiré.");
                     if (result.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
-                        return Status(snapshot, Offline: true, HasConflict: false);
+                        return Status(offline: true);
                     var payload = await ReadJsonAsync(result, ct);
                     if (payload.GetProperty("status").GetString() != "applied" ||
                         payload.GetProperty("operation_id").GetString() != operation.OperationId ||
@@ -370,14 +410,13 @@ public sealed class CentralSectionReplica : IDisposable
                         else current.Sections.Add(accepted);
                         current.Pending.RemoveAll(x => x.OperationId == operation.OperationId);
                         return current;
-                    }); // État confirmé et outbox : une seule transaction SQLite.
+                    }, VerifyRead); // État confirmé et outbox : une seule transaction SQLite.
                 }
 
                 var hasMorePages = false;
                 for (var batch = 0; batch < 8; batch++)
                 {
-                    CheckUser();
-                    ct.ThrowIfCancellationRequested();
+                    VerifyRead();
                     using var request = new HttpRequestMessage(HttpMethod.Get,
                         new Uri(origin, "v1/catalog/sections?after=" +
                             snapshot.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture) +
@@ -389,7 +428,7 @@ public sealed class CentralSectionReplica : IDisposable
                         throw new CentralPairingException((int)result.StatusCode,
                             "La lecture centrale de cette école n'est plus autorisée.");
                     if (result.StatusCode != HttpStatusCode.OK)
-                        return Status(snapshot, Offline: true, HasConflict: false);
+                        return Status(offline: true);
                     var payload = await ReadJsonAsync(result, ct);
                     var after = snapshot.Revision;
                     var received = new List<CentralSectionRow>();
@@ -447,21 +486,21 @@ public sealed class CentralSectionReplica : IDisposable
                         }
                         current.Revision = Math.Max(current.Revision, after);
                         return current;
-                    }); // Événements et curseur atomiques, sans écraser l'outbox.
+                    }, VerifyRead); // Événements et curseur atomiques, sans écraser l'outbox.
                     if (!hasMorePages) break;
                 }
                 // Huit lots au maximum par passage pour ne pas monopoliser
                 // le téléphone. Le curseur est durable ; l'appelant peut
                 // planifier une autre passe sans repartir de zéro.
-                return Status(snapshot, Offline: false,
-                    HasConflict: snapshot.Pending.Any(x => x.HasConflict),
-                    HasMorePages: hasMorePages);
+                VerifyRead();
+                return Status(offline: false, hasMorePages);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
             {
                 if (ct.IsCancellationRequested) throw;
                 // Coupure réseau : toutes les opérations sont déjà conservées.
-                return Status(snapshot, Offline: true, HasConflict: false);
+                VerifyRead();
+                return Status(offline: true);
             }
         }
         finally { gate.Release(); }
@@ -474,44 +513,25 @@ public sealed class CentralSectionReplica : IDisposable
     /// défaut. Si la limite est atteinte, HasMorePages reste vrai pour une
     /// reprise ultérieure.
     /// </summary>
-    public async Task<CentralSectionLocalState> CatchUpAsync(
+    public Task<CentralSectionLocalState> CatchUpAsync(
         Uri trustedCentralOrigin, string centralSessionJwt,
-        int maxPasses = 4, CancellationToken ct = default)
+        int maxPasses = 4, CancellationToken ct = default) =>
+        CatchUpAsync(trustedCentralOrigin, centralSessionJwt, null, null, maxPasses, ct);
+
+    internal async Task<CentralSectionLocalState> CatchUpAsync(
+        Uri trustedCentralOrigin, string centralSessionJwt, Action? verifyAccess,
+        Func<bool>? canWrite, int maxPasses, CancellationToken ct)
     {
         if (maxPasses is < 1 or > 16)
             throw new ArgumentOutOfRangeException(nameof(maxPasses));
         CentralSectionLocalState state;
-        for (var pass = 0; pass < maxPasses; pass++)
+        var pass = 0;
+        do
         {
-            ct.ThrowIfCancellationRequested();
-            state = await SyncAsync(trustedCentralOrigin, centralSessionJwt, ct);
-            if (state.Offline || !state.HasMorePages)
-                return state;
+            state = await SyncAsync(trustedCentralOrigin, centralSessionJwt, verifyAccess, canWrite, ct);
         }
-        // Relecture locale seulement, sans répéter une requête réseau.
-        // Signaler les pages restantes pour la prochaine synchronisation.
-        var local = Local();
-        return local with { Offline = false, HasMorePages = true };
-    }
-
-    private CentralSectionLocalState Status(Snapshot snapshot, bool Offline,
-        bool HasConflict, bool HasMorePages = false)
-    {
-        // Une réponse HTTP 503, un timeout ou un 409 peut arriver APRÈS
-        // qu'un autre compte s'est connecté. Ne jamais rendre à ce compte
-        // le cliché de l'utilisateur précédent, même sur le chemin d'erreur.
-        CheckUser();
-        snapshot = Read(); // inclure les saisies locales ajoutées pendant l'attente HTTP
-        var view = snapshot.Sections.ToDictionary(x => x.Id, x => x,
-            StringComparer.OrdinalIgnoreCase);
-        foreach (var pending in snapshot.Pending)
-            view[pending.SectionId] = new CentralSectionRow(pending.SectionId,
-                pending.Code, pending.Name, pending.IsActive,
-                pending.ExpectedRevision, IsPending: true);
-        return new CentralSectionLocalState(
-            view.Values.OrderBy(x => x.Code, StringComparer.Ordinal).ToArray(),
-            snapshot.Pending.Count, snapshot.Revision, Offline,
-            HasConflict || snapshot.Pending.Any(x => x.HasConflict), HasMorePages);
+        while (++pass < maxPasses && !state.Offline && state.HasMorePages);
+        return state;
     }
 
     private static async Task<string> ReadConflictCodeAsync(
@@ -531,6 +551,7 @@ public sealed class CentralSectionReplica : IDisposable
                 "stale_section_revision" => "stale_section_revision",
                 "duplicate_section_code_or_operation" => "duplicate_section_code_or_operation",
                 "operation_id_already_used" => "operation_id_already_used",
+                "invalid_section" or "invalid_json" or "too_large" => "invalid_section",
                 _ => "conflict",
             };
         }
@@ -564,4 +585,4 @@ public sealed record CentralSectionPendingChange(string OperationId, string Sect
 
 public sealed record CentralSectionLocalState(IReadOnlyList<CentralSectionRow> Sections,
     int PendingCount, long Revision, bool Offline, bool HasConflict = false,
-    bool HasMorePages = false);
+    bool HasMorePages = false, bool HasPendingWrites = false);

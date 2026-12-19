@@ -75,10 +75,10 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
             var generation = store.ReadGeneration;
             CheckAccount(generation);
             var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
-            IReadOnlyList<CentralAcademicYear> rows;
+            (IReadOnlyList<CentralAcademicYear> rows, long? revision) snapshotData;
             try
             {
-                rows = await CentralAcademicCatalogClient.ReadSnapshotAsync<CentralAcademicYear>(async cursor =>
+                snapshotData = await CentralAcademicCatalogClient.ReadSnapshotAsync<CentralAcademicYear>(async cursor =>
                 {
                     CheckAccount(generation);
                     if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
@@ -101,7 +101,9 @@ public sealed class CentralAcademicCatalogReplica : IDisposable
             CheckAccount(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
                 throw new InvalidOperationException("Accès central modifié pendant la lecture.");
-            if (rows.Count == 0) return null;
+            var (rows, revision) = snapshotData;
+            // Une liste vide révisionnée reflète les suppressions centrales.
+            if (rows.Count == 0 && revision is null) return null;
             if (rows.Count(y => y.IsCurrent) > 1 ||
                 rows.Select(y => y.Label).Distinct(StringComparer.Ordinal).Count() != rows.Count)
                 throw new InvalidDataException("Calendrier central incohérent.");

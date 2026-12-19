@@ -119,11 +119,21 @@ public sealed class ManagementModeTests : IDisposable
         var enrollment = (await admin.GetAsync("/api/apprenants?taille=1").Ok()).GetProperty("items")[0].GetProperty("enrollmentId").GetString();
         var account = await admin.GetAsync($"/api/inscriptions/{enrollment}/compte").Ok();
         var fee = account.GetProperty("lines").EnumerateArray().First(l => l.GetProperty("remaining").GetDecimal() > 0).GetProperty("feeItemId").GetString();
+        var before = (await admin.GetAsync($"/api/inscriptions/{enrollment}/prises-en-charge").Ok())
+            .EnumerateArray().Select(s => s.GetProperty("id").GetString()).ToHashSet();
         await accountant.Post($"/api/inscriptions/{enrollment}/prises-en-charge", new
         {
             sponsorName = "Association de test", reason = "Aide validée", effectiveFrom = DateOnly.FromDateTime(DateTime.Today),
             lines = new[] { new { feeItemId = fee, percent = 50m } }
         }).Ok();
-        Assert.Single((await admin.GetAsync($"/api/inscriptions/{enrollment}/prises-en-charge").Ok()).EnumerateArray());
+        var after = (await admin.GetAsync($"/api/inscriptions/{enrollment}/prises-en-charge").Ok()).EnumerateArray().ToArray();
+        Assert.Equal(before.Count + 1, after.Length);
+        Assert.All(before, existing => Assert.Contains(after, s => s.GetProperty("id").GetString() == existing));
+        var created = Assert.Single(after, s => !before.Contains(s.GetProperty("id").GetString()));
+        Assert.Equal("Association de test", created.GetProperty("sponsorName").GetString());
+        Assert.Equal(enrollment, created.GetProperty("enrollmentId").GetString());
+        var line = Assert.Single(created.GetProperty("lines").EnumerateArray());
+        Assert.Equal(fee, line.GetProperty("feeItemId").GetString());
+        Assert.Equal(50m, line.GetProperty("percent").GetDecimal());
     }
 }

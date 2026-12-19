@@ -235,7 +235,7 @@ public sealed class CentralAcademicCatalogClient : IDisposable
         return revision;
     }
 
-    internal static async Task<IReadOnlyList<T>> ReadSnapshotAsync<T>(
+    internal static async Task<(IReadOnlyList<T> Rows, long? Revision)> ReadSnapshotAsync<T>(
         Func<Guid?, Task<(IReadOnlyList<T> Rows, Guid? Next, bool More, long? Revision)>> read,
         CancellationToken ct)
     {
@@ -250,7 +250,7 @@ public sealed class CentralAcademicCatalogClient : IDisposable
             else if (page.Revision != revision || page.Rows.Count == 0)
                 throw new InvalidDataException("Catalogue modifié ou incomplet pendant la lecture.");
             rows.AddRange(page.Rows);
-            if (!page.More) return rows;
+            if (!page.More) return (rows, revision);
             // Les lecteurs valident déjà l'ordre strict des identifiants et le dernier curseur.
             if (revision is null || page.Next is null || page.Next == cursor)
                 throw new InvalidDataException("Pagination centrale sans révision ou curseur fiable.");

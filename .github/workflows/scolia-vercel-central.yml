@@ -1,0 +1,39 @@
+name: SCOLIA central Vercel
+
+on:
+  push:
+    paths:
+      - '.github/workflows/scolia-vercel-central.yml'
+      - 'scolia-pro/deploy/api/**'
+      - 'scolia-pro/deploy/vercel-central/**'
+      - 'scolia-pro/deploy/cloudflare-central/**'
+      - 'scolia-pro/deploy/package*.json'
+      - 'scolia-pro/deploy/vercel.json'
+  pull_request:
+    paths:
+      - '.github/workflows/scolia-vercel-central.yml'
+      - 'scolia-pro/deploy/api/**'
+      - 'scolia-pro/deploy/vercel-central/**'
+      - 'scolia-pro/deploy/cloudflare-central/**'
+      - 'scolia-pro/deploy/package*.json'
+      - 'scolia-pro/deploy/vercel.json'
+
+permissions:
+  contents: read
+
+jobs:
+  central:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scolia-pro/deploy
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: scolia-pro/deploy/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm --prefix cloudflare-central test
