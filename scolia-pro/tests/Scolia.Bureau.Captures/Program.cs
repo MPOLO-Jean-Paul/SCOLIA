@@ -693,6 +693,9 @@ int VerifyPayments(LayoutServer fixture, bool mobile)
         Render();
         Check("Activité : une écriture distante ne déplace ni la page ni sa fenêtre de lecture", Bounds(scroll) == viewportBefore && Math.Abs(scroll.Offset.Y - readerOffset.Y) < 1);
         Save(window, "actualisation-mobile-stable.png");
+        // Tester un vrai changement de page. Retoucher l’onglet actif conserve la liste.
+        Wait(shell.Open(() => new StartPage(shell)));
+        Render();
         var navigation = shell.Navigation;
         var tabs = shell.PhoneTabs;
         var tools = shell.PhoneTools;
