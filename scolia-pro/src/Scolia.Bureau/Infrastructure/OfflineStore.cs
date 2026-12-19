@@ -247,8 +247,10 @@ public sealed class OfflineStore
             {
                 try
                 {
-                    return JsonSerializer.Deserialize<SavedPage>(value, Json)?.Path
-                        ?.StartsWith(CentralSectionReplica.CachePathPrefix, StringComparison.Ordinal) == true;
+                    var path = JsonSerializer.Deserialize<SavedPage>(value, Json)?.Path;
+                    return path is not null &&
+                        (path.StartsWith(CentralSectionReplica.CachePathPrefix, StringComparison.Ordinal) ||
+                         path.StartsWith(CentralCatalogAccess.KeyPrefix, StringComparison.Ordinal));
                 }
                 catch (JsonException) { return false; }
             });
@@ -647,7 +649,18 @@ public sealed class OfflineStore
     public void SetCentralLoginDenied(string account, Uri origin, string school, bool denied)
     {
         var key = CentralLoginDenialKey(account, origin, school);
-        database.Update([key], values => values[key] = denied ? "1" : null);
+        var path = CentralCatalogAccess.Key(account, school, origin);
+        var epoch = PageKeyFor(account, path);
+        database.Update([key, epoch], values =>
+        {
+            // Une ancienne version pouvait mémoriser un refus sans invalider
+            // les copies. La première réautorisation doit les écarter aussi.
+            if (denied || values[key] == "1" && string.IsNullOrEmpty(values[epoch]))
+                values[epoch] = JsonSerializer.Serialize(
+                    new SavedPage(JsonSerializer.Serialize(Guid.NewGuid().ToString("N")), DateTime.Now, path), Json);
+            else values.Remove(epoch);
+            values[key] = denied ? "1" : null;
+        });
     }
 
     /// <summary>Dernière session de l'appareil, sans droit automatique d'entrée.</summary>

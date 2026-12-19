@@ -27,8 +27,8 @@ function fakeEnvironment(options = {}) {
   const env = {
     SCOLIA_AUTH_HMAC_KEY: secret,
     DB: {
-      async batch([query, version]) {
-        return [await query.all(), await version.all()];
+      async batch(queries) {
+        return Promise.all(queries.map(query => query.all()));
       },
       prepare(sql) {
         return {
@@ -50,6 +50,8 @@ function fakeEnvironment(options = {}) {
                 throw Error("unexpected first");
               },
               async all() {
+                if (sql.includes("SELECT u.role AS role"))
+                  return { results: [{ role: options.role ?? "Secretariat" }] };
                 if (sql.includes("FROM cloud_catalog_revisions")) {
                   assert.deepEqual(params, ["school-a"]);
                   return { results: [{ revision: 42 }] };

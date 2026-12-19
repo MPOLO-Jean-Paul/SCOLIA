@@ -51,9 +51,16 @@ async function fixture(t) {
   });
   await migrate(client);
   await migrate(client);
-  async function call(path, { token, body, headers = {}, method } = {}) {
+  async function call(path, { token, body, headers = {}, method, beforeBatch } = {}) {
     if (token) headers = { ...headers, Authorization: "Bearer " + token };
-    return createHandler(client, { authKey, pairingKey })(new Request(origin + path, {
+    const database = beforeBatch ? {
+      execute: statement => client.execute(statement),
+      async batch(statements, mode) {
+        await beforeBatch(client);
+        return client.batch(statements, mode);
+      },
+    } : client;
+    return createHandler(database, { authKey, pairingKey })(new Request(origin + path, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: { "x-vercel-forwarded-for": "192.0.2.10", ...headers },
@@ -162,6 +169,37 @@ test("Deux appareils jumelés partagent les écritures confirmées et reprennent
   assert.equal(calendar.years[0].periods.find(period => period.month === 2).due_date, "2028-03-06");
   assert.equal((await db.call("/v1/admin/devices/revoke", { token, body: { device_id: second.id } })).status, 200);
   assert.equal((await db.call(path, { token: secondToken })).status, 401);
+});
+
+test("Une révocation entre l’autorisation initiale et la lecture n'expose aucune page", async t => {
+  const db = await fixture(t);
+  const device = await newDevice();
+  await db.seed(school, device);
+  const token = await db.session(device);
+  const path = "/v1/catalog/sections";
+  const operation = { section_id: randomUUID(), operation_id: randomUUID(), code: "SC",
+    name: "Section fictive", is_active: true, expected_revision: 0 };
+  assert.equal((await db.call(path, { token, body: operation })).status, 201);
+  assert.equal((await json(await db.call(path, { token }))).events.length, 1);
+
+  for (const route of [path, "/v1/catalog/academic-years",
+    "/v1/catalog/promotions?year_id=" + randomUUID()]) {
+    const current = await db.session(device);
+    let checked = false;
+    const response = await db.call(route, {
+      token: current,
+      beforeBatch: async connection => {
+        checked = true;
+        await connection.execute({
+          sql: "UPDATE cloud_users SET permission_revision=permission_revision+1 WHERE school_id=? AND id=?",
+          args: [school, userId],
+        });
+      },
+    });
+    assert.equal(checked, true);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await json(response), { error: "authorization_changed" });
+  }
 });
 
 test("La limite de provenance survit à une relance et ignore une provenance Cloudflare saisie par le client", async t => {

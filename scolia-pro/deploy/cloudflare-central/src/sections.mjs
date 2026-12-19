@@ -1,3 +1,5 @@
+import { authorizedAccount } from "./authorized-account.mjs";
+
 // Synchronisation métier v0 : sections / options scolaires uniquement.
 // Hors périmètre : élèves, notes, paiements, matrículas, secrets et documents.
 // Les droits et l'école sont TOUJOURS issus d'une session JWT revérifiée en D1.
@@ -89,11 +91,15 @@ export async function handleSchoolSections(request, env, user) {
         limit < 1 || limit > 100) return fail(400, "invalid_cursor");
     try {
       // Seules les sections de l'école du JWT revérifié sont visibles.
-      const result = await env.DB.prepare(
-        "SELECT revision,section_id,code,name,is_active,created_at " +
-        "FROM cloud_section_events WHERE school_id=? AND revision>? " +
-        "ORDER BY revision ASC LIMIT ?"
-      ).bind(user.school_id, after, limit).all();
+      const [account, result] = await env.DB.batch([
+        authorizedAccount(env.DB, user),
+        env.DB.prepare(
+          "SELECT revision,section_id,code,name,is_active,created_at " +
+          "FROM cloud_section_events WHERE school_id=? AND revision>? " +
+          "ORDER BY revision ASC LIMIT ?"
+        ).bind(user.school_id, after, limit)
+      ]);
+      if (!account.results.length) return fail(401, "authorization_changed");
       const events = result.results ?? [];
       return respond({
         events, next: events.length ? events[events.length - 1].revision : after,

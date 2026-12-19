@@ -86,6 +86,44 @@ public sealed class CentralAcademicYearOutboxTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task Reprend_au_prochain_lot_et_suspend_les_envois_sans_droit_d_ecriture()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new OfflineStore(Server, directory.FullName) { User = Account };
+            var outbox = new CentralAcademicYearOutbox(store, Account, School, Origin);
+            for (var year = 2050; year < 2060; year++)
+                outbox.Enqueue(FormattableString.Invariant($"{year}-{year + 1}"), 9, 6, 15);
+
+            var writesAllowed = true;
+            var sent = new List<Guid>();
+            using var client = new CentralAcademicCatalogClient(new Handler(async request =>
+            {
+                using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                var id = json.RootElement.GetProperty("operation_id").GetGuid();
+                sent.Add(id);
+                return Receipt(School, id);
+            }));
+
+            Assert.True(await outbox.SendPendingAsync(client, Session, () => { }, () => writesAllowed, CancellationToken.None));
+            Assert.Equal(8, sent.Count);
+            var waiting = outbox.Read().Select(item => item.OperationId).ToArray();
+            Assert.Equal(2, waiting.Length);
+            writesAllowed = false;
+            Assert.False(await outbox.SendPendingAsync(client, Session, () => { }, () => writesAllowed, CancellationToken.None));
+            Assert.Equal(waiting, outbox.Read().Select(item => item.OperationId));
+            Assert.Equal(8, sent.Count);
+
+            writesAllowed = true;
+            Assert.False(await outbox.SendPendingAsync(client, Session, () => { }, () => writesAllowed, CancellationToken.None));
+            Assert.Equal(waiting, sent.Skip(8));
+            Assert.Empty(outbox.Read());
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static async Task VerifyCommandAsync(HttpRequestMessage request, Guid expected)
     {
         Assert.Equal(HttpMethod.Post, request.Method);

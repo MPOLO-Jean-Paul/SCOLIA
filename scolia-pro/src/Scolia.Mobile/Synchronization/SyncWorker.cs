@@ -219,7 +219,7 @@ public sealed class SyncWorker : Worker
 
         // Cloudflare et le serveur historique sont indépendants : ce premier
         // passage conserve les opérations D1 si le PC est injoignable.
-        var centralNeedsRetry = await SyncCentralSectionsInBackgroundAsync(
+        var centralNeedsRetry = await SyncCentralCopyInBackgroundAsync(
             api, store, timeout.Token);
         if (!await api.IsRunningAsync(timeout.Token))
         {
@@ -236,9 +236,11 @@ public sealed class SyncWorker : Worker
         // Le jumelage donne seulement accès au serveur, jamais une session de compte.
         // Une session utilisateur encore valide peut reprendre en arrière-plan ;
         // sinon la synchronisation attend sa prochaine authentification personnelle.
-        if (!await api.VerifyLinkedDeviceAsync(timeout.Token)) return Result.InvokeSuccess();
+        if (!await api.VerifyLinkedDeviceAsync(timeout.Token))
+            return centralNeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
         var active = await api.CurrentSessionAsync(timeout.Token);
-        if (active is null) return Result.InvokeSuccess();
+        if (active is null)
+            return centralNeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
         store.User = active.UserName;
         // Une opération que le serveur a déjà appliquée depuis la boîte cloud
         // doit disparaître de l'outbox avant la reprise directe. Aucun paiement
@@ -276,9 +278,9 @@ public sealed class SyncWorker : Worker
             }
             catch (ApiException ex) when (ex.Status is 401 or 403)
             {
-                // Session ou permission révoquée : rien n'est effacé localement ;
-                // la prochaine reconnexion personnelle sera nécessaire.
-                return Result.InvokeSuccess();
+                // La prochaine connexion historique est personnelle. La reprise
+                // centrale reste indépendante et conserve son propre résultat.
+                return centralNeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
@@ -311,7 +313,7 @@ public sealed class SyncWorker : Worker
         var cache = new OfflineStore(ConnectionStore.CacheAddress(cachedServer));
         cloudApi.Offline = cache;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(50));
-        var centralNeedsRetry = await SyncCentralSectionsInBackgroundAsync(
+        var centralNeedsRetry = await SyncCentralCopyInBackgroundAsync(
             cloudApi, cache, timeout.Token);
         // Même si l'ancien relais a expiré, les paiements et dossiers déjà
         // autorisés sont déposés chiffrés. Ils restent EN ATTENTE : le Worker
@@ -330,7 +332,7 @@ public sealed class SyncWorker : Worker
     /// avec le cookie du PC principal. Aucun JWT n'est conservé sur disque.
     /// Les erreurs temporaires conservent SQLite et déclenchent le backoff.
     /// </summary>
-    private async Task<bool> SyncCentralSectionsInBackgroundAsync(
+    private async Task<bool> SyncCentralCopyInBackgroundAsync(
         ScoliaClient api, OfflineStore store, CancellationToken ct)
     {
         if (store.LastAccount is not { Length: > 0 } account ||
@@ -341,24 +343,8 @@ public sealed class SyncWorker : Worker
             store.User = account;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(35));
-            var state = await api.SyncActiveCentralSectionsAsync(account, budget.Token);
-            if (state is null) return false;
-            if (state.Offline || state.HasMorePages) return true;
-            // Respecter la priorité des écritures en attente et le même budget
-            // réseau. Les catalogues informatifs sont facultatifs ; aucun
-            // appel au téléphone serveur n'est nécessaire pour les obtenir.
-            if (!IsStopped && !budget.IsCancellationRequested &&
-                store.CanRefreshCentralCatalogInBackgroundFor(account))
-            {
-                var calendar = await api.ReadActiveCentralAcademicCatalogAsync(account,
-                    refresh: true, ct: budget.Token);
-                if (!IsStopped && !budget.IsCancellationRequested &&
-                    store.CanRefreshCentralCatalogInBackgroundFor(account) &&
-                    calendar?.Years.SingleOrDefault(y => y.IsCurrent) is { } year)
-                    await api.ReadActiveCentralPromotionsAsync(account, year.Id,
-                        refresh: true, ct: budget.Token);
-            }
-            return IsStopped || budget.IsCancellationRequested;
+            var state = await api.SyncActiveCentralCopyAsync(account, refreshCatalog: true, ct: budget.Token);
+            return IsStopped || budget.IsCancellationRequested || state?.NeedsRetry == true;
         }
         catch (CentralPairingException exception)
         {
@@ -369,10 +355,10 @@ public sealed class SyncWorker : Worker
             return false;
         }
         catch (Exception exception) when (exception is HttpRequestException or
-            TaskCanceledException or IOException)
+            OperationCanceledException or IOException or InvalidDataException)
         {
             Android.Util.Log.Warn("SCOLIA-Central",
-                $"Reprise différée des sections ({exception.GetType().Name}).");
+                $"Synchronisation centrale différée ({exception.GetType().Name}).");
             return true;
         }
         catch (Exception exception) when (exception is

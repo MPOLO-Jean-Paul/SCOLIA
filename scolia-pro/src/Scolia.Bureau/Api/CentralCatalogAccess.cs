@@ -10,8 +10,10 @@ namespace Scolia.Bureau.Api;
 /// Un nouvel accès réussi ne réhabilite pas les anciennes copies.</summary>
 internal static class CentralCatalogAccess
 {
-    private static string Key(string account, string schoolId, Uri origin) =>
-        "central:catalog:access:v1:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+    internal const string KeyPrefix = "central:catalog:access:v1:";
+
+    internal static string Key(string account, string schoolId, Uri origin) =>
+        KeyPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             JsonSerializer.Serialize(new[] { origin.AbsoluteUri, schoolId, account }))));
 
     public static string? Epoch(OfflineStore store, string account, string schoolId, Uri origin) =>

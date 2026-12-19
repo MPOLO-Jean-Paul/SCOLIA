@@ -21,6 +21,9 @@ function fakeD1({ authorizationChanged = false } = {}) {
   let version = 0;
   const key = (school, operation) => school + "|" + operation;
   const DB = {
+    async batch(queries) {
+      return Promise.all(queries.map(query => query.all()));
+    },
     prepare(sql) {
       return {
         bind(...params) {
@@ -33,6 +36,8 @@ function fakeD1({ authorizationChanged = false } = {}) {
               return event?.actor_user_id === actor && event?.device_id === device ? event : null;
             },
             async all() {
+              if (sql.includes("SELECT u.role AS role"))
+                return { results: authorizationChanged ? [] : [{ role: "Secretariat" }] };
               if (!sql.includes("FROM cloud_section_events")) throw Error("unexpected all");
               const [school, after, limit] = params;
               return { results: events.filter(e => e.school_id === school &&
@@ -107,7 +112,7 @@ test("lecture du catalogue par école, y compris enseignant en lecture seule", a
   const { DB, calls, events } = fakeD1();
   await call(DB, "POST", "/v1/catalog/sections", post);
   const teacher = { school_id: "school-a", sub: "teacher", device_id: "phone",
-    role: "enseignant" };
+    role: "enseignant", permission_revision: 3 };
   const allowed = await call(DB, "GET",
     "/v1/catalog/sections?school_id=school-b&after=0&limit=20", undefined, teacher);
   assert.equal(allowed.status, 200);
