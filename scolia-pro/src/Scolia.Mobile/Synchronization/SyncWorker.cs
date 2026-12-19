@@ -245,6 +245,19 @@ public sealed class SyncWorker : Worker
         // ne reçoit de reçu définitif lors d'un simple dépôt cloud.
         await api.ReconcileCloudAsync(timeout.Token);
         await api.FlushAsync(timeout.Token);
+        // Une seule copie datée des présences suffit pour consulter le
+        // pointage et les deux bilans après l’arrêt du serveur scolaire.
+        if (active.Permissions.Contains(Perm.StaffRead, StringComparer.OrdinalIgnoreCase) ||
+            active.Permissions.Contains(Perm.StaffManage, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                await api.GetFreshAsync<StaffRegisterDto>(
+                    ScoliaClient.StaffRegisterPath, timeout.Token);
+            }
+            catch (ApiException ex) when (ex.Status is 403 or 404 or 405) { }
+        }
+        await api.ReadSchoolPortalAsync(timeout.Token);
         // Sans interface, reprendre les ressources déjà reçues plutôt que repartir
         // depuis la première fiche. Le curseur est chiffré et propre au compte.
         // Aucun droit scolaire n'est inventé : seuls les droits de la session

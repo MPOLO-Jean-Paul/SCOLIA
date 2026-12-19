@@ -172,12 +172,19 @@ public static class CloudOperationRules
 
     private static readonly string[] Refused = ["annulation", "effacement", "supprimer", "revoquer", "export", "apercu"];
 
+    // Le serveur attribue le jour de signature à la réception. Un ancien
+    // envoi mis en attente ne doit jamais pointer sur la journée suivante.
+    public static bool IsStaffSignature(string path) =>
+        path.StartsWith("api/personnel/", StringComparison.OrdinalIgnoreCase) &&
+        path.Contains("/signature/", StringComparison.OrdinalIgnoreCase);
+
     public static bool Queueable(string? method, string? path)
     {
         if (method is not ("POST" or "PUT" or "PATCH") || string.IsNullOrEmpty(path) || path.Length > 300) return false;
         if (path.StartsWith('/') || path.Contains("..", StringComparison.Ordinal) || path.Contains("//", StringComparison.Ordinal)
             || path.Contains('\\', StringComparison.Ordinal) || path.Any(char.IsWhiteSpace)) return false;
-        if (Refused.Any(term => path.Contains(term, StringComparison.OrdinalIgnoreCase))) return false;
+        if (IsStaffSignature(path) || Refused.Any(term => path.Contains(term, StringComparison.OrdinalIgnoreCase)))
+            return false;
         return Daily.Any(prefix => path.StartsWith(prefix, StringComparison.Ordinal)
             && (path.Length == prefix.Length || path[prefix.Length] is '/' or '?'));
     }

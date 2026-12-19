@@ -290,6 +290,10 @@ public sealed record StaffTodayDto(Guid StaffId, StaffDayDto? Day);
 /// <summary>Bilan d'un membre sur une période. Les jours déductibles comptent une fois par date.</summary>
 public sealed record StaffBilanDto(Guid StaffMemberId, string Name, int Present, int Late, int Absent, int Justified, int Conversions, int Deductible);
 
+public sealed record StaffRegisterMemberDto(Guid Id, string Name, string Function, StaffDayDto Day);
+public sealed record StaffRegisterDto(DateOnly Date, DateTime CapturedAtUtc, IReadOnlyList<StaffRegisterMemberDto> Members,
+    IReadOnlyList<StaffBilanDto> CurrentMonth, IReadOnlyList<StaffBilanDto> PreviousMonth);
+
 public sealed record TeacherCourseLineDto(Guid CourseId, string PromotionCode, int Number, string Name, decimal Hours, decimal MaxScore);
 
 public sealed record AssessmentDto(Guid Id, Guid CourseId, string Title, string Kind, int Term, DateOnly Date, decimal MaxScore, decimal Weight, int GradedCount);

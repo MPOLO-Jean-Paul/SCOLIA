@@ -38,6 +38,15 @@ public sealed class UpdateDownloadProgressTests
         Assert.DoesNotContain("Wi-Fi", waiting.Transfer);
     }
 
+    [Theory]
+    [InlineData(1, 0, "Préparation")]
+    [InlineData(2, 0, "Téléchargement")]
+    [InlineData(4, 2, "En attente du réseau")]
+    [InlineData(4, 3, "En attente du Wi-Fi")]
+    [InlineData(8, 0, "Vérification")]
+    public void The_on_screen_caption_reports_the_real_download_stage(int status, int reason, string caption)
+        => Assert.Equal(caption, new UpdateDownloadProgress(status, reason, 33, 100).Caption);
+
     [Fact]
     public void An_unknown_size_never_displays_a_fake_percentage()
     {

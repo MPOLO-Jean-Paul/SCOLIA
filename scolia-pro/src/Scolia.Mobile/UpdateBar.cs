@@ -34,6 +34,10 @@ internal sealed class UpdateBar : LinearLayout
     private readonly Color pressedAccent;
 #if !SCOLIA_OWNER
     private readonly ShellViewModel? client;
+    private readonly TextView? progressCaption;
+    private readonly TextView? progressAmount;
+    private View? insetContent;
+    private int originalBottomMargin;
 #endif
     private FrameLayout? host;
     private bool stackedActions;
@@ -68,6 +72,21 @@ internal sealed class UpdateBar : LinearLayout
         {
             // Pendant le transfert, aucun panneau ne recouvre l’application.
             ContentDescription = "Progression de la mise à jour SCOLIA";
+#if !SCOLIA_OWNER
+            // Légende de la ligne, sans fond de carte ni capture des gestes.
+            var labels = new LinearLayout(activity)
+            {
+                Orientation = Android.Widget.Orientation.Horizontal,
+                ImportantForAccessibility = ImportantForAccessibility.No,
+            };
+            labels.SetGravity(GravityFlags.Bottom);
+            progressCaption = Text("Mise à jour", 12, foreground, strong: true);
+            progressAmount = Text(string.Empty, 12, muted);
+            progressAmount.Gravity = GravityFlags.End | GravityFlags.Bottom;
+            labels.AddView(progressCaption, new LinearLayout.LayoutParams(0, LayoutParams.WrapContent, 1));
+            labels.AddView(progressAmount, new LinearLayout.LayoutParams(LayoutParams.WrapContent, LayoutParams.WrapContent) { LeftMargin = Dp(8) });
+            AddView(labels, new LinearLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent) { BottomMargin = Dp(4) });
+#endif
             progress = new ProgressBar(activity, null, Android.Resource.Attribute.ProgressBarStyleHorizontal)
             {
                 Max = 100,
@@ -143,6 +162,14 @@ internal sealed class UpdateBar : LinearLayout
     private void Attach(FrameLayout parent)
     {
         host = parent;
+#if !SCOLIA_OWNER
+        if (progress is not null && parent.GetChildAt(0) is { } existing &&
+            existing.LayoutParameters is FrameLayout.LayoutParams existingLayout)
+        {
+            insetContent = existing;
+            originalBottomMargin = existingLayout.BottomMargin;
+        }
+#endif
         parent.AddView(this, new FrameLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent)
         { Gravity = GravityFlags.Bottom | GravityFlags.CenterHorizontal, LeftMargin = Dp(12), RightMargin = Dp(12), BottomMargin = Dp(12) });
         parent.LayoutChange += HostChanged;
@@ -247,14 +274,22 @@ internal sealed class UpdateBar : LinearLayout
     // La carte protège les commandes qu’elle recouvre. La ligne ne prend pas les touchers.
     public override bool OnTouchEvent(MotionEvent? e) => !closed && progress is null;
 
-    public void SetProgress(string amount, string status, int? percent)
+    public void SetProgress(string amount, string status, int? percent, string caption = "Mise à jour")
     {
         if (closed || progress is null) return;
         var value = percent is int p ? Math.Clamp(p, 0, 100) : (int?)null;
         var description = value is int number ? $"{amount}, {number} %. {status}" : $"{amount}. {status}";
         if (progress.ContentDescription != description) progress.ContentDescription = description;
-        progress.Indeterminate = value is null;
-        if (value is int position) progress.Progress = position;
+#if !SCOLIA_OWNER
+        if (progressCaption is not null && progressCaption.Text != caption)
+            progressCaption.Text = caption;
+        var indicator = value is int shown ? $"{shown} %" : amount;
+        if (progressAmount is not null && progressAmount.Text != indicator)
+            progressAmount.Text = indicator;
+#endif
+        if (progress.Indeterminate != (value is null))
+            progress.Indeterminate = value is null;
+        if (value is int position && progress.Progress != position) progress.Progress = position;
     }
 
     public override WindowInsets? OnApplyWindowInsets(WindowInsets? insets)
@@ -265,13 +300,35 @@ internal sealed class UpdateBar : LinearLayout
 
     private void HostChanged(object? sender, LayoutChangeEventArgs args) => PlaceAboveSystemBars();
 
+#if !SCOLIA_OWNER
+    protected override void OnSizeChanged(int width, int height, int oldWidth, int oldHeight)
+    {
+        base.OnSizeChanged(width, height, oldWidth, oldHeight);
+        if (progress is not null && height != oldHeight)
+            Post(PlaceAboveSystemBars);
+    }
+
+    private void SetContentInset(int addition)
+    {
+        if (insetContent is not { LayoutParameters: FrameLayout.LayoutParams layout } content) return;
+        var bottom = originalBottomMargin + addition;
+        if (layout.BottomMargin == bottom) return;
+        layout.BottomMargin = bottom;
+        content.LayoutParameters = layout;
+    }
+#endif
+
     private void PlaceAboveSystemBars()
     {
         if (closed || host is not { Width: > 0 } parent || LayoutParameters is not FrameLayout.LayoutParams layout) return;
         var insets = ViewCompat.GetRootWindowInsets(this)?.GetInsets(WindowInsetsCompat.Type.SystemBars());
         // Laisser les onglets de SCOLIA accessibles pendant le téléchargement.
 #if !SCOLIA_OWNER
-        var tabs = client is { ShowApp: true, Phone: true } ? Dp((int)Math.Ceiling(68 * client.Prefs.Scale)) : 0;
+        // Les décisions restent au-dessus des onglets. La ligne possède une
+        // petite zone sous l’application et ne recouvre aucun contrôle.
+        var tabs = progress is null && client is { ShowApp: true, Phone: true }
+            ? Dp((int)Math.Ceiling(68 * client.Prefs.Scale)) : 0;
+        if (progress is not null && Height > 0) SetContentInset(Height + Dp(6));
 #else
         var tabs = Dp(64);
 #endif
@@ -294,6 +351,8 @@ internal sealed class UpdateBar : LinearLayout
         Animate()?.Cancel();
 #if !SCOLIA_OWNER
         if (client is not null) client.PropertyChanged -= ClientChanged;
+        SetContentInset(0);
+        insetContent = null;
 #endif
         if (host is { } parent)
         {

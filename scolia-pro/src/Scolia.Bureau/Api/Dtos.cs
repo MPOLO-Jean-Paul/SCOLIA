@@ -330,6 +330,10 @@ public sealed record StaffTodayDto(Guid StaffId, StaffDayDto? Day);
 /// <summary>Bilan d'un membre sur une période, pour la préparation de la paie.</summary>
 public sealed record StaffBilanDto(Guid StaffMemberId, string Name, int Present, int Late, int Absent, int Justified, int Conversions, int Deductible);
 
+public sealed record StaffRegisterMemberDto(Guid Id, string Name, string Function, StaffDayDto Day);
+public sealed record StaffRegisterDto(DateOnly Date, DateTime CapturedAtUtc, IReadOnlyList<StaffRegisterMemberDto> Members,
+    IReadOnlyList<StaffBilanDto> CurrentMonth, IReadOnlyList<StaffBilanDto> PreviousMonth);
+
 /// <summary>Réglages du rapport journalier tels que l'ordinateur principal les montre : jamais le jeton lui-même.</summary>
 public sealed record DailyReportViewDto(bool Enabled, string Time, List<string> Recipients, string? WhatsAppPhoneNumberId,
     string? WhatsAppTemplate, string WhatsAppLanguage, bool HasToken, bool WhatsAppReady, string? LastStatus,

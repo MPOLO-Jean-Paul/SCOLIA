@@ -1113,7 +1113,12 @@ public sealed class ShellViewModel : Observable
         {
             Sync.Start();
             // Accès de dépôt en ligne du compte, pour les opérations faites pendant une coupure du serveur.
-            if (api.IsOnline) _ = api.RefreshCloudAccessAsync();
+            if (api.IsOnline)
+            {
+                _ = api.RefreshCloudAccessAsync();
+                _ = PrepareSchoolPortalAsync(s);
+                if (Can(Perm.StaffRead)) _ = PrepareStaffRegisterAsync(s);
+            }
             if (api.IsOnline && s.Permissions.Contains(Perm.BackupManage)) _ = RemindRecoveryCodeAsync();
             nextLicenseCheckUtc = DateTime.MinValue;
             _ = License.RefreshAsync();
@@ -1492,6 +1497,42 @@ public sealed class ShellViewModel : Observable
             centralSyncCancellation = null;
             Interlocked.Exchange(ref centralSyncBusy, 0);
         }
+    }
+
+    private async Task PrepareSchoolPortalAsync(SessionDto account)
+    {
+        if (account.MustChangePassword || !ReferenceEquals(session, account)) return;
+        try { await api.ReadSchoolPortalAsync(); }
+        catch (Exception exception) when (exception is ApiException or HttpRequestException or IOException
+            or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : portail scolaire différé ({exception.GetType().Name}).");
+        }
+    }
+
+    private async Task PrepareStaffRegisterAsync(SessionDto account)
+    {
+        if (account.MustChangePassword || !ReferenceEquals(session, account)) return;
+        try { await api.GetFreshAsync<StaffRegisterDto>(ScoliaClient.StaffRegisterPath); }
+        catch (Exception exception) when (exception is ApiException or HttpRequestException or IOException
+            or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : copie du pointage différée ({exception.GetType().Name}).");
+        }
+    }
+
+    internal async Task OpenSchoolPortalAsync(bool attendance)
+    {
+        if (session is not { MustChangePassword: false } account) return;
+        var portal = await api.ReadSchoolPortalAsync();
+        if (!ReferenceEquals(session, account)) return;
+        if (portal is null)
+        {
+            Notify(api.IsOnline ? "L’établissement doit configurer son portail web."
+                : "L’adresse du portail web n’est pas encore disponible sur cet appareil.");
+            return;
+        }
+        Files.Open(attendance ? new Uri(portal, "personnel").AbsoluteUri : portal.AbsoluteUri);
     }
 
     internal async Task RefreshCentralCopyAsync(SessionDto account)

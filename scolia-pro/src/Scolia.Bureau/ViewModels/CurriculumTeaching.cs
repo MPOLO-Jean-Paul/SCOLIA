@@ -133,6 +133,7 @@ public sealed class TeacherCurriculumPage : PageViewModel
         session = Sessions[0];
         Action("Enregistrer les notes", MaterialIconKind.ContentSaveOutline, SaveAsync, primary: true);
         Action("Charger l'évaluation", MaterialIconKind.FileFind, () => Shell.Run(LoadSheetAsync));
+        Action("Mon pointage web", MaterialIconKind.ClockCheckOutline, () => Shell.OpenSchoolPortalAsync(attendance: true));
         ActionRefresh();
     }
 

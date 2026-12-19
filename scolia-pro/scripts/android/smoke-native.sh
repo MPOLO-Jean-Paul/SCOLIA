@@ -168,8 +168,8 @@ adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
 
-# Les décisions utilisent une carte. Un téléchargement actif affiche uniquement une ligne.
-for scenario in available downloading ready failure downloading-large ready-large ready-dark; do
+# Les décisions gardent leur carte. Le transfert a sa ligne et sa légende séparées.
+for scenario in available downloading waiting ready failure downloading-large ready-large downloading-dark ready-dark; do
   stage="${scenario%%-*}"
   if [[ "$scenario" == *-dark ]]; then
     adb shell cmd uimode night yes
@@ -194,16 +194,25 @@ nodes=list(ET.parse(sys.argv[1]).getroot().iter('node'))
 card=next((n for n in nodes if n.get('content-desc')=='Barre de mise à jour SCOLIA'),None)
 line=next((n for n in nodes if n.get('content-desc')=='Progression de la mise à jour SCOLIA'),None)
 height=int(sys.argv[2])
-if sys.argv[3]=='downloading':
+if sys.argv[3] in ('downloading','waiting'):
     assert line is not None and card is None
     x1,y1,x2,y2=map(int,re.findall(r'\d+',line.get('bounds')))
-    assert y1 > height*.9 and 0 < y2-y1 < height*.02,(x1,y1,x2,y2,height)
+    assert y1 > height*.82 and 0 < y2-y1 < height*.10,(x1,y1,x2,y2,height)
+    progress=next(n for n in nodes if n.get('class')=='android.widget.ProgressBar' and '33 %' in n.get('content-desc',''))
+    bx1,by1,bx2,by2=map(int,re.findall(r'\d+',progress.get('bounds')))
+    assert x1<=bx1<bx2<=x2 and y1<=by1<by2<=y2 and by2-by1 < height*.02
+    expected='En attente du Wi-Fi' if sys.argv[3]=='waiting' else 'Téléchargement'
+    labels=[n for n in nodes if n.get('class')=='android.widget.TextView']
+    for value in (expected,'33 %'):
+        label=next(n for n in labels if n.get('text')==value)
+        tx1,ty1,tx2,ty2=map(int,re.findall(r'\d+',label.get('bounds')))
+        assert x1<=tx1<tx2<=x2 and y1<=ty1<ty2<=by1,(value,label.attrib)
     setup_button=next(n for n in nodes if n.get('text','').startswith('Configurer ce téléphone comme serveur'))
     button_bottom=int(re.findall(r'\d+',setup_button.get('bounds'))[-1])
-    assert y1 - button_bottom >= y2 - y1,(button_bottom,line.get('bounds'))
+    assert y1 >= button_bottom,(button_bottom,line.get('bounds'))
     assert not any(n.get('clickable')=='true' or n.get('class')=='android.widget.Button' for n in line.iter('node'))
     assert any('33 %' in n.get('content-desc','') for n in line.iter('node'))
-    print('Ligne de téléchargement seule :',line.get('bounds'))
+    print('Ligne et légende hors carte :',line.get('bounds'))
 else:
     assert card is not None and line is None
     x1,y1,x2,y2=map(int,re.findall(r'\d+',card.get('bounds')))
@@ -243,7 +252,9 @@ PY
 adb shell input mouse motionevent MOVE "$button_x" "$button_y"
 dump_update maj-survol
 grep -q 'text="Télécharger"' "$output/maj-survol.xml"
-adb shell input swipe "$button_x" "$button_y" "$button_x" "$((height/3))" 350
+# Rester dans la fenêtre : un glissement vertical depuis le bord inférieur
+# peut être capté par la navigation gestuelle d’Android.
+adb shell input swipe "$button_x" "$button_y" "$((button_x / 3))" "$button_y" 350
 dump_update maj-geste-annule
 grep -q 'text="Télécharger"' "$output/maj-geste-annule.xml"
 adb shell input tap "$button_x" "$button_y"
@@ -257,8 +268,8 @@ if grep -q 'content-desc="Barre de mise à jour SCOLIA"' "$output/maj-clic-confi
   echo 'Une carte de décision recouvre la ligne de téléchargement.' >&2
   exit 1
 fi
-echo 'Un clic confirmé affiche la ligne seule. Un glissement hors du bouton ne lance rien.'
-echo 'Mises à jour : quatre états, thème sombre et grands caractères validés sur Android 16.'
+echo 'Un clic confirmé affiche la ligne hors carte. Un glissement hors du bouton ne lance rien.'
+echo 'Mises à jour : téléchargement, attente, confirmation et échec validés en tailles et thèmes adaptés.'
 # Refuser les captures tronquées ou corrompues, y compris celles des variantes de thème.
 python3 - "$output" <<'PY'
 import pathlib, struct, sys, zlib
