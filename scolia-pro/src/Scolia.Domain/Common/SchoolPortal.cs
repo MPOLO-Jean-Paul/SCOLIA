@@ -3,6 +3,8 @@ namespace Scolia.Domain.Common;
 /// <summary>Origine HTTPS déclarée par l’établissement pour son portail SCOLIA.</summary>
 public static class SchoolPortal
 {
+    public const string OfficialOrigin = "https://scolia.jp-services.org/";
+
     public static Uri? ReadOrigin(string? address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var origin) &&
         origin.Scheme == Uri.UriSchemeHttps && origin.IsDefaultPort &&

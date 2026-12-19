@@ -86,6 +86,7 @@ public partial class ConnectionCompactView : UserControl
         HostServerLarge.IsVisible = !keyboard && !compactNavigation && current == Page.Qr
             && vm?.PhoneCanBeServer == true;
         CompactFooter.IsVisible = compactNavigation && vm?.PairingInProgress != true;
+        OpenWebPortalLarge.IsVisible = !compactNavigation && vm?.PairingInProgress != true;
         InlineMethods.IsVisible = !compactNavigation && current == Page.Qr;
         ReturnToQrFromCode.IsVisible = !compactNavigation && current == Page.Code;
         ReturnToQrFromWifi.IsVisible = !compactNavigation && current == Page.Wifi;

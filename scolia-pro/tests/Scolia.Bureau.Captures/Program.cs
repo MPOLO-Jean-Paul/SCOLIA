@@ -2027,6 +2027,21 @@ if (args.Length > 3 && args[3] == "connexion-compacte")
         CheckCompact("Navigation adaptative " + width + "×" + height,
             navbar.IsEffectivelyVisible == smallScreen);
 
+        var web = (Button)NamedCompact(smallScreen ? "OpenWebPortalCompact" : "OpenWebPortalLarge");
+        CheckCompact("Accès au web " + width + "×" + height + " : bouton visible sans jumelage", Fits(web));
+        var openUri = Platform.OpenUri;
+        var destinations = new List<string>();
+        try
+        {
+            Platform.OpenUri = destinations.Add;
+            web.Command?.Execute(web.CommandParameter);
+            shell.Login.OpenWebPortal.Execute(null);
+            CheckCompact("Accès au web : le jumelage et la connexion ouvrent seulement le portail officiel",
+                destinations.Count == 2 && destinations.All(address => address == "https://scolia.jp-services.org/")
+                && !shell.IsLoggedIn);
+        }
+        finally { Platform.OpenUri = openUri; }
+
         ClickCompact("TabQr");
         CheckCompact("QR " + width + "×" + height + " : carte entière visible", Fits(NamedCompact("QrPage")));
         CheckCompact("QR " + width + "×" + height + " : accès aux méthodes",

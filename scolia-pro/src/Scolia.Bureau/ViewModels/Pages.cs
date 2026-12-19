@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
+using Scolia.Domain.Common;
 
 namespace Scolia.Bureau.ViewModels;
 
@@ -36,6 +37,8 @@ public sealed class LoginViewModel : Observable
     }
 
     public event Action<SessionDto>? LoggedIn;
+
+    public RelayCommand OpenWebPortal { get; } = new(() => Files.Open(SchoolPortal.OfficialOrigin));
 
     /// <summary>
     /// « Changer d'ordinateur principal » : l'ordinateur principal ne répond pas, ou ce poste doit rejoindre un autre

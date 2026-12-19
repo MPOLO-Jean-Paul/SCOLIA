@@ -255,6 +255,8 @@
                 IsVisible="{Binding DesktopCanBeServer}" HorizontalAlignment="Center" />
         <Button infra:Icons.Lead="ServerOutline" Classes="ghost" Content="Configurer cet appareil comme serveur" Command="{Binding UseThisComputer}"
                 IsVisible="{Binding PhoneCanBeServer}" HorizontalAlignment="Center" />
+        <Button Classes="ghost" Command="{Binding OpenWebPortal}" Content="Se connecter sur le web"
+                HorizontalAlignment="Center" ToolTip.Tip="Utiliser votre compte SCOLIA Web dans le navigateur" />
         <TextBlock Classes="muted" TextAlignment="Center" TextWrapping="Wrap"
                    FontSize="{DynamicResource FsSmall}"
                    Text="Le serveur principal doit rester allumé et connecté pour les opérations à distance." />
@@ -407,6 +409,10 @@
               <Button Classes="authlink" Command="{Binding UseThisComputer}" HorizontalAlignment="Center"
                       IsVisible="{Binding DesktopCanBeServer}" IsEnabled="{Binding NotSearching}">
                 <TextBlock Text="Configurer cet ordinateur comme serveur" />
+              </Button>
+              <Button Classes="authlink" Command="{Binding OpenWebPortal}" HorizontalAlignment="Center"
+                      ToolTip.Tip="Utiliser votre compte SCOLIA Web dans le navigateur">
+                <TextBlock Text="Se connecter sur le web" />
               </Button>
             </StackPanel>
           </Border>
