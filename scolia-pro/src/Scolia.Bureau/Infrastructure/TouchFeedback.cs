@@ -33,6 +33,7 @@ public static class TouchFeedback
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, FeedbackSettings> Roots = new();
     private static bool installed;
 
+    /// <summary>L’application hôte fournit une préférence qui combine ses réglages et ceux du système.</summary>
     public static void Attach(Control root, Func<bool> enabled, Action? haptic = null, bool allButtons = false)
     {
         if (Roots.TryGetValue(root, out var settings))
@@ -73,7 +74,7 @@ public static class TouchFeedback
         if (settings.AllButtons || target.Classes.Contains("primary") ||
             target.Classes.Contains("stickyaction") || target.Classes.Contains("ownerprimary"))
             settings.Haptic?.Invoke();
-        if (!settings.Enabled() || !Platform.SystemAnimationsEnabled()) return;
+        if (!settings.Enabled()) return;
         var origin = settings.Release is { } release && ReferenceEquals(release.Target, target)
             ? release.Origin : new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
         settings.Release = null;
