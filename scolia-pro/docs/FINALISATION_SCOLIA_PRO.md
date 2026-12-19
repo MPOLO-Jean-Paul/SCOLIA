@@ -110,3 +110,11 @@ Suite de la [PR #258](https://github.com/MPOLO-Jean-Paul/SCOLIA/pull/258), à pa
 - 72 tests Node, dont 5 scénarios libSQL, et 28 tests Python de schéma réussis. Recette Wrangler D1 locale réussie avec neuf migrations, deux écoles, plusieurs appareils, 51 années et 101 promotions. Les 826 tests Bureau ont réussi sous .NET 10.0.405. Ils couvrent aussi les files bornées, le refus métier, la conservation des saisies après révocation et l’instantané vide.
 
 La révocation distante prend effet sur la copie lorsqu’elle est connue de l’appareil. Les dossiers d’apprenants et les écritures scolaires et financières restent sur le serveur historique. Ils nécessitent une reprise des droits et des transactions d’inscription avant une bascule. Turso et Vercel restent à valider en préproduction. Les essais n’utilisent que des données fictives. Aucun gain de performance applicative ni validation sur appareil physique n’est revendiqué.
+
+## Candidat Android 1.3.29
+
+- Dans `SyncWorker.cs`, le cycle central réussi conserve sa cadence même quand le serveur historique est éteint. Les opérations historiques en attente et les échecs temporaires conservent leurs propres reprises.
+- Le test des prises en charge en mode séparé repris depuis `b3fc49b` conserve le contrôle des dossiers préexistants et de la nouvelle prise en charge. L’assertion utilise la surcharge xUnit prévue, ce qui résout l’erreur bloquante signalée dans la [CI de la PR #258](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50475200267).
+- La version du client, le seuil de mise à jour Android et les notes sont alignés. Le workflow limite la distribution à l’APK Android et à son SHA-256, après contrôle du certificat officiel et comparaison avec l’APK installé de la version précédente.
+
+Le raccordement de Vercel–Turso et la validation physique restent des opérations distinctes. Le candidat laisse l’option d’origine centrale désactivée tant que l’établissement ne l’a pas configurée et approuvée.

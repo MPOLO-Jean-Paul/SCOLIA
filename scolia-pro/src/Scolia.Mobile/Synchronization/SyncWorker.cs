@@ -219,28 +219,26 @@ public sealed class SyncWorker : Worker
 
         // Cloudflare et le serveur historique sont indépendants : ce premier
         // passage conserve les opérations D1 si le PC est injoignable.
-        var centralNeedsRetry = await SyncCentralCopyInBackgroundAsync(
-            api, store, timeout.Token);
+        var central = await SyncCentralCopyInBackgroundAsync(api, store, timeout.Token);
         if (!await api.IsRunningAsync(timeout.Token))
         {
-            // Même lorsque le PC serveur est éteint, déposer les opérations déjà
-            // autorisées auprès de la console HTTPS. L'outbox locale n'est jamais
-            // soldée sur simple accusé de stockage ; seul le serveur la valide.
-            if (!IsStopped && !timeout.IsCancellationRequested)
-            {
-                await api.DepositDelegatedAccountsAsync(timeout.Token);
-                await api.ReconcileDelegatedAccountsAsync(timeout.Token);
-            }
-            return Result.InvokeRetry();
+            // Le travail central réussi garde sa périodicité quand le serveur
+            // historique est éteint. La file historique garde ses reprises.
+            if (IsStopped || timeout.IsCancellationRequested) return Result.InvokeRetry();
+            var mailboxNeedsRetry = await api.DepositDelegatedAccountsAsync(timeout.Token);
+            await api.ReconcileDelegatedAccountsAsync(timeout.Token);
+            var legacyPending = store.User.Length != 0 && store.OutboxFor(store.User).Count > 0;
+            return central.Enabled && !central.NeedsRetry && !mailboxNeedsRetry && !legacyPending
+                ? Result.InvokeSuccess() : Result.InvokeRetry();
         }
         // Le jumelage donne seulement accès au serveur, jamais une session de compte.
         // Une session utilisateur encore valide peut reprendre en arrière-plan ;
         // sinon la synchronisation attend sa prochaine authentification personnelle.
         if (!await api.VerifyLinkedDeviceAsync(timeout.Token))
-            return centralNeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
+            return central.NeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
         var active = await api.CurrentSessionAsync(timeout.Token);
         if (active is null)
-            return centralNeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
+            return central.NeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
         store.User = active.UserName;
         // Une opération que le serveur a déjà appliquée depuis la boîte cloud
         // doit disparaître de l'outbox avant la reprise directe. Aucun paiement
@@ -280,7 +278,7 @@ public sealed class SyncWorker : Worker
             {
                 // La prochaine connexion historique est personnelle. La reprise
                 // centrale reste indépendante et conserve son propre résultat.
-                return centralNeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
+                return central.NeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
@@ -298,7 +296,7 @@ public sealed class SyncWorker : Worker
         }
         // Un lot interrompu par Android ou par le budget de temps n'est pas terminé.
         return IsStopped || timeout.IsCancellationRequested ||
-            store.OutboxFor(active.UserName).Count > 0 || centralNeedsRetry
+            store.OutboxFor(active.UserName).Count > 0 || central.NeedsRetry
             ? Result.InvokeRetry() : Result.InvokeSuccess();
     }
 
@@ -313,8 +311,7 @@ public sealed class SyncWorker : Worker
         var cache = new OfflineStore(ConnectionStore.CacheAddress(cachedServer));
         cloudApi.Offline = cache;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(50));
-        var centralNeedsRetry = await SyncCentralCopyInBackgroundAsync(
-            cloudApi, cache, timeout.Token);
+        var central = await SyncCentralCopyInBackgroundAsync(cloudApi, cache, timeout.Token);
         // Même si l'ancien relais a expiré, les paiements et dossiers déjà
         // autorisés sont déposés chiffrés. Ils restent EN ATTENTE : le Worker
         // ne les valide pas et ne produit aucun reçu définitif.
@@ -323,7 +320,7 @@ public sealed class SyncWorker : Worker
         // Relever aussi les issues des dépôts précédents, même sans
         // nouvelle écriture ni accès au serveur historique.
         await cloudApi.ReconcileDelegatedAccountsAsync(timeout.Token);
-        return centralNeedsRetry || mailboxNeedsRetry
+        return central.NeedsRetry || mailboxNeedsRetry
             ? Result.InvokeRetry() : Result.InvokeSuccess();
     }
 
@@ -332,34 +329,34 @@ public sealed class SyncWorker : Worker
     /// avec le cookie du PC principal. Aucun JWT n'est conservé sur disque.
     /// Les erreurs temporaires conservent SQLite et déclenchent le backoff.
     /// </summary>
-    private async Task<bool> SyncCentralCopyInBackgroundAsync(
+    private async Task<(bool Enabled, bool NeedsRetry)> SyncCentralCopyInBackgroundAsync(
         ScoliaClient api, OfflineStore store, CancellationToken ct)
     {
         if (store.LastAccount is not { Length: > 0 } account ||
             !store.CanSyncCentralInBackgroundFor(account))
-            return false;
+            return (false, false);
         try
         {
             store.User = account;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(35));
             var state = await api.SyncActiveCentralCopyAsync(account, refreshCatalog: true, ct: budget.Token);
-            return IsStopped || budget.IsCancellationRequested || state?.NeedsRetry == true;
+            return (state is not null, IsStopped || budget.IsCancellationRequested || state?.NeedsRetry == true);
         }
         catch (CentralPairingException exception)
         {
             if (exception.Status is 408 or 425 or 429 or >= 500)
-                return true;
+                return (false, true);
             Android.Util.Log.Warn("SCOLIA-Central",
                 $"Autorisation centrale à renouveler ({exception.Status}).");
-            return false;
+            return (false, false);
         }
         catch (Exception exception) when (exception is HttpRequestException or
             OperationCanceledException or IOException or InvalidDataException)
         {
             Android.Util.Log.Warn("SCOLIA-Central",
                 $"Synchronisation centrale différée ({exception.GetType().Name}).");
-            return true;
+            return (false, true);
         }
         catch (Exception exception) when (exception is
             System.Security.Cryptography.CryptographicException or
@@ -369,7 +366,7 @@ public sealed class SyncWorker : Worker
             // N'effacer aucune file SQLite en cas de problème de chiffrement.
             Android.Util.Log.Warn("SCOLIA-Central",
                 $"Réplique chiffrée indisponible ({exception.GetType().Name}).");
-            return false;
+            return (false, false);
         }
     }
 }
