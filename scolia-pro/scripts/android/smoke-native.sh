@@ -10,7 +10,7 @@ test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36
 adb install -r "$apk"
 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 adb logcat -c
-trap 'adb logcat -d -s AndroidRuntime:V DOTNET:V SCOLIA:V > "$output/logcat.txt" || true' EXIT
+trap 'adb logcat -d -s AndroidRuntime:V ActivityManager:I ActivityTaskManager:I DOTNET:V SCOLIA:V > "$output/logcat.txt" || true' EXIT
 component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
 [[ "$component" == "$package"/* ]]
 # Ne jamais confondre le logo de démarrage avec une page réellement utilisable.
@@ -145,6 +145,29 @@ test "$found" = 1
 adb exec-out screencap -p > "$output/navigation-clic.png"
 echo 'Onglet de jumelage : ouverture au clic confirmé après un survol et un geste annulé.'
 
+# Le compte central reste dans la même activité, depuis le jumelage.
+read -r central_x central_y <<< "$(python3 - "$output/navigation-clic.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+button = next(n for n in ET.parse(sys.argv[1]).iter('node') if n.get('resource-id') == 'OpenSharedSchoolCompact')
+x1, y1, x2, y2 = map(int, re.findall(r'\d+', button.get('bounds')))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)"
+adb shell input tap "$central_x" "$central_y"
+found=0
+for attempt in $(seq 1 12); do
+  sleep 1
+  if dump_update compte-central &&
+     grep -q 'text="SCOLIA central"' "$output/compte-central.xml" &&
+     grep -q 'Identifiant de l’établissement' "$output/compte-central.xml"; then
+    found=1; break
+  fi
+done
+test "$found" = 1
+adb shell dumpsys window > "$output/fenetres-compte-central.txt"
+grep 'mCurrentFocus=' "$output/fenetres-compte-central.txt" | grep -F "$package"
+adb exec-out screencap -p > "$output/compte-central.png"
+
 # Variantes système : mêmes données de validation, sans toucher au paquet officiel.
 # Les captures attestent de l'affichage réel ; elles ne prouvent pas à elles seules la conformité visuelle.
 for mode in yes no; do
@@ -171,17 +194,24 @@ adb shell wm density reset
 # Les décisions gardent leur carte. Le transfert a sa ligne et sa légende séparées.
 for scenario in available downloading waiting ready failure downloading-large ready-large downloading-dark ready-dark; do
   stage="${scenario%%-*}"
-  if [[ "$scenario" == *-dark ]]; then
+  if [[ "$scenario" == downloading-dark ]]; then
     adb shell cmd uimode night yes
     adb shell settings put system font_scale 1.0
     adb shell wm size reset
     adb shell wm density reset
     height="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: [0-9]*x\([0-9]*\)/\1/p' | tail -1)"
-  elif [[ "$scenario" == *-large ]]; then
+  elif [[ "$scenario" == downloading-large ]]; then
     adb shell settings put system font_scale 1.6
     adb shell wm size 720x1440
     adb shell wm density 360
     height=1440
+  fi
+  if [[ "$scenario" == downloading-large || "$scenario" == downloading-dark ]]; then
+    # Un changement de densité ou de police peut recréer l’activité.
+    # Attendre le nouvel écran avant d’envoyer l’intention de validation.
+    adb shell am force-stop "$package"
+    adb shell am start -W -n "$component"
+    wait_for_connection "configuration-$scenario"
   fi
   adb shell am start -W --activity-single-top -n "$component" --es scolia-validation-update "$stage"
   found=0
