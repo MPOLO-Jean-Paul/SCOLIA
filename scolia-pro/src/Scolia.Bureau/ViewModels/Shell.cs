@@ -1482,9 +1482,10 @@ public sealed class ShellViewModel : Observable
         catch (CentralPairingException exception)
         {
             // Appareil révoqué ou jeton refusé : ne pas saturer le service.
-            nextCentralSyncUtc = DateTime.UtcNow.AddMinutes(30);
+            if (exception.Status is 401 or 403 or 409)
+                nextCentralSyncUtc = DateTime.UtcNow.AddMinutes(30);
             System.Diagnostics.Trace.WriteLine(
-                $"SCOLIA central : autorisation à renouveler ({exception.Status}).");
+                $"SCOLIA central : reprise différée ({exception.Status}).");
         }
         catch (Exception exception) when (exception is HttpRequestException or
             TaskCanceledException or IOException or InvalidDataException or
@@ -1500,6 +1501,15 @@ public sealed class ShellViewModel : Observable
             centralSyncCancellation = null;
             Interlocked.Exchange(ref centralSyncBusy, 0);
         }
+    }
+
+    internal async Task RefreshCentralCopyAsync(SessionDto account)
+    {
+        if (!ReferenceEquals(session, account)) return;
+        nextCentralCatalogSyncUtc = DateTime.MinValue;
+        nextCentralSyncUtc = DateTime.MinValue;
+        if (Interlocked.CompareExchange(ref centralSyncBusy, 1, 0) == 0)
+            await SyncCentralQuietlyAsync(account.UserName);
     }
 
     private async Task<long?> ReadRevisionAsync()

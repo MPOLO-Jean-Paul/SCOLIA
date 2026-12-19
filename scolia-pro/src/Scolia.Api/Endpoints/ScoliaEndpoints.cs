@@ -88,6 +88,15 @@ public static class ScoliaEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return await management.ReadAsync(ct);
         }).RequireAuthorization(Permissions.SettingsWrite);
+        api.MapGet("/organisation/serveur-central", async Task<IResult> (IConfiguration config, ScoliaDbContext db, CancellationToken ct) =>
+        {
+            if (!Uri.TryCreate(config["Scolia:Central:Origin"], UriKind.Absolute, out var origin)
+                || origin.Scheme != Uri.UriSchemeHttps || origin.UserInfo.Length != 0
+                || origin.AbsolutePath != "/" || origin.Query.Length != 0 || origin.Fragment.Length != 0)
+                return Results.NotFound();
+            var schoolId = await db.Schools.AsNoTracking().Select(school => (Guid?)school.Id).FirstOrDefaultAsync(ct);
+            return schoolId is null ? Results.NotFound() : Results.Ok(new { origin = origin.AbsoluteUri, schoolId });
+        }).RequireAuthorization(Permissions.SettingsWrite);
         api.MapPut("/organisation/gestion", async (ManagementModeChange input, ManagementModeService management,
             ScoliaDbContext db, HttpContext http, CancellationToken ct) =>
         {

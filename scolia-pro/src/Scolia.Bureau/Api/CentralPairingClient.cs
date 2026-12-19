@@ -48,10 +48,24 @@ public sealed class CentralPairingClient : IDisposable
     /// destinataire et preuve de possession de la clé privée ECDSA P-256.
     /// Aucun jeton de session ou de synchronisation n'est créé par cette route.
     /// </summary>
-    public async Task<CentralPairingResult> PairAsync(
+    public Task<CentralPairingResult> PairAsync(
         Uri trustedCentralOrigin, Guid invitationId, string invitationToken,
-        string userName, string password, string deviceId,
-        CancellationToken ct = default)
+        string userName, string password, string deviceId, CancellationToken ct = default) =>
+        PairCoreAsync(trustedCentralOrigin, invitationId, invitationToken, userName, password, deviceId, null, ct);
+
+    public sealed record ExistingAccount(Guid SchoolId, Guid UserId, Func<bool> StillActive);
+
+    public Task<CentralPairingResult> PairExistingAccountAsync(
+        Uri trustedCentralOrigin, Guid invitationId, string invitationToken,
+        string userName, string password, string deviceId, ExistingAccount account, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        return PairCoreAsync(trustedCentralOrigin, invitationId, invitationToken, userName, password, deviceId, account, ct);
+    }
+
+    private async Task<CentralPairingResult> PairCoreAsync(
+        Uri trustedCentralOrigin, Guid invitationId, string invitationToken,
+        string userName, string password, string deviceId, ExistingAccount? account, CancellationToken ct)
     {
         var origin = RequireTrustedHttps(trustedCentralOrigin);
         if (string.IsNullOrWhiteSpace(invitationToken) ||
@@ -63,6 +77,12 @@ public sealed class CentralPairingClient : IDisposable
             throw new ArgumentException("Invitation, compte ou appareil invalide.");
 
         ct.ThrowIfCancellationRequested();
+        if (account is not null && !account.StillActive())
+            throw new InvalidOperationException("Le compte a changé pendant le jumelage.");
+        if (account is not null &&
+            ReadSavedSchoolId(origin, userName, deviceId) is { } previousSchool &&
+            previousSchool != account.SchoolId.ToString("D"))
+            throw new InvalidOperationException("Cet identifiant est déjà jumelé à un autre établissement sur cette adresse.");
         using var signingKey = LoadOrCreateDeviceKey(origin, deviceId, userName, keyFolder);
         var parameters = signingKey.ExportParameters(false);
         var publicKey = new
@@ -100,6 +120,19 @@ public sealed class CentralPairingClient : IDisposable
             proofJson.GetProperty("session_issued").GetBoolean())
             throw new InvalidDataException("La preuve d'identité du serveur est invalide.");
 
+        if (account is not null)
+        {
+            // Préfiltre côté client. Le serveur contrôle la signature et les droits
+            // de cette preuve lors de la consommation atomique de l’invitation.
+            using var claims = JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(jwt.Split('.')[1]));
+            if (!account.StillActive() ||
+                !claims.RootElement.TryGetProperty("school_id", out var proofSchool) ||
+                proofSchool.GetString() != account.SchoolId.ToString("D") ||
+                !claims.RootElement.TryGetProperty("sub", out var proofUser) ||
+                proofUser.GetString() != account.UserId.ToString("D"))
+                throw new InvalidDataException("L’invitation ne correspond pas au compte scolaire ouvert.");
+        }
+
         var challenge = Encoding.UTF8.GetBytes($"SCOLIA-PAIR-V1\n{id}\n{deviceId}\n{invitationToken}");
         var signature = signingKey.SignData(challenge, HashAlgorithmName.SHA256,
             DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
@@ -131,6 +164,10 @@ public sealed class CentralPairingClient : IDisposable
             school.GetString() is not { Length: > 0 and <= 128 } schoolId ||
             !ValidIdentifier(schoolId))
             throw new InvalidDataException("L'établissement n'est pas identifié dans la confirmation.");
+        ct.ThrowIfCancellationRequested();
+        if (account is not null &&
+            (!account.StillActive() || schoolId != account.SchoolId.ToString("D")))
+            throw new InvalidDataException("Le compte ou l’établissement a changé pendant le jumelage.");
         // L'école approuvée est conservée sous une enveloppe locale protégée.
         // Le mot de passe et les JWT temporaires ne sont jamais sauvegardés.
         var registration = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
@@ -139,7 +176,7 @@ public sealed class CentralPairingClient : IDisposable
         finally { CryptographicOperations.ZeroMemory(registration); }
         // Le prochain travail de fond retrouve uniquement l'origine réellement
         // approuvée par le secrétariat, sans la déduire d'un QR non vérifié.
-        SelectApprovedOrigin(origin, userName, deviceId);
+        SelectApprovedOrigin(origin, userName, deviceId, account?.UserId);
         return new CentralPairingResult(deviceId, Approved: true, SessionIssued: false, schoolId);
     }
 
@@ -235,7 +272,10 @@ public sealed class CentralPairingClient : IDisposable
     /// appareil pour CE compte. Une origine inconnue ne peut pas devenir la
     /// destination des écritures de fond, même si son HTTPS est valide.
     /// </summary>
-    public void SelectApprovedOrigin(Uri trustedOrigin, string userName, string deviceId)
+    public void SelectApprovedOrigin(Uri trustedOrigin, string userName, string deviceId) =>
+        SelectApprovedOrigin(trustedOrigin, userName, deviceId, null);
+
+    private void SelectApprovedOrigin(Uri trustedOrigin, string userName, string deviceId, Guid? accountId)
     {
         var origin = RequireTrustedHttps(trustedOrigin);
         if (string.IsNullOrWhiteSpace(userName) || !ValidIdentifier(deviceId) ||
@@ -243,7 +283,7 @@ public sealed class CentralPairingClient : IDisposable
             throw new InvalidOperationException(
                 "Seul un serveur central déjà jumelé et approuvé peut être activé.");
         var registration = Encoding.UTF8.GetBytes(
-            JsonSerializer.Serialize(new { origin = origin.AbsoluteUri }));
+            JsonSerializer.Serialize(new { origin = origin.AbsoluteUri, account_id = accountId }));
         try { SecretStore.Save(ActiveOriginPath(userName, deviceId, keyFolder), registration); }
         finally { CryptographicOperations.ZeroMemory(registration); }
     }
@@ -253,7 +293,7 @@ public sealed class CentralPairingClient : IDisposable
     /// enveloppe chiffrée. Aucun mot de passe ni JWT n'est stocké. L'ancienne
     /// métadonnée approuvée doit encore exister, sinon aucun envoi n'est permis.
     /// </summary>
-    public Uri? ReadActiveOrigin(string userName, string deviceId)
+    public Uri? ReadActiveOrigin(string userName, string deviceId, Guid? accountId = null)
     {
         if (string.IsNullOrWhiteSpace(userName) || !ValidIdentifier(deviceId))
             throw new ArgumentException("Compte ou appareil invalide.");
@@ -263,6 +303,10 @@ public sealed class CentralPairingClient : IDisposable
         try
         {
             using var doc = JsonDocument.Parse(clear);
+            if (doc.RootElement.TryGetProperty("account_id", out var registered) &&
+                registered.ValueKind != JsonValueKind.Null &&
+                (!registered.TryGetGuid(out var registeredId) || registeredId != accountId))
+                return null;
             if (!doc.RootElement.TryGetProperty("origin", out var value) ||
                 value.ValueKind != JsonValueKind.String ||
                 !Uri.TryCreate(value.GetString(), UriKind.Absolute, out var address))
@@ -275,6 +319,9 @@ public sealed class CentralPairingClient : IDisposable
         }
         finally { CryptographicOperations.ZeroMemory(clear); }
     }
+
+    internal Uri? ReadActiveOrigin(OfflineStore store, string userName, string deviceId) =>
+        ReadActiveOrigin(userName, deviceId, store.ReadCentralLoginCandidate(userName)?.Id);
 
     /// <summary>Retire la destination des synchronisations futures, sans
     /// effacer les opérations SQLite ni les clés de jumelage existantes.</summary>

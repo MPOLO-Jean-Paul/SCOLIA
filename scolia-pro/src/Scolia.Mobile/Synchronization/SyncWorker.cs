@@ -33,7 +33,7 @@ public sealed class SyncWorker : Worker
                 store.CanSyncCentralInBackgroundFor(account))
             {
                 using var pairing = new CentralPairingClient();
-                central = pairing.ReadActiveOrigin(account, DeviceIdentity.Id) is not null;
+                central = pairing.ReadActiveOrigin(store, account, DeviceIdentity.Id) is not null;
             }
             return (central, mailbox);
         }
@@ -362,6 +362,8 @@ public sealed class SyncWorker : Worker
         }
         catch (CentralPairingException exception)
         {
+            if (exception.Status is 408 or 425 or 429 or >= 500)
+                return true;
             Android.Util.Log.Warn("SCOLIA-Central",
                 $"Autorisation centrale à renouveler ({exception.Status}).");
             return false;
