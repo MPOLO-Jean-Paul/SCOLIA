@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
+    <InternalsVisibleTo Include="Scolia.Bureau.Tests" />
   </ItemGroup>
 
   <ItemGroup>

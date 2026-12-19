@@ -50,10 +50,11 @@ public partial class App : Avalonia.Application
             var mainWindow = new MainWindow { DataContext = shell };
             DesktopAppUpdates.Attach(mainWindow);
             desktop.MainWindow = mainWindow;
-            desktop.ShutdownRequested += (_, _) =>
+            desktop.ShutdownRequested += async (_, _) =>
             {
                 shell.Prefs.Save();
                 server.Stop();
+                await shell.DisposeAsync();
             };
             _ = shell.StartAsync(server);
         }

@@ -1,7 +1,6 @@
 using Avalonia.Threading;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
-using Scolia.Domain.Common;
 
 namespace Scolia.Bureau.ViewModels;
 
@@ -34,11 +33,13 @@ public sealed class LoginViewModel : Observable
         ChooseRememberedAccount = new RelayCommand<string>(ChooseRememberedAccountAsync);
         ForgetSelectedAccount = new AsyncCommand(ForgetSelectedAccountAsync);
         ForgetLinkedServer = new AsyncCommand(ForgetLinkedServerAsync);
+        OpenSharedSchool = new RelayCommand(() => SharedSchoolRequested?.Invoke());
     }
 
     public event Action<SessionDto>? LoggedIn;
 
-    public RelayCommand OpenWebPortal { get; } = new(() => Files.Open(SchoolPortal.OfficialOrigin));
+    public RelayCommand OpenSharedSchool { get; }
+    public event Action? SharedSchoolRequested;
 
     /// <summary>
     /// « Changer d'ordinateur principal » : l'ordinateur principal ne répond pas, ou ce poste doit rejoindre un autre

@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using Scolia.Bureau.Infrastructure;
-using Scolia.Domain.Common;
 
 namespace Scolia.Bureau.ViewModels;
 
@@ -40,10 +39,11 @@ public sealed class ConnectionViewModel : Observable
         JoinInternet = new AsyncCommand(JoinInternetAsync);
         ScanCode = new AsyncCommand(ScanCodeAsync);
         ImportQrImage = new AsyncCommand(ImportQrImageAsync);
+        OpenSharedSchool = new RelayCommand(shell.OpenSharedSchool);
     }
 
     // ---------- QR du responsable : Wi-Fi local ou Internet chiffré ----------
-    public RelayCommand OpenWebPortal { get; } = new(() => Files.Open(SchoolPortal.OfficialOrigin));
+    public RelayCommand OpenSharedSchool { get; }
     /// <summary>Téléphone : l'appareil photo. Ordinateur : une image du code (photo, capture d'écran).</summary>
     public AsyncCommand ScanCode { get; }
     public AsyncCommand ImportQrImage { get; }

@@ -159,11 +159,11 @@
         <TextBlock Text="Connexion à votre établissement" FontSize="12" Foreground="{DynamicResource MutedBrush}"
                    TextWrapping="Wrap" />
       </StackPanel>
-      <Button x:Name="OpenWebPortalLarge" Grid.Column="3" Classes="connectnav incard"
-              IsVisible="False" Command="{Binding OpenWebPortal}" Content="Web"
+      <Button x:Name="OpenSharedSchoolLarge" Grid.Column="3" Classes="connectnav incard"
+              IsVisible="False" Command="{Binding OpenSharedSchool}" Content="Central"
               MinWidth="48" MinHeight="44" VerticalAlignment="Center"
-              AutomationProperties.Name="Ouvrir SCOLIA sur le web dans le navigateur"
-              ToolTip.Tip="Utiliser votre compte de SCOLIA Web" />
+              AutomationProperties.Name="Se connecter à SCOLIA central"
+              ToolTip.Tip="Utiliser vos identifiants SCOLIA" />
     </Grid>
 
     <!-- Une seule page est visible à la fois : aucune ScrollViewer dans ce parcours. -->
@@ -311,16 +311,16 @@
       </StackPanel>
     </Border>
 
-    <!-- Navigation compacte : méthodes de jumelage, accès web et mode serveur. -->
+    <!-- Navigation compacte : méthodes de jumelage, accès central et mode serveur. -->
     <Grid x:Name="CompactFooter" Grid.Row="2" RowDefinitions="Auto,Auto"
           Margin="14,4,14,10" RowSpacing="{DynamicResource ContentGap8}" IsVisible="{Binding !PairingInProgress}">
       <Grid x:Name="CompactNavbar" Classes="connectnavbar" Grid.Row="0" ColumnDefinitions="*,*,*,*" ColumnSpacing="4" Background="{DynamicResource PhoneSurfaceBrush}">
         <Button x:Name="TabQr" AutomationProperties.Name="Jumelage par QR code" Classes="connectnav selected" Content="QR" />
         <Button x:Name="TabCode" AutomationProperties.Name="Jumelage par code d’invitation" Classes="connectnav" Grid.Column="1" Content="Code" />
         <Button x:Name="TabWifi" AutomationProperties.Name="Connexion par Wi-Fi" Classes="connectnav" Grid.Column="2" Content="Wi-Fi" />
-        <Button x:Name="OpenWebPortalCompact" Grid.Column="3" Classes="connectnav"
-                Command="{Binding OpenWebPortal}" Content="Web"
-                AutomationProperties.Name="Ouvrir SCOLIA sur le web dans le navigateur"
+        <Button x:Name="OpenSharedSchoolCompact" Grid.Column="3" Classes="connectnav"
+                Command="{Binding OpenSharedSchool}" Content="Central" Padding="4,0"
+                AutomationProperties.Name="Se connecter à SCOLIA central"
                 ToolTip.Tip="Utiliser votre compte SCOLIA Web" />
       </Grid>
       <Button x:Name="HostServer" Classes="connectsecondary connecthost" Grid.Row="1"

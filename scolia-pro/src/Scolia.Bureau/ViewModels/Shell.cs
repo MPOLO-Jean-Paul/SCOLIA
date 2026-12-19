@@ -10,7 +10,7 @@ using Scolia.Domain.School;
 namespace Scolia.Bureau.ViewModels;
 
 /// <summary>Fenêtre principale : ruban, écran courant, boîtes de dialogue, notifications et barre d'état.</summary>
-public sealed class ShellViewModel : Observable
+public sealed class ShellViewModel : Observable, IAsyncDisposable
 {
     /// <summary>Délai entre deux vérifications de la révision des données, pour voir les écritures des autres postes.</summary>
     private static readonly TimeSpan RevisionInterval = TimeSpan.FromSeconds(5);
@@ -33,6 +33,7 @@ public sealed class ShellViewModel : Observable
     private RibbonTabVm? selectedTab;
     private ILocalServer? localServer;
     private bool choosingServer;
+    private SharedSchoolViewModel? sharedSchool;
 
     public ShellViewModel(ScoliaClient api, Preferences prefs)
     {
@@ -50,6 +51,7 @@ public sealed class ShellViewModel : Observable
         Login.LoggedIn += s => _ = OpenSessionAsync(s);
         Login.ResumeRequested += ReturnToLockedSession;
         Login.ChangeServerRequested += () => _ = ChooseServerAsync();
+        Login.SharedSchoolRequested += OpenSharedSchool;
         Login.ConfirmAccountRemoval = account => Confirm("Retirer le compte de cet appareil",
             $"Le compte « {account} » ne sera plus proposé à la connexion et son accès hors ligne sera effacé. Son compte sur le serveur et ses cotes resteront intacts.",
             "Retirer ce compte", danger: true);
@@ -107,6 +109,45 @@ public sealed class ShellViewModel : Observable
     public ScoliaClient Api => api;
     public Preferences Prefs { get; }
     public LoginViewModel Login { get; }
+    public SharedSchoolViewModel? SharedSchool => sharedSchool;
+    public bool HasSharedSchool => sharedSchool is not null;
+
+    internal void OpenSharedSchool()
+    {
+        if (HasSharedSchool || IsLoggedIn || Opening || Connection.PairingInProgress || Login.Busy) return;
+        sharedSchool = new SharedSchoolViewModel(CloseSharedSchool);
+        NoteActivity();
+        StartIdleWatch();
+        RaiseSharedSchool();
+    }
+
+    internal void CloseSharedSchool() => _ = CloseSharedSchoolAsync();
+
+    private async Task CloseSharedSchoolAsync()
+    {
+        if (sharedSchool is not { } previous) return;
+        sharedSchool = null;
+        RaiseSharedSchool();
+        await previous.DisposeAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        revisionTimer.Stop();
+        idleTimer?.Stop();
+        Platform.AppResumed -= CheckIdleOnResume;
+        await CloseSharedSchoolAsync();
+    }
+
+    private void RaiseSharedSchool()
+    {
+        Raise(nameof(SharedSchool));
+        Raise(nameof(HasSharedSchool));
+        Raise(nameof(ShowSetup));
+        Raise(nameof(ShowLogin));
+        Raise(nameof(ShowConnection));
+        Raise(nameof(CompactWindow));
+    }
 
     /// <summary>Menu Fichier : informations, mot de passe, préférences, déconnexion.</summary>
     public BackstageViewModel Backstage { get; private set; } = null!;
@@ -275,14 +316,14 @@ public sealed class ShellViewModel : Observable
 
     /// <summary>Premier lancement : aucune configuration sur ce serveur, l'assistant remplace la connexion.</summary>
     public bool IsSetupRequired { get => setupRequired; set { if (Set(ref setupRequired, value)) { RaiseLogin(); Raise(nameof(ShowSetup)); } } }
-    public bool ShowSetup => !launchIntro && entryChecked && IsSetupRequired && !Opening;
+    public bool ShowSetup => !HasSharedSchool && !launchIntro && entryChecked && IsSetupRequired && !Opening;
 
     /// <summary>La connexion s'affiche seulement quand une configuration existe et qu'aucune session n'est ouverte.</summary>
-    public bool ShowLogin => !launchIntro && entryChecked && (!IsLoggedIn || switchingAccount) && !IsSetupRequired
+    public bool ShowLogin => !HasSharedSchool && !launchIntro && entryChecked && (!IsLoggedIn || switchingAccount) && !IsSetupRequired
         && !ChoosingServer && !Connection.PairingInProgress && !Opening;
 
     /// <summary>Conserver l'écran QR visible pendant la vérification, même après bascule vers le serveur reconnu.</summary>
-    public bool ShowConnection => !launchIntro && (ChoosingServer || (Connection.PairingInProgress && !Opening && !IsLoggedIn));
+    public bool ShowConnection => !HasSharedSchool && !launchIntro && (ChoosingServer || (Connection.PairingInProgress && !Opening && !IsLoggedIn));
 
     /// <summary>L'application s'affiche une fois l'ouverture terminée.</summary>
     public bool ShowApp => !launchIntro && IsLoggedIn && !Opening && !switchingAccount;
@@ -1078,6 +1119,7 @@ public sealed class ShellViewModel : Observable
     /// </summary>
     public async Task OpenSessionAsync(SessionDto s, bool compact = true, bool paired = false, bool refreshPermissions = false)
     {
+        CloseSharedSchool();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // Durée choisie dans Paramètres, Animations et fluidité ; l'outil de captures peut la fixer à part.
         // Après la création du premier compte, éviter la séquence d’attente de connexion.
@@ -1746,8 +1788,10 @@ public sealed class ShellViewModel : Observable
     /// </summary>
     public void CheckIdle(DateTime? now = null)
     {
-        if (locked || !IsLoggedIn || Opening || Prefs.LockMinutes <= 0) return;
-        if ((now ?? DateTime.UtcNow) - lastActivity >= TimeSpan.FromMinutes(Prefs.LockMinutes)) LockNow(byRequest: false);
+        if (locked || (!IsLoggedIn && !HasSharedSchool) || Opening || Prefs.LockMinutes <= 0) return;
+        if ((now ?? DateTime.UtcNow) - lastActivity < TimeSpan.FromMinutes(Prefs.LockMinutes)) return;
+        if (HasSharedSchool) CloseSharedSchool();
+        else LockNow(byRequest: false);
     }
 
     /// <summary>Met SCOLIA en veille tout de suite : la session reste ouverte, l'écran est caché.</summary>
@@ -1771,8 +1815,10 @@ public sealed class ShellViewModel : Observable
         if (idleTimer is not null || Avalonia.Application.Current is null) return;
         idleTimer = new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Background, (_, _) => CheckIdle());
         idleTimer.Start();
-        Platform.AppResumed += () => Dispatcher.UIThread.Post(() => CheckIdle());
+        Platform.AppResumed += CheckIdleOnResume;
     }
+
+    private void CheckIdleOnResume() => Dispatcher.UIThread.Post(() => CheckIdle());
 
     // ---------- Bannière en haut de l'écran : encaissement ou sauvegarde faits sur un autre poste ----------
     private AppAlert? banner;

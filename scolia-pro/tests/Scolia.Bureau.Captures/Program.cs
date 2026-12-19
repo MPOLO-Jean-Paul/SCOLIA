@@ -2027,20 +2027,29 @@ if (args.Length > 3 && args[3] == "connexion-compacte")
         CheckCompact("Navigation adaptative " + width + "×" + height,
             navbar.IsEffectivelyVisible == smallScreen);
 
-        var web = (Button)NamedCompact(smallScreen ? "OpenWebPortalCompact" : "OpenWebPortalLarge");
-        CheckCompact("Accès au web " + width + "×" + height + " : bouton visible sans jumelage", Fits(web));
+        var central = (Button)NamedCompact(smallScreen ? "OpenSharedSchoolCompact" : "OpenSharedSchoolLarge");
+        CheckCompact("Compte central " + width + "×" + height + " : bouton visible sans jumelage", Fits(central));
         var openUri = Platform.OpenUri;
         var destinations = new List<string>();
         try
         {
             Platform.OpenUri = destinations.Add;
-            web.Command?.Execute(web.CommandParameter);
-            shell.Login.OpenWebPortal.Execute(null);
-            CheckCompact("Accès au web : le jumelage et la connexion ouvrent seulement le portail officiel",
-                destinations.Count == 2 && destinations.All(address => address == "https://scolia.jp-services.org/")
-                && !shell.IsLoggedIn);
+            central.Command?.Execute(central.CommandParameter);
+            RenderCompact();
+            CheckCompact("Compte central : formulaire natif sans navigateur",
+                shell.HasSharedSchool && !shell.IsLoggedIn && destinations.Count == 0 &&
+                window.GetVisualDescendants().OfType<SharedSchoolView>().Any(v => v.IsEffectivelyVisible));
+            if (height == 568) Save(window, "connexion-centrale-320x568.png");
+            shell.SharedSchool?.Close.Execute(null);
+            shell.Login.OpenSharedSchool.Execute(null);
+            CheckCompact("Connexion locale : même formulaire central", shell.HasSharedSchool && destinations.Count == 0);
         }
-        finally { Platform.OpenUri = openUri; }
+        finally
+        {
+            shell.SharedSchool?.Close.Execute(null);
+            Platform.OpenUri = openUri;
+            RenderCompact();
+        }
 
         ClickCompact("TabQr");
         CheckCompact("QR " + width + "×" + height + " : carte entière visible", Fits(NamedCompact("QrPage")));

@@ -112,6 +112,12 @@
                 <TextBlock Text="Rejoindre un établissement" TextAlignment="Center" TextWrapping="Wrap" />
               </StackPanel>
             </Button>
+            <Button Classes="setupentry" Command="{Binding OpenSharedSchool}" AutomationProperties.Name="Se connecter à SCOLIA central">
+              <StackPanel Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <mi:MaterialIcon Kind="CloudOutline" Width="26" Height="26" Foreground="{DynamicResource TextBrush}" />
+                <TextBlock Text="Compte central" TextAlignment="Center" TextWrapping="Wrap" />
+              </StackPanel>
+            </Button>
             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="16,12" />
             <TextBlock Text="Déjà configuré sur un autre poste ? Rejoignez son serveur." Classes="muted" TextWrapping="Wrap" Margin="14,0" />
           </StackPanel>

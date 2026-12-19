@@ -119,6 +119,7 @@ public sealed class SetupViewModel : Observable
         SelectInstitution = new RelayCommand<string>(ChooseInstitution);
         Finish = new AsyncCommand(FinishAsync);
         JoinExisting = new AsyncCommand(() => shell.ChooseServerAsync());
+        OpenSharedSchool = new RelayCommand(shell.OpenSharedSchool);
         AddPromotion = new RelayCommand(AddPromotionRow);
         PickLogo = new AsyncCommand(PickLogoAsync);
         ClearLogo = new RelayCommand(() => SetLogo(null, null));
@@ -439,6 +440,7 @@ public sealed class SetupViewModel : Observable
 
     /// <summary>Ce poste ne doit pas créer un établissement : il rejoint le SCOLIA déjà installé sur le réseau.</summary>
     public AsyncCommand JoinExisting { get; }
+    public RelayCommand OpenSharedSchool { get; }
 
     /// <summary>Propose l'année scolaire en cours, calculée par le serveur.</summary>
     public async Task LoadAsync()

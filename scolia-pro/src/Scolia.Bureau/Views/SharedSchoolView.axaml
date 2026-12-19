@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scolia.Bureau.ViewModels"
+             xmlns:api="using:Scolia.Bureau.Api"
+             x:Class="Scolia.Bureau.Views.SharedSchoolView"
+             x:DataType="vm:SharedSchoolViewModel">
+  <Border Background="{DynamicResource BgBrush}" Padding="16">
+    <Grid RowDefinitions="Auto,*" RowSpacing="12" MaxWidth="760">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Text="SCOLIA central" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Command="{Binding Close}" Classes="ghost" MinHeight="44">
+          <Panel>
+            <TextBlock Text="Retour" IsVisible="{Binding SignInRequired}" />
+            <TextBlock Text="Se déconnecter" IsVisible="{Binding SignedIn}" />
+          </Panel>
+        </Button>
+      </Grid>
+      <ScrollViewer Grid.Row="1" IsVisible="{Binding SignInRequired}" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="10" MaxWidth="420" HorizontalAlignment="Stretch" Margin="0,4,0,14">
+          <TextBlock Text="Connectez-vous avec votre compte SCOLIA Web." TextWrapping="Wrap" />
+          <TextBlock Text="Identifiant de l’établissement" Classes="fieldlabel" />
+          <TextBox Classes="w11" Text="{Binding School}" AutomationProperties.Name="Identifiant de l’établissement" MaxLength="60" />
+          <TextBlock Text="Adresse e-mail" Classes="fieldlabel" />
+          <TextBox Classes="w11" Text="{Binding Email}" AutomationProperties.Name="Adresse e-mail" MaxLength="254" />
+          <TextBlock Text="Mot de passe" Classes="fieldlabel" />
+          <TextBox Classes="w11" Text="{Binding Password}" PasswordChar="●" AutomationProperties.Name="Mot de passe" MaxLength="128" />
+          <Button Content="Se connecter" Classes="primary" Command="{Binding SignIn}" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" MinHeight="44" />
+          <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </ScrollViewer>
+      <Grid Grid.Row="1" IsVisible="{Binding SignedIn}" RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox Classes="w11" Text="{Binding Query}" PlaceholderText="Nom, code ou matricule"
+                   AutomationProperties.Name="Chercher un apprenant" MaxLength="100" MinHeight="44" />
+          <Button Grid.Column="1" Content="Chercher" Command="{Binding Search}" Classes="primary" MinHeight="44" />
+        </Grid>
+        <TextBlock Grid.Row="1" Text="{Binding Message}" Classes="muted" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite" />
+        <ListBox Grid.Row="2" ItemsSource="{Binding Results}" AutomationProperties.Name="Résultats du registre central">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="api:SharedLearner">
+              <StackPanel Margin="8" Spacing="4">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

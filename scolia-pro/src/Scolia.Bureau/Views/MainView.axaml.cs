@@ -633,6 +633,7 @@ public partial class MainView : UserControl
     private void OnBackRequested(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (Shell is not { } shell) return;
+        if (shell.HasSharedSchool) { shell.CloseSharedSchool(); e.Handled = true; return; }
         // Choix de l'ordinateur principal ouvert depuis la connexion : le geste retour y ramène.
         if (shell.ChoosingServer && shell.Connection.CanGoBack) { shell.LeaveChooser(); e.Handled = true; return; }
         // Page de connexion ouverte depuis l'écran de veille : le geste retour y ramène, comme le bouton « Revenir ».
@@ -857,6 +858,12 @@ public partial class MainView : UserControl
     /// <summary>Raccourcis : F5 actualiser, Ctrl+K recherche, F2 encaisser, Ctrl+P imprimer, Alt+Gauche et Alt+Droite pour naviguer, Échap fermer.</summary>
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && Shell is { HasSharedSchool: true } central)
+        {
+            central.CloseSharedSchool();
+            e.Handled = true;
+            return;
+        }
         if (Shell is not { IsLoggedIn: true } shell) return;
         // En veille, aucun raccourci n'agit derrière l'écran verrouillé.
         if (shell.IsLocked) return;
