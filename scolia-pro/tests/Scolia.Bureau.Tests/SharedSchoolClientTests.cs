@@ -15,8 +15,8 @@ public sealed class SharedSchoolClientTests
         using var client = new SharedSchoolClient(cookies, new Stub(async request =>
         {
             var uri = Assert.IsType<Uri>(request.RequestUri);
-            Assert.Equal("https://scolia.jp-services.org", Assert.Single(request.Headers.GetValues("Origin")));
-            Assert.Equal("scolia.jp-services.org", uri.Host);
+            Assert.Equal("https://scolia-pro-web-mpolo-jean-pauls-projects.vercel.app", Assert.Single(request.Headers.GetValues("Origin")));
+            Assert.Equal("scolia-pro-web-mpolo-jean-pauls-projects.vercel.app", uri.Host);
             Assert.Equal(HttpMethod.Post, request.Method);
             actions.Add(uri.AbsolutePath);
             var raw = await request.Content!.ReadAsStringAsync();

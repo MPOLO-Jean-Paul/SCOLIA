@@ -17,7 +17,7 @@ internal sealed record SharedLearners(IReadOnlyList<SharedLearner> Items, bool M
 /// <summary>Session scolaire émise par le portail, limitée au client natif et gardée en mémoire.</summary>
 internal sealed class SharedSchoolClient : IDisposable
 {
-    private static readonly Uri Origin = new(SchoolPortal.OfficialOrigin);
+    private static readonly Uri Origin = new(SchoolPortal.NativeApiOrigin);
     private readonly CookieContainer cookies;
     private readonly HttpClient http;
 
