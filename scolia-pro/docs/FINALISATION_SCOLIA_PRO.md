@@ -158,4 +158,10 @@ Les 835 tests Bureau et 61 contrôles Avalonia Headless ont réussi. Les répons
 
 Le déploiement de production `dpl_9ZzfymfGdCPwcQJNMwHCv2UMpvW7` est issu du commit `5be2f7a` de la branche `feat/web-api-native-production`. Son proxy Next.js expose les trois actions natives et l’état de l’API. Le contrôle public confirme HTTP 200 pour PostgreSQL, 401 avant authentification, 403 pour une autre origine et 404 pour les routes financières et les pages web. Le domaine historique du portail reste associé à la branche web d’aperçu. Son contrôle public confirme la protection Vercel.
 
-La recette du client avec un compte fictif bout en bout sur une base isolée et l’installation sur des appareils physiques restent nécessaires avant publication mobile. [Commit du déploiement API](https://github.com/MPOLO-Jean-Paul/SCOLIA/commit/5be2f7a2d1c3312ef90215e77d09e86fe17ca34a)
+La recette du client avec un compte fictif bout en bout sur une base isolée et l’installation sur des appareils physiques restent à vérifier. [Commit du déploiement API](https://github.com/MPOLO-Jean-Paul/SCOLIA/commit/5be2f7a2d1c3312ef90215e77d09e86fe17ca34a)
+
+## Candidat Android 1.3.30
+
+La recette Android 16 de `0284c06` a lancé l’application sur émulateur, ouvert le formulaire local **Compte central** et contrôlé la progression des mises à jour et l’adaptation de l’écran. [Recette Android 16](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50548172527)
+
+`Directory.Build.props`, `Scolia.Mobile.csproj` et `publier-android.sh` définissent la version 1.3.30 et un code minimal supérieur à celui de la 1.3.29. Le workflow `scolia-natif.yml` prépare une distribution Android seule. L’APK officiel doit passer le contrôle de sa signature, la comparaison avec l’APK précédent et la vérification SHA-256 avant diffusion. [Notes de version](RELEASE_1.3.30.md)
