@@ -8,6 +8,7 @@ public sealed class ConnectivityPage : PageViewModel
 {
     public ConnectivityPage(ShellViewModel shell) : base(shell)
     {
+        Action("Portail de l’établissement", MaterialIconKind.Web, () => shell.OpenSchoolPortalAsync(attendance: false));
         OpenNetwork = new AsyncCommand(() => shell.Run(() => shell.Open(() => new NetworkHubPage(shell))));
         OpenConsole = new AsyncCommand(() => shell.Run(() => shell.Open(() => new ClientAccessPage(shell))));
     }

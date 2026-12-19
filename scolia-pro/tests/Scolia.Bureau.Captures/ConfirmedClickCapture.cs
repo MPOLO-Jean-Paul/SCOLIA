@@ -30,7 +30,8 @@ internal static class ConfirmedClickCapture
                 button.Classes.Add("primary");
                 var holder = new Border { Child = button };
                 var root = new Grid { Children = { holder } };
-                TouchFeedback.Attach(root, () => enabled, () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: true);
+                TouchFeedback.Attach(root, () => enabled && Platform.SystemAnimationsEnabled(),
+                    () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: true);
                 var window = new Window { Width = 390, Height = 480, Content = root };
                 window.Show();
                 try
@@ -70,7 +71,8 @@ internal static class ConfirmedClickCapture
                     Pump(window, 30);
                     check("Un glissement abandonné ne produit ni clic ni vibration", clicks == 1 && taps == 1 && Effects(layer) == 0);
 
-                    TouchFeedback.Attach(root, () => enabled, () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: true);
+                    TouchFeedback.Attach(root, () => enabled && Platform.SystemAnimationsEnabled(),
+                        () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: true);
                     for (var i = 0; i < 3; i++)
                     {
                         using var contact = window.TouchBegin(center);

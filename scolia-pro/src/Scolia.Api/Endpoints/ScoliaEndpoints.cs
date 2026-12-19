@@ -97,6 +97,10 @@ public static class ScoliaEndpoints
             var schoolId = await db.Schools.AsNoTracking().Select(school => (Guid?)school.Id).FirstOrDefaultAsync(ct);
             return schoolId is null ? Results.NotFound() : Results.Ok(new { origin = origin.AbsoluteUri, schoolId });
         }).RequireAuthorization(Permissions.SettingsWrite);
+        api.MapGet("/etablissement/portail-web", (IConfiguration config) =>
+            SchoolPortal.ReadOrigin(config["Scolia:WebPortal:Origin"]) is { } portal
+                ? Results.Ok(new { origin = portal.AbsoluteUri }) : Results.NotFound())
+            .RequireAuthorization();
         api.MapPut("/organisation/gestion", async (ManagementModeChange input, ManagementModeService management,
             ScoliaDbContext db, HttpContext http, CancellationToken ct) =>
         {
@@ -509,8 +513,15 @@ public static class ScoliaEndpoints
     {
         var g = api.MapGroup("/apprenants").RequireAuthorization(Permissions.StudentsRead);
         g.MapGet("", (string? q, Guid? promotionId, string? statut, Guid? anneeId, int? page, int? taille, Guid? sectionId,
-                string? sexe, string? paiement, Guid? periodeId, StudentService s, CancellationToken ct) =>
-            s.SearchAsync(q, promotionId, statut, anneeId, page ?? 1, taille ?? 50, sectionId, sexe, paiement, periodeId, ct));
+                string? sexe, string? paiement, Guid? periodeId, DateOnly? inscritMois, StudentService s, CancellationToken ct) =>
+            s.SearchAsync(q, promotionId, statut, anneeId, page ?? 1, taille ?? 50, sectionId, sexe, paiement, periodeId, inscritMois, ct));
+        g.MapGet("/registre.xlsx", async (Guid? promotionId, DateOnly? inscritMois,
+            LegacyImportService workbooks, HttpContext http, CancellationToken ct) =>
+        {
+            var bytes = await workbooks.ExportRegistryAsync(promotionId, inscritMois, ct);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.File(bytes, Xlsx, "registre-apprenants-scolia.xlsx");
+        }).RequireAuthorization(Permissions.SettingsWrite);
         g.MapGet("/{id:guid}", (Guid id, StudentService s, CancellationToken ct) => s.GetAsync(id, ct));
         g.MapGet("/doublons", (string? nom, string? postNom, string? prenom, Guid? exclure, StudentService s, CancellationToken ct) =>
             s.FindDuplicatesAsync(nom ?? string.Empty, postNom ?? string.Empty, prenom ?? string.Empty, exclure, ct));
@@ -934,6 +945,14 @@ public static class ScoliaEndpoints
         g.MapPost("/{id:guid}/justifications", (Guid id, StaffJustifyRequest input, StaffAttendanceService s, CancellationToken ct) => s.JustifyAsync(id, input.Date, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapPost("/justifications/{id:guid}/annulation", (Guid id, StaffCancelRequest input, StaffAttendanceService s, CancellationToken ct) => s.CancelJustificationAsync(id, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/pointage/bilan", (DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.BilanAsync(du, au, ct));
+        g.MapGet("/pointage/apercu", async (StaffAttendanceService attendance, ScoliaDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            await using var snapshot = await db.Database.BeginTransactionAsync(ct);
+            var result = await attendance.SnapshotAsync(ct);
+            await snapshot.CommitAsync(ct);
+            http.Response.Headers.CacheControl = "no-store";
+            return result;
+        });
         g.MapGet("/pointage/jour", (DateOnly date, StaffAttendanceService s, CancellationToken ct) => s.DayOfAllAsync(date, ct));
         g.MapGet("", (StaffService s, CancellationToken ct) => s.ListAsync(ct));
         g.MapPost("", (StaffUpsert input, StaffService s, CancellationToken ct) => s.UpsertAsync(null, input, ct)).RequireAuthorization(Permissions.StaffManage);

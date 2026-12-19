@@ -105,6 +105,18 @@ internal sealed record UpdateDownloadProgress(int? Status, int Reason, long Rece
         }
     }
 
+    internal string Caption => Status switch
+    {
+        1 => "Préparation",
+        2 => "Téléchargement",
+        4 when Reason == 2 => "En attente du réseau",
+        4 when Reason == 3 => "En attente du Wi-Fi",
+        4 => "Téléchargement en pause",
+        UpdateCompletionPolicy.Successful => "Vérification",
+        UpdateCompletionPolicy.Failed => "Téléchargement interrompu",
+        _ => "Suivi indisponible",
+    };
+
     internal string StateText => Status switch
     {
         1 => "Préparation du téléchargement…",

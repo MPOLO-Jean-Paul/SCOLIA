@@ -166,10 +166,13 @@ public static class OfflineReplica
                 body["identity"] is not JsonObject identity) continue;
             var promotionId = Guid.TryParse(body["promotionId"]?.ToString(), out var id) ? id : Guid.Empty;
             var promotionCode = promotions.FirstOrDefault(p => p.Id == promotionId)?.Code;
+            var enrolledOn = DateOnly.TryParseExact(body["enrolledOn"]?.ToString(), "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+                ? (DateOnly?)date : null;
             rows.Add(new StudentListItem(localId, null, ProvisionalMatricule(item),
                 Value(identity, "lastName"), Value(identity, "middleName"),
                 Value(identity, "firstName"), Value(identity, "gender"), promotionCode,
-                "En attente", Value(identity, "guardianPhone"), 0m, 0m));
+                "En attente", Value(identity, "guardianPhone"), 0m, 0m, EnrolledOn: enrolledOn));
         }
         return rows;
     }

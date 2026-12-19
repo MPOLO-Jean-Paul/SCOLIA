@@ -55,7 +55,7 @@ internal sealed class OfflineDatabase
     public IReadOnlyDictionary<string, string> ReadMany(IReadOnlyList<string> keys)
     {
         if (keys.Count == 0) return new Dictionary<string, string>(StringComparer.Ordinal);
-        if (keys.Count > 500) throw new ArgumentOutOfRangeException(nameof(keys));
+        if (keys.Count > MaximumReadKeys) throw new ArgumentOutOfRangeException(nameof(keys));
         using var db = Open();
         using var command = db.CreateCommand();
         var parameters = new string[keys.Count];
@@ -72,6 +72,8 @@ internal sealed class OfflineDatabase
             result.Add(reader.GetString(0), Encoding.UTF8.GetString(SecretStore.Unprotect((byte[])reader[1])));
         return result;
     }
+
+    internal const int MaximumReadKeys = 500;
 
     private static string? Read(SqliteConnection db, SqliteTransaction? transaction, string key)
     {

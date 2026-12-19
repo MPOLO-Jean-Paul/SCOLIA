@@ -571,6 +571,13 @@ public sealed partial class ScoliaClient : IDisposable
             if (!ReferenceEquals(Offline, flushingStore) ||
                 !string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))
                 break; // Un autre compte a pris l'interface pendant l'envoi.
+            if (Scolia.Domain.Cloud.CloudOperationRules.IsStaffSignature(item.Path))
+            {
+                flushingStore.RefusedFor(flushingUser, item.Id,
+                    "Ancien pointage en attente. Vérifiez sa date auprès du secrétariat avant régularisation.");
+                refused++;
+                continue;
+            }
             try
             {
                 using var request = new HttpRequestMessage(new HttpMethod(item.Method), item.Path)

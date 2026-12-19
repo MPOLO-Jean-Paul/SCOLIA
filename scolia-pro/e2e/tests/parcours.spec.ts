@@ -32,7 +32,7 @@ test('pages métier compactes sur téléphone, sans déborder la fenêtre', asyn
   try {
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 740 });
-      for (const path of ['/', '/encaisser', '/notes', '/parametres']) {
+      for (const path of ['/', '/apprenants', '/encaisser', '/notes', '/parametres']) {
         await page.goto(path);
         await expect(page.locator('.content .page-head h1')).toBeVisible();
         if (path === '/notes') await expect(page.locator('.grade-input').first()).toBeVisible();
@@ -63,6 +63,19 @@ test('recherche et fiche apprenant', async () => {
   await expect(page).toHaveURL(/\/apprenants\/[^/]+$/);
   await expect(page.getByText('Situation financière')).toBeVisible();
   await expect(page.locator('.identity .tag-code')).toHaveText('');
+});
+
+test('registre des inscriptions par mois et par promotion', async () => {
+  await page.goto('/apprenants');
+  const month = page.getByLabel('Mois d’inscription');
+  await month.fill('1901-01');
+  await expect(page.getByText('Aucun apprenant ne correspond à ces critères.')).toBeVisible();
+  await page.getByLabel('Promotion', { exact: true }).selectOption({ label: 'TLM1 — Première année' });
+  await expect(page).toHaveURL(/promotionId=.*inscritMois=1901-01/);
+  await expect(page.getByRole('button', { name: 'Classeur réimportable' })).toBeVisible();
+  await page.getByRole('button', { name: 'Effacer les filtres' }).click();
+  await expect(month).toHaveValue('');
+  await expect(page.locator('table.data tbody tr').first()).toBeVisible();
 });
 
 // Nom absent des données de démonstration, tirées au hasard : pas d'homonyme possible.

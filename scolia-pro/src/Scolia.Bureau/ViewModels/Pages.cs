@@ -33,9 +33,13 @@ public sealed class LoginViewModel : Observable
         ChooseRememberedAccount = new RelayCommand<string>(ChooseRememberedAccountAsync);
         ForgetSelectedAccount = new AsyncCommand(ForgetSelectedAccountAsync);
         ForgetLinkedServer = new AsyncCommand(ForgetLinkedServerAsync);
+        OpenSharedSchool = new RelayCommand(() => SharedSchoolRequested?.Invoke());
     }
 
     public event Action<SessionDto>? LoggedIn;
+
+    public RelayCommand OpenSharedSchool { get; }
+    public event Action? SharedSchoolRequested;
 
     /// <summary>
     /// « Changer d'ordinateur principal » : l'ordinateur principal ne répond pas, ou ce poste doit rejoindre un autre

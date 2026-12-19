@@ -573,7 +573,10 @@ public static class AndroidAppUpdates
                     "Plus tard", () => { });
                 break;
             case "downloading":
-                PresentProgressLine(activity).SetProgress("41 / 124 Mo", "Téléchargement en cours.", 33);
+                PresentProgressLine(activity).SetProgress("41 / 124 Mo", "Téléchargement en cours.", 33, "Téléchargement");
+                break;
+            case "waiting":
+                PresentProgressLine(activity).SetProgress("41 / 124 Mo", "En attente du Wi-Fi pour ce fichier.", 33, "En attente du Wi-Fi");
                 break;
             case "ready":
                 PresentBar(activity, "Prête à installer", fixture + " · Fichier vérifié",
@@ -596,7 +599,7 @@ public static class AndroidAppUpdates
             var progress = ReadDownloadProgress(activity, id) ?? new UpdateDownloadProgress(1, 0, 0, release.Size);
             if (progress.TotalBytes <= 0) progress = progress with { TotalBytes = release.Size };
             var bar = PresentProgressLine(activity);
-            bar.SetProgress(progress.Transfer, progress.StateText, progress.Percent);
+            bar.SetProgress(progress.Transfer, progress.StateText, progress.Percent, progress.Caption);
             progressDownloadId = id;
             progressExpectedBytes = release.Size;
         });
@@ -615,7 +618,7 @@ public static class AndroidAppUpdates
             if (id != progressDownloadId || updateBar?.TryGetTarget(out var bar) != true) return;
             var visible = progress.TotalBytes <= 0 && progressExpectedBytes > 0
                 ? progress with { TotalBytes = progressExpectedBytes } : progress;
-            bar.SetProgress(visible.Transfer, visible.StateText, visible.Percent);
+            bar.SetProgress(visible.Transfer, visible.StateText, visible.Percent, visible.Caption);
         });
     }
 

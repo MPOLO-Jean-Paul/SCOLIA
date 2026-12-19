@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Net.Http;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -11,7 +12,11 @@ using Scolia.Domain.School;
 namespace Scolia.Bureau.ViewModels;
 
 /// <summary>Ligne de la liste des apprenants, déjà mise en forme.</summary>
-public sealed record StudentRow(Guid Id, string Matricule, string Name, string Gender, string Promotion, string Status, IBrush StatusBrush, string Phone, string Balance, string Overdue, IBrush OverdueBrush);
+public sealed record StudentRow(Guid Id, string Matricule, string Name, string Gender, string Promotion, string Status, IBrush StatusBrush,
+    string Phone, string Balance, string Overdue, IBrush OverdueBrush, string? EnrollmentDate = null)
+{
+    public bool HasEnrollmentDate => EnrollmentDate is not null;
+}
 
 /// <summary>Liste des apprenants : recherche, filtres par promotion et statut, pagination.</summary>
 public sealed class StudentsPage : PageViewModel
@@ -41,6 +46,8 @@ public sealed class StudentsPage : PageViewModel
         Action("Ouvrir la fiche", MaterialIconKind.Account, OpenSelectedAsync, open: true);
         if (Shell.Can(Perm.ReportsRead)) Action("Suivi par mois", MaterialIconKind.CalendarCheck, () => Shell.Open(() => new MonthlyPage(Shell)));
         Action("Préparer hors ligne", MaterialIconKind.Download, PrepareOfflineAsync);
+        if (Shell.Can(Perm.SettingsWrite))
+            Action("Classeur réimportable", MaterialIconKind.FileExcelOutline, ExportRegistryAsync);
         ActionRefresh();
         MenuAction("Aperçu rapide", MaterialIconKind.Eye, () => WithSelected(id => QuickView.StudentAsync(Shell, id)));
         if (Shell.Can(Perm.PaymentsCreate)) MenuAction("Encaisser", MaterialIconKind.HandCoin, () => WithSelected(id => Shell.Open(() => new CashierPage(Shell, id))));
@@ -62,6 +69,8 @@ public sealed class StudentsPage : PageViewModel
             gender = GenderChoices[0];
             payment = PaymentChoices[0];
             month = Months.Count > 0 ? Months[0] : null;
+            enrollmentMonth = EnrollmentMonths[0];
+            Raise(nameof(EnrollmentMonth));
             page = 1;
             Selected = null;
             Raise(nameof(Search));
@@ -202,6 +211,56 @@ public sealed class StudentsPage : PageViewModel
         set { if (Set(ref month, value) && ready) ApplyFilter(); }
     }
 
+    private ChoiceItem? enrollmentMonth;
+    private IReadOnlyList<ChoiceItem> enrollmentMonths = MonthsForRegistry(null);
+    public IReadOnlyList<ChoiceItem> EnrollmentMonths
+    {
+        get => enrollmentMonths;
+        private set => Set(ref enrollmentMonths, value);
+    }
+
+    public ChoiceItem? EnrollmentMonth
+    {
+        get => enrollmentMonth;
+        set { if (Set(ref enrollmentMonth, value) && ready) ApplyFilter(); }
+    }
+
+    private DateOnly? SelectedEnrollmentMonth =>
+        DateOnly.TryParseExact(EnrollmentMonth?.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var month) ? month : null;
+
+    private static IReadOnlyList<ChoiceItem> MonthsForRegistry(AcademicYearDto? year)
+    {
+        var current = DateTime.Today.Year;
+        var first = year?.StartDate.Year ?? current - 1;
+        var last = Math.Clamp(year?.EndDate.Year ?? current, first, Math.Min(9999, first + 2));
+        var french = CultureInfo.GetCultureInfo("fr-FR");
+        var choices = new List<ChoiceItem> { new(string.Empty, "Tous les mois") };
+        for (var calendar = first; calendar <= last; calendar++)
+            for (var month = 1; month <= 12; month++)
+            {
+                var day = new DateOnly(calendar, month, 1);
+                choices.Add(new ChoiceItem(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    day.ToString("MMMM yyyy", french)));
+            }
+        return choices;
+    }
+
+    private Task ExportRegistryAsync()
+    {
+        var query = ScoliaClient.Query(("promotionId", Promotion?.Value), ("inscritMois", SelectedEnrollmentMonth));
+        var scope = $"{Promotion?.Label ?? "Toutes les promotions"} · {EnrollmentMonth?.Label ?? "Tous les mois"}";
+        return Shell.Ask(new FormViewModel("Classeur réimportable", scope, async _ =>
+        {
+            await Shell.Download("api/apprenants/registre.xlsx" + query, "registre-apprenants-scolia.xlsx");
+            return true;
+        })
+        {
+            SubmitText = "Télécharger le classeur",
+            Message = "Le fichier contient les dossiers et inscriptions sélectionnés de l’année courante. Pour le réimporter, ouvrez Données → Importation du classeur.",
+        });
+    }
+
     public StudentRow? Selected { get => selected; set => Set(ref selected, value); }
     public string EmptyTitle { get; private set; } = string.Empty;
     public string EmptyHint { get; private set; } = string.Empty;
@@ -253,11 +312,16 @@ public sealed class StudentsPage : PageViewModel
             {
                 var years = await Shell.Api.GetAsync<List<AcademicYearDto>>("api/etablissement/annees");
                 if (years.FirstOrDefault(y => y.IsCurrent) is { } current)
+                {
                     Months = [new ChoiceItem(string.Empty, "Toute l'année"), .. current.Periods.OrderBy(x => x.Order)
                         .Select(x => new ChoiceItem(x.Id.ToString(), x.Name))];
+                    EnrollmentMonths = MonthsForRegistry(current);
+                }
             }
             catch (Exception ex) when (ex is OfflineException or ApiException or HttpRequestException) { }
             month = Months[0];
+            enrollmentMonth = EnrollmentMonths[0];
+            Raise(nameof(EnrollmentMonth));
             Raise(nameof(Promotion));
             Raise(nameof(Status));
             Raise(nameof(Gender));
@@ -267,8 +331,9 @@ public sealed class StudentsPage : PageViewModel
             ready = true;
         }
 
+        var enrolledMonth = SelectedEnrollmentMonth;
         var query = ScoliaClient.Query(
-            ("q", Search.Trim()), ("promotionId", Promotion?.Value), ("sectionId", SectionChoice?.Value), ("statut", Status?.Value),
+            ("q", Search.Trim()), ("inscritMois", enrolledMonth), ("promotionId", Promotion?.Value), ("sectionId", SectionChoice?.Value), ("statut", Status?.Value),
             ("sexe", Gender?.Value), ("paiement", Payment?.Value), ("periodeId", HasMonthFilter ? Month?.Value : null),
             ("page", page), ("taille", PageSize));
         OfflineStudentSearch.Result? local = null;
@@ -285,11 +350,14 @@ public sealed class StudentsPage : PageViewModel
             var localStatus = Status?.Value;
             var localPage = page;
             local = await Task.Run(() => OfflineStudentSearch.Search(
-                store, localTerm, promotionCode, localStatus, localPage, PageSize));
+                store, localTerm, promotionCode, localStatus, localPage, PageSize, enrolledMonth));
         }
         var result = local?.Page
             ?? await Shell.Api.GetAsync<PagedResult<StudentListItem>>("api/apprenants" + query);
         if (local is not null) page = local.Page.Page;
+        if (local is null && enrolledMonth is { } selectedMonth && result.Items.Any(row =>
+            row.EnrolledOn is not { } date || date.Year != selectedMonth.Year || date.Month != selectedMonth.Month))
+            throw new ApiException("Le serveur doit être mis à jour pour filtrer par mois d’inscription.", 409);
 
         total = result.Total;
         pageCount = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
@@ -305,10 +373,12 @@ public sealed class StudentsPage : PageViewModel
             return new StudentRow(
                 s.Id, s.Matricule, Format.FullName(s.LastName, s.MiddleName, s.FirstName), Labels.Gender(s.Gender), s.PromotionCode ?? "—",
                 Labels.Status(s.Status ?? string.Empty), ThemeBrush.Get(Labels.Tone(s.Status ?? string.Empty) switch { "green" => "ToneGreen", "red" => "ToneRed", "orange" => "ToneOrange", _ => "ToneNeutral" }),
-                s.GuardianPhone ?? "—", Money(s.Balance), situation, ThemeBrush.Get(sponsored ? "TonePurple" : late ? "ToneRed" : "ToneGreen"));
+                s.GuardianPhone ?? "—", Money(s.Balance), situation, ThemeBrush.Get(sponsored ? "TonePurple" : late ? "ToneRed" : "ToneGreen"),
+                (!Phone || enrolledMonth is not null) && s.EnrolledOn is { } date ? Format.Date(date) : null);
         }));
 
         subtitle = Format.Count(total, Shell.StudentTerms.Singular, Shell.StudentTerms.Plural) + (Promotion is { Value.Length: > 0 } ? $" · {Promotion.Label}" : string.Empty)
+            + (EnrollmentMonth is { Value.Length: > 0 } ? $" · inscription en {EnrollmentMonth.Label}" : string.Empty)
             + (Gender is { Value.Length: > 0 } ? $" · {Gender.Label}" : string.Empty)
             + (Payment is { Value.Length: > 0 } ? $" · {Payment.Label}" + (HasMonthFilter && Month is { Value.Length: > 0 } ? $" en {Month.Label}" : string.Empty) : string.Empty);
         if (!Shell.Api.IsOnline)
@@ -317,7 +387,7 @@ public sealed class StudentsPage : PageViewModel
                 : " · copie locale, non actualisée";
         // Liste vide : sans filtre, l'établissement n'a encore aucun apprenant ; avec un filtre, il faut l'élargir.
         var filtered = Search.Trim().Length > 0 || Promotion is { Value.Length: > 0 } || SectionChoice is { Value.Length: > 0 } || Status is { Value.Length: > 0 }
-            || Gender is { Value.Length: > 0 } || Payment is { Value.Length: > 0 };
+            || Gender is { Value.Length: > 0 } || Payment is { Value.Length: > 0 } || enrolledMonth is not null;
         EmptyTitle = filtered ? $"Aucun {Shell.StudentTerms.Singular} trouvé" : $"Aucun {Shell.StudentTerms.Singular} inscrit";
         EmptyHint = local is { Complete: false }
             ? "Recherche limitée aux dossiers téléchargés sur cet appareil. Reconnectez-vous pour voir le registre complet."

@@ -693,6 +693,9 @@ int VerifyPayments(LayoutServer fixture, bool mobile)
         Render();
         Check("Activité : une écriture distante ne déplace ni la page ni sa fenêtre de lecture", Bounds(scroll) == viewportBefore && Math.Abs(scroll.Offset.Y - readerOffset.Y) < 1);
         Save(window, "actualisation-mobile-stable.png");
+        // Tester un vrai changement de page. Retoucher l’onglet actif conserve la liste.
+        Wait(shell.Open(() => new StartPage(shell)));
+        Render();
         var navigation = shell.Navigation;
         var tabs = shell.PhoneTabs;
         var tools = shell.PhoneTools;
@@ -2023,6 +2026,30 @@ if (args.Length > 3 && args[3] == "connexion-compacte")
         var navbar = NamedCompact("CompactNavbar");
         CheckCompact("Navigation adaptative " + width + "×" + height,
             navbar.IsEffectivelyVisible == smallScreen);
+
+        var central = (Button)NamedCompact(smallScreen ? "OpenSharedSchoolCompact" : "OpenSharedSchoolLarge");
+        CheckCompact("Compte central " + width + "×" + height + " : bouton visible sans jumelage", Fits(central));
+        var openUri = Platform.OpenUri;
+        var destinations = new List<string>();
+        try
+        {
+            Platform.OpenUri = destinations.Add;
+            central.Command?.Execute(central.CommandParameter);
+            RenderCompact();
+            CheckCompact("Compte central : formulaire natif sans navigateur",
+                shell.HasSharedSchool && !shell.IsLoggedIn && destinations.Count == 0 &&
+                window.GetVisualDescendants().OfType<SharedSchoolView>().Any(v => v.IsEffectivelyVisible));
+            if (height == 568) Save(window, "connexion-centrale-320x568.png");
+            shell.SharedSchool?.Close.Execute(null);
+            shell.Login.OpenSharedSchool.Execute(null);
+            CheckCompact("Connexion locale : même formulaire central", shell.HasSharedSchool && destinations.Count == 0);
+        }
+        finally
+        {
+            shell.SharedSchool?.Close.Execute(null);
+            Platform.OpenUri = openUri;
+            RenderCompact();
+        }
 
         ClickCompact("TabQr");
         CheckCompact("QR " + width + "×" + height + " : carte entière visible", Fits(NamedCompact("QrPage")));

@@ -300,6 +300,22 @@ public sealed partial class ScoliaClient
             token, userName, password, Infrastructure.DeviceIdentity.Id, ct);
     }
 
+    public const string StaffRegisterPath = "api/personnel/pointage/apercu";
+    private const string WebPortalPath = "api/etablissement/portail-web";
+    private sealed record ConfiguredWebPortal(string Origin);
+
+    /// <summary>Le portail utilise sa propre session. Seule l'origine publique est copiée.</summary>
+    public async Task<Uri?> ReadSchoolPortalAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var portal = await GetAsync<ConfiguredWebPortal>(WebPortalPath, ct);
+            return Scolia.Domain.Common.SchoolPortal.ReadOrigin(portal?.Origin);
+        }
+        catch (ApiException exception) when (exception.Status == 404) { return null; }
+        catch (OfflineException) { return null; }
+    }
+
     internal sealed record ConfiguredCentralOrigin(string Origin, Guid SchoolId);
 
     internal Task<ConfiguredCentralOrigin> ReadConfiguredCentralOriginAsync(CancellationToken ct) =>

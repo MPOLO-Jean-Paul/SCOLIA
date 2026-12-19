@@ -321,6 +321,8 @@
               <TextBlock Text="Changer d'ordinateur principal" FontWeight="SemiBold" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Button Classes="glasslink" Command="{Binding OpenSharedSchool}" Content="Compte central"
+                  HorizontalAlignment="Center" ToolTip.Tip="Se connecter à la base centrale avec votre compte SCOLIA" />
           <TextBlock Text="{Binding ServerLine}" IsVisible="{Binding HasServerLine}" Foreground="{DynamicResource LoginInk3}" FontSize="{DynamicResource FsSmall}"
                      HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
         </StackPanel>
@@ -650,6 +652,10 @@
                 <Button Classes="authlink" Command="{Binding ChangeServer}" IsEnabled="{Binding NotBusy}"
                         AutomationProperties.Name="Configurer le serveur" HorizontalAlignment="Center">
                   <TextBlock Text="Changer de serveur" />
+                </Button>
+                <Button Classes="authlink" Command="{Binding OpenSharedSchool}" HorizontalAlignment="Center"
+                        ToolTip.Tip="Se connecter à la base centrale avec votre compte SCOLIA">
+                  <TextBlock Text="Compte central" />
                 </Button>
                 <Button Classes="authlink danger" Command="{Binding ForgetSelectedAccount}" IsEnabled="{Binding NotBusy}"
                         IsVisible="{Binding HasRememberedAccount}" AutomationProperties.Name="Retirer le compte localement"

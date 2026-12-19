@@ -372,6 +372,11 @@
       <ContentControl.RenderTransform><TranslateTransform /></ContentControl.RenderTransform>
     </ContentControl>
     <ContentControl Content="{Binding Connection}" IsVisible="{Binding ShowConnection}" />
+    <ContentControl Content="{Binding SharedSchool}" IsVisible="{Binding HasSharedSchool}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate DataType="vm:SharedSchoolViewModel"><views:SharedSchoolView /></DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
 
     <!-- Ouverture : logo, nom SCOLIA Pro et trois points animés, sans textes ni barre supplémentaires. -->
     <Grid x:Name="OpeningHost" IsVisible="{Binding ShowOpening}">

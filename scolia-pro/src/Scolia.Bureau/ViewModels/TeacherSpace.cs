@@ -269,6 +269,8 @@ public sealed class TeacherHomePage : PageViewModel
     public TeacherHomePage(ShellViewModel shell) : base(shell)
     {
         Action("Encoder mes cotes", MaterialIconKind.Pen, () => Shell.Open(() => new MarksPage(Shell)), primary: true);
+        Action("Mon pointage web", MaterialIconKind.ClockCheckOutline, () => Shell.OpenSchoolPortalAsync(attendance: true));
+        Pointage = Actions[^1].Command;
         Action("Choisir mon code d'accès", MaterialIconKind.ShieldLockOutline, () => { Shell.AskForOwnCode(); return Task.CompletedTask; });
         ActionRefresh();
     }
@@ -292,6 +294,7 @@ public sealed class TeacherHomePage : PageViewModel
     public bool IsBlocked => blocked.Length > 0;
     public bool NoCourses => !IsBlocked && Courses.Count == 0;
     public bool HasNotices => Notices.Count > 0;
+    public System.Windows.Input.ICommand Pointage { get; }
     public AsyncCommand ChooseCode => new(() => { Shell.AskForOwnCode(); return Task.CompletedTask; });
     public AsyncCommand EncodeByCode => new(() => Shell.Run(() => Shell.Open(() => new MarksPage(Shell))));
 

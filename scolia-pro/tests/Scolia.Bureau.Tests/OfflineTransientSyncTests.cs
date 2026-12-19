@@ -311,6 +311,60 @@ public sealed class OfflineTransientSyncTests
         }
     }
 
+    [Fact]
+    public async Task Pointage_et_portail_restent_accessibles_au_compte_apres_l_arret_du_serveur()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+        listener.Stop();
+        var temp = Directory.CreateTempSubdirectory("scolia-pointage-hors-ligne-");
+        try
+        {
+            var initial = new OfflineStore(server, temp.FullName) { User = "secretaire" };
+            initial.SavePage(ScoliaClient.StaffRegisterPath,
+                """{"date":"2026-12-11","capturedAtUtc":"2026-12-11T13:10:00Z","members":[],"currentMonth":[],"previousMonth":[]}""");
+            initial.SavePage("api/etablissement/portail-web", """{"origin":"https://portail.ecole.example/"}""");
+
+            var reopened = new OfflineStore(server, temp.FullName) { User = "secretaire" };
+            using var api = new ScoliaClient(server) { Offline = reopened };
+            var snapshot = await api.GetAsync<StaffRegisterDto>(ScoliaClient.StaffRegisterPath);
+            Assert.Equal(new DateOnly(2026, 12, 11), snapshot.Date);
+            Assert.False(api.IsOnline);
+            Assert.Equal(new Uri("https://portail.ecole.example/"), await api.ReadSchoolPortalAsync());
+
+            reopened.User = "enseignant";
+            Assert.Null(await api.ReadSchoolPortalAsync());
+            await Assert.ThrowsAsync<OfflineException>(() => api.GetAsync<StaffRegisterDto>(ScoliaClient.StaffRegisterPath));
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task Une_signature_historique_n_est_plus_rejouee_sur_la_date_du_retour_du_serveur()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+        var temp = Directory.CreateTempSubdirectory("scolia-pointage-conflit-");
+        try
+        {
+            var path = $"api/personnel/{Guid.NewGuid():D}/signature/Entree";
+            var store = new OfflineStore(server, temp.FullName) { User = "secretaire" };
+            store.Enqueue(new OutboxItem { User = store.User, Key = Guid.NewGuid().ToString("N"), Path = path,
+                Method = "POST", Body = "{}" });
+            Assert.False(ScoliaClient.Queueable(HttpMethod.Post, path));
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var result = await api.FlushAsync(deadline.Token);
+            Assert.Equal((0, 1), result);
+            Assert.False(listener.Pending());
+            Assert.Empty(store.Outbox());
+            Assert.Equal(path, Assert.Single(store.Conflicts()).Path);
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
     private static Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken) =>
         RespondOnceAsync(listener, status, false, cancellationToken);
 

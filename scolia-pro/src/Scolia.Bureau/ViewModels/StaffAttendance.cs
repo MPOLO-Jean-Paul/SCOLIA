@@ -21,10 +21,12 @@ public sealed class StaffAttendancePage : PageViewModel
 {
     private StaffAttendanceRowVm? selected;
     private bool previousMonth;
+    private bool showSummary;
     private string subtitle = string.Empty;
 
     public StaffAttendancePage(ShellViewModel shell) : base(shell)
     {
+        Action("Pointage web", MaterialIconKind.ClockCheckOutline, () => Shell.OpenSchoolPortalAsync(attendance: true));
         if (Shell.Can(Perm.StaffManage))
         {
             Action("Entrée", MaterialIconKind.LoginVariant, () => MarkAsync("Entree"), primary: true, row: true);
@@ -34,6 +36,7 @@ public sealed class StaffAttendancePage : PageViewModel
         Action("Mois précédent ou en cours", MaterialIconKind.CalendarRange, async () =>
         {
             previousMonth = !previousMonth;
+            ShowSummary = true;
             await RefreshAsync();
             Shell.Notify(previousMonth ? "Pointage du mois précédent affiché." : "Pointage du mois en cours affiché.");
         });
@@ -47,6 +50,8 @@ public sealed class StaffAttendancePage : PageViewModel
     public ObservableCollection<StaffAttendanceRowVm> Members { get; } = [];
     public ObservableCollection<StaffBilanRowVm> Bilan { get; } = [];
     public StaffAttendanceRowVm? Selected { get => selected; set => Set(ref selected, value); }
+
+    public bool ShowSummary { get => showSummary; set => Set(ref showSummary, value); }
 
     /// <summary>
     /// Journée de chaque membre en une seule requête. Un ordinateur principal pas encore mis à jour ne la connaît pas :
@@ -76,35 +81,56 @@ public sealed class StaffAttendancePage : PageViewModel
 
     public override async Task LoadAsync()
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        var (from, to) = PeriodOf(today);
-        // Fluidité : le pointage du jour de chaque membre et le bilan partent ensemble, au lieu d'une requête après l'autre.
-        var staff = (await Shell.Api.GetAsync<List<StaffDto>>("api/personnel")).Where(s => s.IsActive).ToList();
-        var bilanTask = Shell.Api.GetAsync<List<StaffBilanDto>>("api/personnel/pointage/bilan" + ScoliaClient.Query(("du", from), ("au", to)));
-        var days = await DaysOfAllAsync(staff, today);
-        await bilanTask;
+        var session = Shell.Session;
+        var scope = Shell.Api.Offline;
+        var generation = scope?.ReadGeneration;
+        bool SameSession() => ReferenceEquals(Shell.Session, session) && ReferenceEquals(Shell.Api.Offline, scope)
+            && scope?.ReadGeneration == generation;
 
-        var members = new List<StaffAttendanceRowVm>();
-        for (var i = 0; i < staff.Count; i++)
+        try
         {
-            var s = staff[i];
-            var day = days.GetValueOrDefault(s.Id);
-            var name = string.Join(' ', new[] { s.LastName, s.MiddleName, s.FirstName }.Where(x => !string.IsNullOrWhiteSpace(x)));
-            members.Add(new StaffAttendanceRowVm(s.Id, name, s.Function,
-                day?.Entry is { } entry ? entry + (day.Late ? " (retard)" : string.Empty) : "—", day?.Exit ?? "—", day?.Status ?? "—"));
+            var snapshot = await Shell.Api.GetAsync<StaffRegisterDto>(ScoliaClient.StaffRegisterPath);
+            if (!SameSession()) return;
+            var (from, to) = PeriodOf(snapshot.Date);
+            Apply(snapshot.Members.Select(s => Row(s.Id, s.Name, s.Function, s.Day)),
+                previousMonth ? snapshot.PreviousMonth : snapshot.CurrentMonth, from, to,
+                $"{Format.Date(snapshot.Date)} · mis à jour à {snapshot.CapturedAtUtc.ToLocalTime():HH:mm}");
+            return;
         }
-        Members.Clear();
-        foreach (var member in members) Members.Add(member);
+        catch (ApiException ex) when (ex.Status is 404 or 405) { }
+        catch (OfflineException) { /* Anciennes copies de pointage, avant l’aperçu. */ }
 
-        Bilan.Clear();
-        foreach (var b in bilanTask.Result)
-            Bilan.Add(new StaffBilanRowVm(b.Name, b.Present.ToString(System.Globalization.CultureInfo.InvariantCulture), b.Late.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                b.Absent.ToString(System.Globalization.CultureInfo.InvariantCulture), b.Justified.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                b.Conversions.ToString(System.Globalization.CultureInfo.InvariantCulture), b.Deductible.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        subtitle = $"{Format.Count(Members.Count, "membre actif", "membres actifs")} · du {Format.Date(from)} au {Format.Date(to)}";
-        Raise(nameof(Subtitle));
-        Selected = null;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var (oldFrom, oldTo) = PeriodOf(today);
+        var staff = (await Shell.Api.GetAsync<List<StaffDto>>("api/personnel")).Where(s => s.IsActive).ToList();
+        var bilanTask = Shell.Api.GetAsync<List<StaffBilanDto>>("api/personnel/pointage/bilan"
+            + ScoliaClient.Query(("du", oldFrom), ("au", oldTo)));
+        var daysTask = DaysOfAllAsync(staff, today);
+        await Task.WhenAll(bilanTask, daysTask);
+        if (!SameSession()) return;
+        var days = await daysTask;
+        Apply(staff.Select(s => Row(s.Id, string.Join(' ', new[] { s.LastName, s.MiddleName, s.FirstName }
+            .Where(x => !string.IsNullOrWhiteSpace(x))), s.Function, days.GetValueOrDefault(s.Id))),
+            await bilanTask, oldFrom, oldTo, Shell.Api.IsOnline ? Format.Date(today) : "Dernière copie disponible");
     }
+
+    private static StaffAttendanceRowVm Row(Guid id, string name, string function, StaffDayDto? day) =>
+        new(id, name, function, day?.Entry is { } entry ? entry + (day.Late ? " (retard)" : string.Empty) : "—",
+            day?.Exit ?? "—", day?.Status ?? "—");
+
+    private void Apply(IEnumerable<StaffAttendanceRowVm> members, IEnumerable<StaffBilanDto> bilan,
+        DateOnly from, DateOnly to, string source)
+    {
+        var selectedId = Selected?.Id;
+        CollectionSync.Apply(Members, members);
+        Selected = Members.FirstOrDefault(member => member.Id == selectedId);
+        CollectionSync.Apply(Bilan, bilan.Select(b => new StaffBilanRowVm(b.Name,
+            Count(b.Present), Count(b.Late), Count(b.Absent), Count(b.Justified), Count(b.Conversions), Count(b.Deductible))));
+        subtitle = $"{source} · bilan du {Format.Date(from)} au {Format.Date(to)}";
+        Raise(nameof(Subtitle));
+    }
+
+    private static string Count(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     internal bool PreviousMonth => previousMonth;
 

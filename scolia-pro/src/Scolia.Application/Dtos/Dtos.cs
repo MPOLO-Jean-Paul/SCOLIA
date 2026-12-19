@@ -67,7 +67,7 @@ public sealed record OneTimeFee(string? Kind, string? Label, decimal Amount, Dat
 
 // ---------- Apprenants ----------
 public sealed record StudentListItem(Guid Id, Guid? EnrollmentId, string Matricule, string LastName, string MiddleName, string FirstName, string Gender,
-    string? PromotionCode, string? Status, string? GuardianPhone, decimal Balance, decimal Overdue, string? Sponsorship = null);
+    string? PromotionCode, string? Status, string? GuardianPhone, decimal Balance, decimal Overdue, string? Sponsorship = null, DateOnly? EnrolledOn = null);
 
 public sealed record StudentDto(Guid Id, string Matricule, string LastName, string MiddleName, string FirstName, string Gender, DateOnly? BirthDate,
     string? BirthPlace, string? Nationality, string? Address, string? Phone, string? Email, string? GuardianName, string? GuardianRelation,
@@ -289,6 +289,10 @@ public sealed record StaffTodayDto(Guid StaffId, StaffDayDto? Day);
 
 /// <summary>Bilan d'un membre sur une période. Les jours déductibles comptent une fois par date.</summary>
 public sealed record StaffBilanDto(Guid StaffMemberId, string Name, int Present, int Late, int Absent, int Justified, int Conversions, int Deductible);
+
+public sealed record StaffRegisterMemberDto(Guid Id, string Name, string Function, StaffDayDto Day);
+public sealed record StaffRegisterDto(DateOnly Date, DateTime CapturedAtUtc, IReadOnlyList<StaffRegisterMemberDto> Members,
+    IReadOnlyList<StaffBilanDto> CurrentMonth, IReadOnlyList<StaffBilanDto> PreviousMonth);
 
 public sealed record TeacherCourseLineDto(Guid CourseId, string PromotionCode, int Number, string Name, decimal Hours, decimal MaxScore);
 

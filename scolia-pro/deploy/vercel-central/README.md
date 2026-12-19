@@ -1,5 +1,7 @@
 # SCOLIA central sur Vercel
 
+Ce guide décrit la recette du protocole central historique sur Turso. Le partage des comptes et des données avec SCOLIA Web cible le PostgreSQL du portail existant. [État du raccordement web et natif](../../docs/FINALISATION_SCOLIA_PRO.md#comptes-et-base-commune-avec-scolia-web)
+
 Une fonction Vercel expose le protocole central SCOLIA sur HTTPS. Turso, relié au projet Vercel, conserve le catalogue et les écritures confirmées dans une base libSQL durable. L’application conserve sa propre copie SQLite chiffrée et sa file d’opérations. Android planifie la reprise sur un réseau disponible avec WorkManager.
 
 Le périmètre actuel couvre le jumelage des comptes de gestion, la lecture des sections, années, périodes et promotions, la modification des sections et la création d’années scolaires. L’import pilote initialise ce catalogue avec ses identifiants historiques. Les dossiers, inscriptions, finances, enseignants, présences, notes et délibérations continuent sur leur circuit historique. Les paiements en attente conservent leur statut provisoire.

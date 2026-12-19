@@ -1,4 +1,7 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Scolia.Application.Abstractions;
+using Scolia.Infrastructure.Persistence;
 using Scolia.Domain.Common;
 using Scolia.Domain.Staff;
 
@@ -105,6 +108,66 @@ public sealed class StaffAttendanceApiTests : IDisposable
         await admin.Post($"/api/personnel/{teacher}/signature/Sortie", new { }).Ok();
         var (twice, _) = await admin.Post($"/api/personnel/{teacher}/signature/Sortie", new { }).Fail();
         Assert.Equal(HttpStatusCode.Conflict, twice);
+    }
+
+    [Fact]
+    public async Task The_register_has_a_dated_copy_without_salary_or_contact_fields()
+    {
+        using var anonymous = app.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anonymous.GetAsync("/api/personnel/pointage/apercu")).StatusCode);
+        using var admin = await app.InstalledAdmin();
+        var teacher = await TeacherAsync(admin, "MBUYI", DateOnly.FromDateTime(DateTime.Today.AddDays(-60)));
+        var snapshot = await admin.GetAsync("/api/personnel/pointage/apercu").Ok();
+        var row = Assert.Single(snapshot.GetProperty("members").EnumerateArray());
+        Assert.Equal(teacher, row.GetProperty("id").GetString());
+        Assert.Equal(snapshot.GetProperty("date").GetString(), row.GetProperty("day").GetProperty("date").GetString());
+        Assert.Equal(teacher, Assert.Single(snapshot.GetProperty("currentMonth").EnumerateArray())
+            .GetProperty("staffMemberId").GetString());
+        Assert.Single(snapshot.GetProperty("previousMonth").EnumerateArray());
+        Assert.DoesNotContain("baseSalary", snapshot.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("0812345678", snapshot.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_third_late_day_is_counted_even_when_the_first_two_are_outside_the_view()
+    {
+        using var admin = await app.InstalledAdmin();
+        var staff = Guid.Parse(await TeacherAsync(admin, "BOLINGO", new DateOnly(2024, 1, 1)));
+        // Mardi et mercredi en avril, jeudi en mai, dans la même semaine.
+        var last = new DateOnly(2025, 5, 1);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+            for (var offset = -2; offset <= 0; offset++)
+            {
+                db.StaffMarks.Add(new StaffAttendanceMark { StaffMemberId = staff, Date = last.AddDays(offset),
+                    Kind = StaffMark.Entree, Time = new TimeOnly(8, 1), IsLate = true, AccountName = "Recette" });
+                db.StaffMarks.Add(new StaffAttendanceMark { StaffMemberId = staff, Date = last.AddDays(offset),
+                    Kind = StaffMark.Sortie, Time = new TimeOnly(15, 0), AccountName = "Recette" });
+            }
+            scope.ServiceProvider.GetRequiredService<IAuditLog>().Record(
+                "recette.pointage", "Personnel", staff.ToString(), "Trois journées fictives signées en retard.");
+            await db.SaveChangesAsync();
+        }
+        var result = await admin.GetAsync($"/api/personnel/{staff}/pointage?du=2025-05-01&au=2025-05-01").Ok();
+        var day = Assert.Single(result.EnumerateArray());
+        Assert.True(day.GetProperty("conversion").GetBoolean());
+        var summary = Assert.Single((await admin.GetAsync("/api/personnel/pointage/bilan?du=2025-05-01&au=2025-05-01").Ok()).EnumerateArray());
+        Assert.Equal(1, summary.GetProperty("conversions").GetInt32());
+        Assert.Equal(1, summary.GetProperty("deductible").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_school_portal_origin_is_returned_only_to_a_signed_in_account()
+    {
+        app.Settings["Scolia:WebPortal:Origin"] = "https://portail.ecole.example/";
+        using var anonymous = app.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anonymous.GetAsync("/api/etablissement/portail-web")).StatusCode);
+        using var admin = await app.InstalledAdmin();
+        var portal = await admin.GetAsync("/api/etablissement/portail-web").Ok();
+        Assert.Equal("https://portail.ecole.example/", portal.GetProperty("origin").GetString());
     }
 
     [Fact]
