@@ -42,6 +42,108 @@ public sealed class CentralSectionReplicaTests
         };
 
     [Fact]
+    public async Task Un_refus_metier_conserve_la_saisie_et_laisse_le_lot_avancer()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new OfflineStore(new Uri("https://school.example/"), directory.FullName)
+                { User = "SECRETARIAT" };
+            var sends = 0;
+            using var replica = new CentralSectionReplica(store, store.User, School, CentralOrigin,
+                new Handler(async (request, ct) =>
+                {
+                    if (request.Method == HttpMethod.Get)
+                        return Json(HttpStatusCode.OK, """{"events":[],"next":0,"has_more":false}""");
+                    if (++sends == 1)
+                        return Json(HttpStatusCode.BadRequest, """{"error":"invalid_section"}""");
+                    using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                    var operation = body.RootElement.GetProperty("operation_id").GetGuid();
+                    var section = body.RootElement.GetProperty("section_id").GetGuid();
+                    return Json(HttpStatusCode.Created,
+                        $$"""{"status":"applied","operation_id":"{{operation:D}}","section_id":"{{section:D}}","revision":1}""");
+                }));
+            var refused = await replica.QueueUpsertAsync(Guid.NewGuid(), "INF", "Informatique", true);
+            await replica.QueueUpsertAsync(Guid.NewGuid(), "COM", "Commerce", true);
+            var state = await replica.SyncAsync(CentralOrigin, Jwt);
+            Assert.False(state.Offline);
+            Assert.False(state.HasPendingWrites);
+            Assert.Equal(2, sends);
+            Assert.Equal(1, state.PendingCount);
+            Assert.Equal(refused, Assert.Single(replica.Conflicts()).OperationId);
+            Assert.False(Assert.Single(state.Sections, section => section.Code == "COM").IsPending);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task Un_refus_invalide_les_sections_confirmees_et_conserve_la_file_apres_reautorisation()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var host = new Uri("https://school.example/");
+            var store = new OfflineStore(host, directory.FullName) { User = "SECRETARIAT" };
+            var existing = Guid.NewGuid();
+            using var replica = new CentralSectionReplica(store, store.User, School, CentralOrigin,
+                new Handler((request, _) =>
+                {
+                    Assert.Equal(HttpMethod.Get, request.Method);
+                    Assert.Contains("after=0", request.RequestUri!.Query);
+                    return Task.FromResult(Json(HttpStatusCode.OK,
+                        $$"""{"events":[{"revision":1,"section_id":"{{existing:D}}","code":"INF","name":"Informatique","is_active":1}],"next":1,"has_more":false}"""));
+                }));
+            await replica.SyncAsync(CentralOrigin, Jwt);
+            var op = await replica.QueueUpsertAsync(Guid.NewGuid(), "COM", "Commerce", true);
+            Assert.Equal(2, replica.Local().Sections.Count);
+
+            // Le refus peut être reçu par une instance Android en arrière-plan.
+            var background = new OfflineStore(host, directory.FullName) { User = store.User };
+            background.SetCentralLoginDenied(store.User, CentralOrigin, School, denied: true);
+            store.InvalidateReadSnapshotsFor(store.User);
+            background.SetCentralLoginDenied(store.User, CentralOrigin, School, denied: false);
+            using var reopened = new CentralSectionReplica(background, background.User, School, CentralOrigin,
+                new Handler((request, _) =>
+                {
+                    Assert.Equal(HttpMethod.Get, request.Method);
+                    Assert.Contains("after=0", request.RequestUri!.Query);
+                    return Task.FromResult(Json(HttpStatusCode.OK, """{"events":[],"next":0,"has_more":false}"""));
+                }));
+            Assert.True(Assert.Single(reopened.Local().Sections).IsPending);
+            var result = await reopened.SyncAsync(CentralOrigin, Jwt, null, () => false);
+            Assert.Equal(1, result.PendingCount);
+            Assert.True(result.HasPendingWrites);
+            Assert.Equal("COM", Assert.Single(result.Sections).Code);
+            Assert.NotEmpty(op);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task Un_refus_pendant_une_page_empeche_la_reapparition_de_la_copie()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new OfflineStore(new Uri("https://school.example/"), directory.FullName)
+                { User = "SECRETARIAT" };
+            var section = Guid.NewGuid();
+            using var replica = new CentralSectionReplica(store, store.User, School, CentralOrigin,
+                new Handler((_, _) =>
+                {
+                    store.SetCentralLoginDenied(store.User, CentralOrigin, School, denied: true);
+                    store.SetCentralLoginDenied(store.User, CentralOrigin, School, denied: false);
+                    return Task.FromResult(Json(HttpStatusCode.OK,
+                        $$"""{"events":[{"revision":1,"section_id":"{{section:D}}","code":"INF","name":"Informatique","is_active":1}],"next":1,"has_more":false}"""));
+                }));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => replica.SyncAsync(CentralOrigin, Jwt));
+            Assert.Empty(replica.Local().Sections);
+            Assert.Equal(0, replica.Local().Revision);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task File_locale_survit_a_une_coupure_et_aux_nouvelles_instances()
     {
         var temp = Path.Combine(Path.GetTempPath(), "scolia-section-queue-" + Guid.NewGuid().ToString("N"));

@@ -588,6 +588,7 @@ public sealed class SettingsPage : PageViewModel
                 {
                     Action("Sections centrales", MaterialIconKind.ViewGrid, () => ShowCentralSectionsAsync(false));
                     Action("Actualiser les sections centrales", MaterialIconKind.CloudSync, () => ShowCentralSectionsAsync(true));
+                    Action("Relier le serveur central", MaterialIconKind.CloudOutline, LinkCentralServerAsync);
                 }
                 break;
             case "promotions":
@@ -831,6 +832,56 @@ public sealed class SettingsPage : PageViewModel
         Shell.Session is { MustChangePassword: false } session &&
         session.Role.ToLowerInvariant() is "secretariat" or "administrateur" or "direction";
 
+    private async Task LinkCentralServerAsync()
+    {
+        if (!CanReadCentralCalendar || Shell.Session is not { } account) return;
+        ScoliaClient.ConfiguredCentralOrigin approved;
+        try { approved = await Shell.Api.ReadConfiguredCentralOriginAsync(CancellationToken.None); }
+        catch (ApiException ex) when (ex.Status == 404)
+        {
+            Shell.Notify("La base centrale doit d’abord être configurée par l’établissement.");
+            return;
+        }
+        if (!ReferenceEquals(Shell.Session, account)) return;
+        var form = new FormViewModel("Relier le serveur central",
+            "Utilisez l’adresse et l’invitation remises par votre établissement.", async f =>
+        {
+            if (!ReferenceEquals(Shell.Session, account) || !CanReadCentralCalendar)
+                throw new ApiException("Le compte a changé.");
+            if (!Uri.TryCreate(f.Text("adresse"), UriKind.Absolute, out var address) ||
+                address.AbsoluteUri != approved.Origin ||
+                !Guid.TryParse(f.Text("invitation"), out var invitation) || invitation == Guid.Empty)
+                throw new ApiException("Vérifiez l’adresse du serveur central et l’identifiant de l’invitation.");
+            var passwordField = f.Find("motDePasse");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try
+            {
+                await Shell.Api.PairCurrentCentralAccountAsync(account, approved, address, invitation,
+                    f.Text("code"), passwordField.Text, timeout.Token);
+            }
+            catch (CentralPairingException ex) { throw new ApiException(ex.Message, ex.Status); }
+            finally { passwordField.Text = string.Empty; }
+            return true;
+        }) { SubmitText = "Relier cet appareil", PlaysSound = false };
+        form.Add("adresse", "Adresse HTTPS communiquée par l’établissement", required: true);
+        form.Add("invitation", "Identifiant de l’invitation", required: true);
+        form.Add("code", "Code de l’invitation", FieldKind.Secret, required: true);
+        form.Add("motDePasse", "Mot de passe du compte", FieldKind.Secret, required: true);
+        try
+        {
+            if (await Shell.Ask(form) && ReferenceEquals(Shell.Session, account))
+            {
+                Shell.Notify("Appareil relié. La copie locale va être préparée.");
+                await Shell.RefreshCentralCopyAsync(account);
+            }
+        }
+        finally
+        {
+            form.Find("motDePasse").Text = string.Empty;
+            form.Find("code").Text = string.Empty;
+        }
+    }
+
     private async Task NewCentralYearAsync()
     {
         if (!CanReadCentralCalendar || Shell.Session is not { } session) return;
@@ -840,7 +891,7 @@ public sealed class SettingsPage : PageViewModel
             return;
         }
         var form = new FormViewModel("Nouvelle année centrale",
-            "La création sera envoyée à Cloudflare. Elle reste en attente jusqu’à confirmation.", f =>
+            "La création reste en attente jusqu’à confirmation du serveur central.", f =>
         {
             if (!CanReadCentralCalendar || !ReferenceEquals(Shell.Session, session))
                 throw new ApiException("Le compte ou ses droits ont changé.");
@@ -870,7 +921,7 @@ public sealed class SettingsPage : PageViewModel
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or CentralPairingException { Status: >= 500 })
         {
-            Shell.Notify("Cloudflare indisponible. Affichage des données conservées sur l’appareil.");
+            Shell.Notify("Serveur central indisponible. Affichage des données conservées sur l’appareil.");
             if (!ReferenceEquals(Shell.Session, session)) return;
             snapshot = await Shell.Api.ReadActiveCentralAcademicCatalogAsync(session.UserName);
         }
@@ -947,7 +998,7 @@ public sealed class SettingsPage : PageViewModel
             try
             {
                 var state = await Shell.Api.SyncActiveCentralSectionsAsync(session.UserName, budget.Token);
-                if (state?.Offline == true) Shell.Notify("Cloudflare indisponible. Affichage de la copie locale.");
+                if (state?.Offline == true) Shell.Notify("Serveur central indisponible. Affichage de la copie locale.");
             }
             catch (CentralPairingException ex) { Shell.Notify(ex.Message, SoundKind.Error); return; }
         }
@@ -985,7 +1036,7 @@ public sealed class SettingsPage : PageViewModel
             var conflict = central.Conflicts.FirstOrDefault(c => c.SectionId == selected);
             if (conflict is null)
             {
-                Shell.Notify("Cette modification attend la validation de Cloudflare.");
+                Shell.Notify("Cette modification attend la validation du serveur central.");
                 return;
             }
             if (await Shell.Confirm("Résoudre le conflit",
@@ -1002,7 +1053,7 @@ public sealed class SettingsPage : PageViewModel
         if (rowToEdit is null && selected != "new") return;
         var id = rowToEdit is null ? Guid.NewGuid() : Guid.Parse(rowToEdit.Id);
         var form = new FormViewModel(rowToEdit is null ? "Nouvelle section centrale" : "Modifier la section centrale",
-            "La modification sera conservée sur l’appareil jusqu’à confirmation de Cloudflare.", async f =>
+            "La modification sera conservée sur l’appareil jusqu’à confirmation du serveur central.", async f =>
         {
             if (!ReferenceEquals(Shell.Session, session) || !CanReadCentralCalendar)
                 throw new ApiException("Le compte ou ses droits ont changé.");

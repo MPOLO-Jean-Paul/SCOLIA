@@ -32,6 +32,53 @@ public sealed class CentralPairingClientTests
         };
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Jumelage_central_reserve_le_compte_et_l_ecole_de_la_session(bool sameAccount)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "scolia-central-pair-" + Guid.NewGuid().ToString("N"));
+        var origin = new Uri("https://staging.example/");
+        var school = Guid.NewGuid();
+        var user = Guid.NewGuid();
+        var calls = 0;
+        try
+        {
+            using var gateway = new CentralPairingClient(new Handler((request, _) =>
+            {
+                calls++;
+                if (request.RequestUri!.AbsolutePath == "/v1/identity/pairing-proof")
+                {
+                    var claims = System.Buffers.Text.Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(
+                        new { school_id = school, sub = sameAccount ? user : Guid.NewGuid() }));
+                    return Task.FromResult(Json(HttpStatusCode.OK,
+                        JsonSerializer.Serialize(new { pairing_proof = "header." + claims + ".signature", session_issued = false })));
+                }
+                Assert.Equal("/v1/pair/accept", request.RequestUri!.AbsolutePath);
+                return Task.FromResult(Json(HttpStatusCode.Created, JsonSerializer.Serialize(
+                    new { device_id = "telephone", school_id = school, approved = true, session_issued = false })));
+            }), temp);
+            var pairing = gateway.PairExistingAccountAsync(origin, Guid.NewGuid(), new string('A', 43), "SECRETARIAT",
+                "Mot-de-passe-fictif", "telephone",
+                new CentralPairingClient.ExistingAccount(school, user, () => true), CancellationToken.None);
+            if (!sameAccount)
+            {
+                await Assert.ThrowsAsync<InvalidDataException>(() => pairing);
+                Assert.Equal(1, calls);
+                Assert.Null(gateway.ReadActiveOrigin("SECRETARIAT", "telephone", user));
+                return;
+            }
+            Assert.True((await pairing).Approved);
+            Assert.Equal(2, calls);
+            Assert.Equal(origin, gateway.ReadActiveOrigin("SECRETARIAT", "telephone", user));
+            Assert.Null(gateway.ReadActiveOrigin("SECRETARIAT", "telephone", Guid.NewGuid()));
+        }
+        finally
+        {
+            if (Directory.Exists(temp)) Directory.Delete(temp, true);
+        }
+    }
+
+    [Theory]
     [InlineData("school-a", true)]
     [InlineData("school-b", false)]
     public async Task Confirmation_verifie_le_titulaire_et_le_perimetre(string returnedSchool, bool accepted)

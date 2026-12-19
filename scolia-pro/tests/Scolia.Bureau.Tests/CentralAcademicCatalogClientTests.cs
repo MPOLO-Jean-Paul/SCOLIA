@@ -133,6 +133,9 @@ public sealed class CentralAcademicCatalogClientTests
             response = """{"school_id":"school-a","years":[],"next":"","has_more":false}""";
             Assert.Null(await replica.RefreshAsync(Jwt));
             Assert.Equal(original.SavedAt, replica.Local()!.SavedAt);
+            response = """{"school_id":"school-a","revision":12,"years":[],"next":"","has_more":false}""";
+            Assert.Empty((await replica.RefreshAsync(Jwt))!.Years);
+            Assert.Empty(replica.Local()!.Years);
             using var otherSchool = new CentralAcademicCatalogReplica(store, store.User, "school-b", Origin);
             Assert.Null(otherSchool.Local());
             using var otherOrigin = new CentralAcademicCatalogReplica(store, store.User, "school-a",

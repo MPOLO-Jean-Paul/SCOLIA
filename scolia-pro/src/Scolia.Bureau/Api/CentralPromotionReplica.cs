@@ -75,10 +75,10 @@ public sealed class CentralPromotionReplica : IDisposable
             var generation = store.ReadGeneration;
             Check(generation);
             var epoch = CentralCatalogAccess.Epoch(store, account, schoolId, origin);
-            IReadOnlyList<CentralPromotionRow> rows;
+            (IReadOnlyList<CentralPromotionRow> rows, long? revision) snapshotData;
             try
             {
-                rows = await CentralAcademicCatalogClient.ReadSnapshotAsync<CentralPromotionRow>(async cursor =>
+                snapshotData = await CentralAcademicCatalogClient.ReadSnapshotAsync<CentralPromotionRow>(async cursor =>
                 {
                     Check(generation);
                     if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
@@ -99,7 +99,9 @@ public sealed class CentralPromotionReplica : IDisposable
             Check(generation);
             if (CentralCatalogAccess.Epoch(store, account, schoolId, origin) != epoch)
                 throw new InvalidOperationException("Accès central modifié pendant la lecture.");
-            if (rows.Count == 0) return null;
+            var (rows, revision) = snapshotData;
+            // Une liste vide révisionnée reflète les suppressions centrales.
+            if (rows.Count == 0 && revision is null) return null;
             if (rows.Select(row => row.Code).Distinct(StringComparer.Ordinal).Count() != rows.Count)
                 throw new InvalidDataException("Codes de promotion dupliqués.");
             var snapshot = new CentralPromotionSnapshot(schoolId, yearId, DateTimeOffset.UtcNow, rows, epoch);

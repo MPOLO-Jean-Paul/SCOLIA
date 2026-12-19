@@ -20,6 +20,8 @@ public sealed class CentralAcademicYearOutbox(OfflineStore store, string account
         return operations;
     }
 
+    public bool HasPending() => Read().Any(operation => operation.Error is null);
+
     public void Enqueue(string label, int startMonth, int endMonth, int lastOnTimeDay)
     {
         label = AcademicYear.NormalizeLabel(label);
@@ -43,12 +45,17 @@ public sealed class CentralAcademicYearOutbox(OfflineStore store, string account
         });
     }
 
-    public async Task SendPendingAsync(CentralAcademicCatalogClient client, string token,
-        Action guard, CancellationToken ct)
+    public Task SendPendingAsync(CentralAcademicCatalogClient client, string token,
+        Action guard, CancellationToken ct) => SendPendingAsync(client, token, guard, () => true, ct);
+
+    public async Task<bool> SendPendingAsync(CentralAcademicCatalogClient client, string token,
+        Action guard, Func<bool> canWrite, CancellationToken ct)
     {
         foreach (var item in Read().Where(operation => operation.Error is null).Take(8))
         {
             guard();
+            ct.ThrowIfCancellationRequested();
+            if (!canWrite()) return false;
             string? error = null;
             try { await client.CreateYearAsync(origin, schoolId, token, item, ct); }
             catch (CentralPairingException ex) when (ex.Status is 400 or 409)
@@ -64,6 +71,8 @@ public sealed class CentralAcademicYearOutbox(OfflineStore store, string account
                 else operations[index] = operations[index] with { Error = error };
             });
         }
+        guard();
+        return canWrite() && HasPending();
     }
 
     private void VerifyScope()
