@@ -13,9 +13,15 @@ const cents=(s:string)=>{const [a,b='']=s.split('.');return BigInt(a)*100n+BigIn
 const money=(n:bigint)=>{const abs=n<0n?-n:n;return (n<0n?'-':'')+(abs/100n).toString()+'.'+(abs%100n).toString().padStart(2,'0');};
 class CashError extends Error{constructor(message:string,public status=400){super(message);}}
 const fail=(s:string,status=400):never=>{throw new CashError(s,status);};
-export async function cashRefusesNew(c:PoolClient,i:string,date:string,today:string){
+export async function cashLastClosing(c:PoolClient,i:string):Promise<string|null>{
  const {rows:[r]}=await c.query('SELECT closing_date::text AS date FROM cash_closings WHERE institution_id=$1 ORDER BY closing_date DESC LIMIT 1',[i]);
- return !!r&&(date<r.date||(date===r.date&&date!==today));
+ return r?.date??null;
+}
+export function cashDateLocked(last:string|null,date:string,today:string){
+ return last!==null&&(date<last||(date===last&&date!==today));
+}
+export async function cashRefusesNew(c:PoolClient,i:string,date:string,today:string){
+ return cashDateLocked(await cashLastClosing(c,i),date,today);
 }
 export async function cashCovers(c:PoolClient,i:string,table:'receipts'|'expenses',id:string){
  const col=table==='receipts'?'payment_date':'expense_date';
