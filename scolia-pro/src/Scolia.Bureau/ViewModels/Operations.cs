@@ -100,8 +100,14 @@ public sealed class DataPage : PageViewModel
     public AsyncCommand ExportRegistry { get; }
     public bool CanExportRegistry => Shell.Can(Perm.SettingsWrite);
 
-    internal static Task ExportRegistryAsync(ShellViewModel shell) =>
-        shell.SaveRegistryAsync("api/apprenants/registre.xlsx?version=2");
+    internal static async Task ExportRegistryAsync(ShellViewModel shell)
+    {
+        var includePayments = shell.Can(Perm.PaymentsRead);
+        if (!includePayments && !await shell.Confirm("Classeur sans paiements",
+                "Votre compte peut exporter les dossiers et les promotions. L’accès au journal des reçus est requis pour inclure les paiements.",
+                "Exporter les dossiers")) return;
+        await shell.SaveRegistryAsync(includePayments);
+    }
 
     public override string Title => "Sauvegardes";
     public override string Subtitle => subtitle;

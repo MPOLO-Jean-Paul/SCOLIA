@@ -93,7 +93,9 @@ internal sealed class SharedSchoolClient : IDisposable
             buffer.Write(chunk, 0, read);
         }
         if (buffer.Length == 0) throw new ApiException("Le classeur reçu est vide.", 502);
-        return buffer.ToArray();
+        var data = buffer.ToArray();
+        RegistryWorkbook.RequirePaymentSheets(data);
+        return data;
     }
 
     public async Task<SharedRegistryImport> ImportRegistryAsync(byte[] data, bool apply, CancellationToken ct)

@@ -10,6 +10,28 @@ public sealed class StudentRegistryTests
     private const string RegistryUrl = "/api/apprenants/registre.xlsx";
 
     [Fact]
+    public async Task Financial_export_keeps_its_sheets_when_empty_and_requires_receipt_permission()
+    {
+        using var app = new ScoliaApp();
+        using var admin = await app.InstalledAdmin();
+        using var empty = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync(RegistryUrl + "?version=2")));
+        Assert.Equal("SCOLIA REGISTRE 2", empty.Worksheet("NOTICE").Cell("A1").GetString());
+        Assert.Equal("N° reçu", empty.Worksheet("PAIEMENTS").Cell("B4").GetString());
+        Assert.Equal("Montant affecté", empty.Worksheet("AFFECTATIONS").Cell("C4").GetString());
+        Assert.Null(empty.Worksheet("PAIEMENTS").Row(5).FirstCellUsed());
+
+        await admin.Post("/api/utilisateurs", new
+        {
+            userName = "compta-registre", displayName = "Comptable de recette", role = "Comptabilite", password = "Provisoire1",
+        }).Ok();
+        await admin.Put("/api/organisation/gestion", new { mode = "Separee", currentPassword = "Scolia2026!" }).Ok();
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(RegistryUrl + "?version=2").Fail()).Status);
+        using var directory = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync(RegistryUrl + "?version=1")));
+        Assert.Equal("SCOLIA REGISTRE 1", directory.Worksheet("NOTICE").Cell("A1").GetString());
+        Assert.False(directory.TryGetWorksheet("PAIEMENTS", out _));
+    }
+
+    [Fact]
     public async Task Enrollment_month_and_excel_round_trip_preserve_order_promotion_and_identity()
     {
         using var source = new ScoliaApp();

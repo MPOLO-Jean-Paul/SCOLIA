@@ -41,10 +41,11 @@ public sealed partial class LegacyImportService(ScoliaDbContext db, IWriteGate g
         await using var snapshot = await db.Database.BeginTransactionAsync(ct);
         var year = await YearContext.CurrentAsync(db, ct);
         var school = await YearContext.SchoolAsync(db, ct);
-        var canExportPayments = includeFinance && await EffectivePermissions.AllowsAsync(db, user, Permissions.PaymentsRead, ct);
+        if (includeFinance && !await EffectivePermissions.AllowsAsync(db, user, Permissions.PaymentsRead, ct))
+            throw new ForbiddenException("La lecture des reçus est nécessaire pour exporter le classeur avec paiements.");
         var enrollments = StudentService.EnrolledInMonth(db.Enrollments.AsNoTracking(), enrolledMonth)
             .Where(e => e.AcademicYearId == year.Id && (promotionId == null || e.PromotionId == promotionId));
-        var finance = canExportPayments ? await ReadFinanceSnapshotAsync(year, enrollments, promotionId, ct) : null;
+        var finance = includeFinance ? await ReadFinanceSnapshotAsync(year, enrollments, promotionId, ct) : null;
         var feePromotions = finance?.PromotionIds ?? [];
         var promotions = await (from p in db.Promotions.AsNoTracking()
                                 join s in db.Sections.AsNoTracking() on p.SectionId equals (Guid?)s.Id into sections

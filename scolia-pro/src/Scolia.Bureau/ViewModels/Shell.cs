@@ -1954,22 +1954,29 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     internal Func<string, byte[], Func<bool>, CancellationToken, Task<string?>>? SaveWorkbookHandler { get; set; }
 
-    internal async Task<bool> SaveRegistryAsync(string apiPath)
+    internal async Task<bool> SaveRegistryAsync(bool includePayments, string? promotionId = null, DateOnly? enrolledMonth = null)
     {
         var account = session;
         var store = api.Offline;
         var generation = store?.ReadGeneration;
         bool IsCurrent() => ReferenceEquals(session, account) && ReferenceEquals(api.Offline, store)
             && store?.ReadGeneration == generation && IsLoggedIn && !locked;
-        var data = await api.DownloadAsync(apiPath);
-        var saved = await SaveWorkbookAsync(data, IsCurrent, CancellationToken.None);
+        var query = ScoliaClient.Query(("version", includePayments ? 2 : 1), ("promotionId", promotionId), ("inscritMois", enrolledMonth));
+        var data = await api.DownloadAsync("api/apprenants/registre.xlsx" + query);
+        if (!IsCurrent()) return false;
+        if (includePayments) RegistryWorkbook.RequirePaymentSheets(data);
+        var fileName = includePayments ? "registre-apprenants-scolia.xlsx" : "registre-apprenants-sans-paiements.xlsx";
+        var saved = await SaveWorkbookAsync(fileName, data, IsCurrent, CancellationToken.None);
         if (saved is not null) Notify($"Classeur enregistré : {saved}");
         return saved is not null;
     }
 
-    internal Task<string?> SaveWorkbookAsync(byte[] data, Func<bool> isCurrent, CancellationToken cancellationToken) =>
+    private Task<string?> SaveWorkbookAsync(byte[] data, Func<bool> isCurrent, CancellationToken cancellationToken) =>
+        SaveWorkbookAsync("registre-apprenants-scolia.xlsx", data, isCurrent, cancellationToken);
+
+    private Task<string?> SaveWorkbookAsync(string fileName, byte[] data, Func<bool> isCurrent, CancellationToken cancellationToken) =>
         SaveWorkbookHandler is { } handler
-            ? handler("registre-apprenants-scolia.xlsx", data, isCurrent, cancellationToken)
+            ? handler(fileName, data, isCurrent, cancellationToken)
             : throw new IOException("Le sélecteur d’enregistrement est indisponible sur cet appareil.");
 
     /// <summary>Télécharge un document servi par l'API, l'enregistre et l'ouvre.</summary>
