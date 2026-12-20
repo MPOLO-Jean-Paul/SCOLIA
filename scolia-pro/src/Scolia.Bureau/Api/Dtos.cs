@@ -177,7 +177,12 @@ public sealed record PromotionStat(Guid Id, string Code, string Name, int Studen
 
 public sealed record StudentListItem(
     Guid Id, Guid? EnrollmentId, string Matricule, string LastName, string MiddleName, string FirstName, string Gender,
-    string? PromotionCode, string? Status, string? GuardianPhone, decimal Balance, decimal Overdue, string? Sponsorship = null, DateOnly? EnrolledOn = null);
+    string? PromotionCode, string? Status, string? GuardianPhone, decimal Balance, decimal Overdue, string? Sponsorship = null, DateOnly? EnrolledOn = null)
+{
+    public MonthlyStudentPayment? MonthlyPayment { get; init; }
+}
+
+public sealed record MonthlyStudentPayment(decimal Paid, decimal Remaining);
 
 public sealed record StudentDto(
     Guid Id, string Matricule, string LastName, string MiddleName, string FirstName, string Gender, DateOnly? BirthDate, string? BirthPlace,

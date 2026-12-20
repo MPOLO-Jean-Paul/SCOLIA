@@ -30,6 +30,7 @@
           <StackPanel Spacing="3">
             <TextBlock Text="{Binding EffectifText}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding FilterScope}" Classes="muted" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding PaymentScope}" Classes="muted" IsVisible="{Binding HasPaymentScope}" TextWrapping="Wrap" />
           </StackPanel>
           <Button Grid.Column="1" Classes="ghost" Content="Exporter Excel" MinHeight="44"
                   Command="{Binding ExportRegistry}" IsVisible="{Binding CanExportRegistry}" />
@@ -102,7 +103,7 @@
                       HorizontalAlignment="Stretch" AutomationProperties.Name="Mois d’inscription" MinHeight="44" />
           </StackPanel>
         </Grid>
-        <Expander Header="Autres filtres" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <Expander Header="Paiements et autres filtres" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
               <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasSections}">
                 <TextBlock Text="Section" Classes="fieldlabel" />
@@ -123,6 +124,7 @@
               <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasMonthFilter}">
                 <TextBlock Text="Mois des frais" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Mois des frais" />
+                <TextBlock Text="Mois de l’échéance portée sur le reçu." Classes="muted" TextWrapping="Wrap" />
               </StackPanel>
               <Button Classes="ghost" Command="{Binding ClearFilters}" HorizontalAlignment="Stretch" Content="Effacer les filtres" />
           </StackPanel>
@@ -153,6 +155,7 @@
                   <TextBlock Text="{Binding Matricule}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding EnrollmentDate, StringFormat='Inscription le {0}'}" IsVisible="{Binding HasEnrollmentDate}"
                              Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding PaymentForMonth}" IsVisible="{Binding HasPaymentForMonth}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="7">
                   <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
@@ -200,7 +203,10 @@
         <DataGridTemplateColumn infra:GridPriority.Level="2" Header="Retard" Width="Auto" MinWidth="190">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
-              <TextBlock Text="{Binding Overdue}" Foreground="{Binding OverdueBrush}" VerticalAlignment="Center" />
+              <StackPanel Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Overdue}" Foreground="{Binding OverdueBrush}" />
+                <TextBlock Text="{Binding PaymentForMonth}" IsVisible="{Binding HasPaymentForMonth}" />
+              </StackPanel>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>

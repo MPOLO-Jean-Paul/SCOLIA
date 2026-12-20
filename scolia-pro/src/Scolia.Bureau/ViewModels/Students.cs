@@ -13,9 +13,10 @@ namespace Scolia.Bureau.ViewModels;
 
 /// <summary>Ligne de la liste des apprenants, déjà mise en forme.</summary>
 public sealed record StudentRow(Guid Id, string Matricule, string Name, string Gender, string Promotion, string Status, IBrush StatusBrush,
-    string Phone, string Balance, string Overdue, IBrush OverdueBrush, string? EnrollmentDate = null)
+    string Phone, string Balance, string Overdue, IBrush OverdueBrush, string? EnrollmentDate = null, string? PaymentForMonth = null)
 {
     public bool HasEnrollmentDate => EnrollmentDate is not null;
+    public bool HasPaymentForMonth => PaymentForMonth is not null;
 }
 
 /// <summary>Liste des apprenants : recherche, filtres par promotion et statut, pagination.</summary>
@@ -29,6 +30,8 @@ public sealed class StudentsPage : PageViewModel
     private int page = 1;
     private int pageCount = 1;
     private int total;
+    private int filterRevision;
+    private bool effectifUnavailable;
     private bool ready;
     private string subtitle = string.Empty;
     private DispatcherTimer? debounce;
@@ -47,6 +50,8 @@ public sealed class StudentsPage : PageViewModel
         if (Shell.Can(Perm.ReportsRead)) Action("Suivi par mois", MaterialIconKind.CalendarCheck, () => Shell.Open(() => new MonthlyPage(Shell)));
         Action("Préparer hors ligne", MaterialIconKind.Download, PrepareOfflineAsync);
         ExportRegistry = new AsyncCommand(ExportRegistryAsync);
+        if (Shell.Can(Perm.PaymentsRead))
+            PaymentChoices = [.. PaymentChoices.Take(1), new("a_verse", "A versé, même partiellement"), .. PaymentChoices.Skip(1)];
         ActionRefresh();
         MenuAction("Aperçu rapide", MaterialIconKind.Eye, () => WithSelected(id => QuickView.StudentAsync(Shell, id)));
         if (Shell.Can(Perm.PaymentsCreate)) MenuAction("Encaisser", MaterialIconKind.HandCoin, () => WithSelected(id => Shell.Open(() => new CashierPage(Shell, id))));
@@ -60,6 +65,7 @@ public sealed class StudentsPage : PageViewModel
         }), danger: true);
         ClearFilters = new AsyncCommand(async () =>
         {
+            filterRevision++;
             debounce?.Stop();
             search = string.Empty;
             promotion = Promotions.Count > 0 ? Promotions[0] : null;
@@ -82,8 +88,8 @@ public sealed class StudentsPage : PageViewModel
             Raise(nameof(HasMonthFilter));
             await RefreshAsync();
         });
-        PreviousPage = new AsyncCommand(async () => { page--; await RefreshAsync(); });
-        NextPage = new AsyncCommand(async () => { page++; await RefreshAsync(); });
+        PreviousPage = new AsyncCommand(async () => { filterRevision++; page--; await RefreshAsync(); });
+        NextPage = new AsyncCommand(async () => { filterRevision++; page++; await RefreshAsync(); });
     }
 
     /// <summary>
@@ -202,8 +208,7 @@ public sealed class StudentsPage : PageViewModel
             if (ready) ApplyFilter();
         }
     }
-    /// <summary>Le choix du mois s'affiche avec « En ordre », « En retard » ou « Jamais payé ».</summary>
-    public bool HasMonthFilter => payment is { Value: "en_ordre" or "en_retard" or "jamais_paye" } && months.Count > 1;
+    public bool HasMonthFilter => payment is { Value: "a_verse" or "en_ordre" or "en_retard" or "jamais_paye" } && months.Count > 1;
     public ChoiceItem? Month
     {
         get => month;
@@ -257,8 +262,11 @@ public sealed class StudentsPage : PageViewModel
         }
     }
     public bool HasPromotionCounts => PromotionCounts.Count > 0;
-    public string EffectifText => $"Effectif · {total:N0}";
+    public string EffectifText => effectifUnavailable ? "Effectif indisponible hors ligne" : $"Effectif · {total:N0}";
     public string FilterScope => $"{Promotion?.Label ?? "Toutes les promotions"} · {EnrollmentMonth?.Label ?? "Tous les mois"}";
+    public string? PaymentScope => Payment is { Value.Length: > 0 } choice
+        ? $"{choice.Label} · {(HasMonthFilter ? Month?.Label : null) ?? "Toute l’année"}" : null;
+    public bool HasPaymentScope => PaymentScope is not null;
 
     private Task ExportRegistryAsync()
     {
@@ -342,15 +350,17 @@ public sealed class StudentsPage : PageViewModel
             ready = true;
         }
 
+        var revision = filterRevision;
         var enrolledMonth = SelectedEnrollmentMonth;
+        var paymentFiltered = Payment is { Value.Length: > 0 };
         var query = ScoliaClient.Query(
             ("q", Search.Trim()), ("inscritMois", enrolledMonth), ("promotionId", Promotion?.Value), ("sectionId", SectionChoice?.Value), ("statut", Status?.Value),
             ("sexe", Gender?.Value), ("paiement", Payment?.Value), ("periodeId", HasMonthFilter ? Month?.Value : null),
             ("page", page), ("taille", PageSize), ("effectifs", "true"));
         OfflineStudentSearch.Result? local = null;
-        if (!Shell.Api.IsOnline && (Gender is { Value.Length: > 0 } || Payment is { Value.Length: > 0 }))
-            Shell.Notify("Hors ligne : le tri par sexe et par paiement reprend dès le retour du serveur.");
-        if (!Shell.Api.IsOnline && Shell.Api.Offline is { } store)
+        if (!Shell.Api.IsOnline && !paymentFiltered && Gender is { Value.Length: > 0 })
+            Shell.Notify("Hors ligne : le tri par sexe reprend dès le retour du serveur.");
+        if (!Shell.Api.IsOnline && !paymentFiltered && Shell.Api.Offline is { } store)
         {
             var promotionCode = Promotion?.Value is { Length: > 0 } selectedPromotion
                 ? Promotions.FirstOrDefault(x => x.Value == selectedPromotion)?.Label.Split('·')[0].Trim()
@@ -363,17 +373,31 @@ public sealed class StudentsPage : PageViewModel
             local = await Task.Run(() => OfflineStudentSearch.Search(
                 store, localTerm, promotionCode, localStatus, localPage, PageSize, enrolledMonth));
         }
-        var result = local?.Page
-            ?? await Shell.Api.GetAsync<PagedResult<StudentListItem>>("api/apprenants" + query);
-        if (local is not null) page = local.Page.Page;
+        PagedResult<StudentListItem> result;
+        try { result = local?.Page ?? await Shell.Api.GetAsync<PagedResult<StudentListItem>>("api/apprenants" + query); }
+        catch (OfflineException) when (paymentFiltered)
+        {
+            if (revision != filterRevision) return;
+            effectifUnavailable = true;
+            Items.Clear();
+            Selected = null;
+            PromotionCounts = [];
+            page = pageCount = 1;
+            EmptyTitle = "Paiements de ce filtre indisponibles hors ligne";
+            EmptyHint = "Reconnectez-vous pour vérifier les versements de l’échéance choisie.";
+            subtitle = "Filtre de paiement en attente de connexion";
+            RaiseRegistryLabels();
+            return;
+        }
+        if (revision != filterRevision) return;
+        page = result.Page;
         if (local is null && enrolledMonth is { } selectedMonth && result.Items.Any(row =>
             row.EnrolledOn is not { } date || date.Year != selectedMonth.Year || date.Month != selectedMonth.Month))
             throw new ApiException("Le serveur doit être mis à jour pour filtrer par mois d’inscription.", 409);
 
+        effectifUnavailable = false;
         total = result.Total;
         PromotionCounts = result.PromotionCounts ?? [];
-        Raise(nameof(EffectifText));
-        Raise(nameof(FilterScope));
         pageCount = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
         if (page > pageCount) page = pageCount;
 
@@ -388,7 +412,8 @@ public sealed class StudentsPage : PageViewModel
                 s.Id, s.Matricule, Format.FullName(s.LastName, s.MiddleName, s.FirstName), Labels.Gender(s.Gender), s.PromotionCode ?? "—",
                 Labels.Status(s.Status ?? string.Empty), ThemeBrush.Get(Labels.Tone(s.Status ?? string.Empty) switch { "green" => "ToneGreen", "red" => "ToneRed", "orange" => "ToneOrange", _ => "ToneNeutral" }),
                 s.GuardianPhone ?? "—", Money(s.Balance), situation, ThemeBrush.Get(sponsored ? "TonePurple" : late ? "ToneRed" : "ToneGreen"),
-                (!Phone || enrolledMonth is not null) && s.EnrolledOn is { } date ? Format.Date(date) : null);
+                (!Phone || enrolledMonth is not null) && s.EnrolledOn is { } date ? Format.Date(date) : null,
+                s.MonthlyPayment is { } monthly ? $"Échéance · Versé {Money(monthly.Paid)} · Reste {Money(monthly.Remaining)}" : null);
         }));
 
         subtitle = Format.Count(total, Shell.StudentTerms.Singular, Shell.StudentTerms.Plural) + (Promotion is { Value.Length: > 0 } ? $" · {Promotion.Label}" : string.Empty)
@@ -407,6 +432,15 @@ public sealed class StudentsPage : PageViewModel
             ? "Recherche limitée aux dossiers téléchargés sur cet appareil. Reconnectez-vous pour voir le registre complet."
             : filtered ? "Modifiez la recherche, ou choisissez « Toutes les promotions » et « Tous les statuts »."
             : "Inscrivez le premier avec « Nouvelle inscription ».";
+        RaiseRegistryLabels();
+    }
+
+    private void RaiseRegistryLabels()
+    {
+        Raise(nameof(EffectifText));
+        Raise(nameof(FilterScope));
+        Raise(nameof(PaymentScope));
+        Raise(nameof(HasPaymentScope));
         Raise(nameof(EmptyTitle));
         Raise(nameof(EmptyHint));
         Raise(nameof(Subtitle));
@@ -418,6 +452,7 @@ public sealed class StudentsPage : PageViewModel
     /// <summary>Attend une pause de frappe avant de chercher, pour ne pas envoyer une requête par lettre.</summary>
     private void ScheduleSearch()
     {
+        filterRevision++;
         debounce?.Stop();
         var scheduled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Shell.Api.IsOnline ? 300 : 75) };
         debounce = scheduled;
@@ -434,6 +469,7 @@ public sealed class StudentsPage : PageViewModel
 
     private void ApplyFilter()
     {
+        filterRevision++;
         debounce?.Stop();
         debounce = null;
         page = 1;
