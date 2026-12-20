@@ -210,3 +210,7 @@ Le client Android vérifie le délai d’inactivité au retour au premier plan. 
 Dans **Apprenants**, le filtre **A versé, même partiellement** utilise les versements des reçus validés, affectés à l’échéance sélectionnée. Les lignes indiquent le montant versé et le reste de l’échéance. Les autres filtres conservent leur sens. Lorsqu’un même versement vise plusieurs échéances, le serveur l’affecte aux frais sélectionnés du plus ancien au plus récent. Les copies locales d’un filtre de paiement sont signalées comme telles.
 
 La recette Avalonia Headless a réussi sur 70 contrôles, dont le retour court, le verrou pendant un traitement et la conservation d’un montant saisi après déverrouillage. Les trois tests du registre et des filtres ont réussi sur SQLite. La recette vérifie l’ordre des affectations de septembre à novembre, un versement de 10 sur une échéance de 50, l’effectif correspondant et le retrait du versement après annulation du reçu.
+
+## Candidat Android 1.3.32
+
+Les corrections de reprise après inactivité et de filtre des versements partiels sont réunies dans la PR #262. Le candidat prépare une distribution Android seule. Le filtre de versement utilise la nouvelle réponse du serveur SCOLIA de l’établissement, y compris lorsque ce serveur est hébergé par l’application Android. [PR #262](https://github.com/MPOLO-Jean-Paul/SCOLIA/pull/262) · [Notes de version](RELEASE_1.3.32.md)
