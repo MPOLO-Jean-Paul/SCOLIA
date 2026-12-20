@@ -101,7 +101,7 @@ public sealed class DataPage : PageViewModel
     public bool CanExportRegistry => Shell.Can(Perm.SettingsWrite);
 
     internal static Task ExportRegistryAsync(ShellViewModel shell) =>
-        shell.SaveRegistryAsync("api/apprenants/registre.xlsx");
+        shell.SaveRegistryAsync("api/apprenants/registre.xlsx?version=2");
 
     public override string Title => "Sauvegardes";
     public override string Subtitle => subtitle;
@@ -341,8 +341,8 @@ public sealed class DataPage : PageViewModel
               + (remarks.Count > 6 ? $"\n… et {remarks.Count - 6} autre(s) remarque(s)." : string.Empty);
         var message = $"Contenu détecté dans {picked.Name} : {detected}.\n\n"
             + (bilan is null ? string.Empty : bilan + "\n\n")
-            + "Les dates, téléphones, mensualités, notes, reçus et paiements peuvent être complétés après l'importation."
-            + warnings + "\n\nUne sauvegarde est faite avant l'import.";
+            + "Vérifiez le nombre de reçus et d’affectations avant de confirmer."
+            + warnings;
         var confirmed = await shell.Confirm("Importation du classeur", message, "Importer");
         if (!confirmed) return;
 

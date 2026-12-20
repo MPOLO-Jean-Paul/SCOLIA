@@ -74,7 +74,7 @@ internal sealed class SharedSchoolClient : IDisposable
     public async Task<byte[]> RegistryWorkbookAsync(string term, string? promotion, string? month, CancellationToken ct)
     {
         const int limit = 4 * 1024 * 1024;
-        using var response = await SendAsync("registry-export", new { q = term, promotion, month }, ct, workbook: true);
+        using var response = await SendAsync("registry-export", new { q = term, promotion, month, version = 2 }, ct, workbook: true);
         if (response.Content.Headers.ContentLength > limit)
             throw new ApiException("Classeur volumineux. Choisissez une promotion ou un mois.", 413);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

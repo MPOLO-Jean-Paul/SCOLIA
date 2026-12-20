@@ -515,10 +515,10 @@ public static class ScoliaEndpoints
         g.MapGet("", (string? q, Guid? promotionId, string? statut, Guid? anneeId, int? page, int? taille, Guid? sectionId,
                 string? sexe, string? paiement, Guid? periodeId, DateOnly? inscritMois, bool? effectifs, StudentService s, CancellationToken ct) =>
             s.SearchAsync(q, promotionId, statut, anneeId, page ?? 1, taille ?? 50, sectionId, sexe, paiement, periodeId, inscritMois, effectifs == true, ct));
-        g.MapGet("/registre.xlsx", async (Guid? promotionId, DateOnly? inscritMois,
+        g.MapGet("/registre.xlsx", async (Guid? promotionId, DateOnly? inscritMois, int? version,
             LegacyImportService workbooks, HttpContext http, CancellationToken ct) =>
         {
-            var bytes = await workbooks.ExportRegistryAsync(promotionId, inscritMois, ct);
+            var bytes = await workbooks.ExportRegistryAsync(promotionId, inscritMois, version == 2, ct);
             http.Response.Headers.CacheControl = "no-store";
             return Results.File(bytes, Xlsx, "registre-apprenants-scolia.xlsx");
         }).RequireAuthorization(Permissions.SettingsWrite);

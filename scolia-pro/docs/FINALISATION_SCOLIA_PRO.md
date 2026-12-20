@@ -214,3 +214,26 @@ La recette Avalonia Headless a réussi sur 70 contrôles, dont le retour court, 
 ## Candidat Android 1.3.32
 
 Les corrections de reprise après inactivité et de filtre des versements partiels sont réunies dans la PR #262. Le candidat prépare une distribution Android seule. Le filtre de versement utilise la nouvelle réponse du serveur SCOLIA de l’établissement, y compris lorsque ce serveur est hébergé par l’application Android. [PR #262](https://github.com/MPOLO-Jean-Paul/SCOLIA/pull/262) · [Notes de version](RELEASE_1.3.32.md)
+
+## Publication Android 1.3.32
+
+La 1.3.32 stable a été publiée le 20 décembre 2026 à 06 h 01 UTC depuis `073ffe5a334212dbf18e95facd1f2adb3b748a4f`. Le contrôle de signature a confirmé la compatibilité avec l’APK officiel précédent. La publication contient l’APK Android et son fichier SHA-256. Le job Windows signale l’absence du certificat Authenticode de l’éditeur. [Version stable](https://github.com/MPOLO-Jean-Paul/SCOLIA/releases/tag/scolia-pro-v1.3.32) · [Signature Android](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50586215166/job/156096722594) · [Publication](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50586215166/job/156097882325)
+
+L’empreinte de l’APK téléchargé est `3ae4fb35146f09c35978a3858ae7280c5349ae45b86676ef201552a42c03ec41`. Elle correspond aux métadonnées GitHub et au fichier SHA-256. Le sélecteur de mises à jour a trouvé la 1.3.32 depuis la 1.3.31. La recette Android 16 du candidat a réussi sur émulateur. [Recette Android 16](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50585457585)
+
+## Classeur réimportable avec paiements
+
+Dans **Données → Exporter le classeur**, l’application demande le format 2. Le registre contient les promotions, les dossiers, les inscriptions, les frais et les reçus de l’année courante. Depuis **Apprenants**, le filtre de promotion et de mois d’inscription détermine les dossiers retenus et leurs reçus. Le sélecteur du système enregistre le fichier à l’emplacement choisi.
+
+- **PAIEMENTS** conserve le numéro, la date, le mode, la référence, le payeur, le caissier, le montant et l’état du reçu. Un reçu annulé garde son historique.
+- **AFFECTATIONS** relie chaque montant à son échéance ou à son frais ponctuel. **FRAIS** et **CATEGORIES** permettent de reconstituer les tarifs nécessaires au calcul des soldes.
+- L’import SQLite simule puis valide l’ensemble dans une transaction. Il vérifie notamment la devise, l’année, l’identité, les totaux et les arrêtés de caisse. Un reçu identique est reconnu à la réimportation. Un numéro, un code ou un identifiant déjà utilisé par un autre reçu bloque l’import.
+- Les versions précédentes du registre et les classeurs V79 restent lisibles. Un client qui demande le format historique continue de le recevoir. Les droits de lecture des paiements déterminent l’inclusion des reçus. L’import de reçus vérifie les droits d’encaissement et, si nécessaire, d’annulation.
+
+Côté natif, la modification touche `LegacyImportService.cs`, `LegacyImportService.Finance.cs`, `EffectivePermissions.cs`, la route XLSX dans `ScoliaEndpoints.cs`, les actions de `Operations.cs` et `Students.cs`, `SharedSchoolClient.cs` et les essais `StudentRegistryTests.cs`. Côté Vercel, `web-next/lib/native-registry.ts` produit le même format dans un instantané PostgreSQL isolé par établissement. Les frais ponctuels PostgreSQL reçoivent une catégorie à l’export pour rester visibles dans le compte après import SQLite.
+
+Les essais ciblés SQLite ont vérifié le registre historique, les filtres et l’export suivi d’un import avec deux reçus et trois affectations. Ils ont confirmé le maintien des versements partiels et des annulations, le rejet d’un écart de montant et l’absence de doublon. Le contrôle TypeScript et la politique de l’API native ont réussi. La recette PostgreSQL a couvert deux établissements fictifs, les droits d’export, les filtres, les frais ponctuels et la compatibilité des clients précédents.
+
+Le classeur porte sur l’année courante et les dossiers retenus. La sauvegarde SCOLIA reste nécessaire pour les photos, notes scolaires, prises en charge, autres écritures comptables et historiques complets. Le fichier XLSX de PostgreSQL est réimportable sur un serveur SCOLIA avec SQLite. L’écriture directe d’un classeur dans PostgreSQL reste à développer. Le changement est préparé pour validation, sans déploiement de ce lot sur Vercel ni publication Android. Aucune mesure de performance ni validation sur appareil physique n’a été réalisée pour ce lot.
+
+La recette d’interopérabilité a importé le classeur PostgreSQL dans une base SQLite neuve. Elle a retrouvé le matricule `000351`, la promotion, deux reçus, trois affectations, le frais d’examen et un total encaissé de 60 CDF. La seconde importation a créé zéro dossier et zéro reçu. [Commit de l’export PostgreSQL](https://github.com/MPOLO-Jean-Paul/SCOLIA/commit/613557762894012c39fc1ac9c3bab91bf24c62ba)

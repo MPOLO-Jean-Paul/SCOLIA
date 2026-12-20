@@ -271,12 +271,14 @@ public sealed class StudentsPage : PageViewModel
     private Task ExportRegistryAsync()
     {
         if (!CanExportRegistry) return Task.CompletedTask;
-        var query = ScoliaClient.Query(("promotionId", Promotion?.Value), ("inscritMois", SelectedEnrollmentMonth));
+        var query = ScoliaClient.Query(("version", 2), ("promotionId", Promotion?.Value), ("inscritMois", SelectedEnrollmentMonth));
         var scope = FilterScope;
         return Shell.Ask(new FormViewModel("Classeur réimportable", scope, _ => Shell.SaveRegistryAsync("api/apprenants/registre.xlsx" + query))
         {
             SubmitText = "Choisir où enregistrer",
-            Message = "Le fichier contient les dossiers et inscriptions sélectionnés de l’année courante. Pour le réimporter, ouvrez Données → Importation du classeur.",
+            Message = Shell.Can(Perm.PaymentsRead)
+                ? "Le fichier contient les dossiers sélectionnés, leurs inscriptions et leurs reçus de l’année courante. Réimportez-le depuis Données → Importation du classeur."
+                : "Le fichier contient les dossiers et inscriptions sélectionnés de l’année courante. Réimportez-le depuis Données → Importation du classeur.",
         });
     }
 
