@@ -4,11 +4,13 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
 using Scolia.Bureau.Ribbon;
 using Scolia.Bureau.ViewModels;
+using Scolia.Bureau.Views;
 
 internal static class FunctionalClientChecks
 {
@@ -456,8 +458,99 @@ internal static class FunctionalClientChecks
             api.Offline = null;
             try { Directory.Delete(cacheRoot, recursive: true); } catch (IOException) { }
         }
+        CheckMobileResume(server, Check);
         File.WriteAllLines(Path.Combine(output, "fonctionnement-verifie.txt"), report);
         Console.WriteLine(string.Join(Environment.NewLine, report));
+    }
+
+    private static void CheckMobileResume(ScenarioServer server, Action<string, bool> check)
+    {
+        var foreground = true;
+        var previousForeground = Platform.IsInForeground;
+        var previousMobile = Platform.IsMobile;
+        using var api = new ScoliaClient(server.Address);
+        var shell = new ShellViewModel(api, new Preferences { Animations = false, LockMinutes = 5 });
+        var view = new MainView { DataContext = shell };
+        var window = new Window { Width = 360, Height = 760, Content = view };
+        Platform.IsInForeground = () => foreground;
+        Platform.IsMobile = true;
+        try
+        {
+            shell.Login.OpenSharedSchool.Execute(null);
+            var login = shell.SharedSchool!;
+            login.School = "test";
+            shell.CheckIdle(DateTime.UtcNow.AddMinutes(20));
+            check("Veille : le formulaire central non connecté conserve la saisie", ReferenceEquals(shell.SharedSchool, login) && login.School == "test");
+            login.Close.Execute(null);
+
+            var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var activity = typeof(ShellViewModel).GetField("lastActivity", flags)!;
+            typeof(ShellViewModel).GetField("session", flags)!.SetValue(shell,
+                new SessionDto(Guid.NewGuid(), "test", "Test", "Secretariat", "Secrétariat",
+                    [Perm.PaymentsCreate], false, "Démonstration", "TEST", "2026-2027", "FC", "243"));
+            var page = new ResumeProbe(shell);
+            Wait(shell.Open(() => page));
+            window.Show();
+            foreground = false;
+            Wait(shell.RefreshQuietlyAsync());
+            check("Reprise : une synchronisation en arrière-plan laisse la page intacte", page.Loads == 1 && shell.RemoteWaiting);
+            foreground = true;
+            Platform.NotifyAppResumed();
+            Wait(shell.RefreshQuietlyAsync());
+            check("Retour court : la page reste affichée et une actualisation attend le prochain geste",
+                !shell.IsLocked && ReferenceEquals(shell.Current, page) && page.Loads == 1 && shell.RemoteWaiting);
+            var scrollRestored = false;
+            shell.KeepScrollPosition = () => () => scrollRestored = true;
+            var operation = Signal();
+            var running = shell.Run(() => operation.Task);
+            Until(() => shell.Working);
+            foreground = false;
+            activity.SetValue(shell, DateTime.UtcNow.AddMinutes(-6));
+            shell.NoteActivity();
+            foreground = true;
+            Platform.NotifyAppResumed();
+            check("Reprise : verrou immédiat après le délai, au-dessus du traitement", shell.ShowLockScreen && !shell.Working);
+            Pump();
+            check("Veille : le déverrouillage reste interactif, les commandes derrière sont désactivées",
+                view.FindControl<ContentControl>("LockHost") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && view.FindControl<Grid>("WorkArea") is { IsEffectivelyEnabled: false });
+            Wait(shell.RefreshQuietlyAsync());
+            check("Veille : la page ne se recharge pas derrière le verrou", page.Loads == 1 && shell.RemoteWaiting);
+
+            shell.Unlock();
+            check("Déverrouillage : la même page reprend et conserve la position", ReferenceEquals(shell.Current, page) && scrollRestored);
+            operation.SetResult();
+            Wait(running);
+            var form = new FormViewModel("Confirmation de recette");
+            form.Add("montant", "Montant", value: "12500");
+            var confirming = shell.Ask(form);
+            Wait(shell.RefreshQuietlyAsync());
+            shell.LockNow();
+            shell.Unlock();
+            check("Reprise : le formulaire d'encaissement garde sa saisie", ReferenceEquals(shell.Dialog, form) && form.Text("montant") == "12500" && page.Loads == 1);
+            form.Cancel.Execute(null);
+            Wait(confirming);
+            Wait(shell.ApplyRemoteCommand.ExecuteAsync());
+            check("Reprise : les données en attente restent actualisables", page.Loads > 1 && !shell.RemoteWaiting);
+        }
+        finally
+        {
+            window.Close();
+            Platform.IsInForeground = previousForeground;
+            Platform.IsMobile = previousMobile;
+            Wait(shell.DisposeAsync().AsTask());
+        }
+    }
+
+    private sealed class ResumeProbe(ShellViewModel shell) : PageViewModel(shell)
+    {
+        public override string Title => "Opération de recette";
+        public int Loads { get; private set; }
+        public override Task LoadAsync()
+        {
+            Loads++;
+            return Task.CompletedTask;
+        }
     }
 
     private static AssessmentRowVm Row(AssessmentDto a) => new(a.Id, a.Title, a.Kind, "1", "", "20", "1", "0", a);

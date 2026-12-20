@@ -187,11 +187,12 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public Func<bool>? IsTyping { get; set; }
 
     private bool remoteWaiting;
+    private bool awaitingResumeInteraction;
 
     /// <summary>Des données ont changé ailleurs pendant une saisie : un bouton discret propose de les afficher.</summary>
     public bool RemoteWaiting { get => remoteWaiting; private set => Set(ref remoteWaiting, value); }
 
-    public AsyncCommand ApplyRemoteCommand => applyRemote ??= new AsyncCommand(RefreshQuietlyAsync);
+    public AsyncCommand ApplyRemoteCommand => applyRemote ??= new AsyncCommand(() => RefreshQuietlyAsync(requested: true));
     private AsyncCommand? applyRemote;
 
     /// <summary>
@@ -202,32 +203,41 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     {
         if (Infrastructure.Alerts.From(change, Prefs, Can) is { } alert) ShowAlert(alert);
         knownRevision = Math.Max(knownRevision, change.Revision);
-        if (MustWait) RemoteWaiting = true;
-        else _ = RefreshQuietlyAsync();
+        _ = RefreshQuietlyAsync();
     }
 
-    private bool MustWait => HasDialog || BackstageOpen || HasSheet || PhoneMenuOpen || IsTyping?.Invoke() == true
-        || Current?.Busy == true || running > 0
+    private bool CanRefreshPage => IsLoggedIn && !IsLocked && !Opening && !HasSharedSchool
+        && Platform.IsInForeground?.Invoke() != false;
+
+    private bool HasPageOverlay => HasDialog || BackstageOpen || HasSheet || PhoneMenuOpen;
+
+    private bool MustWait => awaitingResumeInteraction || Current?.Busy == true || running > 0 || HasPageOverlay || IsTyping?.Invoke() == true
         || Current is CashierPage { HasStudent: true } or BatchPaymentPage;
 
     /// <summary>Recharge l'écran sans notification ni perte de la ligne choisie, ni de la hauteur où il était lu.</summary>
     private bool refreshingQuietly;
     private bool quietRefreshRequested;
 
-    public async Task RefreshQuietlyAsync()
+    public Task RefreshQuietlyAsync() => RefreshQuietlyAsync(requested: false);
+
+    private async Task RefreshQuietlyAsync(bool requested)
     {
+        if (Current is not { } page || session is not { } account) return;
+        bool CanContinue() => CanRefreshPage && (!MustWait || requested && !HasPageOverlay && running == 0 && !page.Busy);
+        if (!CanContinue()) { RemoteWaiting = true; return; }
         if (refreshingQuietly) { quietRefreshRequested = true; return; }
         refreshingQuietly = true;
         try
         {
             do
             {
+                if (!ReferenceEquals(Current, page) || !ReferenceEquals(session, account)) return;
+                if (!CanContinue()) { RemoteWaiting = true; return; }
                 quietRefreshRequested = false;
                 RemoteWaiting = false;
-                if (Current is not { } page) return;
                 await page.RefreshQuietlyAsync();
-                // Une rafale d'événements du direct se regroupe en une seule lecture suivante.
-                if (quietRefreshRequested && MustWait) { RemoteWaiting = true; return; }
+                // Un nouvel événement du direct reste soumis aux protections de la saisie.
+                requested = false;
             } while (quietRefreshRequested);
             // Le défilement reste sous le contrôle du doigt : aucune ancienne position n'est réimposée.
         }
@@ -1224,6 +1234,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         }
         finally { Opening = false; }
         // La mise en veille compte à partir de l'ouverture de la session.
+        awaitingResumeInteraction = false;
         lastActivity = DateTime.UtcNow;
         IsLocked = false;
         StartIdleWatch();
@@ -1407,7 +1418,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// Traitement en cours depuis plus d'un instant : un indicateur s'affiche au centre de la fenêtre, sauf pendant
     /// qu'une boîte de dialogue attend une saisie. Les actions brèves n'affichent rien, pour ne pas faire clignoter l'écran.
     /// </summary>
-    public bool Working => workingDue && running > 0 && !HasDialog && Current?.Busy != true;
+    public bool Working => !IsLocked && workingDue && running > 0 && !HasDialog && Current?.Busy != true;
 
     /// <summary>Délai avant l'affichage de l'indicateur de traitement.</summary>
     private static readonly TimeSpan WorkingDelay = TimeSpan.FromMilliseconds(350);
@@ -1459,7 +1470,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     private async Task CheckRevisionAsync()
     {
-        if (!IsLoggedIn) return;
+        if (session is not { } account) return;
         // Le cycle Cloudflare est distinct de la sonde du PC principal :
         // il fonctionne même quand api/revision est inaccessible. Le service
         // reste totalement inactif tant qu'aucune origine n'a été approuvée.
@@ -1467,7 +1478,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             Interlocked.CompareExchange(ref centralSyncBusy, 1, 0) == 0)
         {
             nextCentralSyncUtc = DateTime.UtcNow.AddMinutes(2);
-            _ = SyncCentralQuietlyAsync(session!.UserName);
+            _ = SyncCentralQuietlyAsync(account.UserName);
         }
         if (checkingRevision) return;
         if (DateTime.UtcNow >= nextLicenseCheckUtc)
@@ -1479,6 +1490,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         try
         {
             if (await ReadRevisionAsync() is not { } latest) return;
+            if (!ReferenceEquals(session, account)) return;
             if (latest <= knownRevision) return;
             // Révision lue pendant ou juste après une action de ce poste : c'est notre propre écriture
             // (les changements des autres postes arrivent aussi par le direct, filtré par appareil).
@@ -1488,8 +1500,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
                 return;
             }
             knownRevision = latest;
-            if (MustWait) RemoteWaiting = true;
-            else await RefreshQuietlyAsync();
+            await RefreshQuietlyAsync();
         }
         finally { checkingRevision = false; }
     }
@@ -1741,6 +1752,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     private DateTime lastActivity = DateTime.UtcNow;
     private bool locked;
     private DispatcherTimer? idleTimer;
+    private Action? restoreScrollAfterUnlock;
 
     /// <summary>Écran de verrouillage, au-dessus de tout le reste quand SCOLIA est en veille.</summary>
     public LockScreenViewModel LockScreen => lockScreen ??= new LockScreenViewModel(this);
@@ -1749,7 +1761,12 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public bool IsLocked
     {
         get => locked;
-        private set { if (Set(ref locked, value)) Raise(nameof(ShowLockScreen)); }
+        private set
+        {
+            if (!Set(ref locked, value)) return;
+            Raise(nameof(ShowLockScreen));
+            Raise(nameof(Working));
+        }
     }
     public bool ShowLockScreen => locked && IsLoggedIn && !switchingAccount;
 
@@ -1789,7 +1806,9 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// <summary>Un toucher, un clic ou une frappe : le compte à rebours de la mise en veille repart.</summary>
     public void NoteActivity()
     {
-        if (!locked) lastActivity = DateTime.UtcNow;
+        if (locked || Platform.IsInForeground?.Invoke() == false) return;
+        awaitingResumeInteraction = false;
+        lastActivity = DateTime.UtcNow;
     }
 
     /// <summary>
@@ -1798,7 +1817,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// </summary>
     public void CheckIdle(DateTime? now = null)
     {
-        if (locked || (!IsLoggedIn && !HasSharedSchool) || Opening || Prefs.LockMinutes <= 0) return;
+        if (locked || (!IsLoggedIn && SharedSchool?.SignedIn != true) || Opening || Prefs.LockMinutes <= 0) return;
         if ((now ?? DateTime.UtcNow) - lastActivity < TimeSpan.FromMinutes(Prefs.LockMinutes)) return;
         if (IsLoggedIn) LockNow(byRequest: false);
         else if (HasSharedSchool) CloseSharedSchool();
@@ -1807,18 +1826,22 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// <summary>Met SCOLIA en veille tout de suite : la session reste ouverte, l'écran est caché.</summary>
     public void LockNow(bool byRequest = true)
     {
-        if (!IsLoggedIn) return;
-        CloseSharedSchool();
+        if (!IsLoggedIn || IsLocked) return;
+        restoreScrollAfterUnlock = KeepScrollPosition?.Invoke();
         Banner = null;
         LockScreen.Shown(byRequest);
         IsLocked = true;
+        CloseSharedSchool();
     }
 
     /// <summary>Code ou empreinte vérifiés : retour exact là où la personne était.</summary>
     public void Unlock()
     {
-        IsLocked = false;
         lastActivity = DateTime.UtcNow;
+        IsLocked = false;
+        var restore = restoreScrollAfterUnlock;
+        restoreScrollAfterUnlock = null;
+        restore?.Invoke();
     }
 
     private void StartIdleWatch()
@@ -1829,7 +1852,19 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         Platform.AppResumed += CheckIdleOnResume;
     }
 
-    private void CheckIdleOnResume() => Dispatcher.UIThread.Post(() => CheckIdle());
+    private void CheckIdleOnResume()
+    {
+        // Android reprend sur le thread de l'interface. Vérifier le délai avant le prochain geste.
+        if (Dispatcher.UIThread.CheckAccess()) Resume();
+        else Dispatcher.UIThread.Post(Resume, DispatcherPriority.Input);
+
+        void Resume()
+        {
+            // La synchronisation continue, mais elle ne déplace pas la page que l'utilisateur retrouve.
+            awaitingResumeInteraction = Platform.IsMobile && IsLoggedIn;
+            CheckIdle();
+        }
+    }
 
     // ---------- Bannière en haut de l'écran : encaissement ou sauvegarde faits sur un autre poste ----------
     private AppAlert? banner;
@@ -2468,6 +2503,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             System.Diagnostics.Trace.WriteLine(
                 $"SCOLIA central : arrêt de fond non persisté ({exception.GetType().Name}).");
         }
+        restoreScrollAfterUnlock = null;
         session = null;
         IsLocked = false;
         if (HasDialog) CloseDialog();

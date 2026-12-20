@@ -144,7 +144,7 @@ public sealed class KeyboardAvoidance
     }
 
     /// <summary>Recalcule la réserve ; appelé aussi par les vérifications sans écran.</summary>
-    public void Update()
+    public void Update(bool reveal = true)
     {
         if (pane is null || top is null) return;
         var reserve = 0d;
@@ -165,7 +165,7 @@ public sealed class KeyboardAvoidance
             root.Classes.Set("keyboard", reserve > 0);
             if (wasOpen != reserve > 0) KeyboardChanged?.Invoke(reserve > 0);
         }
-        if (reserve > 0) RevealSoon();
+        if (reserve > 0 && reveal) RevealSoon();
     }
 
     private void RevealSoon()
