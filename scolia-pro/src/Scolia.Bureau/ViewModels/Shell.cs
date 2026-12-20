@@ -1800,14 +1800,15 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     {
         if (locked || (!IsLoggedIn && !HasSharedSchool) || Opening || Prefs.LockMinutes <= 0) return;
         if ((now ?? DateTime.UtcNow) - lastActivity < TimeSpan.FromMinutes(Prefs.LockMinutes)) return;
-        if (HasSharedSchool) CloseSharedSchool();
-        else LockNow(byRequest: false);
+        if (IsLoggedIn) LockNow(byRequest: false);
+        else if (HasSharedSchool) CloseSharedSchool();
     }
 
     /// <summary>Met SCOLIA en veille tout de suite : la session reste ouverte, l'écran est caché.</summary>
     public void LockNow(bool byRequest = true)
     {
         if (!IsLoggedIn) return;
+        CloseSharedSchool();
         Banner = null;
         LockScreen.Shown(byRequest);
         IsLocked = true;
