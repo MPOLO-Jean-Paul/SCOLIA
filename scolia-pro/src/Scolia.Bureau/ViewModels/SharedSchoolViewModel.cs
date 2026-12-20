@@ -43,7 +43,11 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         Export = new AsyncCommand(() => RunAsync(ExportAsync));
         PreviewImport = new AsyncCommand(() => RunAsync(PreviewImportAsync, keepRegistry: true));
         ApplyImport = new AsyncCommand(() => RunAsync(ApplyImportAsync, keepRegistry: true));
-        CancelImport = new RelayCommand(ClearImport);
+        CancelImport = new RelayCommand(() =>
+        {
+            ClearImport();
+            Message = "Import annulé.";
+        });
         ShowRegistry = new AsyncCommand(() => NavigateAsync(false));
         ShowPointage = new AsyncCommand(() => NavigateAsync(true));
         RefreshPointage = new AsyncCommand(() => RunAsync(async (s, ct) =>
