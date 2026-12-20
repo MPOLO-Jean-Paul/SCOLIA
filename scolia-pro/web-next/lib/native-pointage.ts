@@ -10,8 +10,8 @@ export async function nativePointage(account: Account) {
       `WITH local_day AS (SELECT (now() AT TIME ZONE 'Africa/Lubumbashi')::date AS today)
        SELECT local_day.today::text,staff.id AS staff_id,
        concat_ws(' ',staff.nom,staff.postnom,staff.prenom) AS name,
-       staff.active AND staff.hire_date<=local_day.today
-         AND (staff.exit_date IS NULL OR staff.exit_date>=local_day.today) AS available,
+       coalesce(staff.active AND staff.hire_date<=local_day.today
+         AND (staff.exit_date IS NULL OR staff.exit_date>=local_day.today),false) AS available,
        zone.radius_m AS radius,
        EXISTS (SELECT FROM staff_attendance_marks m
          WHERE m.institution_id=$1 AND m.staff_id=staff.id AND m.day=local_day.today) AS recorded
