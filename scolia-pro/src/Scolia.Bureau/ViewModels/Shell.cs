@@ -118,7 +118,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     {
         if (HasSharedSchool || locked || Opening || Connection.PairingInProgress || Login.Busy ||
             (!pointage && IsLoggedIn) || session is { MustChangePassword: true }) return;
-        sharedSchool = new SharedSchoolViewModel(CloseSharedSchool, SaveWorkbookAsync, pointage);
+        sharedSchool = new SharedSchoolViewModel(CloseSharedSchool, SaveWorkbookAsync, pointage,
+            () => PickFileHandler?.Invoke([".xlsx"]) ?? Task.FromResult<PickedFile?>(null));
         NoteActivity();
         StartIdleWatch();
         RaiseSharedSchool();

@@ -98,6 +98,40 @@ public sealed class SharedSchoolClientTests
         Assert.Equal(expected, refused.Status);
     }
 
+    [Fact]
+    public async Task The_workbook_is_sent_as_binary_and_the_preview_requires_a_separate_confirmation()
+    {
+        byte[] workbook = [0x50, 0x4b, 0x03, 0x04];
+        var actions = new List<string>();
+        using var client = new SharedSchoolClient(new CookieContainer(), new Stub(async request =>
+        {
+            Assert.Equal("/api/registry-import", request.RequestUri!.AbsolutePath);
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", request.Content!.Headers.ContentType?.MediaType);
+            Assert.Equal(workbook, await request.Content.ReadAsByteArrayAsync());
+            actions.Add(request.RequestUri.Query);
+            return JsonResponse(HttpStatusCode.OK, request.RequestUri.Query == "?mode=preview"
+                ? """{"applied":false,"students":1,"receipts":2,"allocations":3}"""
+                : """{"applied":true,"students":1,"receipts":2,"allocations":3}""");
+        }));
+
+        var preview = await client.ImportRegistryAsync(workbook, apply: false, CancellationToken.None);
+        Assert.False(preview.Applied);
+        Assert.Equal(2, preview.Receipts);
+        Assert.Equal(["?mode=preview"], actions);
+        Assert.True((await client.ImportRegistryAsync(workbook, apply: true, CancellationToken.None)).Applied);
+        Assert.Equal(["?mode=preview", "?mode=apply"], actions);
+    }
+
+    [Fact]
+    public async Task The_client_rejects_an_applied_response_to_a_workbook_preview()
+    {
+        using var client = new SharedSchoolClient(new CookieContainer(), new Stub(_ =>
+            Task.FromResult(JsonResponse(HttpStatusCode.OK, """{"applied":true}"""))));
+        var refused = await Assert.ThrowsAsync<ApiException>(() =>
+            client.ImportRegistryAsync([0x50, 0x4b], apply: false, CancellationToken.None));
+        Assert.Equal(502, refused.Status);
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

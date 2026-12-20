@@ -45,6 +45,17 @@
               <Button Grid.Column="1" Content="Exporter Excel" Classes="ghost" Command="{Binding Export}" MinHeight="44"
                       IsVisible="{Binding CanExport}" />
             </Grid>
+            <Button Content="Importer Excel" Classes="ghost" Command="{Binding PreviewImport}" MinHeight="44"
+                    IsVisible="{Binding CanImport}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <StackPanel IsVisible="{Binding HasImportPreview}" Spacing="8">
+              <TextBlock Text="{Binding ImportSummary}" TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Content="Annuler" Classes="ghost" Command="{Binding CancelImport}" MinHeight="44"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1" Content="Confirmer" Classes="primary" Command="{Binding ApplyImport}" MinHeight="44"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              </Grid>
+            </StackPanel>
             <TextBox Classes="w11" Text="{Binding Query}" PlaceholderText="Nom, code ou matricule"
                      AutomationProperties.Name="Chercher un apprenant" MaxLength="100" MinHeight="44" />
             <StackPanel Spacing="4">

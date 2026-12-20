@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using System.Text.Json.Serialization;
 using Scolia.Domain.Common;
 using Scolia.Bureau.Infrastructure;
@@ -18,7 +19,9 @@ internal sealed record SharedLearners(IReadOnlyList<SharedLearner> Items, bool M
 internal sealed record SharedYear(string Label, DateOnly Start, DateOnly End);
 internal sealed record SharedPromotion(string Id, string Code, string Name);
 internal sealed record SharedRegistry(SharedYear Year, IReadOnlyList<SharedPromotion> Promotions,
-    IReadOnlyList<PromotionCount> Counts, int Total, int Page, IReadOnlyList<SharedLearner> Items, bool More, bool CanExport);
+    IReadOnlyList<PromotionCount> Counts, int Total, int Page, IReadOnlyList<SharedLearner> Items, bool More, bool CanExport, bool CanImport = false);
+internal sealed record SharedRegistryImport(bool Applied, int Promotions, int Students, int Enrollments, int Fees, int Receipts, int Allocations,
+    int AlreadyPresent);
 internal sealed record PointageDay(string Status, string? Entry);
 internal sealed record PointageContext([property: JsonPropertyName("staff_id")] Guid? StaffId, string Name,
     DateOnly Today, bool? Available, bool Recorded, int? Radius, bool Writable, bool CanConfigure, bool CanReadRegistry,
@@ -27,6 +30,8 @@ internal sealed record PointageContext([property: JsonPropertyName("staff_id")] 
 /// <summary>Session scolaire émise par le portail, limitée au client natif et gardée en mémoire.</summary>
 internal sealed class SharedSchoolClient : IDisposable
 {
+    private const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private const int WorkbookLimit = 4 * 1024 * 1024;
     private static readonly Uri Origin = new(SchoolPortal.NativeApiOrigin);
     private readonly CookieContainer cookies;
     private readonly HttpClient http;
@@ -73,9 +78,8 @@ internal sealed class SharedSchoolClient : IDisposable
 
     public async Task<byte[]> RegistryWorkbookAsync(string term, string? promotion, string? month, CancellationToken ct)
     {
-        const int limit = 4 * 1024 * 1024;
         using var response = await SendAsync("registry-export", new { q = term, promotion, month, version = 2 }, ct, workbook: true);
-        if (response.Content.Headers.ContentLength > limit)
+        if (response.Content.Headers.ContentLength > WorkbookLimit)
             throw new ApiException("Classeur volumineux. Choisissez une promotion ou un mois.", 413);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
@@ -85,11 +89,24 @@ internal sealed class SharedSchoolClient : IDisposable
         int read;
         while ((read = await source.ReadAsync(chunk, timeout.Token)) != 0)
         {
-            if (buffer.Length + read > limit) throw new ApiException("Classeur trop volumineux.", 413);
+            if (buffer.Length + read > WorkbookLimit) throw new ApiException("Classeur trop volumineux.", 413);
             buffer.Write(chunk, 0, read);
         }
         if (buffer.Length == 0) throw new ApiException("Le classeur reçu est vide.", 502);
         return buffer.ToArray();
+    }
+
+    public async Task<SharedRegistryImport> ImportRegistryAsync(byte[] data, bool apply, CancellationToken ct)
+    {
+        if (data.Length is 0 or > WorkbookLimit)
+            throw new ApiException("Choisissez un classeur SCOLIA de 4 Mo maximum.", 413);
+        using var content = new ByteArrayContent(data);
+        content.Headers.ContentType = new MediaTypeHeaderValue(WorkbookContentType);
+        var mode = apply ? "apply" : "preview";
+        using var response = await SendContentAsync($"registry-import?mode={mode}", content, ct);
+        var report = await response.Content.ReadFromJsonAsync<SharedRegistryImport>(Json.Options, ct);
+        return report is not null && report.Applied == apply
+            ? report : throw new ApiException("Le serveur n’a pas confirmé l’état de l’import.", 502);
     }
 
     public async Task AttendanceActionAsync(string action, Guid? staff, StaffLocationFix fix, string? kind,
@@ -120,9 +137,15 @@ internal sealed class SharedSchoolClient : IDisposable
 
     private async Task<HttpResponseMessage> SendAsync(string action, object payload, CancellationToken cancellationToken, bool workbook = false)
     {
+        using var content = JsonContent.Create(payload);
+        return await SendContentAsync(action, content, cancellationToken, workbook);
+    }
+
+    private async Task<HttpResponseMessage> SendContentAsync(string action, HttpContent content, CancellationToken cancellationToken, bool workbook = false)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"api/{action}")
         {
-            Content = JsonContent.Create(payload),
+            Content = content,
         };
         // Le portail vérifie l’origine sur toutes ses actions JSON.
         request.Headers.Add("Origin", Origin.GetLeftPart(UriPartial.Authority));
@@ -136,7 +159,7 @@ internal sealed class SharedSchoolClient : IDisposable
         }
         var mediaType = response.Content.Headers.ContentType?.MediaType;
         if (workbook && response.IsSuccessStatusCode &&
-            mediaType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") return response;
+            mediaType == WorkbookContentType) return response;
         if (mediaType != "application/json" || workbook && response.IsSuccessStatusCode)
         {
             response.Dispose();
@@ -154,11 +177,13 @@ internal sealed class SharedSchoolClient : IDisposable
             403 => "Votre compte ne peut pas consulter le registre des apprenants.",
             423 => "L’établissement est indisponible sur le service central.",
             429 => "Trop de tentatives. Réessayez dans quinze minutes.",
+            413 when action.StartsWith("registry-import", StringComparison.Ordinal) => "Classeur volumineux. Importez une promotion ou un mois à la fois.",
             413 => "Classeur volumineux. Exportez une promotion ou un mois à la fois.",
             _ => "Le service central ne peut pas traiter la demande pour le moment.",
         };
-        if ((action.StartsWith("staff-", StringComparison.Ordinal) || action is "learner-registry" or "registry-export") &&
-            status is 400 or 403 or 404 or 409 && response.Content.Headers.ContentLength is > 0 and <= 2048)
+        if ((action.StartsWith("staff-", StringComparison.Ordinal) || action is "learner-registry" or "registry-export" ||
+             action.StartsWith("registry-import", StringComparison.Ordinal)) &&
+            status is 400 or 403 or 404 or 409 or 413 && response.Content.Headers.ContentLength is null or (> 0 and <= 2048))
         {
             try
             {

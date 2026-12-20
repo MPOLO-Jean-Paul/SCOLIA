@@ -12,10 +12,13 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
 {
     private readonly CancellationTokenSource lifetime = new();
     private readonly Func<byte[], Func<bool>, CancellationToken, Task<string?>>? saveWorkbook;
+    private readonly Func<Task<PickedFile?>>? pickWorkbook;
     private readonly DispatcherTimer positionExpiry = new() { Interval = TimeSpan.FromSeconds(25) };
     private SharedSchoolClient? client;
     private PointageContext? context;
     private SharedRegistry? registry;
+    private PickedFile? pendingWorkbook;
+    private string importSummary = "";
     private bool closed, signedIn, busy, pointage, positionAllowed, confirmZone;
     private string school = "", email = "", password = "", query = "", message = "", zonePassword = "", radius = "50";
     private IReadOnlyList<SharedLearner> results = [];
@@ -27,9 +30,10 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     private static readonly ChoiceItem AllMonths = new("", "Tous les mois");
 
     internal SharedSchoolViewModel(Action close, Func<byte[], Func<bool>, CancellationToken, Task<string?>>? save = null,
-        bool openPointage = false)
+        bool openPointage = false, Func<Task<PickedFile?>>? pick = null)
     {
         saveWorkbook = save;
+        pickWorkbook = pick;
         pointage = openPointage;
         Close = new RelayCommand(close);
         SignIn = new AsyncCommand(SignInAsync);
@@ -37,6 +41,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         Previous = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, (registry?.Page ?? 1) - 1, ct)));
         Next = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, (registry?.Page ?? 1) + 1, ct)));
         Export = new AsyncCommand(() => RunAsync(ExportAsync));
+        PreviewImport = new AsyncCommand(() => RunAsync(PreviewImportAsync, keepRegistry: true));
+        ApplyImport = new AsyncCommand(() => RunAsync(ApplyImportAsync, keepRegistry: true));
+        CancelImport = new RelayCommand(ClearImport);
         ShowRegistry = new AsyncCommand(() => NavigateAsync(false));
         ShowPointage = new AsyncCommand(() => NavigateAsync(true));
         RefreshPointage = new AsyncCommand(() => RunAsync(async (s, ct) =>
@@ -61,6 +68,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public AsyncCommand Previous { get; }
     public AsyncCommand Next { get; }
     public AsyncCommand Export { get; }
+    public AsyncCommand PreviewImport { get; }
+    public AsyncCommand ApplyImport { get; }
+    public RelayCommand CancelImport { get; }
     public AsyncCommand ShowRegistry { get; }
     public AsyncCommand ShowPointage { get; }
     public AsyncCommand RefreshPointage { get; }
@@ -83,6 +93,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public bool PointageShown => signedIn && pointage;
     public bool HasRegistryAccess => context?.CanReadRegistry ?? false;
     public bool CanExport => registry?.CanExport == true;
+    public bool CanImport => registry?.CanImport == true && pickWorkbook is not null && !HasImportPreview;
+    public bool HasImportPreview => pendingWorkbook is not null;
+    public string ImportSummary { get => importSummary; private set => Set(ref importSummary, value); }
     public bool CanPrevious => registry?.Page > 1;
     public bool CanNext => registry?.More == true;
     public bool HasCounts => registry?.Counts.Count > 0;
@@ -148,6 +161,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         if (busy || !signedIn) return;
         pointage = attendance;
+        ClearImport();
         DisarmPosition();
         ZonePassword = "";
         Message = "";
@@ -197,6 +211,57 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         if (!IsCurrent(session)) return;
         var name = await saveWorkbook(file, () => IsCurrent(session), ct);
         if (IsCurrent(session)) Message = name is null ? "Enregistrement annulé." : $"Classeur enregistré · {name}";
+    }
+
+    private async Task PreviewImportAsync(SharedSchoolClient session, CancellationToken ct)
+    {
+        if (!CanImport || pickWorkbook is null) return;
+        var file = await pickWorkbook();
+        if (file is null || !IsCurrent(session)) return;
+        Message = "Vérification du classeur…";
+        var report = await session.ImportRegistryAsync(file.Data, apply: false, ct);
+        if (!IsCurrent(session)) return;
+        if (report is { Promotions: 0, Fees: 0, Students: 0, Enrollments: 0, Receipts: 0 })
+        {
+            Message = report.AlreadyPresent > 0
+                ? "Les dossiers et les reçus de ce classeur sont déjà présents."
+                : "Le classeur ne contient aucune donnée nouvelle à importer.";
+            return;
+        }
+        ImportSummary = $"{file.Name}\n{DescribeImport(report)}";
+        pendingWorkbook = file;
+        Message = "Simulation terminée. Vérifiez le bilan avant d’enregistrer les données.";
+        RaiseImport();
+    }
+
+    private async Task ApplyImportAsync(SharedSchoolClient session, CancellationToken ct)
+    {
+        if (pendingWorkbook is not { } file) return;
+        ClearImport();
+        Message = "Enregistrement du classeur…";
+        var report = await session.ImportRegistryAsync(file.Data, apply: true, ct);
+        if (!IsCurrent(session)) return;
+        try { await LoadRegistryAsync(session, 1, ct); }
+        catch (Exception e) when (Expected(e) && e is not ApiException { Status: 401 or 423 }) { }
+        if (IsCurrent(session)) Message = $"Import enregistré. {DescribeImport(report)}";
+    }
+
+    private static string DescribeImport(SharedRegistryImport report) =>
+        $"{report.Promotions} promotion(s) · {report.Students} dossier(s) · {report.Enrollments} inscription(s)\n" +
+        $"{report.Fees} frais · {report.Receipts} reçu(s) · {report.Allocations} affectation(s)" +
+        (report.AlreadyPresent > 0 ? $"\n{report.AlreadyPresent} reçu(s) déjà présent(s)" : "");
+
+    private void ClearImport()
+    {
+        pendingWorkbook = null;
+        ImportSummary = "";
+        RaiseImport();
+    }
+
+    private void RaiseImport()
+    {
+        Raise(nameof(HasImportPreview));
+        Raise(nameof(CanImport));
     }
 
     private async Task CheckPositionAsync(SharedSchoolClient session, CancellationToken ct)
@@ -252,19 +317,19 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         Platform.LocateForAttendanceAsync?.Invoke(maximumError, token)
         ?? throw new InvalidOperationException("Utilisez SCOLIA sur un téléphone avec localisation précise pour cette action.");
 
-    private async Task RunAsync(Func<SharedSchoolClient, CancellationToken, Task> action)
+    private async Task RunAsync(Func<SharedSchoolClient, CancellationToken, Task> action, bool keepRegistry = false)
     {
         if (closed || busy || client is not { } session) return;
         SetBusy(true);
         try { await action(session, lifetime.Token); }
-        catch (Exception e) when (Expected(e)) { HandleFailure(e); }
+        catch (Exception e) when (Expected(e)) { HandleFailure(e, keepRegistry); }
         finally { SetBusy(false); }
     }
 
     private static bool Expected(Exception e) =>
         e is ApiException or HttpRequestException or OperationCanceledException or IOException or JsonException or InvalidOperationException;
 
-    private void HandleFailure(Exception error)
+    private void HandleFailure(Exception error, bool keepRegistry = false)
     {
         if (closed) return;
         DisarmPosition();
@@ -272,7 +337,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         {
             ResetSession();
         }
-        else if (!pointage)
+        else if (!pointage && !keepRegistry)
         {
             registry = null;
             Results = [];
@@ -300,6 +365,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         Query = "";
         ZonePassword = "";
         ConfirmZone = false;
+        ClearImport();
         RaiseMode();
         RaiseRegistry();
         RaisePointage();
@@ -318,7 +384,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
 
     private void RaiseRegistry()
     {
-        Raise(nameof(Summary)); Raise(nameof(CanExport)); Raise(nameof(CanPrevious)); Raise(nameof(CanNext));
+        Raise(nameof(Summary)); Raise(nameof(CanExport)); Raise(nameof(CanImport)); Raise(nameof(CanPrevious)); Raise(nameof(CanNext));
         Raise(nameof(PageLabel)); Raise(nameof(Counts)); Raise(nameof(HasCounts));
     }
 
