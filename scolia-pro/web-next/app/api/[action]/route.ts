@@ -21,6 +21,8 @@ import {recordPayrollPayment} from '../../../lib/payroll-payment';
 import {examAction,examActions} from '../../../lib/exams';
 import {platformAction} from '../../../lib/platform';
 import {platformEnabled,platformReady} from '../../../lib/platform-state';
+import {nativeRegistry,registryContentType} from '../../../lib/native-registry';
+import {nativePointage} from '../../../lib/native-pointage';
 import {nativeActions} from '../../../lib/native-api-policy';
 export const runtime='nodejs';
 const roles=['secretary','accountant','teacher','promoter','admin','staff'];
@@ -107,6 +109,16 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
   }
   if(action==='logout'){const jar=await cookies(),t=jar.get(cookieName)?.value;if(t)await db().query('DELETE FROM sessions WHERE token_hash=$1',[digest(t)]);jar.set(cookieName,'',{path:'/',httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:0});return ok();}
   const a=await currentAccount();if(!a)return error('Connexion requise.',401);
+  if(action==='pointage-context')return ok(await nativePointage(a));
+  if(action==='learner-registry'||action==='registry-export'){
+   const result=await nativeRegistry(action,b,a);
+   if(result.error)return error(result.error,result.status);
+   if(result.bytes)return new Response(result.bytes,{headers:{
+    'Content-Type':registryContentType,'Cache-Control':'no-store',
+    'Content-Disposition':'attachment; filename="registre-apprenants-scolia.xlsx"',
+   }});
+   return ok(result.data??{});
+  }
   if(a.access_state==='readonly'&&action!=='learner-search')return error('Votre établissement est en lecture seule.',423);
   if(action==='password-change'){
    const previous=passwordOf(b.current_password),next=passwordOf(b.new_password),confirmation=passwordOf(b.confirm_password);

@@ -45,7 +45,10 @@ export async function staffAttendanceAction(action:string,b:Record<string,unknow
  const staff=text(b.staff_id,36),reason=text(b.reason,2000);
  return tx(async c=>{
  const i=a.institution_id;
- await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[i]);
+ const {rows:[institution]}=await c.query('SELECT access_state FROM institutions WHERE id=$1 FOR UPDATE',[i]);
+ const {rows:[actor]}=await c.query('SELECT role FROM accounts WHERE institution_id=$1 AND id=$2 AND active FOR SHARE',[i,a.id]);
+ if(!actor||actor.role!==a.role||!institution||institution.access_state==='suspended')return {status:401,error:'Connexion requise.'};
+ if(institution.access_state==='readonly')return {status:423,error:'Votre établissement est en lecture seule.'};
  const {rows:[clock]}=await c.query("SELECT (now() AT TIME ZONE 'Africa/Lubumbashi')::date::text AS today");
  const today=clock.today as string;
  if(action==='staff-geofence-configure')return configureGeofence(c,i,a,b);
@@ -58,7 +61,7 @@ export async function staffAttendanceAction(action:string,b:Record<string,unknow
   await c.query('UPDATE staff_day_justifications SET cancelled_at=now(),cancelled_by=$1,cancel_reason=$2 WHERE institution_id=$3 AND id=$4',[a.id,reason,i,j.id]);await audit(j.id);return {status:200};
  }
  if(!uuid(staff))return {status:400,error:'Membre du personnel invalide.'};
- const {rows:[m]}=await c.query('SELECT id,active,hire_date::text,exit_date::text FROM staff_members WHERE institution_id=$1 AND id=$2 AND ($3::boolean OR account_id=$4)',[i,staff,manager&&!selfAction,a.id]);
+ const {rows:[m]}=await c.query('SELECT id,active,hire_date::text,exit_date::text FROM staff_members WHERE institution_id=$1 AND id=$2 AND ($3::boolean OR account_id=$4) FOR SHARE',[i,staff,manager&&!selfAction,a.id]);
  if(!m)return {status:404,error:'Membre du personnel introuvable.'};
  if(selfAction){
   if(!m.active||m.hire_date>today||m.exit_date&&m.exit_date<today)return {status:409,error:'Membre hors activité.'};
