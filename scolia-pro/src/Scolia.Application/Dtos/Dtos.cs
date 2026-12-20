@@ -140,7 +140,12 @@ public sealed record ReceiptVerification(bool Found, string? Number, DateOnly? D
 
 public sealed record ReceiptQuery(string? Search, DateOnly? From, DateOnly? To, string? Method, string? Status, Guid? PromotionId, int Page = 1, int PageSize = 50);
 
-public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize, decimal? Sum = null);
+public sealed record PromotionCount(string Code, int Count);
+
+public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize, decimal? Sum = null)
+{
+    public IReadOnlyList<PromotionCount>? PromotionCounts { get; init; }
+}
 
 // ---------- Dépenses et caisse ----------
 public sealed record ExpenseDto(Guid Id, string Number, DateOnly Date, string Category, string Beneficiary, string Description, decimal Amount,

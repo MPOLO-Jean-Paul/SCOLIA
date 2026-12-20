@@ -71,6 +71,7 @@ public sealed class DataPage : PageViewModel
 
     public DataPage(ShellViewModel shell) : base(shell)
     {
+        ExportRegistry = new AsyncCommand(() => Shell.Run(() => ExportRegistryAsync(Shell)));
         Action("Sauvegarder", MaterialIconKind.ContentSave, () => BackupNowAsync(Shell), primary: true);
         if (Shell.Can(Perm.SettingsWrite))
         {
@@ -84,6 +85,7 @@ public sealed class DataPage : PageViewModel
         // Importer des listes et restaurer modifient l'établissement : réservé au paramétrage (secrétariat).
         if (Shell.Can(Perm.SettingsWrite))
         {
+            Action("Exporter le classeur", MaterialIconKind.FileExcelOutline, () => ExportRegistryAsync(Shell));
             Action("Importation du classeur", MaterialIconKind.Upload, () => ImportAsync(Shell));
             Action("Modèle d'import", MaterialIconKind.FileExcel, () => TemplateAsync(Shell));
         }
@@ -94,6 +96,12 @@ public sealed class DataPage : PageViewModel
             Action("Effacer des dossiers", MaterialIconKind.AccountRemove, () => Shell.Open(() => new EraseDataPage(Shell, payments: false)));
         ActionRefresh();
     }
+
+    public AsyncCommand ExportRegistry { get; }
+    public bool CanExportRegistry => Shell.Can(Perm.SettingsWrite);
+
+    internal static Task ExportRegistryAsync(ShellViewModel shell) =>
+        shell.SaveRegistryAsync("api/apprenants/registre.xlsx");
 
     public override string Title => "Sauvegardes";
     public override string Subtitle => subtitle;

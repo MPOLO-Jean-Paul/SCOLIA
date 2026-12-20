@@ -215,7 +215,12 @@ public sealed record ReceiptRowDto(
     Guid Id, string Number, DateOnly Date, string Matricule, string StudentName, string PromotionCode, decimal Amount, string Method,
     string Status, string Cashier, string? Reference);
 
-public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize, decimal? Sum);
+public sealed record PromotionCount(string Code, int Count);
+
+public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize, decimal? Sum)
+{
+    public IReadOnlyList<PromotionCount>? PromotionCounts { get; init; }
+}
 
 public sealed record SponsorshipLineDto(Guid FeeItemId, string Label, decimal Percent, decimal Amount);
 

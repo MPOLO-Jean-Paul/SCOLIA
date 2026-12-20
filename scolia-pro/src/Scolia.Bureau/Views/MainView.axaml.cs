@@ -105,6 +105,7 @@ public partial class MainView : UserControl
         shell.HeaderSearch.PropertyChanged += OnContextSearchChanged;
         shell.HeaderFinderRequested += FocusHeaderFinder;
         shell.PickFileHandler = pickFileHandler;
+        shell.SaveWorkbookHandler = SaveWorkbookAsync;
         shell.IsTyping = isTypingHandler;
         shell.CopyHandler = copyHandler;
         WatchPage(shell.Current);
@@ -126,6 +127,7 @@ public partial class MainView : UserControl
             shell.HeaderSearch.PropertyChanged -= OnContextSearchChanged;
             shell.HeaderFinderRequested -= FocusHeaderFinder;
             if (shell.PickFileHandler == pickFileHandler) shell.PickFileHandler = null;
+            if (shell.SaveWorkbookHandler == SaveWorkbookAsync) shell.SaveWorkbookHandler = null;
             if (shell.IsTyping == isTypingHandler) shell.IsTyping = null;
             if (shell.CopyHandler == copyHandler) shell.CopyHandler = null;
         }
@@ -892,6 +894,32 @@ public partial class MainView : UserControl
         else if (shell.PhoneMenuOpen) shell.PhoneMenuOpen = false;
         else return;
         e.Handled = true;
+    }
+
+    private async Task<string?> SaveWorkbookAsync(string suggestedName, byte[] contents, Func<bool> isCurrent,
+        CancellationToken cancellationToken)
+    {
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanSave: true } storage)
+            throw new IOException("Le sélecteur d’enregistrement est indisponible sur cet appareil.");
+        if (!isCurrent() || cancellationToken.IsCancellationRequested) return null;
+        using var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Enregistrer le classeur Excel",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "xlsx",
+            FileTypeChoices = [new FilePickerFileType("Classeur Excel")
+            {
+                Patterns = ["*.xlsx"],
+                MimeTypes = ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+            }],
+            ShowOverwritePrompt = true,
+        });
+        if (file is null || !isCurrent() || cancellationToken.IsCancellationRequested) return null;
+        await using var target = await file.OpenWriteAsync();
+        if (!isCurrent() || cancellationToken.IsCancellationRequested) return null;
+        if (target.CanSeek) target.SetLength(0);
+        await target.WriteAsync(contents, cancellationToken);
+        return file.Name;
     }
 
     private async Task<PickedFile?> PickFileAsync(IReadOnlyList<string> extensions)

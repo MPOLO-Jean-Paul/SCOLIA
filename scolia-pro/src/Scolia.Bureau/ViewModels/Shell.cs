@@ -112,10 +112,13 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public SharedSchoolViewModel? SharedSchool => sharedSchool;
     public bool HasSharedSchool => sharedSchool is not null;
 
-    internal void OpenSharedSchool()
+    internal void OpenSharedSchool() => OpenSharedSchool(false);
+
+    private void OpenSharedSchool(bool pointage)
     {
-        if (HasSharedSchool || IsLoggedIn || Opening || Connection.PairingInProgress || Login.Busy) return;
-        sharedSchool = new SharedSchoolViewModel(CloseSharedSchool);
+        if (HasSharedSchool || locked || Opening || Connection.PairingInProgress || Login.Busy ||
+            (!pointage && IsLoggedIn) || session is { MustChangePassword: true }) return;
+        sharedSchool = new SharedSchoolViewModel(CloseSharedSchool, SaveWorkbookAsync, pointage);
         NoteActivity();
         StartIdleWatch();
         RaiseSharedSchool();
@@ -146,6 +149,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         Raise(nameof(ShowSetup));
         Raise(nameof(ShowLogin));
         Raise(nameof(ShowConnection));
+        Raise(nameof(ShowApp));
         Raise(nameof(CompactWindow));
     }
 
@@ -326,7 +330,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public bool ShowConnection => !HasSharedSchool && !launchIntro && (ChoosingServer || (Connection.PairingInProgress && !Opening && !IsLoggedIn));
 
     /// <summary>L'application s'affiche une fois l'ouverture terminée.</summary>
-    public bool ShowApp => !launchIntro && IsLoggedIn && !Opening && !switchingAccount;
+    public bool ShowApp => !HasSharedSchool && !launchIntro && IsLoggedIn && !Opening && !switchingAccount;
 
     // ---------- Ouverture : entre la connexion et l'accueil, une roue et les étapes, au moins deux secondes ----------
     /// <summary>Durée minimale de l'écran d'ouverture : le passage à l'accueil reste lisible, sans cassure.</summary>
@@ -1563,7 +1567,13 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         }
     }
 
-    internal async Task OpenSchoolPortalAsync(bool attendance)
+    internal Task OpenPointageAsync()
+    {
+        OpenSharedSchool(true);
+        return Task.CompletedTask;
+    }
+
+    internal async Task OpenSchoolPortalAsync()
     {
         if (session is not { MustChangePassword: false } account) return;
         var portal = await api.ReadSchoolPortalAsync();
@@ -1574,7 +1584,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
                 : "L’adresse du portail web n’est pas encore disponible sur cet appareil.");
             return;
         }
-        Files.Open(attendance ? new Uri(portal, "personnel").AbsoluteUri : portal.AbsoluteUri);
+        Files.Open(portal.AbsoluteUri);
     }
 
     internal async Task RefreshCentralCopyAsync(SessionDto account)
@@ -1904,6 +1914,26 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         BackstageOpen = false;
         SelectedTab = tab;
     }
+
+    internal Func<string, byte[], Func<bool>, CancellationToken, Task<string?>>? SaveWorkbookHandler { get; set; }
+
+    internal async Task<bool> SaveRegistryAsync(string apiPath)
+    {
+        var account = session;
+        var store = api.Offline;
+        var generation = store?.ReadGeneration;
+        bool IsCurrent() => ReferenceEquals(session, account) && ReferenceEquals(api.Offline, store)
+            && store?.ReadGeneration == generation && IsLoggedIn && !locked;
+        var data = await api.DownloadAsync(apiPath);
+        var saved = await SaveWorkbookAsync(data, IsCurrent, CancellationToken.None);
+        if (saved is not null) Notify($"Classeur enregistré : {saved}");
+        return saved is not null;
+    }
+
+    internal Task<string?> SaveWorkbookAsync(byte[] data, Func<bool> isCurrent, CancellationToken cancellationToken) =>
+        SaveWorkbookHandler is { } handler
+            ? handler("registre-apprenants-scolia.xlsx", data, isCurrent, cancellationToken)
+            : throw new IOException("Le sélecteur d’enregistrement est indisponible sur cet appareil.");
 
     /// <summary>Télécharge un document servi par l'API, l'enregistre et l'ouvre.</summary>
     public async Task Download(string apiPath, string fileName)

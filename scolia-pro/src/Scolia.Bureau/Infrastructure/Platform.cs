@@ -172,6 +172,8 @@ public static class Platform
     /// Photo prise avec l'appareil photo du téléphone, pour lire un code QR : les octets de l'image, ou null si
     /// l'utilisateur annule. Null sur un ordinateur, qui lit plutôt une image enregistrée ou un code collé.
     /// </summary>
+    public static Func<CancellationToken, Task<StaffLocationFix>>? LocateForAttendanceAsync { get; set; }
+
     public static Func<Task<byte[]?>>? CaptureImageAsync { get; set; }
 
     /// <summary>Lecture QR en direct par l'appareil photo ; les photos restent un secours hors ligne.</summary>
@@ -188,6 +190,8 @@ public static class Platform
 }
 
 /// <summary>Issue d'une installation lancée par SCOLIA.</summary>
+public sealed record StaffLocationFix(double Latitude, double Longitude, double Accuracy, long MeasuredAt);
+
 public enum TailscaleInstallOutcome { Installed, WaitingForUser, NeedsPermission, Refused, Failed }
 
 public sealed record TailscaleInstallResult(TailscaleInstallOutcome Outcome, string Message);

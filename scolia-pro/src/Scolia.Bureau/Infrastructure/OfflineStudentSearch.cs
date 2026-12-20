@@ -53,7 +53,12 @@ public static class OfflineStudentSearch
         var items = matches.Skip((safePage - 1) * pageSize).Take(pageSize)
             .Select(x => x.Student).ToList();
         return new Result(
-            new PagedResult<StudentListItem>(items, matches.Count, safePage, pageSize, null),
+            new PagedResult<StudentListItem>(items, matches.Count, safePage, pageSize, null)
+            {
+                PromotionCounts = matches.GroupBy(row => row.Student.PromotionCode ?? "Sans promotion")
+                    .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(group => new PromotionCount(group.Key, group.Count())).ToList()
+            },
             snapshot.Loaded, snapshot.Registered, complete);
     }
 

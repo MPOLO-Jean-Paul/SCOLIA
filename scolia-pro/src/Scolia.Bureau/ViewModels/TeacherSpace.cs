@@ -269,7 +269,7 @@ public sealed class TeacherHomePage : PageViewModel
     public TeacherHomePage(ShellViewModel shell) : base(shell)
     {
         Action("Encoder mes cotes", MaterialIconKind.Pen, () => Shell.Open(() => new MarksPage(Shell)), primary: true);
-        Action("Mon pointage web", MaterialIconKind.ClockCheckOutline, () => Shell.OpenSchoolPortalAsync(attendance: true));
+        Action("Pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
         Pointage = Actions[^1].Command;
         Action("Choisir mon code d'accès", MaterialIconKind.ShieldLockOutline, () => { Shell.AskForOwnCode(); return Task.CompletedTask; });
         ActionRefresh();

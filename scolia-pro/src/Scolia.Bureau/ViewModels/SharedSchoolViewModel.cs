@@ -1,5 +1,8 @@
+using System.Globalization;
+using System.IO;
 using System.Net.Http;
 using System.Text.Json;
+using Avalonia.Threading;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
 
@@ -8,137 +11,339 @@ namespace Scolia.Bureau.ViewModels;
 public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
 {
     private readonly CancellationTokenSource lifetime = new();
+    private readonly Func<byte[], Func<bool>, CancellationToken, Task<string?>>? saveWorkbook;
+    private readonly DispatcherTimer positionExpiry = new() { Interval = TimeSpan.FromSeconds(25) };
     private SharedSchoolClient? client;
-    private bool closed;
-    private bool signedIn;
-    private string school = string.Empty;
-    private string email = string.Empty;
-    private string password = string.Empty;
-    private string query = string.Empty;
-    private string message = string.Empty;
-    private string? lastSearch;
+    private PointageContext? context;
+    private SharedRegistry? registry;
+    private bool closed, signedIn, busy, pointage, positionAllowed, confirmZone;
+    private string school = "", email = "", password = "", query = "", message = "", zonePassword = "", radius = "50";
     private IReadOnlyList<SharedLearner> results = [];
+    private IReadOnlyList<ChoiceItem> promotions = [AllPromotions];
+    private IReadOnlyList<ChoiceItem> months = [AllMonths];
+    private ChoiceItem? promotion = AllPromotions;
+    private ChoiceItem? month = AllMonths;
+    private static readonly ChoiceItem AllPromotions = new("", "Toutes les promotions");
+    private static readonly ChoiceItem AllMonths = new("", "Tous les mois");
 
-    internal SharedSchoolViewModel(Action close)
+    internal SharedSchoolViewModel(Action close, Func<byte[], Func<bool>, CancellationToken, Task<string?>>? save = null,
+        bool openPointage = false)
     {
-        SignIn = new AsyncCommand(SignInAsync);
-        Search = new AsyncCommand(SearchAsync);
+        saveWorkbook = save;
+        pointage = openPointage;
         Close = new RelayCommand(close);
+        SignIn = new AsyncCommand(SignInAsync);
+        Search = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, 1, ct)));
+        Previous = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, (registry?.Page ?? 1) - 1, ct)));
+        Next = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, (registry?.Page ?? 1) + 1, ct)));
+        Export = new AsyncCommand(() => RunAsync(ExportAsync));
+        ShowRegistry = new AsyncCommand(() => NavigateAsync(false));
+        ShowPointage = new AsyncCommand(() => NavigateAsync(true));
+        RefreshPointage = new AsyncCommand(() => RunAsync(async (s, ct) =>
+        {
+            DisarmPosition();
+            await LoadContextAsync(s, ct);
+        }));
+        CheckPosition = new AsyncCommand(() => RunAsync(CheckPositionAsync));
+        MarkPresent = new AsyncCommand(() => RunAsync((s, ct) => MarkAsync(s, "Present", ct)));
+        MarkAbsent = new AsyncCommand(() => RunAsync((s, ct) => MarkAsync(s, "Absent", ct)));
+        ConfigureZone = new AsyncCommand(() => RunAsync(ConfigureZoneAsync));
+        positionExpiry.Tick += (_, _) =>
+        {
+            DisarmPosition();
+            Message = "Vérifiez de nouveau votre position.";
+        };
     }
 
     public RelayCommand Close { get; }
     public AsyncCommand SignIn { get; }
     public AsyncCommand Search { get; }
+    public AsyncCommand Previous { get; }
+    public AsyncCommand Next { get; }
+    public AsyncCommand Export { get; }
+    public AsyncCommand ShowRegistry { get; }
+    public AsyncCommand ShowPointage { get; }
+    public AsyncCommand RefreshPointage { get; }
+    public AsyncCommand CheckPosition { get; }
+    public AsyncCommand MarkPresent { get; }
+    public AsyncCommand MarkAbsent { get; }
+    public AsyncCommand ConfigureZone { get; }
     public string School { get => school; set => Set(ref school, value); }
     public string Email { get => email; set => Set(ref email, value); }
     public string Password { get => password; set => Set(ref password, value); }
     public string Query { get => query; set => Set(ref query, value); }
     public string Message { get => message; private set => Set(ref message, value); }
+    public string Radius { get => radius; set => Set(ref radius, value); }
+    public string ZonePassword { get => zonePassword; set => Set(ref zonePassword, value); }
+    public bool ConfirmZone { get => confirmZone; set => Set(ref confirmZone, value); }
+    public bool SignedIn => signedIn;
+    public bool SignInRequired => !signedIn;
+    public bool Idle => !busy;
+    public bool RegistryShown => signedIn && !pointage;
+    public bool PointageShown => signedIn && pointage;
+    public bool HasRegistryAccess => context?.CanReadRegistry ?? false;
+    public bool CanExport => registry?.CanExport == true;
+    public bool CanPrevious => registry?.Page > 1;
+    public bool CanNext => registry?.More == true;
+    public bool HasCounts => registry?.Counts.Count > 0;
+    public IReadOnlyList<PromotionCount> Counts => registry?.Counts ?? [];
+    public string PageLabel => registry is { } page ? $"Page {page.Page}" : "";
+    public string Summary => registry is { } page ? $"Effectif · {page.Total:N0} · {page.Year.Label}" : "Apprenants";
     public IReadOnlyList<SharedLearner> Results { get => results; private set => Set(ref results, value); }
-    public bool SignedIn
+    public IReadOnlyList<ChoiceItem> Promotions { get => promotions; private set => Set(ref promotions, value); }
+    public IReadOnlyList<ChoiceItem> Months { get => months; private set => Set(ref months, value); }
+    public ChoiceItem? Promotion { get => promotion; set => Set(ref promotion, value); }
+    public ChoiceItem? Month { get => month; set => Set(ref month, value); }
+
+    public bool CanConfigure => context?.CanConfigure == true;
+    public bool CanCheck => context is { Available: true, Writable: true, Recorded: false, Radius: not null };
+    public bool CanSign => CanCheck && positionAllowed;
+    public string PointageStatus => context switch
     {
-        get => signedIn;
-        private set { if (Set(ref signedIn, value)) Raise(nameof(SignInRequired)); }
-    }
-    public bool SignInRequired => !SignedIn;
+        null => "Chargement du pointage",
+        { Writable: false } => "L’établissement est en lecture seule.",
+        { Recorded: true, Day.Status: "Absent" } => "Absence enregistrée aujourd’hui.",
+        { Recorded: true, Day: { Entry: { } hour } } => $"Présence enregistrée à {hour}.",
+        { Recorded: true } => "Pointage déjà enregistré aujourd’hui.",
+        { StaffId: null } => "Votre compte doit être associé à votre fiche de personnel.",
+        { Available: false } => "Votre fiche de personnel est hors activité.",
+        { Radius: null } => "La zone de pointage doit être configurée par l’administrateur.",
+        { Radius: { } meters } => $"Zone autorisée · {meters} m autour du point de référence",
+    };
 
     private async Task SignInAsync()
     {
-        if (closed || SignedIn) return;
-        var accountSchool = School.Trim();
-        var accountEmail = Email.Trim();
+        if (closed || signedIn || busy) return;
         var secret = Password;
-        Password = string.Empty;
-        Results = [];
-        lastSearch = null;
-        if (accountSchool.Length is < 1 or > 60 || accountEmail.Length is < 1 or > 254 ||
-            secret.Length is < 1 or > 128)
+        Password = "";
+        if (School.Trim().Length is < 1 or > 60 || Email.Trim().Length is < 1 or > 254 || secret.Length is < 1 or > 128)
         {
-            Message = "Renseignez l’identifiant de l’établissement, votre e-mail et votre mot de passe SCOLIA Web.";
+            Message = "Indiquez l’établissement, votre e-mail et votre mot de passe SCOLIA.";
             return;
         }
-        Message = "Connexion au service central…";
-        var pending = new SharedSchoolClient();
+        SetBusy(true);
+        // Le client de session reste vivant après la connexion et est fermé à la déconnexion.
+        var session = new SharedSchoolClient();
         try
         {
-            await pending.SignInAsync(accountSchool, accountEmail, secret, lifetime.Token);
+            Message = "Connexion au service central…";
+            await session.SignInAsync(School.Trim(), Email.Trim(), secret, lifetime.Token);
             if (closed) return;
-            client = pending;
-            SignedIn = true;
-            Message = "Recherchez un apprenant par son nom, son code ou son matricule.";
+            client = session;
+            signedIn = true;
+            RaiseMode();
+            await LoadContextAsync(session, lifetime.Token);
+            if (!HasRegistryAccess) { pointage = true; RaiseMode(); }
+            if (!pointage) await LoadRegistryAsync(session, 1, lifetime.Token);
         }
-        catch (Exception ex) when (ex is ApiException or HttpRequestException or OperationCanceledException)
-        {
-            if (!closed) Message = ex is ApiException ? ex.Message : "La connexion au service central est indisponible.";
-        }
+        catch (Exception e) when (Expected(e)) { HandleFailure(e); }
         finally
         {
-            if (!ReferenceEquals(client, pending)) pending.Dispose();
+            if (!ReferenceEquals(client, session)) session.Dispose();
+            SetBusy(false);
         }
     }
 
-    private async Task SearchAsync()
+    private async Task NavigateAsync(bool attendance)
     {
-        var term = Query.Trim();
-        var session = client;
-        if (session is null) return;
-        if (term.Length is < 2 or > 100)
+        if (busy || !signedIn) return;
+        pointage = attendance;
+        DisarmPosition();
+        ZonePassword = "";
+        Message = "";
+        RaiseMode();
+        if (pointage) await RunAsync(LoadContextAsync);
+        else await RunAsync((s, ct) => LoadRegistryAsync(s, 1, ct));
+    }
+
+    private async Task LoadContextAsync(SharedSchoolClient session, CancellationToken ct)
+    {
+        var next = await session.PointageAsync(ct);
+        if (!IsCurrent(session)) return;
+        context = next;
+        if (next.Radius is { } value) Radius = value.ToString(CultureInfo.InvariantCulture);
+        Raise(nameof(HasRegistryAccess));
+        RaisePointage();
+    }
+
+    private async Task LoadRegistryAsync(SharedSchoolClient session, int page, CancellationToken ct)
+    {
+        var selectedPromotion = EmptyToNull(Promotion?.Value);
+        var selectedMonth = EmptyToNull(Month?.Value);
+        var result = await session.RegistryAsync(Query.Trim(), selectedPromotion, selectedMonth, Math.Max(1, page), ct);
+        if (!IsCurrent(session)) return;
+        registry = result;
+        var nextPromotions = new List<ChoiceItem> { AllPromotions };
+        nextPromotions.AddRange(result.Promotions.Select(x => new ChoiceItem(x.Id, $"{x.Code} · {x.Name}")));
+        var nextMonths = new List<ChoiceItem> { AllMonths };
+        var french = CultureInfo.GetCultureInfo("fr-FR");
+        var start = new DateOnly(result.Year.Start.Year, result.Year.Start.Month, 1);
+        for (var day = start; day <= result.Year.End; day = day.AddMonths(1))
+            nextMonths.Add(new ChoiceItem(day.ToString("yyyy-MM", CultureInfo.InvariantCulture), day.ToString("MMMM yyyy", french)));
+        Promotions = nextPromotions;
+        Months = nextMonths;
+        Promotion = Promotions.FirstOrDefault(x => x.Value == selectedPromotion) ?? AllPromotions;
+        Month = Months.FirstOrDefault(x => x.Value == selectedMonth) ?? AllMonths;
+        Results = result.Items;
+        Message = result.Total == 0 ? "Aucun apprenant pour ces filtres." : "";
+        RaiseRegistry();
+    }
+
+    private async Task ExportAsync(SharedSchoolClient session, CancellationToken ct)
+    {
+        if (!CanExport || saveWorkbook is null) return;
+        Message = "Préparation du classeur…";
+        var file = await session.RegistryWorkbookAsync(Query.Trim(), EmptyToNull(Promotion?.Value), EmptyToNull(Month?.Value), ct);
+        if (!IsCurrent(session)) return;
+        var name = await saveWorkbook(file, () => IsCurrent(session), ct);
+        if (IsCurrent(session)) Message = name is null ? "Enregistrement annulé." : $"Classeur enregistré · {name}";
+    }
+
+    private async Task CheckPositionAsync(SharedSchoolClient session, CancellationToken ct)
+    {
+        if (!CanCheck || context?.StaffId is not { } id) return;
+        DisarmPosition();
+        Message = "Vérification de la position…";
+        var fix = await LocateAsync(ct);
+        await session.AttendanceActionAsync("staff-location-check", id, fix, null, null, null, ct);
+        if (!IsCurrent(session)) return;
+        positionAllowed = true;
+        positionExpiry.Start();
+        RaisePointage();
+        Message = "Vous êtes dans la zone. Confirmez votre présence ou absence.";
+    }
+
+    private async Task MarkAsync(SharedSchoolClient session, string kind, CancellationToken ct)
+    {
+        if (!CanSign || context?.StaffId is not { } id) return;
+        DisarmPosition();
+        Message = "Vérification de la position et enregistrement…";
+        var fix = await LocateAsync(ct);
+        await session.AttendanceActionAsync("staff-sign", id, fix, kind, null, null, ct);
+        if (!IsCurrent(session)) return;
+        context = context with { Recorded = true, Day = null };
+        RaisePointage();
+        Message = "Pointage enregistré.";
+        await LoadContextAsync(session, ct);
+    }
+
+    private async Task ConfigureZoneAsync(SharedSchoolClient session, CancellationToken ct)
+    {
+        if (!CanConfigure) return;
+        var secret = ZonePassword;
+        ZonePassword = "";
+        if (!int.TryParse(Radius, NumberStyles.None, CultureInfo.InvariantCulture, out var meters) ||
+            meters is < 15 or > 50 || secret.Length is < 1 or > 128 || !ConfirmZone)
         {
-            Message = "Saisissez entre 2 et 100 caractères.";
+            Message = "Choisissez un rayon de 15 à 50 m, confirmez le point de référence et saisissez votre mot de passe.";
             return;
         }
-        Message = "Recherche dans le registre central…";
-        try
+        DisarmPosition();
+        Message = "Mesure de la position du point de référence…";
+        var fix = await LocateAsync(ct, Math.Min(15, meters / 3.0));
+        await session.AttendanceActionAsync("staff-geofence-configure", null, fix, null, meters, secret, ct);
+        if (!IsCurrent(session)) return;
+        ConfirmZone = false;
+        Message = "Zone de pointage enregistrée.";
+        await LoadContextAsync(session, ct);
+    }
+
+    private static Task<StaffLocationFix> LocateAsync(CancellationToken token, double maximumError = 15) =>
+        Platform.LocateForAttendanceAsync?.Invoke(maximumError, token)
+        ?? throw new InvalidOperationException("Utilisez SCOLIA sur un téléphone avec localisation précise pour cette action.");
+
+    private async Task RunAsync(Func<SharedSchoolClient, CancellationToken, Task> action)
+    {
+        if (closed || busy || client is not { } session) return;
+        SetBusy(true);
+        try { await action(session, lifetime.Token); }
+        catch (Exception e) when (Expected(e)) { HandleFailure(e); }
+        finally { SetBusy(false); }
+    }
+
+    private static bool Expected(Exception e) =>
+        e is ApiException or HttpRequestException or OperationCanceledException or IOException or JsonException or InvalidOperationException;
+
+    private void HandleFailure(Exception error)
+    {
+        if (closed) return;
+        DisarmPosition();
+        if (error is ApiException { Status: 401 or 423 })
         {
-            var page = await session.SearchAsync(term, lifetime.Token);
-            if (closed || !ReferenceEquals(client, session)) return;
-            Results = page.Items;
-            lastSearch = term;
-            Message = page.More ? "50 premiers dossiers. Précisez la recherche pour affiner." :
-                Results.Count == 0 ? "Aucun dossier trouvé." : $"{Results.Count} dossier(s) trouvé(s).";
+            ResetSession();
         }
-        catch (Exception ex) when (ex is ApiException or HttpRequestException or OperationCanceledException or JsonException)
+        else if (!pointage)
         {
-            if (closed) return;
-            if (ex is ApiException { Status: 401 or 403 or 423 })
-            {
-                Results = [];
-                lastSearch = null;
-                if (ex is ApiException { Status: 401 })
-                {
-                    client = null;
-                    session.Dispose();
-                    SignedIn = false;
-                }
-            }
-            Message = ex switch
-            {
-                ApiException => ex.Message,
-                _ when lastSearch is not null => "Connexion indisponible. La liste affiche la dernière recherche de cette session.",
-                _ => "La connexion au service central est indisponible.",
-            };
+            registry = null;
+            Results = [];
+            RaiseRegistry();
         }
+        Message = error switch
+        {
+            ApiException or InvalidOperationException or IOException => error.Message,
+            _ => "Le service central est momentanément indisponible. Réessayez.",
+        };
+    }
+
+    private void ResetSession()
+    {
+        client?.Dispose();
+        client = null;
+        signedIn = false;
+        context = null;
+        registry = null;
+        Results = [];
+        Promotions = [AllPromotions];
+        Months = [AllMonths];
+        Promotion = AllPromotions;
+        Month = AllMonths;
+        Query = "";
+        ZonePassword = "";
+        ConfirmZone = false;
+        RaiseMode();
+        RaiseRegistry();
+        RaisePointage();
+        Raise(nameof(HasRegistryAccess));
+    }
+
+    private static string? EmptyToNull(string? value) => string.IsNullOrEmpty(value) ? null : value;
+    private bool IsCurrent(SharedSchoolClient session) => !closed && ReferenceEquals(client, session);
+    private void SetBusy(bool value) { busy = value; Raise(nameof(Idle)); }
+    private void DisarmPosition() { positionExpiry.Stop(); positionAllowed = false; Raise(nameof(CanSign)); }
+
+    private void RaiseMode()
+    {
+        Raise(nameof(SignedIn)); Raise(nameof(SignInRequired)); Raise(nameof(RegistryShown)); Raise(nameof(PointageShown));
+    }
+
+    private void RaiseRegistry()
+    {
+        Raise(nameof(Summary)); Raise(nameof(CanExport)); Raise(nameof(CanPrevious)); Raise(nameof(CanNext));
+        Raise(nameof(PageLabel)); Raise(nameof(Counts)); Raise(nameof(HasCounts));
+    }
+
+    private void RaisePointage()
+    {
+        Raise(nameof(PointageStatus)); Raise(nameof(CanConfigure)); Raise(nameof(CanCheck)); Raise(nameof(CanSign));
     }
 
     public async ValueTask DisposeAsync()
     {
         if (closed) return;
         closed = true;
+        DisarmPosition();
+        var session = client;
+        client = null;
         await lifetime.CancelAsync();
         lifetime.Dispose();
-        Results = [];
-        Password = string.Empty;
-        Query = string.Empty;
-        if (client is not { } session) return;
-        client = null;
+        ResetSession();
+        Password = "";
+        if (session is null) return;
         using (session)
         using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
         {
             try { await session.SignOutAsync(timeout.Token); }
-            catch (Exception ex) when (ex is ApiException or HttpRequestException or OperationCanceledException)
-            {
-                // Le jeton local est abandonné même lorsque le service est indisponible.
-            }
+            catch (Exception e) when (Expected(e)) { }
         }
     }
 }

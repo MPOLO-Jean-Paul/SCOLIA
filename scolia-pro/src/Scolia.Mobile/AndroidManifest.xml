@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" android:installLocation="auto">
   <!-- Réseau de l'établissement : connexion au serveur SCOLIA de l'ordinateur principal et recherche sur le Wi-Fi. -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <!-- Dialogue biométrique entièrement fourni par Android. -->
   <uses-permission android:name="android.permission.USE_BIOMETRIC" />

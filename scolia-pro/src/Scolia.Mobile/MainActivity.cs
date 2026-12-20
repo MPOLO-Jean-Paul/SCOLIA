@@ -35,6 +35,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         AndroidSpeech.Attach(this);
         AndroidCamera.Attach(this);
         AndroidQrScanner.Attach(this);
+        AndroidAttendanceLocation.Attach(this);
         // Le fond du thème couvre aussi la préparation d'Avalonia dans base.OnCreate.
         base.OnCreate(savedInstanceState);
 #if SCOLIA_FLUTTER_MIGRATION_TEST
@@ -142,6 +143,7 @@ public sealed class MainActivity : AvaloniaMainActivity
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
         if (AndroidSpeech.CompletePermission(requestCode, grantResults)) return;
+        if (AndroidAttendanceLocation.CompletePermission(this, requestCode)) return;
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
