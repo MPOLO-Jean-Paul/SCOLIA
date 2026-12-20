@@ -168,12 +168,10 @@ public static class Platform
     /// <summary>Réglage propre à la marque du téléphone, qui peut couper SCOLIA malgré tout ; vide sinon.</summary>
     public static string BackgroundHint { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Photo prise avec l'appareil photo du téléphone, pour lire un code QR : les octets de l'image, ou null si
-    /// l'utilisateur annule. Null sur un ordinateur, qui lit plutôt une image enregistrée ou un code collé.
-    /// </summary>
-    public static Func<CancellationToken, Task<StaffLocationFix>>? LocateForAttendanceAsync { get; set; }
+    /// <summary>Mesure la position à la demande pour le pointage, avec une précision maximale en mètres.</summary>
+    public static Func<double, CancellationToken, Task<StaffLocationFix>>? LocateForAttendanceAsync { get; set; }
 
+    /// <summary>Ouvre l’appareil photo pour lire un QR.</summary>
     public static Func<Task<byte[]?>>? CaptureImageAsync { get; set; }
 
     /// <summary>Lecture QR en direct par l'appareil photo ; les photos restent un secours hors ligne.</summary>
