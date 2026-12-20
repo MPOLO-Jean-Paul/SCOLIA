@@ -7,6 +7,7 @@ using Scolia.Application.Services;
 using Scolia.Domain.Common;
 using Scolia.Domain.Finance;
 using Scolia.Domain.School;
+using Scolia.Domain.Security;
 using Scolia.Domain.Students;
 using Scolia.Infrastructure.Persistence;
 
@@ -15,7 +16,7 @@ namespace Scolia.Infrastructure.Import;
 /// <summary>Migration des classeurs SCOLIA V79 (.xlsm/.xlsx) : promotions, apprenants (matricules conservés)
 /// et paiements (un reçu par ancien numéro d'enregistrement, réparti par mois). Simulation possible avant écriture.
 /// Un même paiement n'est jamais importé deux fois (clé d'idempotence par ancien numéro).</summary>
-public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAuditLog audit, IClock clock)
+public sealed partial class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAuditLog audit, IClock clock, ICurrentUser user)
 {
     private sealed record LegacyPromotion(string Code, string Name, string? Section, int Level, decimal Monthly, bool Active);
     private sealed record LegacyStudent(string Matricule, string Last, string Middle, string First, string Gender, DateOnly? Birth, string? Place, string Promotion,
@@ -25,7 +26,8 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
         string? GuardianRelation, string? Notes, DateOnly? ExitDate, string? ExitReason, bool ReEnrollment, EnrollmentStatus Status);
     private sealed record LegacyPayment(long Id, DateOnly? Date, string Number, string Matricule, string Promotion, string Month, decimal Amount, string Source, int Row);
 
-    private const string RegistryVersion = "SCOLIA REGISTRE 1";
+    private const string DirectoryVersion = "SCOLIA REGISTRE 1";
+    private const string FinanceVersion = "SCOLIA REGISTRE 2";
     private static readonly string[] RegistryHeaders =
     [
         "Matricule", "Nom", "Post-nom", "Prénom", "Sexe", "Naissance", "Lieu", "Promotion",
@@ -34,22 +36,27 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
         "Notes", "Date de sortie", "Motif de sortie", "Réinscription"
     ];
 
-    public async Task<byte[]> ExportRegistryAsync(Guid? promotionId, DateOnly? enrolledMonth, CancellationToken ct = default)
+    public async Task<byte[]> ExportRegistryAsync(Guid? promotionId, DateOnly? enrolledMonth, bool includeFinance, CancellationToken ct = default)
     {
         await using var snapshot = await db.Database.BeginTransactionAsync(ct);
         var year = await YearContext.CurrentAsync(db, ct);
         var school = await YearContext.SchoolAsync(db, ct);
+        if (includeFinance && !await EffectivePermissions.AllowsAsync(db, user, Permissions.PaymentsRead, ct))
+            throw new ForbiddenException("La lecture des reçus est nécessaire pour exporter le classeur avec paiements.");
+        var enrollments = StudentService.EnrolledInMonth(db.Enrollments.AsNoTracking(), enrolledMonth)
+            .Where(e => e.AcademicYearId == year.Id && (promotionId == null || e.PromotionId == promotionId));
+        var finance = includeFinance ? await ReadFinanceSnapshotAsync(year, enrollments, promotionId, ct) : null;
+        var feePromotions = finance?.PromotionIds ?? [];
         var promotions = await (from p in db.Promotions.AsNoTracking()
                                 join s in db.Sections.AsNoTracking() on p.SectionId equals (Guid?)s.Id into sections
                                 from section in sections.DefaultIfEmpty()
-                                where p.AcademicYearId == year.Id && (promotionId == null || p.Id == promotionId)
+                                where p.AcademicYearId == year.Id && (promotionId == null || p.Id == promotionId || feePromotions.Contains(p.Id))
                                 orderby p.Code
                                 select new { p.Code, p.Name, Section = section == null ? null : section.Name, p.Level, p.IsActive })
                                 .ToListAsync(ct);
         if (promotionId is not null && promotions.Count == 0)
             throw new NotFoundException("Promotion introuvable dans l’année scolaire courante.");
 
-        var enrollments = StudentService.EnrolledInMonth(db.Enrollments.AsNoTracking(), enrolledMonth);
         var entries = await (from e in enrollments
                              join s in db.Students.AsNoTracking() on e.StudentId equals s.Id
                              join p in db.Promotions.AsNoTracking() on e.PromotionId equals p.Id
@@ -66,12 +73,14 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
         ct.ThrowIfCancellationRequested();
         using var book = new XLWorkbook();
         var notice = book.AddWorksheet("NOTICE");
-        notice.Cell("A1").Value = RegistryVersion;
+        notice.Cell("A1").Value = finance is null ? DirectoryVersion : FinanceVersion;
         notice.Cell("A2").Value = "Année scolaire";
         notice.Cell("B2").Value = year.Label;
         notice.Cell("A3").Value = school.Name;
         notice.Cell("A4").Value = "Dans SCOLIA, ouvrez Données → Importation du classeur. Simulez l’import dans une année de même libellé. Un matricule existant est conservé.";
-        notice.Cell("A5").Value = "Ce classeur contient les dossiers et inscriptions sélectionnés. Les photos, notes scolaires et écritures financières sont dans la sauvegarde SCOLIA.";
+        notice.Cell("A5").Value = finance is null
+            ? "Ce classeur contient les dossiers et inscriptions sélectionnés. Les paiements exigent un accès au journal des reçus."
+            : "Ce classeur contient les dossiers sélectionnés, leurs reçus et leurs affectations. Les photos, notes scolaires et autres écritures sont dans la sauvegarde SCOLIA.";
         notice.Cell("A6").Value = "Le classeur contient des informations personnelles. Gardez-le dans un emplacement réservé aux personnes autorisées.";
         notice.Column(1).Width = 90;
         notice.Column(1).Style.Alignment.WrapText = true;
@@ -91,6 +100,8 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
             e.Address, e.Nationality, e.PermanentNumber, e.Phone, e.Email, e.GuardianRelation, e.Notes,
             DateText(e.ExitDate), e.ExitReason, e.IsReEnrollment ? "Oui" : "Non",
         }));
+        if (finance is not null)
+            WriteFinanceSheets(book, notice, school, finance);
         ct.ThrowIfCancellationRequested();
         using var stream = new MemoryStream();
         book.SaveAs(stream);
@@ -127,6 +138,9 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
         var students = new List<LegacyStudent>();
         var payments = new List<LegacyPayment>();
         var year = await YearContext.CurrentAsync(db, ct);
+        var school = await YearContext.SchoolAsync(db, ct);
+        FinanceWorkbook? finance = null;
+        var hasFinanceFormat = false;
 
         foreach (var (name, content) in files)
         {
@@ -139,11 +153,22 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
             }
             using (workbook)
             {
-                var registry = workbook.TryGetWorksheet("NOTICE", out var notice) &&
-                    !notice.Cell("A1").HasFormula && Text(notice.Cell("A1")) == RegistryVersion;
-                if (registry)
+                var hasNotice = workbook.TryGetWorksheet("NOTICE", out var notice);
+                var version = hasNotice && !notice!.Cell("A1").HasFormula ? Text(notice.Cell("A1")) : "";
+                if (version != FinanceVersion &&
+                    (workbook.TryGetWorksheet("AFFECTATIONS", out _) ||
+                     workbook.TryGetWorksheet("PAIEMENTS", out var receiptSheet) &&
+                     !receiptSheet.Cell("A4").HasFormula && Text(receiptSheet.Cell("A4")) == ReceiptHeaders[0]))
                 {
-                    if (workbook.Worksheets.SelectMany(sheet => sheet.CellsUsed()).Any(cell => cell.HasFormula) ||
+                    hasFinanceFormat = true;
+                    errors.Add($"{name} : la version du registre avec paiements est manquante ou invalide.");
+                    continue;
+                }
+                if (version.StartsWith("SCOLIA REGISTRE", StringComparison.Ordinal))
+                {
+                    hasFinanceFormat |= version != DirectoryVersion;
+                    if (version is not (DirectoryVersion or FinanceVersion) ||
+                        workbook.Worksheets.SelectMany(sheet => sheet.CellsUsed()).Any(cell => cell.HasFormula) ||
                         Text(notice!.Cell("B2")) != year.Label ||
                         !workbook.TryGetWorksheet("PROMOTIONS", out var registryPromotions) ||
                         !workbook.TryGetWorksheet("APPRENANTS", out var directory) ||
@@ -154,6 +179,13 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
                     }
                     ReadPromotions(registryPromotions, promotions, warnings);
                     ReadRegistryStudents(directory, name, year.Label, students, errors);
+                    if (version == FinanceVersion)
+                    {
+                        if (files.Count != 1)
+                            errors.Add("Importez le registre avec paiements seul, dans un import distinct.");
+                        else
+                            finance = ReadFinanceWorkbook(workbook, school, name, errors);
+                    }
                     continue;
                 }
                 if (workbook.TryGetWorksheet("PROMOTIONS", out var p)) ReadPromotions(p, promotions, warnings);
@@ -165,7 +197,12 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
             }
         }
 
-        var school = await YearContext.SchoolAsync(db, ct);
+        if (finance is not null && students.GroupBy(s => s.Matricule, StringComparer.Ordinal).Any(g => g.Count() > 1))
+            errors.Add("Un même matricule apparaît plusieurs fois dans le registre avec paiements.");
+        if (hasFinanceFormat && errors.Count > 0)
+            return new ImportReport(false, 0, 0, 0, 0, warnings.Take(500).ToList(), errors.Take(500).ToList());
+        if (finance is not null)
+            await EffectivePermissions.RequireAsync(db, user, Permissions.SettingsWrite, ct);
         var periodsByName = year.Periods.GroupBy(p => TextKey.Normalize(p.Name)).ToDictionary(g => g.Key, g => g.First());
 
         // Aucun apprenant n'est écarté pour un code de promotion : un code mal formé reçoit un code de 4 caractères,
@@ -217,7 +254,8 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
                 }
             }
             var promotion = new Promotion { AcademicYearId = year.Id, Code = lp.Code, Name = lp.Name, Level = lp.Level, SectionId = section?.Id, IsActive = lp.Active };
-            promotion.Fees.AddRange(SchoolService.MonthlyFees(promotion.Id, year, lp.Monthly));
+            if (finance is null)
+                promotion.Fees.AddRange(SchoolService.MonthlyFees(promotion.Id, year, lp.Monthly));
             promotionEntities[lp.Code] = promotion;
             newPromotions++;
             if (apply) db.Promotions.Add(promotion);
@@ -225,19 +263,20 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
 
         // Permet d'ajouter les paiements plus tard sans réimporter les apprenants déjà enregistrés.
         // Ne jamais recréer un dossier permanent lorsque son matricule est connu.
-        List<Enrollment> storedEnrollments = payments.Count == 0 ? [] : await db.Enrollments
+        List<Enrollment> storedEnrollments = payments.Count == 0 && finance is null ? [] : await db.Enrollments
             .Include(e => e.Student)
             .Where(e => e.AcademicYearId == year.Id)
             .ToListAsync(ct);
         // Enrollment contient PromotionId, et pas de navigation Promotion.
         // Réutiliser les promotions réelles de l'année avec leurs rubriques de frais.
+        var existingPromotionsById = existingPromotions.Values.ToDictionary(p => p.Id);
         var existingEnrollmentByMatricule = storedEnrollments
-            .Where(e => e.Student is not null && existingPromotions.Values.Any(p => p.Id == e.PromotionId))
+            .Where(e => e.Student is not null && existingPromotionsById.ContainsKey(e.PromotionId))
             .GroupBy(e => e.Student!.Matricule, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g =>
             {
                 var enrollment = g.First();
-                var promotion = existingPromotions.Values.First(p => p.Id == enrollment.PromotionId);
+                var promotion = existingPromotionsById[enrollment.PromotionId];
                 return (Student: enrollment.Student!, Enrollment: enrollment, Promotion: promotion);
             }, StringComparer.Ordinal);
         var enrollments = new Dictionary<string, (Student Student, Enrollment Enrollment, Promotion Promotion)>(StringComparer.Ordinal);
@@ -278,7 +317,16 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
                 stats.Renumbered++;
             }
             seen[ls.Matricule] = ls;
-            if (existingMatricules.Contains(ls.Matricule)) { warnings.Add($"{ls.Matricule} existe déjà dans SCOLIA : dossier conservé tel quel."); stats.Present++; continue; }
+            if (existingMatricules.Contains(ls.Matricule))
+            {
+                if (finance is not null &&
+                    (!existingEnrollmentByMatricule.TryGetValue(ls.Matricule, out var existing) ||
+                     existing.Promotion.Code != ls.Promotion || !MatchesRegistryIdentity(existing.Student, ls)))
+                    errors.Add($"Matricule {ls.Matricule} : le dossier ou l’inscription de l’année diffère du classeur.");
+                warnings.Add($"{ls.Matricule} existe déjà dans SCOLIA : dossier conservé tel quel.");
+                stats.Present++;
+                continue;
+            }
             if (!promotionEntities.TryGetValue(ls.Promotion, out var promotion)) { errors.Add($"{ls.Matricule} : promotion « {ls.Promotion} » inconnue, dossier non importé."); continue; }
             if (ls.Promotion == Unclassified) stats.Unclassified++;
             var registry = ls.Registry;
@@ -317,6 +365,14 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
         long sequence = counter?.Value ?? 0;
         var newReceipts = 0;
         var newAllocations = 0;
+        if (finance is not null && errors.Count == 0)
+        {
+            var knownEnrollments = seen.Keys.Where(existingEnrollmentByMatricule.ContainsKey).ToDictionary(
+                matricule => matricule, matricule => existingEnrollmentByMatricule[matricule], StringComparer.Ordinal);
+            foreach (var entry in enrollments) knownEnrollments.Add(entry.Key, entry.Value);
+            (newReceipts, newAllocations, sequence) = await RestoreFinanceAsync(finance, year, codes,
+                promotionEntities, knownEnrollments, sequence, apply, errors, ct);
+        }
         var groups = payments.GroupBy(p => string.IsNullOrWhiteSpace(p.Number) ? $"{p.Matricule}|ID{p.Id}" : $"{p.Matricule}|{p.Number}");
         foreach (var group in groups.OrderBy(g => g.Min(x => x.Date ?? DateOnly.MaxValue)).ThenBy(g => g.Min(x => x.Id)))
         {

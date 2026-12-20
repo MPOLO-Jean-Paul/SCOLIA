@@ -10,6 +10,28 @@ public sealed class StudentRegistryTests
     private const string RegistryUrl = "/api/apprenants/registre.xlsx";
 
     [Fact]
+    public async Task Financial_export_keeps_its_sheets_when_empty_and_requires_receipt_permission()
+    {
+        using var app = new ScoliaApp();
+        using var admin = await app.InstalledAdmin();
+        using var empty = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync(RegistryUrl + "?version=2")));
+        Assert.Equal("SCOLIA REGISTRE 2", empty.Worksheet("NOTICE").Cell("A1").GetString());
+        Assert.Equal("N° reçu", empty.Worksheet("PAIEMENTS").Cell("B4").GetString());
+        Assert.Equal("Montant affecté", empty.Worksheet("AFFECTATIONS").Cell("C4").GetString());
+        Assert.Null(empty.Worksheet("PAIEMENTS").Row(5).FirstCellUsed());
+
+        await admin.Post("/api/utilisateurs", new
+        {
+            userName = "compta-registre", displayName = "Comptable de recette", role = "Comptabilite", password = "Provisoire1",
+        }).Ok();
+        await admin.Put("/api/organisation/gestion", new { mode = "Separee", currentPassword = "Scolia2026!" }).Ok();
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(RegistryUrl + "?version=2").Fail()).Status);
+        using var directory = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync(RegistryUrl + "?version=1")));
+        Assert.Equal("SCOLIA REGISTRE 1", directory.Worksheet("NOTICE").Cell("A1").GetString());
+        Assert.False(directory.TryGetWorksheet("PAIEMENTS", out _));
+    }
+
+    [Fact]
     public async Task Enrollment_month_and_excel_round_trip_preserve_order_promotion_and_identity()
     {
         using var source = new ScoliaApp();
@@ -88,6 +110,97 @@ public sealed class StudentRegistryTests
                 Enumerable.Range(1, 24).Select(column => restoredRows.Cell(row, column).GetString()));
     }
 
+    [Fact]
+    public async Task Excel_round_trip_keeps_original_receipts_allocations_and_cancellations()
+    {
+        using var source = new ScoliaApp();
+        using var admin = await source.InstalledAdmin();
+        var included = await PromotionAsync(admin, "FIN1");
+        var omitted = await PromotionAsync(admin, "FIN2");
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var enrollment = await Enroll(admin, included, "Dupont", today);
+        var other = await Enroll(admin, omitted, "Martin", today);
+        var fees = (await admin.OpenMonths(enrollment, 3)).Ids;
+        var otherFee = (await admin.OpenMonths(other, 1)).Ids[0];
+        var valid = await admin.Post("/api/paiements", new
+        {
+            enrollmentId = enrollment, amount = 50010m, feeItemIds = new[] { fees[1], fees[0] },
+            method = "MobileMoney", reference = "TEST-001", payerName = "Parent fictif", note = "Au centime près",
+        }).Ok();
+        var canceled = await admin.Post("/api/paiements", new
+        {
+            enrollmentId = enrollment, amount = 125m, feeItemIds = new[] { fees[2] }, method = "Especes",
+        }).Ok();
+        var canceledId = canceled.GetProperty("id").GetString();
+        await admin.Post($"/api/paiements/{canceledId}/annulation", new { reason = "Reçu de recette annulé" }).Ok();
+        await admin.Post("/api/paiements", new
+        {
+            enrollmentId = other, amount = 65m, feeItemIds = new[] { otherFee }, method = "Especes",
+        }).Ok();
+
+        var bytes = await admin.GetByteArrayAsync($"{RegistryUrl}?version=2&promotionId={included}");
+        using var book = new XLWorkbook(new MemoryStream(bytes));
+        Assert.Equal("SCOLIA REGISTRE 2", book.Worksheet("NOTICE").Cell("A1").GetString());
+        Assert.Equal("DUPONT", book.Worksheet("APPRENANTS").Cell("B5").GetString());
+        Assert.Equal(6, book.Worksheet("PAIEMENTS").LastRowUsed()!.RowNumber());
+        Assert.Equal(7, book.Worksheet("AFFECTATIONS").LastRowUsed()!.RowNumber());
+        Assert.Equal(new[] { "10", "125", "50000" }, ColumnValues(book, "AFFECTATIONS", 3).Order(StringComparer.Ordinal));
+
+        using var target = new ScoliaApp();
+        using var importer = await target.InstalledAdmin();
+        var preview = await Import(importer, bytes, apply: false);
+        Assert.Empty(preview.GetProperty("errors").EnumerateArray());
+        Assert.Equal(2, preview.GetProperty("receipts").GetInt32());
+        Assert.Equal(3, preview.GetProperty("allocations").GetInt32());
+        Assert.Equal(0, (await importer.GetAsync("/api/apprenants").Ok()).GetProperty("total").GetInt32());
+
+        var paidSheet = book.Worksheet("AFFECTATIONS");
+        var amount = paidSheet.Cell("C5").GetString();
+        paidSheet.Cell("C5").Value = "1";
+        using var tampered = new MemoryStream();
+        book.SaveAs(tampered);
+        var error = await Import(importer, tampered.ToArray(), apply: true);
+        Assert.False(error.GetProperty("applied").GetBoolean());
+        Assert.NotEmpty(error.GetProperty("errors").EnumerateArray());
+        Assert.Equal(0, (await importer.GetAsync("/api/apprenants").Ok()).GetProperty("total").GetInt32());
+        Assert.Equal(0, (await importer.GetAsync("/api/paiements").Ok()).GetProperty("total").GetInt32());
+        paidSheet.Cell("C5").Value = amount;
+
+        book.Worksheet("NOTICE").Cell("A1").Value = "SCOLIA REGISTRE 1";
+        using var wrongFormat = new MemoryStream();
+        book.SaveAs(wrongFormat);
+        var formatError = await Import(importer, wrongFormat.ToArray(), apply: true);
+        Assert.False(formatError.GetProperty("applied").GetBoolean());
+        Assert.NotEmpty(formatError.GetProperty("errors").EnumerateArray());
+        book.Worksheet("NOTICE").Cell("A1").Value = "SCOLIA REGISTRE 2";
+
+        var imported = await Import(importer, bytes, apply: true);
+        Assert.True(imported.GetProperty("applied").GetBoolean(), imported.ToString());
+        Assert.Equal(2, imported.GetProperty("receipts").GetInt32());
+        var repeat = await Import(importer, bytes, apply: true);
+        Assert.True(repeat.GetProperty("applied").GetBoolean(), repeat.ToString());
+        Assert.Equal(0, repeat.GetProperty("receipts").GetInt32());
+
+        using var restored = new XLWorkbook(new MemoryStream(await importer.GetByteArrayAsync(RegistryUrl + "?version=2")));
+        for (var column = 1; column <= 16; column++)
+            Assert.Equal(ColumnValues(book, "PAIEMENTS", column), ColumnValues(restored, "PAIEMENTS", column));
+        var validId = valid.GetProperty("id").GetString();
+        var receipt = await importer.GetAsync($"/api/paiements/{validId}").Ok();
+        var restoredStudent = await importer.GetAsync($"/api/apprenants/{receipt.GetProperty("studentId").GetString()}").Ok();
+        var restoredEnrollment = restoredStudent.GetProperty("enrollments")[0].GetProperty("id").GetString()!;
+        var account = await importer.GetAsync($"/api/inscriptions/{restoredEnrollment}/compte").Ok();
+        Assert.Equal(50010m, account.GetProperty("totalPaid").GetDecimal());
+        var restoredFee = (await importer.OpenMonths(restoredEnrollment, 1)).Ids[0];
+        var next = await importer.Post("/api/paiements", new
+        {
+            enrollmentId = restoredEnrollment, amount = 10m, feeItemIds = new[] { restoredFee }, method = "Especes",
+        }).Ok();
+        Assert.EndsWith("-000003", next.GetProperty("number").GetString());
+    }
+
+    private static string[] ColumnValues(XLWorkbook book, string sheet, int column) =>
+        book.Worksheet(sheet).RowsUsed().Where(row => row.RowNumber() >= 5).Select(row => row.Cell(column).GetString()).ToArray();
+
     private static async Task<string> PromotionAsync(HttpClient admin, string code)
     {
         var promotion = await admin.Post("/api/etablissement/promotions", new
@@ -97,9 +210,9 @@ public sealed class StudentRegistryTests
         return promotion.GetProperty("id").GetString()!;
     }
 
-    private static async Task Enroll(HttpClient admin, string promotionId, string lastName, DateOnly enrolledOn)
+    private static async Task<string> Enroll(HttpClient admin, string promotionId, string lastName, DateOnly enrolledOn)
     {
-        await admin.Post("/api/apprenants", new
+        var result = await admin.Post("/api/apprenants", new
         {
             identity = new
             {
@@ -110,6 +223,7 @@ public sealed class StudentRegistryTests
             },
             promotionId, enrolledOn, confirmDuplicate = false,
         }).Ok();
+        return result.GetProperty("enrollments")[0].GetProperty("id").GetString()!;
     }
 
     private static async Task<JsonElement> Import(HttpClient admin, byte[] bytes, bool apply)

@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Scolia.Bureau.Api;
@@ -96,6 +98,76 @@ public sealed class SharedSchoolClientTests
         var refused = await Assert.ThrowsAsync<ApiException>(() =>
             client.SearchAsync("Mbuyi", CancellationToken.None));
         Assert.Equal(expected, refused.Status);
+    }
+
+    [Fact]
+    public async Task The_workbook_is_sent_as_binary_and_the_preview_requires_a_separate_confirmation()
+    {
+        byte[] workbook = [0x50, 0x4b, 0x03, 0x04];
+        var actions = new List<string>();
+        using var client = new SharedSchoolClient(new CookieContainer(), new Stub(async request =>
+        {
+            Assert.Equal("/api/registry-import", request.RequestUri!.AbsolutePath);
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", request.Content!.Headers.ContentType?.MediaType);
+            Assert.Equal(workbook, await request.Content.ReadAsByteArrayAsync());
+            actions.Add(request.RequestUri.Query);
+            return JsonResponse(HttpStatusCode.OK, request.RequestUri.Query == "?mode=preview"
+                ? """{"applied":false,"students":1,"receipts":2,"allocations":3}"""
+                : """{"applied":true,"students":1,"receipts":2,"allocations":3}""");
+        }));
+
+        var preview = await client.ImportRegistryAsync(workbook, apply: false, CancellationToken.None);
+        Assert.False(preview.Applied);
+        Assert.Equal(2, preview.Receipts);
+        Assert.Equal(["?mode=preview"], actions);
+        Assert.True((await client.ImportRegistryAsync(workbook, apply: true, CancellationToken.None)).Applied);
+        Assert.Equal(["?mode=preview", "?mode=apply"], actions);
+    }
+
+    [Fact]
+    public async Task The_client_rejects_an_applied_response_to_a_workbook_preview()
+    {
+        using var client = new SharedSchoolClient(new CookieContainer(), new Stub(_ =>
+            Task.FromResult(JsonResponse(HttpStatusCode.OK, """{"applied":true}"""))));
+        var refused = await Assert.ThrowsAsync<ApiException>(() =>
+            client.ImportRegistryAsync([0x50, 0x4b], apply: false, CancellationToken.None));
+        Assert.Equal(502, refused.Status);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("""<x:sheet name="PAIEMENTS"/>""", false)]
+    [InlineData("""<x:sheet name="PAIEMENTS"/><x:sheet name="AFFECTATIONS"/>""", true)]
+    public async Task The_central_export_requires_both_financial_sheets(string financialSheets, bool accepted)
+    {
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        using (var xml = new StreamWriter(zip.CreateEntry("xl/workbook.xml").Open()))
+            await xml.WriteAsync($"""
+                <x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                  <x:sheets><x:sheet name="APPRENANTS"/>{financialSheets}</x:sheets>
+                </x:workbook>
+                """);
+
+        var bytes = stream.ToArray();
+        using var client = new SharedSchoolClient(new CookieContainer(), new Stub(async request =>
+        {
+            Assert.Equal("/api/registry-export", request.RequestUri!.AbsolutePath);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal(2, body.RootElement.GetProperty("version").GetInt32());
+            var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        }));
+
+        if (accepted)
+        {
+            Assert.Equal(bytes, await client.RegistryWorkbookAsync("", null, null, CancellationToken.None));
+            return;
+        }
+        var error = await Assert.ThrowsAsync<ApiException>(() => client.RegistryWorkbookAsync("", null, null, CancellationToken.None));
+        Assert.Equal(409, error.Status);
+        Assert.Contains("sans les paiements", error.Message, StringComparison.Ordinal);
     }
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>

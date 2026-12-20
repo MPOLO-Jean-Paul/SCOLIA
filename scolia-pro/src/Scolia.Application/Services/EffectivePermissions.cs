@@ -6,7 +6,7 @@ using Scolia.Domain.Security;
 namespace Scolia.Application.Services;
 
 /// <summary>Contrôle les droits persistés au moment de l'écriture, après l'attente éventuelle du verrou.</summary>
-internal static class EffectivePermissions
+public static class EffectivePermissions
 {
     public static async Task<bool> AllowsAsync(IAppDbContext db, ICurrentUser current, string permission, CancellationToken ct)
     {
