@@ -86,7 +86,15 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public string Email { get => email; set => Set(ref email, value); }
     public string Password { get => password; set => Set(ref password, value); }
     public string Query { get => query; set => Set(ref query, value); }
-    public string Message { get => message; private set => Set(ref message, value); }
+    public string Message
+    {
+        get => message;
+        private set
+        {
+            if (Set(ref message, value)) Raise(nameof(HasMessage));
+        }
+    }
+    public bool HasMessage => Message.Length > 0;
     public string Radius { get => radius; set => Set(ref radius, value); }
     public string ZonePassword { get => zonePassword; set => Set(ref zonePassword, value); }
     public bool ConfirmZone { get => confirmZone; set => Set(ref confirmZone, value); }
@@ -99,6 +107,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public bool CanExport => registry?.CanExport == true;
     public bool CanImport => registry?.CanImport == true && pickWorkbook is not null && !HasImportPreview;
     public bool HasImportPreview => pendingWorkbook is not null;
+    public string? ImportFileName => pendingWorkbook?.Name;
     public string ImportSummary { get => importSummary; private set => Set(ref importSummary, value); }
     public bool CanPrevious => registry?.Page > 1;
     public bool CanNext => registry?.More == true;
@@ -232,9 +241,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
                 : "Le classeur ne contient aucune donnée nouvelle à importer.";
             return;
         }
-        ImportSummary = $"{file.Name}\n{DescribeImport(report)}";
+        ImportSummary = DescribeImport(report);
         pendingWorkbook = file;
-        Message = "Simulation terminée. Vérifiez le bilan avant d’enregistrer les données.";
+        Message = "";
         RaiseImport();
     }
 
@@ -250,10 +259,18 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         if (IsCurrent(session)) Message = $"Import enregistré. {DescribeImport(report)}";
     }
 
-    private static string DescribeImport(SharedRegistryImport report) =>
-        $"{report.Promotions} promotion(s) · {report.Students} dossier(s) · {report.Enrollments} inscription(s)\n" +
-        $"{report.Fees} frais · {report.Receipts} reçu(s) · {report.Allocations} affectation(s)" +
-        (report.AlreadyPresent > 0 ? $"\n{report.AlreadyPresent} reçu(s) déjà présent(s)" : "");
+    private static string DescribeImport(SharedRegistryImport report)
+    {
+        static string Count(int value, string noun) => $"{value:N0} {noun}{(value == 1 ? "" : "s")}";
+        var lines = new List<string>
+        {
+            $"{Count(report.Promotions, "promotion")} · {Count(report.Students, "dossier")} · {Count(report.Enrollments, "inscription")}",
+            $"{report.Fees:N0} frais · {Count(report.Receipts, "reçu")} · {Count(report.Allocations, "affectation")}",
+        };
+        if (report.AlreadyPresent > 0)
+            lines.Add($"{Count(report.AlreadyPresent, "reçu")} déjà {(report.AlreadyPresent == 1 ? "présent" : "présents")}");
+        return string.Join('\n', lines);
+    }
 
     private void ClearImport()
     {
@@ -266,6 +283,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         Raise(nameof(HasImportPreview));
         Raise(nameof(CanImport));
+        Raise(nameof(ImportFileName));
     }
 
     private async Task CheckPositionAsync(SharedSchoolClient session, CancellationToken ct)
