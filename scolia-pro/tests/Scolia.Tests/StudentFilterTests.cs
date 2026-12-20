@@ -83,4 +83,49 @@ public sealed class StudentFilterTests : IDisposable
         var (badPayment, _) = await admin.GetAsync("/api/apprenants?paiement=peut-etre").Fail();
         Assert.Equal(HttpStatusCode.BadRequest, badPayment);
     }
+
+    [Fact]
+    public async Task A_partial_receipt_counts_for_its_allocated_month_until_cancelled()
+    {
+        using var admin = await app.InstalledAdmin();
+        var promotion = await admin.Post("/api/etablissement/promotions", new
+        {
+            code = "FRA1", name = "Test de versement", level = 1, isActive = true,
+            monthlyFee = 50m, oneTimeFees = Array.Empty<object>(),
+        }).Ok();
+        var promotionId = promotion.GetProperty("id").GetString()!;
+        var enrollmentId = await Enroll(admin, promotionId, "Versement", "Aline", "F");
+        var fees = await MonthPayments.OpenMonths(admin, enrollmentId, 3);
+        var years = await admin.GetAsync("/api/etablissement/annees").Ok();
+        var periods = years.EnumerateArray().Single(y => y.GetProperty("isCurrent").GetBoolean())
+            .GetProperty("periods").EnumerateArray().OrderBy(x => x.GetProperty("order").GetInt32()).Take(3)
+            .Select(x => x.GetProperty("id").GetString()).ToArray();
+        await admin.Post("/api/paiements", new
+        {
+            enrollmentId, amount = 10m, feeItemIds = new[] { fees.Ids[2], fees.Ids[0] }, method = "Especes",
+        }).Ok();
+        Assert.Equal(["VERSEMENT"], await Names(admin, $"paiement=a_verse&periodeId={periods[0]}"));
+        Assert.Empty(await Names(admin, $"paiement=a_verse&periodeId={periods[2]}"));
+        await admin.PayMonths(enrollmentId);
+        var receipt = await admin.Post("/api/paiements", new
+        {
+            enrollmentId, amount = 10m, feeItemIds = new[] { fees.Ids[1] }, method = "Especes",
+        }).Ok();
+
+        string Filter(int i) => $"paiement=a_verse&periodeId={periods[i]}&promotionId={promotionId}";
+        Assert.Equal(["VERSEMENT"], await Names(admin, Filter(0)));
+        Assert.Empty(await Names(admin, Filter(2)));
+        Assert.Empty(await Names(admin, $"paiement=en_ordre&periodeId={periods[1]}"));
+        var october = await admin.GetAsync($"/api/apprenants?{Filter(1)}&effectifs=true").Ok();
+        var item = Assert.Single(october.GetProperty("items").EnumerateArray());
+        var payment = item.GetProperty("monthlyPayment");
+        Assert.Equal(10m, payment.GetProperty("paid").GetDecimal());
+        Assert.Equal(40m, payment.GetProperty("remaining").GetDecimal());
+        Assert.Equal(1, Assert.Single(october.GetProperty("promotionCounts").EnumerateArray()).GetProperty("count").GetInt32());
+
+        var receiptId = receipt.GetProperty("id").GetString();
+        await admin.Post($"/api/paiements/{receiptId}/annulation", new { reason = "Annulation de recette" }).Ok();
+        Assert.Empty(await Names(admin, Filter(1)));
+        Assert.Equal(["VERSEMENT"], await Names(admin, Filter(0)));
+    }
 }

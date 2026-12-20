@@ -188,3 +188,29 @@ L’aperçu Vercel de la PR native a signalé l’absence de son répertoire Web
 - Les essais HTTPS sur PostgreSQL 17 ont vérifié deux établissements fictifs, les effectifs 54/52/2 sur deux pages, le classeur XLSX, l’isolation, les rôles et les refus de pointage hors zone. Ils ont confirmé qu’un changement de position entre le contrôle initial et l’enregistrement est refusé et qu’un nouveau clic ne duplique pas le pointage.
 
 Le sélecteur Android et la localisation réelle restent à vérifier sur téléphone physique. La publication est conditionnée par les contrôles Android et la signature officielle.
+
+Le client Avalonia de recette a chargé le registre et le pointage à 360 × 760 auprès de l’API HTTPS fictive. Les captures ont confirmé la visibilité des filtres et de l’export. Le changement de promotion a affiché deux dossiers et l’effectif correspondant. L’export a été transmis à un fichier choisi par le sélecteur de recette. Le parcours Android emploie le sélecteur de documents du système.
+
+Dans une base SQLite de recette vide, l’import du classeur issu de PostgreSQL a recréé 54 dossiers, avec 52 et 2 inscriptions dans les deux promotions. La simulation et la réimportation du registre historique ont également réussi. L’API centrale `5b86cc4` est déployée sur Vercel (`dpl_EU6Dd5NpQynZM4hAdDEfgaoUu8nH`). Les nouvelles routes ont répondu HTTP 401 sans session, l’état HTTP 200 et le portail Web historique HTTP 302 sous sa protection. [Commit de l’API](https://github.com/MPOLO-Jean-Paul/SCOLIA/commit/5b86cc45769b6a435918916011b7e1f6a6f253c9)
+
+La [PR #261](https://github.com/MPOLO-Jean-Paul/SCOLIA/pull/261) a intégré `d16e971` dans `23d9447`. Le contenu Git du commit fusionné est identique à celui testé sur Android 16. [Recette Android 16](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50579383943) · [Workflow de distribution](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50580335597)
+
+La suite générale de la 1.3.31 a réussi avec 835 tests Bureau, 88 tests Mobile, 630 tests métier et API et 34 parcours Playwright. La recette Android 16 a également réussi après la fusion. Aucun gain de performance chiffré n’a été mesuré dans ce lot. [Suite générale](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50579384209) · [Recette Android 16 après fusion](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50580335581)
+
+## Publication Android 1.3.31
+
+La 1.3.31 stable a été publiée le 20 décembre 2026 à 04 h 49 UTC depuis le commit `23d94477cf457cd6d35f4175cf288b30ef53924b`. Le workflow a confirmé `com.jpservices.scolia`, le même certificat que la 1.3.30 et un `versionCode` de 3665061 contre 3664754. La distribution contient l’APK Android et son fichier SHA-256. Le job Windows signale l’absence du certificat Authenticode de l’éditeur. [Version stable](https://github.com/MPOLO-Jean-Paul/SCOLIA/releases/tag/scolia-pro-v1.3.31) · [Vérification de la signature](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50580335597/job/156078116292) · [Publication](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50580335597/job/156079012095)
+
+L’empreinte de l’APK téléchargé correspond au fichier SHA-256 et aux métadonnées GitHub (`baa0d03021c2fe51364f16d4f595ec895d9a70f918657df82261a2ed7bfe5be7`). Le sélecteur de mises à jour de SCOLIA a choisi cet APK depuis la 1.3.30 et a confirmé qu’aucune mise à jour supplémentaire n’était proposée depuis la 1.3.31.
+
+## Reprise Android et versements partiels
+
+Le client Android vérifie le délai d’inactivité au retour au premier plan. Une reprise dans le délai conserve l’écran et diffère les actualisations de présentation jusqu’à une interaction. Le délai configuré continue de protéger les sessions. Le verrou s’affiche au-dessus du traitement en cours. Après déverrouillage, la page, sa position et ses formulaires sont conservés. Le formulaire de connexion centrale reste ouvert pendant la consultation sans session.
+
+Dans **Apprenants**, le filtre **A versé, même partiellement** utilise les versements des reçus validés, affectés à l’échéance sélectionnée. Les lignes indiquent le montant versé et le reste de l’échéance. Les autres filtres conservent leur sens. Lorsqu’un même versement vise plusieurs échéances, le serveur l’affecte aux frais sélectionnés du plus ancien au plus récent. Les copies locales d’un filtre de paiement sont signalées comme telles.
+
+La recette Avalonia Headless a réussi sur 70 contrôles, dont le retour court, le verrou pendant un traitement et la conservation d’un montant saisi après déverrouillage. Les trois tests du registre et des filtres ont réussi sur SQLite. La recette vérifie l’ordre des affectations de septembre à novembre, un versement de 10 sur une échéance de 50, l’effectif correspondant et le retrait du versement après annulation du reçu.
+
+## Candidat Android 1.3.32
+
+Les corrections de reprise après inactivité et de filtre des versements partiels sont réunies dans la PR #262. Le candidat prépare une distribution Android seule. Le filtre de versement utilise la nouvelle réponse du serveur SCOLIA de l’établissement, y compris lorsque ce serveur est hébergé par l’application Android. [PR #262](https://github.com/MPOLO-Jean-Paul/SCOLIA/pull/262) · [Notes de version](RELEASE_1.3.32.md)

@@ -56,6 +56,11 @@ public partial class MainView : UserControl
             () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: Platform.IsMobile);
         // Toute activité repousse la mise en veille : toucher, clic, molette, frappe.
         AddHandler(PointerPressedEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            if (e.Pointer.Type == PointerType.Touch) Shell?.NoteActivity();
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerWheelChangedEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(TextInputEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -67,11 +72,13 @@ public partial class MainView : UserControl
             ReleaseBackHost();
             backHost = TopLevel.GetTopLevel(this);
             if (backHost is not null) backHost.BackRequested += OnBackRequested;
+            Platform.AppResumed += OnAppResumed;
             AttachShell();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             themeFadeCancellation?.Cancel();
+            Platform.AppResumed -= OnAppResumed;
             ReleaseBackHost();
             ReleaseShell();
         };
@@ -83,6 +90,12 @@ public partial class MainView : UserControl
         };
         PageHost.AddHandler(PointerReleasedEvent, OnPagePointerReleased, Avalonia.Interactivity.RoutingStrategies.Bubble);
         DataContextChanged += (_, _) => AttachShell();
+    }
+
+    private void OnAppResumed()
+    {
+        if (Platform.IsMobile)
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => Keyboard.Update(reveal: false), Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void ReleaseBackHost()

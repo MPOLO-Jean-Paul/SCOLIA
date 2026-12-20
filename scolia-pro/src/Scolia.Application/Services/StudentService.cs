@@ -5,6 +5,7 @@ using Scolia.Application.Dtos;
 using Scolia.Domain.Common;
 using Scolia.Domain.Finance;
 using Scolia.Domain.School;
+using Scolia.Domain.Security;
 using Scolia.Domain.Students;
 
 namespace Scolia.Application.Services;
@@ -16,14 +17,14 @@ public sealed class DuplicateStudentException(IReadOnlyList<DuplicateCandidate> 
     public IReadOnlyList<DuplicateCandidate> Candidates { get; } = candidates;
 }
 
-public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog audit, IClock clock, AccountService accounts)
+public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog audit, IClock clock, AccountService accounts, ICurrentUser user)
 {
     private static readonly (EnrollmentStatus, string)[] StatusLabels =
         [(EnrollmentStatus.Diplome, "Diplômé"), (EnrollmentStatus.Transfere, "Transféré")];
 
     /// <param name="gender">« M » ou « F » : apprenants de ce sexe seulement.</param>
-    /// <param name="payment">Situation de paiement : « en_ordre », « en_retard », « jamais_paye » ou « pris_en_charge ».
-    /// Avec <paramref name="periodId"/>, elle porte sur ce mois précis : payé, non soldé, ou rien versé.</param>
+    /// <param name="payment">Situation de paiement, avec « a_verse » pour tout versement enregistré.
+    /// Avec <paramref name="periodId"/>, elle porte sur l'échéance de ce mois.</param>
     public async Task<PagedResult<StudentListItem>> SearchAsync(string? search, Guid? promotionId, string? status, Guid? yearId, int page, int pageSize,
         Guid? sectionId = null, string? gender = null, string? payment = null, Guid? periodId = null, DateOnly? enrolledMonth = null, bool includePromotionCounts = false, CancellationToken ct = default)
     {
@@ -64,6 +65,9 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
         var byMonth = enrolledMonth is not null ? byPromotion.ThenBy(x => x.e.EnrolledOn) : byPromotion;
         var ordered = byMonth.ThenBy(x => x.s.LastName).ThenBy(x => x.s.MiddleName).ThenBy(x => x.s.FirstName).ThenBy(x => x.e.Id);
         var filter = PaymentFilter.Parse(payment);
+        var canReadPayments = user.HasPermission(Permissions.PaymentsRead);
+        if (filter == PaymentSituation.AVerse && !canReadPayments)
+            throw new ForbiddenException("Votre compte ne peut pas consulter les versements.");
         if (filter is null && periodId is not null)
             throw new DomainException("payment", "Choisissez la situation de paiement à vérifier pour ce mois.");
 
@@ -111,10 +115,16 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
         {
             var entry = map.GetValueOrDefault(r.e.Id);
             var account = entry?.Account;
+            var monthly = canReadPayments && periodId is { } month && account is not null
+                ? PaymentFilter.MonthlyLines(account, month).ToList() : null;
             return new StudentListItem(r.s.Id, r.e.Id,
                 activeCodes.GetValueOrDefault(r.e.Id) ?? string.Empty, r.s.LastName, r.s.MiddleName, r.s.FirstName, r.s.Gender.ToString(), r.p.Code,
                 Labels.Of(r.e.Status), r.s.GuardianPhone, account?.Balance ?? 0, account?.Overdue ?? 0,
-                entry is null ? null : CoverageText.Of(entry.Coverage), r.e.EnrolledOn);
+                entry is null ? null : CoverageText.Of(entry.Coverage), r.e.EnrolledOn)
+            {
+                MonthlyPayment = monthly is { Count: > 0 }
+                    ? new MonthlyStudentPayment(monthly.Sum(line => line.Paid), monthly.Sum(line => line.Remaining)) : null,
+            };
         }).ToList();
         return new PagedResult<StudentListItem>(items, total, page, pageSize) { PromotionCounts = counts };
     }
