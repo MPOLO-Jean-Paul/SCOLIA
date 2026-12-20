@@ -106,7 +106,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         { Recorded: true, Day: { Entry: { } hour } } => $"Présence enregistrée à {hour}.",
         { Recorded: true } => "Pointage déjà enregistré aujourd’hui.",
         { StaffId: null } => "Votre compte doit être associé à votre fiche de personnel.",
-        { Available: false } => "Votre fiche de personnel est hors activité.",
+        { Available: not true } => "Votre fiche de personnel est hors activité.",
         { Radius: null } => "La zone de pointage doit être configurée par l’administrateur.",
         { Radius: { } meters } => $"Zone autorisée · {meters} m autour du point de référence",
     };

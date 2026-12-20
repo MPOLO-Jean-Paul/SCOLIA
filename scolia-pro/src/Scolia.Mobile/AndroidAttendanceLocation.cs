@@ -93,8 +93,8 @@ internal static class AndroidAttendanceLocation
 
         public void OnLocationChanged(Location location)
         {
-#pragma warning disable CS0618 // Android 30 et antérieurs.
-            var simulated = OperatingSystem.IsAndroidVersionAtLeast(31) ? location.IsMock : location.IsFromMockProvider;
+#pragma warning disable CS0618 // Propriété exposée par le binding .NET Android.
+            var simulated = location.IsFromMockProvider;
 #pragma warning restore CS0618
             if (simulated || !location.HasAccuracy || location.Accuracy <= 0 ||
                 location.ElapsedRealtimeNanos < started || location.Accuracy > maximumError) return;

@@ -21,7 +21,7 @@ internal sealed record SharedRegistry(SharedYear Year, IReadOnlyList<SharedPromo
     IReadOnlyList<PromotionCount> Counts, int Total, int Page, IReadOnlyList<SharedLearner> Items, bool More, bool CanExport);
 internal sealed record PointageDay(string Status, string? Entry);
 internal sealed record PointageContext([property: JsonPropertyName("staff_id")] Guid? StaffId, string Name,
-    DateOnly Today, bool Available, bool Recorded, int? Radius, bool Writable, bool CanConfigure, bool CanReadRegistry,
+    DateOnly Today, bool? Available, bool Recorded, int? Radius, bool Writable, bool CanConfigure, bool CanReadRegistry,
     PointageDay? Day);
 
 /// <summary>Session scolaire émise par le portail, limitée au client natif et gardée en mémoire.</summary>
