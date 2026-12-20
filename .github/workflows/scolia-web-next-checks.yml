@@ -53,6 +53,20 @@ jobs:
           sudo apt-get install -y poppler-utils
       - run: npm run migrate
       - run: npm run build
+      - name: Import du classeur natif sur PostgreSQL jetable
+        env:
+          TEST_ORIGIN: http://localhost:3015
+        run: |
+          node node_modules/next/dist/bin/next start --port 3015 > /tmp/scolia-registry-test.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS "$TEST_ORIGIN/api/health" >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS "$TEST_ORIGIN/api/health"
+          node --test scripts/native-api-policy.test.mjs
+          node scripts/registry-workbook-test.mjs
       - name: Integration tests on local server
         run: |
           npm run start > /tmp/scolia-web-test.log 2>&1 &
