@@ -26,7 +26,7 @@ public sealed class StaffAttendancePage : PageViewModel
 
     public StaffAttendancePage(ShellViewModel shell) : base(shell)
     {
-        Action("Pointage web", MaterialIconKind.ClockCheckOutline, () => Shell.OpenSchoolPortalAsync(attendance: true));
+        Action("Pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
         if (Shell.Can(Perm.StaffManage))
         {
             Action("Entrée", MaterialIconKind.LoginVariant, () => MarkAsync("Entree"), primary: true, row: true);

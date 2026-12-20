@@ -26,6 +26,27 @@
           <mi:MaterialIcon Kind="AccountGroupOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
           <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <StackPanel Spacing="3">
+            <TextBlock Text="{Binding EffectifText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding FilterScope}" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="ghost" Content="Exporter Excel" MinHeight="44"
+                  Command="{Binding ExportRegistry}" IsVisible="{Binding CanExportRegistry}" />
+        </Grid>
+        <Expander Header="Effectif par promotion" IsVisible="{Binding HasPromotionCounts}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <ListBox ItemsSource="{Binding PromotionCounts}" MaxHeight="158" AutomationProperties.Name="Effectifs du registre">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock Text="{Binding Code}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Text="{Binding Count}" FontWeight="SemiBold" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Expander>
         <WrapPanel IsVisible="{Binding NotPhone}">
           <StackPanel Classes="field pagesearch">
             <TextBlock Text="Rechercher" Classes="fieldlabel" />
@@ -69,17 +90,20 @@
             </StackPanel>
           </Button>
         </WrapPanel>
-        <Expander Header="Filtres de la liste" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding Phone}">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Promotion" Classes="fieldlabel" />
+            <ComboBox Classes="w11" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Filtrer par promotion" MinHeight="44" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="4">
+            <TextBlock Text="Mois d’inscription" Classes="fieldlabel" TextWrapping="Wrap" />
+            <ComboBox Classes="w11" ItemsSource="{Binding EnrollmentMonths}" SelectedItem="{Binding EnrollmentMonth}"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Mois d’inscription" MinHeight="44" />
+          </StackPanel>
+        </Grid>
+        <Expander Header="Autres filtres" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
-              <StackPanel Spacing="{DynamicResource ContentGap4}">
-                <TextBlock Text="Promotion" Classes="fieldlabel" />
-                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Filtrer par promotion" />
-              </StackPanel>
-              <StackPanel Spacing="{DynamicResource ContentGap4}">
-                <TextBlock Text="Mois d’inscription" Classes="fieldlabel" />
-                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding EnrollmentMonths}"
-                          SelectedItem="{Binding EnrollmentMonth}" AutomationProperties.Name="Mois d’inscription" />
-              </StackPanel>
               <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasSections}">
                 <TextBlock Text="Section" Classes="fieldlabel" />
                 <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Sections}" SelectedItem="{Binding SectionChoice}" AutomationProperties.Name="Filtrer par section" />

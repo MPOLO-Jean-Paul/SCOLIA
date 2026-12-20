@@ -25,7 +25,7 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
     /// <param name="payment">Situation de paiement : « en_ordre », « en_retard », « jamais_paye » ou « pris_en_charge ».
     /// Avec <paramref name="periodId"/>, elle porte sur ce mois précis : payé, non soldé, ou rien versé.</param>
     public async Task<PagedResult<StudentListItem>> SearchAsync(string? search, Guid? promotionId, string? status, Guid? yearId, int page, int pageSize,
-        Guid? sectionId = null, string? gender = null, string? payment = null, Guid? periodId = null, DateOnly? enrolledMonth = null, CancellationToken ct = default)
+        Guid? sectionId = null, string? gender = null, string? payment = null, Guid? periodId = null, DateOnly? enrolledMonth = null, bool includePromotionCounts = false, CancellationToken ct = default)
     {
         var year = await YearContext.GetAsync(db, yearId, ct);
         pageSize = Math.Clamp(pageSize, 1, 500);
@@ -68,11 +68,17 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
             throw new DomainException("payment", "Choisissez la situation de paiement à vérifier pour ce mois.");
 
         int total;
+        IReadOnlyList<PromotionCount>? counts = null;
         List<(Enrollment e, Student s, Promotion p)> rows;
         IReadOnlyDictionary<Guid, AccountService.EnrollmentAccount> map;
         if (filter is null)
         {
-            total = await query.CountAsync(ct);
+            if (includePromotionCounts)
+            {
+                counts = await query.GroupBy(x => x.p.Code).OrderBy(g => g.Key)
+                    .Select(g => new PromotionCount(g.Key, g.Count())).ToListAsync(ct);
+            }
+            total = counts?.Sum(g => g.Count) ?? await query.CountAsync(ct);
             // Lorsque la dernière ligne d'une page a été transférée ou supprimée,
             // revenir sur la dernière page réellement existante plutôt qu'afficher une liste vide.
             page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)));
@@ -88,6 +94,8 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
             map = await accounts.ComputeAsync(year.Id, all.Select(r => r.e.Id).ToList(), null, ct);
             var kept = all.Where(r => map.GetValueOrDefault(r.e.Id) is { } entry && PaymentFilter.Matches(filter.Value, entry, periodId)).ToList();
             total = kept.Count;
+            if (includePromotionCounts)
+                counts = kept.GroupBy(x => x.p.Code).Select(g => new PromotionCount(g.Key, g.Count())).ToList();
             page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)));
             rows = kept.Skip((page - 1) * pageSize).Take(pageSize).ToList();
         }
@@ -108,7 +116,7 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                 Labels.Of(r.e.Status), r.s.GuardianPhone, account?.Balance ?? 0, account?.Overdue ?? 0,
                 entry is null ? null : CoverageText.Of(entry.Coverage), r.e.EnrolledOn);
         }).ToList();
-        return new PagedResult<StudentListItem>(items, total, page, pageSize);
+        return new PagedResult<StudentListItem>(items, total, page, pageSize) { PromotionCounts = counts };
     }
 
     /// <summary>Mêmes bornes calendaires pour la liste et le classeur du registre.</summary>

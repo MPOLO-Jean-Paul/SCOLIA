@@ -593,7 +593,7 @@ public sealed class LegacyImportService(ScoliaDbContext db, IWriteGate gate, IAu
             var reEnrollment = Cell(row, 24);
             var promotion = Cell(row, 8);
             var lastName = Cell(row, 2);
-            if (matricule.Length == 0 || lastName.Length == 0 || promotion.Length != 4 || Cell(row, 13) != year ||
+            if (matricule.Length == 0 || lastName.Length == 0 || promotion.Length is < 1 or > 4 || Cell(row, 13) != year ||
                 gender is not ("F" or "M" or "Inconnu") || enrolled is null ||
                 birth is null && Cell(row, 6).Length > 0 || exit is null && Cell(row, 22).Length > 0 ||
                 !Enum.TryParse<EnrollmentStatus>(status, out var enrollmentStatus) || enrollmentStatus.ToString() != status ||

@@ -46,8 +46,7 @@ public sealed class StudentsPage : PageViewModel
         Action("Ouvrir la fiche", MaterialIconKind.Account, OpenSelectedAsync, open: true);
         if (Shell.Can(Perm.ReportsRead)) Action("Suivi par mois", MaterialIconKind.CalendarCheck, () => Shell.Open(() => new MonthlyPage(Shell)));
         Action("Préparer hors ligne", MaterialIconKind.Download, PrepareOfflineAsync);
-        if (Shell.Can(Perm.SettingsWrite))
-            Action("Classeur réimportable", MaterialIconKind.FileExcelOutline, ExportRegistryAsync);
+        ExportRegistry = new AsyncCommand(ExportRegistryAsync);
         ActionRefresh();
         MenuAction("Aperçu rapide", MaterialIconKind.Eye, () => WithSelected(id => QuickView.StudentAsync(Shell, id)));
         if (Shell.Can(Perm.PaymentsCreate)) MenuAction("Encaisser", MaterialIconKind.HandCoin, () => WithSelected(id => Shell.Open(() => new CashierPage(Shell, id))));
@@ -246,17 +245,29 @@ public sealed class StudentsPage : PageViewModel
         return choices;
     }
 
+    public bool CanExportRegistry => Shell.Can(Perm.SettingsWrite);
+    public AsyncCommand ExportRegistry { get; }
+    private IReadOnlyList<PromotionCount> promotionCounts = [];
+    public IReadOnlyList<PromotionCount> PromotionCounts
+    {
+        get => promotionCounts;
+        private set
+        {
+            if (Set(ref promotionCounts, value)) Raise(nameof(HasPromotionCounts));
+        }
+    }
+    public bool HasPromotionCounts => PromotionCounts.Count > 0;
+    public string EffectifText => $"Effectif · {total:N0}";
+    public string FilterScope => $"{Promotion?.Label ?? "Toutes les promotions"} · {EnrollmentMonth?.Label ?? "Tous les mois"}";
+
     private Task ExportRegistryAsync()
     {
+        if (!CanExportRegistry) return Task.CompletedTask;
         var query = ScoliaClient.Query(("promotionId", Promotion?.Value), ("inscritMois", SelectedEnrollmentMonth));
-        var scope = $"{Promotion?.Label ?? "Toutes les promotions"} · {EnrollmentMonth?.Label ?? "Tous les mois"}";
-        return Shell.Ask(new FormViewModel("Classeur réimportable", scope, async _ =>
+        var scope = FilterScope;
+        return Shell.Ask(new FormViewModel("Classeur réimportable", scope, _ => Shell.SaveRegistryAsync("api/apprenants/registre.xlsx" + query))
         {
-            await Shell.Download("api/apprenants/registre.xlsx" + query, "registre-apprenants-scolia.xlsx");
-            return true;
-        })
-        {
-            SubmitText = "Télécharger le classeur",
+            SubmitText = "Choisir où enregistrer",
             Message = "Le fichier contient les dossiers et inscriptions sélectionnés de l’année courante. Pour le réimporter, ouvrez Données → Importation du classeur.",
         });
     }
@@ -335,7 +346,7 @@ public sealed class StudentsPage : PageViewModel
         var query = ScoliaClient.Query(
             ("q", Search.Trim()), ("inscritMois", enrolledMonth), ("promotionId", Promotion?.Value), ("sectionId", SectionChoice?.Value), ("statut", Status?.Value),
             ("sexe", Gender?.Value), ("paiement", Payment?.Value), ("periodeId", HasMonthFilter ? Month?.Value : null),
-            ("page", page), ("taille", PageSize));
+            ("page", page), ("taille", PageSize), ("effectifs", "true"));
         OfflineStudentSearch.Result? local = null;
         if (!Shell.Api.IsOnline && (Gender is { Value.Length: > 0 } || Payment is { Value.Length: > 0 }))
             Shell.Notify("Hors ligne : le tri par sexe et par paiement reprend dès le retour du serveur.");
@@ -360,6 +371,9 @@ public sealed class StudentsPage : PageViewModel
             throw new ApiException("Le serveur doit être mis à jour pour filtrer par mois d’inscription.", 409);
 
         total = result.Total;
+        PromotionCounts = result.PromotionCounts ?? [];
+        Raise(nameof(EffectifText));
+        Raise(nameof(FilterScope));
         pageCount = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
         if (page > pageCount) page = pageCount;
 

@@ -165,3 +165,26 @@ La recette du client avec un compte fictif bout en bout sur une base isolée et 
 La recette Android 16 de `0284c06` a lancé l’application sur émulateur, ouvert le formulaire local **Compte central** et contrôlé la progression des mises à jour et l’adaptation de l’écran. [Recette Android 16](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50548172527)
 
 `Directory.Build.props`, `Scolia.Mobile.csproj` et `publier-android.sh` définissent la version 1.3.30 et un code minimal supérieur à celui de la 1.3.29. Le workflow `scolia-natif.yml` prépare une distribution Android seule. L’APK officiel doit passer le contrôle de sa signature, la comparaison avec l’APK précédent et la vérification SHA-256 avant diffusion. [Notes de version](RELEASE_1.3.30.md)
+
+Le client HTTP natif a été compilé pour une recette locale contre les routes HTTPS de l’API `5be2f7a`, avec les 28 migrations appliquées à un PostgreSQL 17 isolé. Deux établissements fictifs ont utilisé la même adresse de secrétariat. La recherche simultanée n’a renvoyé que l’apprenant de l’établissement associé à chaque session. Un compte enseignant a reçu un refus de recherche. La déconnexion et la révocation du compte ont fermé l’accès. Aucun serveur scolaire historique ne tournait pendant cette recette. Le test n’a utilisé aucune donnée scolaire réelle.
+
+La [PR #260](https://github.com/MPOLO-Jean-Paul/SCOLIA/pull/260) intègre la version Android dans `a3c5311`. Ce commit contient le même arbre Git que celui validé par la [recette Android 16 de la 1.3.30](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50550928580). Le retour visuel au clic confirmé, le geste annulé, le survol et les variantes de progression ont été contrôlés sur émulateur. L’installation sur un appareil physique reste à vérifier.
+
+La suite générale de la PR a réussi avec 835 tests Bureau, 88 tests Mobile, 630 tests métier et API et 34 parcours Playwright. Les contrôles de navigation et de composants Avalonia de la PR et de la branche de livraison ont également réussi. [Suite générale](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50550928623) · [Suite native de la PR](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50550928584)
+
+## Publication Android 1.3.30
+
+La version stable a été publiée depuis `a3c53111cd6fc24ed8f7c5e7a021084b60930204` le 19 décembre 2026 à 23 h 42 UTC. La comparaison des APK a confirmé l’identifiant `com.jpservices.scolia`, le même certificat que la version 1.3.29 et un passage de `versionCode` de 3664083 à 3664754. Les deux fichiers publics sont l’APK et son empreinte SHA-256. [Distribution Android](https://github.com/MPOLO-Jean-Paul/SCOLIA/releases/tag/scolia-pro-v1.3.30) · [Contrôle du certificat et de la compatibilité](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50552497965/job/155991577340)
+
+Le SHA-256 `df32ab00324012443766a14c7035145c6ad056e3ffb91463220d66b3a657a01b` a été calculé sur l’APK téléchargé et correspond au fichier publié et à l’API GitHub. Le sélecteur de mises à jour compilé depuis le code de l’application a reconnu l’APK comme mise à jour de la 1.3.29 et l’a écarté lorsque la version installée était déjà la 1.3.30. L’API Vercel de production a répondu HTTP 200 au contrôle de santé après la publication.
+
+L’aperçu Vercel de la PR native a signalé l’absence de son répertoire Web, qui appartient à la branche de l’API. Le workflow de distribution a également signalé l’absence du certificat Authenticode Windows. La publication Android a réussi. L’installation de l’APK signé sur un appareil physique et la recette de la synchronisation intégrale des dossiers scolaires restent à réaliser. Aucun gain de performance n’a été mesuré pendant ce lot de distribution. [Job de publication](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50552497965/job/155992798065)
+
+## Candidat Android 1.3.31
+
+- Le registre historique expose les effectifs calculés avant pagination. Le service applique les filtres de la liste aux compteurs. La copie locale calcule le détail sur les dossiers disponibles et conserve le signalement d’une copie partielle. Le registre central utilise PostgreSQL avec une lecture transactionnelle pour les résultats et les effectifs.
+- « Exporter le classeur » est disponible dans Apprenants et Données. Le sélecteur du système choisit le fichier de destination. Le classeur ne passe pas par le dossier privé des documents SCOLIA. Le registre central réutilise le format réimportable des promotions, apprenants et inscriptions de l’année.
+- « Pointage » s’ouvre dans Avalonia. La configuration de la zone utilise les règles Web existantes et requiert le mot de passe administrateur. Android demande la localisation précise lors de l’action, et le serveur valide à nouveau la zone avant l’écriture. Les notes conservent leurs autorisations habituelles.
+- Les essais HTTPS sur PostgreSQL 17 ont vérifié deux établissements fictifs, les effectifs 54/52/2 sur deux pages, le classeur XLSX, l’isolation, les rôles et les refus de pointage hors zone. Ils ont confirmé qu’un changement de position entre le contrôle initial et l’enregistrement est refusé et qu’un nouveau clic ne duplique pas le pointage.
+
+Le sélecteur Android et la localisation réelle restent à vérifier sur téléphone physique. La publication est conditionnée par les contrôles Android et la signature officielle.

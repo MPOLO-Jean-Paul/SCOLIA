@@ -25,11 +25,16 @@ public sealed class StudentRegistryTests
         await Enroll(admin, second, "Moissuivant", month.AddMonths(1));
 
         var filter = "inscritMois=" + month.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var page = await admin.GetAsync($"/api/apprenants?{filter}&taille=1").Ok();
+        var page = await admin.GetAsync($"/api/apprenants?{filter}&taille=1&effectifs=true").Ok();
         Assert.Equal(3, page.GetProperty("total").GetInt32());
+        Assert.Equal(new[] { ("REG1", 2), ("REG2", 1) }, page.GetProperty("promotionCounts").EnumerateArray()
+            .Select(row => (row.GetProperty("code").GetString()!, row.GetProperty("count").GetInt32())));
         Assert.Equal("ZULU", page.GetProperty("items")[0].GetProperty("lastName").GetString());
-        var onePromotion = await admin.GetAsync($"/api/apprenants?{filter}&promotionId={second}").Ok();
+        var onePromotion = await admin.GetAsync($"/api/apprenants?{filter}&promotionId={second}&effectifs=true").Ok();
         Assert.Equal("BETA", Assert.Single(onePromotion.GetProperty("items").EnumerateArray()).GetProperty("lastName").GetString());
+        var count = Assert.Single(onePromotion.GetProperty("promotionCounts").EnumerateArray());
+        Assert.Equal("REG2", count.GetProperty("code").GetString());
+        Assert.Equal(1, count.GetProperty("count").GetInt32());
         var (badMonth, _) = await admin.GetAsync("/api/apprenants?inscritMois=2025-09-02").Fail();
         Assert.Equal(HttpStatusCode.BadRequest, badMonth);
 

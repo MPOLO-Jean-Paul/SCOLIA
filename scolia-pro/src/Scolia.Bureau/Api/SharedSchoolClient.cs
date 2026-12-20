@@ -2,17 +2,27 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Scolia.Domain.Common;
+using Scolia.Bureau.Infrastructure;
 
 namespace Scolia.Bureau.Api;
 
 public sealed record SharedLearner(string Nom, string Postnom, string Prenom, string? Promotion,
-    [property: JsonPropertyName("anonymous_code")] string? AnonymousCode)
+    [property: JsonPropertyName("anonymous_code")] string? AnonymousCode,
+    [property: JsonPropertyName("enrolled_on")] DateOnly? EnrolledOn = null)
 {
     public string Name => string.Join(" ", Nom, Postnom, Prenom);
     public string Detail => $"{Promotion ?? "Sans promotion"} · {AnonymousCode ?? "Code à attribuer"}";
 }
 
 internal sealed record SharedLearners(IReadOnlyList<SharedLearner> Items, bool More);
+internal sealed record SharedYear(string Label, DateOnly Start, DateOnly End);
+internal sealed record SharedPromotion(string Id, string Code, string Name);
+internal sealed record SharedRegistry(SharedYear Year, IReadOnlyList<SharedPromotion> Promotions,
+    IReadOnlyList<PromotionCount> Counts, int Total, int Page, IReadOnlyList<SharedLearner> Items, bool More, bool CanExport);
+internal sealed record PointageDay(string Status, string? Entry);
+internal sealed record PointageContext([property: JsonPropertyName("staff_id")] Guid? StaffId, string Name,
+    DateOnly Today, bool? Available, bool Recorded, int? Radius, bool Writable, bool CanConfigure, bool CanReadRegistry,
+    PointageDay? Day);
 
 /// <summary>Session scolaire émise par le portail, limitée au client natif et gardée en mémoire.</summary>
 internal sealed class SharedSchoolClient : IDisposable
@@ -56,12 +66,59 @@ internal sealed class SharedSchoolClient : IDisposable
             ? results : throw new ApiException("La réponse du registre est invalide.", 502);
     }
 
+    public Task<SharedRegistry> RegistryAsync(string term, string? promotion, string? month, int page, CancellationToken ct) =>
+        ReadAsync<SharedRegistry>("learner-registry", new { q = term, promotion, month, page }, ct);
+
+    public Task<PointageContext> PointageAsync(CancellationToken ct) => ReadAsync<PointageContext>("pointage-context", new { }, ct);
+
+    public async Task<byte[]> RegistryWorkbookAsync(string term, string? promotion, string? month, CancellationToken ct)
+    {
+        const int limit = 4 * 1024 * 1024;
+        using var response = await SendAsync("registry-export", new { q = term, promotion, month }, ct, workbook: true);
+        if (response.Content.Headers.ContentLength > limit)
+            throw new ApiException("Classeur volumineux. Choisissez une promotion ou un mois.", 413);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        await using var source = await response.Content.ReadAsStreamAsync(timeout.Token);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        int read;
+        while ((read = await source.ReadAsync(chunk, timeout.Token)) != 0)
+        {
+            if (buffer.Length + read > limit) throw new ApiException("Classeur trop volumineux.", 413);
+            buffer.Write(chunk, 0, read);
+        }
+        if (buffer.Length == 0) throw new ApiException("Le classeur reçu est vide.", 502);
+        return buffer.ToArray();
+    }
+
+    public async Task AttendanceActionAsync(string action, Guid? staff, StaffLocationFix fix, string? kind,
+        int? radius, string? password, CancellationToken ct)
+    {
+        using var response = await SendAsync(action, new
+        {
+            staff_id = staff,
+            latitude = fix.Latitude,
+            longitude = fix.Longitude,
+            accuracy = fix.Accuracy,
+            measuredAt = fix.MeasuredAt,
+            kind, radius, password, confirm = radius.HasValue ? "yes" : null,
+        }, ct);
+    }
+
+    private async Task<T> ReadAsync<T>(string action, object body, CancellationToken ct)
+    {
+        using var response = await SendAsync(action, body, ct);
+        return await response.Content.ReadFromJsonAsync<T>(Json.Options, ct)
+            ?? throw new ApiException("Réponse incomplète du service central.", 502);
+    }
+
     public async Task SignOutAsync(CancellationToken cancellationToken)
     {
         using var response = await SendAsync("logout", new { }, cancellationToken);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string action, object payload, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(string action, object payload, CancellationToken cancellationToken, bool workbook = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"api/{action}")
         {
@@ -69,22 +126,27 @@ internal sealed class SharedSchoolClient : IDisposable
         };
         // Le portail vérifie l’origine sur toutes ses actions JSON.
         request.Headers.Add("Origin", Origin.GetLeftPart(UriPartial.Authority));
-        var response = await http.SendAsync(request, cancellationToken);
+        var response = await http.SendAsync(request, workbook ? HttpCompletionOption.ResponseHeadersRead
+            : HttpCompletionOption.ResponseContentRead, cancellationToken);
         if (response.Headers.Location is { IsAbsoluteUri: true, IdnHost: "vercel.com" } &&
             (int)response.StatusCode is >= 300 and < 400)
         {
             response.Dispose();
             throw new ApiException("Le déploiement Vercel redirige vers sa connexion. L’API centrale doit être accessible à SCOLIA.", 503);
         }
-        if (response.Content.Headers.ContentType?.MediaType != "application/json")
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (workbook && response.IsSuccessStatusCode &&
+            mediaType == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") return response;
+        if (mediaType != "application/json" || workbook && response.IsSuccessStatusCode)
         {
             response.Dispose();
             throw new ApiException("L’API du portail central est indisponible pour cette application.", 503);
         }
         if (response.IsSuccessStatusCode) return response;
 
+        using (response)
+        {
         var status = (int)response.StatusCode;
-        response.Dispose();
         var message = status switch
         {
             401 when action == "login" => "Vérifiez l’identifiant de l’établissement, l’e-mail et le mot de passe.",
@@ -92,10 +154,24 @@ internal sealed class SharedSchoolClient : IDisposable
             403 => "Votre compte ne peut pas consulter le registre des apprenants.",
             423 => "L’établissement est indisponible sur le service central.",
             429 => "Trop de tentatives. Réessayez dans quinze minutes.",
+            413 => "Classeur volumineux. Exportez une promotion ou un mois à la fois.",
             _ => "Le service central ne peut pas traiter la demande pour le moment.",
         };
+        if ((action.StartsWith("staff-", StringComparison.Ordinal) || action is "learner-registry" or "registry-export") &&
+            status is 400 or 403 or 404 or 409 && response.Content.Headers.ContentLength is > 0 and <= 2048)
+        {
+            try
+            {
+                var error = await response.Content.ReadFromJsonAsync<ApiError>(Json.Options, cancellationToken);
+                if (error?.Error is { Length: > 0 and <= 300 } detail) message = detail;
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
         throw new ApiException(message, status);
+        }
     }
+
+    private sealed record ApiError(string Error);
 
     public void Dispose() => http.Dispose();
 }

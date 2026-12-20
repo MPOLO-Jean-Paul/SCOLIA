@@ -3,7 +3,7 @@
              xmlns:c="using:Scolia.Bureau.Controls"
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.DataView">
-  <Grid RowDefinitions="Auto,*">
+  <Grid RowDefinitions="Auto,Auto,*">
     <!-- État de la protection, comme l'Historique des fichiers de Windows ou Time Machine : une phrase,
          la dernière copie et le rythme automatique. Vert si la copie a moins d'un jour, orange sinon. -->
     <Border Grid.Row="0" Classes="card" Padding="14,12" Margin="0,0,0,12">
@@ -19,7 +19,9 @@
         </StackPanel>
       </Grid>
     </Border>
-    <DataGrid Grid.Row="1" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True">
+    <Button Grid.Row="1" Content="Exporter le classeur Excel" Classes="ghost" MinHeight="44"
+            Command="{Binding ExportRegistry}" IsVisible="{Binding CanExportRegistry}" Margin="0,0,0,12" />
+    <DataGrid Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True">
       <DataGrid.Columns>
         <DataGridTemplateColumn Header="Sauvegarde" Width="*" MinWidth="200">
           <DataGridTemplateColumn.CellTemplate>
@@ -36,6 +38,6 @@
         <DataGridTextColumn Header="Taille" Binding="{Binding Size}" Width="Auto" MinWidth="100" />
       </DataGrid.Columns>
     </DataGrid>
-    <c:EmptyState Grid.Row="1" Icon="DatabaseOutline" Title="Aucune sauvegarde pour l'instant" Hint="Cliquez sur « Sauvegarder » pour créer la première." IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
+    <c:EmptyState Grid.Row="2" Icon="DatabaseOutline" Title="Aucune sauvegarde pour l'instant" Hint="Cliquez sur « Sauvegarder » pour créer la première." IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
   </Grid>
 </UserControl>
