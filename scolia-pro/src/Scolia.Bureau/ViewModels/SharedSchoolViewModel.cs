@@ -19,6 +19,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     private SharedRegistry? registry;
     private PickedFile? pendingWorkbook;
     private string importSummary = "";
+    private readonly bool startOnPointage;
     private bool closed, signedIn, busy, pointage, positionAllowed, confirmZone;
     private string school = "", email = "", password = "", query = "", message = "", zonePassword = "", radius = "50";
     private IReadOnlyList<SharedLearner> results = [];
@@ -34,7 +35,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         saveWorkbook = save;
         pickWorkbook = pick;
-        pointage = openPointage;
+        startOnPointage = pointage = openPointage;
         Close = new RelayCommand(close);
         SignIn = new AsyncCommand(SignInAsync);
         Search = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, 1, ct)));
@@ -157,13 +158,14 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         try
         {
             Message = "Connexion au service central…";
-            await session.SignInAsync(School.Trim(), Email.Trim(), secret, lifetime.Token);
+            var access = await session.OpenSessionAsync(School.Trim(), Email.Trim(), secret, lifetime.Token);
             if (closed) return;
             client = session;
+            pointage = startOnPointage || !access.CanReadRegistry;
+            ApplyContext(access);
+            Message = "";
             signedIn = true;
             RaiseMode();
-            await LoadContextAsync(session, lifetime.Token);
-            if (!HasRegistryAccess) { pointage = true; RaiseMode(); }
             if (!pointage) await LoadRegistryAsync(session, 1, lifetime.Token);
         }
         catch (Exception e) when (Expected(e)) { HandleFailure(e); }
@@ -191,6 +193,11 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         var next = await session.PointageAsync(ct);
         if (!IsCurrent(session)) return;
+        ApplyContext(next);
+    }
+
+    private void ApplyContext(PointageContext next)
+    {
         context = next;
         if (next.Radius is { } value) Radius = value.ToString(CultureInfo.InvariantCulture);
         Raise(nameof(HasRegistryAccess));
@@ -374,7 +381,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         }
         Message = error switch
         {
-            ApiException or InvalidOperationException or IOException => error.Message,
+            ApiException or InvalidOperationException => error.Message,
+            OperationCanceledException => "Le serveur central n’a pas répondu à temps. Réessayez.",
+            HttpRequestException or IOException => "Connexion au serveur central interrompue. Vérifiez votre accès Internet puis réessayez.",
             _ => "Le service central est momentanément indisponible. Réessayez.",
         };
     }
@@ -384,6 +393,8 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         client?.Dispose();
         client = null;
         signedIn = false;
+        Password = "";
+        Radius = "50";
         context = null;
         registry = null;
         Results = [];

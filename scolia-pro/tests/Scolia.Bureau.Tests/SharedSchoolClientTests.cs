@@ -50,6 +50,48 @@ public sealed class SharedSchoolClientTests
         Assert.Equal(new[] { "/api/login", "/api/learner-search", "/api/logout" }, actions);
     }
 
+    [Theory]
+    [InlineData(200, true, true)]
+    [InlineData(200, true, false)]
+    [InlineData(200, false, false)]
+    [InlineData(401, false, false)]
+    [InlineData(503, false, false)]
+    public async Task Central_session_requires_confirmed_access_before_opening(int status, bool complete, bool registryAccess)
+    {
+        var cookies = new CookieContainer();
+        var requests = new List<string>();
+        using var client = new SharedSchoolClient(cookies, new Stub(async request =>
+        {
+            var uri = request.RequestUri!;
+            requests.Add(uri.AbsolutePath);
+            if (uri.AbsolutePath == "/api/login")
+            {
+                cookies.SetCookies(uri, "__Host-scolia_session=test; Secure; HttpOnly; Path=/");
+                return JsonResponse(HttpStatusCode.OK, "{}");
+            }
+            Assert.Equal("{}", await request.Content!.ReadAsStringAsync());
+            if (uri.AbsolutePath == "/api/logout") return JsonResponse(HttpStatusCode.OK, "{}");
+            Assert.Equal("/api/pointage-context", uri.AbsolutePath);
+            return JsonResponse((HttpStatusCode)status, complete ? JsonSerializer.Serialize(new
+            {
+                today = "2026-12-21", name = "", available = false, writable = true,
+                canReadRegistry = registryAccess, canConfigure = false, recorded = false,
+            }) : "{}");
+        }));
+        var opening = client.OpenSessionAsync("ecole", "test@example.invalid", "Fictif-2026!", CancellationToken.None);
+        if (complete)
+        {
+            Assert.Equal(registryAccess, (await opening).CanReadRegistry);
+            Assert.Equal(new[] { "/api/login", "/api/pointage-context" }, requests);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ApiException>(() => opening);
+            Assert.Equal(status == 200 ? 502 : status, error.Status);
+            Assert.Equal(new[] { "/api/login", "/api/pointage-context", "/api/logout" }, requests);
+        }
+    }
+
     [Fact]
     public async Task An_html_protection_page_is_never_treated_as_a_school_session()
     {

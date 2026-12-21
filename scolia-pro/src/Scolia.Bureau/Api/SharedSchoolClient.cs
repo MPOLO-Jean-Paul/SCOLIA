@@ -24,7 +24,7 @@ internal sealed record SharedRegistryImport(bool Applied, int Promotions, int St
     int AlreadyPresent);
 internal sealed record PointageDay(string Status, string? Entry);
 internal sealed record PointageContext([property: JsonPropertyName("staff_id")] Guid? StaffId, string Name,
-    DateOnly Today, bool? Available, bool Recorded, int? Radius, bool Writable, bool CanConfigure, bool CanReadRegistry,
+    DateOnly Today, bool? Available, bool Recorded, int? Radius, [property: JsonRequired] bool Writable, [property: JsonRequired] bool CanConfigure, [property: JsonRequired] bool CanReadRegistry,
     PointageDay? Day);
 
 /// <summary>Session scolaire émise par le portail, limitée au client natif et gardée en mémoire.</summary>
@@ -63,6 +63,25 @@ internal sealed class SharedSchoolClient : IDisposable
             throw new ApiException("Le portail n’a pas ouvert de session scolaire.", 502);
     }
 
+    public async Task<PointageContext> OpenSessionAsync(string school, string email, string password, CancellationToken ct)
+    {
+        await SignInAsync(school, email, password, ct);
+        try
+        {
+            var access = await PointageAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            return access;
+        }
+        catch
+        {
+            // A cookie was issued but the session was never handed to the view.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try { await SignOutAsync(timeout.Token); }
+            catch (Exception e) when (e is ApiException or System.IO.IOException or HttpRequestException or OperationCanceledException or InvalidOperationException) { }
+            throw;
+        }
+    }
+
     public async Task<SharedLearners> SearchAsync(string query, CancellationToken cancellationToken)
     {
         using var response = await SendAsync("learner-search", new { q = query }, cancellationToken);
@@ -74,7 +93,18 @@ internal sealed class SharedSchoolClient : IDisposable
     public Task<SharedRegistry> RegistryAsync(string term, string? promotion, string? month, int page, CancellationToken ct) =>
         ReadAsync<SharedRegistry>("learner-registry", new { q = term, promotion, month, page }, ct);
 
-    public Task<PointageContext> PointageAsync(CancellationToken ct) => ReadAsync<PointageContext>("pointage-context", new { }, ct);
+    public async Task<PointageContext> PointageAsync(CancellationToken ct)
+    {
+        PointageContext access;
+        try { access = await ReadAsync<PointageContext>("pointage-context", new { }, ct); }
+        catch (System.Text.Json.JsonException)
+        {
+            throw new ApiException("Réponse de session incomplète. Réessayez de vous connecter.", 502);
+        }
+        if (access.Today == default || access.Available is null || access.Name is null)
+            throw new ApiException("Le serveur n’a pas confirmé les droits de ce compte. Réessayez.", 502);
+        return access;
+    }
 
     public Task<byte[]> YearWorkbookAsync(CancellationToken ct) =>
         RegistryWorkbookAsync("", null, null, ct);
@@ -179,7 +209,9 @@ internal sealed class SharedSchoolClient : IDisposable
         {
             401 when action == "login" => "Vérifiez l’identifiant de l’établissement, l’e-mail et le mot de passe.",
             401 => "Votre session centrale a expiré. Reconnectez-vous.",
+            403 when action == "login" => "Le serveur a refusé la connexion. Vérifiez l’adresse du service central.",
             403 => "Votre compte ne peut pas consulter le registre des apprenants.",
+            423 when action == "login" => "Le service central doit être initialisé par JP Services.",
             423 => "L’établissement est indisponible sur le service central.",
             429 => "Trop de tentatives. Réessayez dans quinze minutes.",
             413 when action.StartsWith("registry-import", StringComparison.Ordinal) => "Classeur volumineux. Importez une promotion ou un mois à la fois.",
