@@ -6,8 +6,8 @@ namespace Scolia.Infrastructure.Documents;
 
 /// <summary>
 /// Dessin commun des cartes d'accès (PDF de l'ordinateur, PDF du téléphone, Word) : mêmes mesures, mêmes couleurs,
-/// mêmes textes. Modèle « porte-badge universitaire » : en-tête centré (logo, nom de l'établissement en capitales
-/// à empattements, service, filet, contacts), « Session AAAA » en grand, souligné, matricule, noms et promotion
+/// mêmes textes. Modèle « porte-badge universitaire » : logo, nom de l'établissement en capitales à empattements,
+/// mentions administratives, contacts, « Session AAAA » en grand, souligné, matricule, noms et promotion
 /// en capitales espacées, logo de l'établissement en haut à gauche et en bas à droite, bande de couleur de la filière
 /// en bas. Le cachet n'est pas imprimé : l'établissement appose son cachet original à la main après l'impression.
 /// Toutes les mentions viennent de l'établissement configuré.
@@ -30,13 +30,14 @@ public static class CardDesign
     // ---------- En-tête ----------
     public const float LogoMm = 11f;
     public const float HeaderGapMm = 1.8f;
-    public const float HeaderTextMm = 41f;
+    public const float HeaderLeftMm = 5f;
+    public const float HeaderQrGapMm = 2.5f;
+    public static float HeaderTextMm => QrLeftMm - HeaderTextLeftMm - HeaderQrGapMm;
     public const float HeaderTopMm = 2.9f;
-    public const float HeaderHeightMm = 13.2f;
-    public static float HeaderLeftMm => (StudentCardRules.CardWidthMm - (LogoMm + HeaderGapMm + HeaderTextMm)) / 2f;
+    public const float HeaderHeightMm = 15.5f;
     public static float HeaderTextLeftMm => HeaderLeftMm + LogoMm + HeaderGapMm;
-    public const float DepartmentPt = 3.5f;
-    public const float ContactPt = 3.1f;
+    public const float AdministrationPt = 4.2f;
+    public const float ContactPt = 3.4f;
 
     // ---------- QR de contrôle (coin supérieur droit, discret) ----------
     public const float QrMm = 9.4f;
@@ -44,7 +45,7 @@ public static class CardDesign
     public static float QrLeftMm => StudentCardRules.CardWidthMm - QrMarginMm - QrMm;
 
     // ---------- Session ----------
-    public const float SessionTopMm = 17.6f;
+    public const float SessionTopMm = 19.7f;
     public const float SessionPt = 15.5f;
 
     // ---------- Identité ----------
@@ -56,7 +57,7 @@ public static class CardDesign
     /// <summary>Hauteur d'une ligne d'identité : une seule ligne y tient, un texte trop long est réduit, jamais renvoyé à la ligne.</summary>
     public const float IdentityLineMm = 3.4f;
     public const float IdentityTracking = 0.06f;
-    public static float IdentityWidthMm => StudentCardRules.CardWidthMm - IdentityLeftMm - 2.2f;
+    public static float IdentityWidthMm => BottomLogoLeftMm - IdentityLeftMm - 2f;
 
     // ---------- Pied : second logo et bande de filière ----------
     /// <summary>Bande de couleur en bas de la carte : une couleur par filière.</summary>
@@ -85,20 +86,18 @@ public static class CardDesign
         _ => 4.4f,
     };
 
-    /// <summary>Service ou tutelle, sous le nom : direction et division, sinon le ministère.</summary>
-    public static string? Department(SchoolCardHeader header)
-    {
-        var service = Join(" · ", header.Direction, header.Division);
-        return (service ?? Clean(header.Ministry))?.ToUpper(Fr);
-    }
+    /// <summary>Mentions sous le nom, dans l'ordre administratif configuré.</summary>
+    public static IReadOnlyList<string> AdministrativeLines(SchoolCardHeader header) =>
+        new[] { header.Country, header.Ministry, header.Direction, header.Division }
+            .Select(Clean).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-    /// <summary>Contacts sous le filet : téléphone, courriel et site, puis adresse, ville et pays.</summary>
+    /// <summary>Contacts sous le filet : téléphone, courriel et site, puis adresse et ville.</summary>
     public static IReadOnlyList<string> Contacts(SchoolCardHeader header)
     {
         var lines = new List<string>();
         var phone = Clean(header.Phone);
         if (Join("  ·  ", phone is null ? null : "Tél. " + phone, header.Email, header.Website) is { } first) lines.Add(first);
-        if (Join(", ", header.Address, header.CityZone, header.Country) is { } second) lines.Add(second);
+        if (Join(", ", header.Address, header.CityZone) is { } second) lines.Add(second);
         return lines;
     }
 

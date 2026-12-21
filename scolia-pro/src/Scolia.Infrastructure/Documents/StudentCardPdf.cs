@@ -8,7 +8,7 @@ using Scolia.Domain.Students;
 namespace Scolia.Infrastructure.Documents;
 
 /// <summary>
-/// Cartes d'accès en PDF (ordinateur), dessinées d'après <see cref="CardDesign"/> : en-tête centré de l'établissement
+/// Cartes d'accès en PDF (ordinateur), dessinées d'après <see cref="CardDesign"/> : en-tête de l'établissement
 /// configuré avec son logo, « Session AAAA » souligné, identité en capitales espacées, second logo en bas à droite,
 /// bande de couleur de la filière, QR de contrôle discret en haut à droite. Le cachet est apposé à la main.
 /// Huit cartes ISO ID-1 par A4, avec repères de découpe entre les cartes.
@@ -16,7 +16,7 @@ namespace Scolia.Infrastructure.Documents;
 internal static class StudentCardPdf
 {
     // Marqueur du code de mise en page réellement chargé par le serveur.
-    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V6";
+    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V7";
     private const string Guide = "#8A96A6";
 
     private static readonly float MmPt = 72f / 25.4f;
@@ -83,7 +83,7 @@ internal static class StudentCardPdf
             // Le cadre fin sert de repère de découpe ; le fond reste blanc comme la carte modèle.
             layers.PrimaryLayer().Border(0.4f).BorderColor(CardDesign.Frame).Background(CardDesign.Paper);
 
-            // En-tête centré : logo, puis nom, service, filet et contacts de l'établissement configuré.
+            // L'en-tête occupe la colonne entre le logo et le QR de contrôle.
             At(layers, CardDesign.HeaderLeftMm, CardDesign.HeaderTopMm, CardDesign.LogoMm + CardDesign.HeaderGapMm + CardDesign.HeaderTextMm,
                 CardDesign.HeaderHeightMm).Row(row =>
             {
@@ -133,12 +133,12 @@ internal static class StudentCardPdf
     private static void HeaderText(ColumnDescriptor text, SchoolCardHeader header)
     {
         var name = CardDesign.SchoolName(header);
-        text.Spacing(Mm(0.35f));
+        text.Spacing(Mm(0.2f));
         text.Item().Text(name).FontFamily(CardDesign.SerifFamily).FontSize(CardDesign.SchoolNamePt(name))
-            .LetterSpacing(0.02f).LineHeight(1.02f).FontColor(CardDesign.HeaderInk);
-        if (CardDesign.Department(header) is { } department)
-            text.Item().Text(department).FontFamily(CardDesign.SerifFamily).FontSize(CardDesign.DepartmentPt)
-                .LetterSpacing(0.08f).FontColor(CardDesign.HeaderInk);
+            .LineHeight(1.02f).FontColor(CardDesign.HeaderInk);
+        foreach (var line in CardDesign.AdministrativeLines(header))
+            text.Item().Text(line).FontFamily(CardDesign.SerifFamily).FontSize(CardDesign.AdministrationPt)
+                .LineHeight(1.05f).FontColor(CardDesign.HeaderInk);
         var contacts = CardDesign.Contacts(header);
         if (contacts.Count == 0) return;
         text.Item().PaddingTop(Mm(0.25f)).LineHorizontal(0.45f).LineColor(CardDesign.HeaderMuted);

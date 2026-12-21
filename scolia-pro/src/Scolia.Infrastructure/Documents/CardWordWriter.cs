@@ -15,7 +15,7 @@ namespace Scolia.Infrastructure.Documents;
 public static class CardWordWriter
 {
     // A incrémenter ensemble avec le générateur PDF à chaque évolution du modèle.
-    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V6";
+    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V7";
     private const int CardTwip = 4853;       // 85,60 mm
     private const int GapTwip = 340;         // 6 mm
     private const int RowGapTwip = 397;      // 7 mm
@@ -109,7 +109,7 @@ public static class CardWordWriter
             .Append("</w:p>");
         body.Append(Spacer(CardDesign.HeaderTopMm - 0.35f));
 
-        // En-tête centré : logo, puis nom, service, filet et contacts.
+        // Le texte de l'en-tête reste entre le logo et le QR de contrôle.
         var textTwip = Twip(CardDesign.HeaderTextMm);
         var logoTwip = Twip(CardDesign.LogoMm + CardDesign.HeaderGapMm);
         body.Append(TableStart([logoTwip, textTwip], Twip(CardDesign.HeaderLeftMm)));
@@ -118,9 +118,9 @@ public static class CardWordWriter
             .Append(Picture(logoRid, CardDesign.LogoMm, CardDesign.LogoMm, ++drawing, "Logo de l'établissement", "left")).Append("</w:tc>");
         body.Append($"<w:tc><w:tcPr><w:tcW w:w=\"{textTwip}\" w:type=\"dxa\"/><w:vAlign w:val=\"center\"/></w:tcPr>");
         var name = CardDesign.SchoolName(header);
-        body.Append(Paragraph(name, SerifFont, HalfPoints(CardDesign.SchoolNamePt(name)), false, false, "left", CardDesign.HeaderInk, after: 20));
-        if (CardDesign.Department(header) is { } department)
-            body.Append(Paragraph(department, SerifFont, HalfPoints(CardDesign.DepartmentPt), false, false, "left", CardDesign.HeaderInk, tracking: 6, after: 20));
+        body.Append(Paragraph(name, SerifFont, HalfPoints(CardDesign.SchoolNamePt(name)), false, false, "left", CardDesign.HeaderInk, after: 10));
+        foreach (var line in CardDesign.AdministrativeLines(header))
+            body.Append(Paragraph(line, SerifFont, HalfPoints(CardDesign.AdministrationPt), false, false, "left", CardDesign.HeaderInk));
         var contacts = CardDesign.Contacts(header);
         for (var i = 0; i < contacts.Count; i++)
             body.Append(Paragraph(contacts[i], SmallFont, HalfPoints(CardDesign.ContactPt), false, false, "left", CardDesign.HeaderMuted, rule: i == 0));
@@ -138,7 +138,8 @@ public static class CardWordWriter
         var tracking = (int)Math.Round(CardDesign.IdentityTracking * size * 10);
         foreach (var (label, value) in CardDesign.Identity(card))
             body.Append(Paragraph(label + " : " + value, SansFont, size, false, false, "left", CardDesign.IdentityInk,
-                tracking: tracking, lineTwip: Twip(CardDesign.IdentityStepMm), indentTwip: Twip(CardDesign.IdentityLeftMm)));
+                tracking: tracking, lineTwip: Twip(CardDesign.IdentityStepMm), indentTwip: Twip(CardDesign.IdentityLeftMm),
+                rightIndentTwip: Twip(StudentCardRules.CardWidthMm - CardDesign.IdentityLeftMm - CardDesign.IdentityWidthMm)));
     }
 
     private static int HalfPoints(float points) => Math.Max(6, (int)Math.Round(points * 2));
@@ -185,13 +186,13 @@ public static class CardWordWriter
         on ? $"<w:{side} w:val=\"single\" w:sz=\"4\" w:color=\"AEB8C5\"/>" : $"<w:{side} w:val=\"nil\"/>";
 
     private static string Paragraph(string text, string font, int halfPoints, bool bold, bool underline, string align, string color,
-        int tracking = 0, int lineTwip = 0, int indentTwip = 0, int after = 0, bool rule = false)
+        int tracking = 0, int lineTwip = 0, int indentTwip = 0, int after = 0, bool rule = false, int rightIndentTwip = 0)
     {
         var props = $"<w:rPr>{font}{(bold ? "<w:b/>" : string.Empty)}{(underline ? $"<w:u w:val=\"single\" w:color=\"{Hex(color)}\"/>" : string.Empty)}" +
             $"<w:color w:val=\"{Hex(color)}\"/>{(tracking > 0 ? $"<w:spacing w:val=\"{tracking}\"/>" : string.Empty)}<w:sz w:val=\"{halfPoints}\"/><w:szCs w:val=\"{halfPoints}\"/></w:rPr>";
         var line = lineTwip > 0 ? $"w:line=\"{lineTwip}\" w:lineRule=\"exact\"" : $"w:line=\"{Math.Max(halfPoints * 11, 90)}\" w:lineRule=\"exact\"";
         var border = rule ? $"<w:pBdr><w:top w:val=\"single\" w:sz=\"3\" w:space=\"1\" w:color=\"{Hex(CardDesign.HeaderMuted)}\"/></w:pBdr>" : string.Empty;
-        var indent = indentTwip > 0 ? $"<w:ind w:left=\"{indentTwip}\"/>" : string.Empty;
+        var indent = indentTwip > 0 || rightIndentTwip > 0 ? $"<w:ind w:left=\"{indentTwip}\" w:right=\"{rightIndentTwip}\"/>" : string.Empty;
         return $"<w:p><w:pPr>{border}<w:spacing w:before=\"{(rule ? 30 : 0)}\" w:after=\"{after}\" {line}/>{indent}<w:jc w:val=\"{align}\"/>{props}</w:pPr>" +
             $"<w:r>{props}<w:t xml:space=\"preserve\">{Esc(text)}</w:t></w:r></w:p>";
     }
