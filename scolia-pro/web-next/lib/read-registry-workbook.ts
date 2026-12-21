@@ -40,6 +40,7 @@ export async function readRegistryWorkbook(bytes: Buffer) {
       typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))
     throw new RegistryImportError('Choisissez un classeur SCOLIA Registre 2 avec son année et sa devise.');
 
+  const hasInventory = Array.from({length:7},(_,i)=>notice.has(i+10)).some(Boolean);
   function rows<T>(name: keyof typeof registryHeaders, parse: (values: string[]) => T): T[] {
     const sheet = parts.get(name)!;
     const headers = registryHeaders[name];
@@ -60,6 +61,11 @@ export async function readRegistryWorkbook(bytes: Buffer) {
           throw new RegistryImportError(`${name}, ligne ${number} : ${error.message}`);
         throw error;
       }
+    }
+    if (hasInventory) {
+      const expected = notice.get(11+Object.keys(registryHeaders).indexOf(name));
+      if (expected?.get(1)!==name || expected.get(2)!==String(result.length))
+        throw new RegistryImportError('Le nombre de lignes de '+name+' ne correspond pas à l’export. Récupérez le classeur original.');
     }
     return result;
   }

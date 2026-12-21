@@ -10,7 +10,12 @@ const digest=t=>createHash('sha256').update(t).digest('hex');
 async function post(action,body,cookie='',requestOrigin=origin){const res=await fetch(origin+'/api/'+action,{method:'POST',headers:{origin:requestOrigin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body),redirect:'manual'});return {status:res.status,body:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]||'',cookieHeader:res.headers.get('set-cookie')||''};}
 async function seed(slug,email){const {rows:[i]}=await db.query("INSERT INTO institutions(slug,name,kind) VALUES($1,$2,'ITM') RETURNING id",[slug,slug]);const code=randomBytes(32).toString('base64url');await db.query("INSERT INTO invitations(token_hash,institution_id,email,role,expires_at) VALUES($1,$2,$3,'admin',now()+interval '1 hour')",[digest(code),i.id,email]);return {id:i.id,code,slug,email};}
 await db.connect();
+let previousInitialization;
 try{
+ // This suite exercises an initialized platform, on the disposable database only.
+ const {rows:[state]}=await db.query('SELECT initialized_at FROM platform_state WHERE singleton');
+ previousInitialization=state.initialized_at;
+ await db.query('UPDATE platform_state SET initialized_at=coalesce(initialized_at,now()) WHERE singleton');
  const health=await fetch(origin+'/api/health');assert.equal(health.status,200);
  // Bounded request parsing; exercise only the isolated CI server.
  const validationHeaders={origin,'content-type':'application/json'};
@@ -585,4 +590,9 @@ try{
  assert.equal((await post('activate',{code:onboarding.code,name:'Établissement fictif',password})).status,200);
  console.log('Password rotation and session revocation passed.');
  console.log('Integration checks passed: activation, replay, sessions, RBAC, tenant isolation, CSRF, PWA manifest.');
-}finally{await db.end();}
+}finally{
+ try{
+  if(previousInitialization!==undefined)
+   await db.query('UPDATE platform_state SET initialized_at=$1 WHERE singleton',[previousInitialization]);
+ }finally{await db.end();}
+}

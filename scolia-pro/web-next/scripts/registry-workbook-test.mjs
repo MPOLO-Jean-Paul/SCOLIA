@@ -1,6 +1,6 @@
 // Recette d’import HTTP dans le PostgreSQL jetable du workflow.
 import assert from 'node:assert/strict';
-import {createHash, randomUUID} from 'node:crypto';
+import {createHash, randomUUID, scryptSync} from 'node:crypto';
 import ExcelJS from 'exceljs';
 import pg from 'pg';
 import {balanceHeader,registryContentType,registryHeaders,registryVersion} from '../lib/registry-workbook-schema.ts';
@@ -102,6 +102,30 @@ try {
   const closedCash = await target();
   await client.query(`INSERT INTO cash_closings(institution_id,closing_date,period_start,opening,cash_in,cash_out,expected,counted,difference,created_by)
     VALUES($1,$2,$2,0,0,0,0,0,0,$3)`,[closedCash.id,today,closedCash.admin.id]);
+  // Exercise the same JSON login and session cookie as the native client.
+  const password = randomUUID();
+  const salt = randomUUID().replaceAll('-','');
+  const hash = salt+':'+scryptSync(password,salt,64).toString('hex');
+  const {rows:[account]} = await client.query(
+    'UPDATE accounts a SET password_hash=$1 FROM institutions i WHERE a.id=$2 AND i.id=a.institution_id RETURNING a.email,i.slug',
+    [hash,school.admin.id]);
+  const post = (action,body,cookie='') => fetch(origin+'/api/'+action,{method:'POST',redirect:'manual',
+    headers:{origin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});
+  const connect = () => post('login',{email:account.email.toUpperCase(),slug:account.slug.toUpperCase(),password});
+  const login = await connect();
+  assert.equal(login.status,200);
+  const sessionCookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.match(sessionCookie??'',/^__Host-scolia_session=.+/);
+  const permissions = await post('pointage-context',{},sessionCookie);
+  assert.equal(permissions.status,200);
+  const rights = await permissions.json();
+  assert.equal(rights.canReadRegistry,true);
+  assert.equal(rights.canConfigure,true);
+  assert.equal(rights.writable,true);
+  assert.equal(rights.available,false);
+  assert.equal(rights.name,'');
+  assert.match(rights.today,/^\d{4}-\d{2}-\d{2}$/);
+  school.admin.cookie = sessionCookie;
   const valid = await workbook();
   assert.equal((await send(valid,'preview')).status,401);
   assert.equal((await send(valid,'preview',school.admin.cookie,'https://fic.test')).status,403);
@@ -125,6 +149,33 @@ try {
   assert.ok(applied.every(r=>r.status===200),JSON.stringify(applied));
   assert.deepEqual(applied.map(r=>r.data.receipts).sort((a,b)=>a-b),[0,2]);
   assert.deepEqual(await records(school),{students:1,promotions:1,receipts:2,allocations:3});
+  const directory = await post('learner-registry',{page:1},sessionCookie);
+  assert.equal(directory.status,200);
+  assert.equal((await directory.json()).total,1);
+  const download = await post('registry-export',{version:2,q:'',promotion:null,month:null},sessionCookie);
+  assert.equal(download.status,200);
+  const bytes = Buffer.from(await download.arrayBuffer());
+  const actual = new ExcelJS.Workbook();
+  await actual.xlsx.load(bytes);
+  const notice = actual.getWorksheet('NOTICE');
+  for (const [index,name] of Object.keys(registryHeaders).entries()) {
+    assert.equal(notice.getCell('A'+(11+index)).value,name);
+    assert.equal(notice.getCell('B'+(11+index)).value,String(actual.getWorksheet(name).rowCount-4));
+  }
+  assert.equal(notice.getCell('B15').value,'2');
+  assert.equal(notice.getCell('B16').value,'3');
+  const replay = await send(bytes,'preview',sessionCookie);
+  assert.equal(replay.status,200,JSON.stringify(replay));
+  assert.equal(replay.data.receipts,0);
+  assert.equal(replay.data.allocations,0);
+  for (const name of ['PAIEMENTS','AFFECTATIONS']) {
+    const sheet = actual.getWorksheet(name);
+    sheet.eachRow(row => { if (row.getCell(1).value===secondReceiptId) row.values=[]; });
+  }
+  const truncated = await send(Buffer.from(await actual.xlsx.writeBuffer()),'apply',sessionCookie);
+  assert.equal(truncated.status,400,JSON.stringify(truncated));
+  assert.match(truncated.data.error,/PAIEMENTS/);
+  assert.deepEqual(await records(school),{students:1,promotions:1,receipts:2,allocations:3});
   const {rows:[student]} = await client.query('SELECT matricule,gender,permanent_number,nationality FROM learners WHERE institution_id=$1',[school.id]);
   assert.deepEqual(student,{matricule:'000351',gender:'F',permanent_number:'000084',nationality:'Congolaise'});
   const {rows:[ledger]} = await client.query('SELECT sum(paid)::text AS paid,sum(remaining)::text AS remaining FROM enrollment_fee_lines WHERE institution_id=$1',[school.id]);
@@ -136,6 +187,20 @@ try {
   assert.deepEqual(cancelled,{status:'Annule',actor:'Annulation fictive'});
   assert.equal((await send(valid,'apply',other.admin.cookie)).status,409);
   assert.deepEqual(await records(other),{students:0,promotions:0,receipts:0,allocations:0});
+  assert.equal((await post('logout',{},sessionCookie)).status,200);
+  assert.equal((await post('learner-registry',{page:1},sessionCookie)).status,401);
+  assert.equal((await post('pointage-context',{},sessionCookie)).status,401);
+  const next = await connect();
+  assert.equal(next.status,200);
+  const nextCookie = next.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(nextCookie && nextCookie!==sessionCookie);
+  await client.query("UPDATE sessions SET expires_at=now()-interval '1 second' WHERE account_id=$1",[school.admin.id]);
+  assert.equal((await post('pointage-context',{},nextCookie)).status,401);
+  await client.query("UPDATE institutions SET access_state='suspended' WHERE id=$1",[school.id]);
+  const blocked = await connect();
+  assert.equal(blocked.status,401);
+  assert.equal(blocked.headers.get('set-cookie'),null);
+  console.log('Authentification native validée : accès, déconnexion, reconnexion, expiration et suspension.');
   console.log('Classeur central : aperçu sans écriture, import atomique, réessai simultané, soldes exacts et isolation validés.');
 } finally {
   if (previousInitialization!==undefined)

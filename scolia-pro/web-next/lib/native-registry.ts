@@ -1,3 +1,4 @@
+import {readCents} from './read-registry-workbook';
 import ExcelJS from 'exceljs';
 import type {PoolClient} from 'pg';
 import type {Account} from './auth';
@@ -60,7 +61,7 @@ export async function nativeRegistry(action: string, body: Record<string, unknow
         l.nationality,l.permanent_number,l.phone,l.email,l.guardian_relation,l.notes,e.exit_date::text,e.exit_reason
         ${filteredEnrollments} ORDER BY p.code,e.enrolled_on,l.nom,l.postnom,l.prenom,l.id`, params);
       const finance = body.version === 2 ? await registryFinance(c, params) : undefined;
-      if (finance === null) return {status:409,error:'Une affectation ne correspond plus aux frais de l’année. Vérifiez les reçus avant d’exporter.'};
+      if (finance === null) return {status:409,error:'Vérifiez les montants et les frais associés aux reçus avant d’exporter.'};
       const bytes = await registryWorkbook(account.institution_name,year.label,
         promotions.filter(p => !filter.promotion || p.id === filter.promotion || finance?.promotionIds.includes(p.id)),rows,finance);
       if (bytes.byteLength > registryLimit)
@@ -149,7 +150,13 @@ async function registryFinance(c: PoolClient, params: (string | string[] | null)
     a.receipt_id,a.fee_kind === 'Mensualite' ? monthlyKey(a.promotion_id,a.fee_id) : a.fee_id,a.amount,
   ]);
   const feeKeys = new Set(fees.map(f => f[0]));
-  if (assignments.some(a => !feeKeys.has(a[1]))) return null;
+  const remaining = new Map<string,bigint>(receipts.map(r => [r.id,readCents(r.amount)] as const));
+  for (const [receipt,fee,amount] of assignments) {
+    const total = remaining.get(receipt);
+    if (!feeKeys.has(fee) || total === undefined) return null;
+    remaining.set(receipt,total-readCents(amount));
+  }
+  if ([...remaining.values()].some(amount => amount !== 0n)) return null;
   return {
     currency: school.currency_code,
     promotionIds: [...new Set(oneTime.filter(f=>f.included).map(f=>f.promotion_id))],
@@ -171,6 +178,8 @@ async function registryWorkbook(school: string, year: string, promotions: Record
   ]);
   if (finance) {
     notice.getCell('A5').value = 'Registre des promotions, dossiers, inscriptions, frais et reçus. Conservez ce fichier dans un dossier autorisé.';
+    notice.getRow(10).values = ['Contrôle du registre','Lignes'];
+    notice.getColumn(2).width = 18;
     notice.getRow(7).values = ['Devise',finance.currency];
     notice.getCell('A8').value = 'Importez les onglets ensemble. Les reçus annulés sont conservés dans l’historique, hors des totaux encaissés.';
   }
@@ -181,6 +190,7 @@ async function registryWorkbook(school: string, year: string, promotions: Record
     sheet.getRow(4).values = headers;
     sheet.getRow(4).font = {bold:true};
     headers.forEach((header,index) => {sheet.getColumn(index+1).width = Math.max(header.length+4,15);});
+    if (finance) notice.addRow([name,String(data.length)]);
     sheet.addRows(data.map(row => row.map(cell => cell == null ? '' : String(cell))));
     sheet.autoFilter = {from:{row:4,column:1},to:{row:Math.max(4,sheet.rowCount),column:headers.length}};
   }
