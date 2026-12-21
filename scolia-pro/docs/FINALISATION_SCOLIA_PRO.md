@@ -317,3 +317,19 @@ Les réglages et les fonctionnalités apparaissent dès la saisie. Les suggestio
 | 95e percentile | 184,54 ms | 0,28 ms |
 
 Mesure avec Avalonia Headless, 20 saisies après échauffement sur le même environnement. Elle couvre la disponibilité des résultats de réglages pour l’interface. Le rendu physique, le temps de réponse réseau et la première lecture d’un registre local volumineux suivent d’autres délais. Le test de transport utilise un serveur fictif qui retarde une réponse pour vérifier que les commandes locales s’affichent et qu’une ancienne réponse reste hors des résultats.
+
+### Distribution officielle Android 1.3.36
+
+Publication le 21 décembre 2026 à 12 h 48 UTC depuis le commit `88637721948f98ab9b7d9802c06be29fee8fe840`. La comparaison de l’APK signé avec la 1.3.35 et la publication Android ont réussi. La signature Authenticode Windows a échoué pendant le même workflow. La distribution publique comprend l’APK Android et son fichier d’empreinte. L’émulateur Android 16 a réussi le scénario de démarrage et de reprise du candidat `1a7c800`. [PR #268](https://github.com/MPOLO-Jean-Paul/SCOLIA/pull/268) · [Distribution](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50799256529) · [Recette Android 16](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50799232221)
+
+Le fichier téléchargé de 130 735 914 octets correspond au SHA-256 publié `7142943eb078f9993fa5155630ec87cddbef53517b387bf6158776e36e6bb6e6`. Le lecteur du flux officiel sélectionne la 1.3.36 depuis la 1.3.35 et s’arrête quand la 1.3.36 est déjà installée. [APK Android](https://github.com/MPOLO-Jean-Paul/SCOLIA/releases/download/scolia-pro-v1.3.36/SCOLIA_Pro_1.3.36_Android.apk)
+
+## En-tête des cartes d’accès
+
+Le générateur PDF du téléphone dessinait la direction et la division d’un seul tenant. Avec l’en-tête d’exemple, cette ligne recouvrait le QR et dépassait le cadre de 13,5 mm. Les cartes commencent par l’établissement puis le pays, le ministère, la direction, la division et les coordonnées configurées. Les PDF du téléphone et du bureau réservent chacun une colonne entre le logo et le QR. La zone d’identité laisse une marge au second logo. Les dimensions ISO ID-1 et la grille de huit cartes par A4 sont conservées.
+
+`CardDesign.cs` fixe l’ordre des mentions et les limites communes. `SkiaDocumentService.cs` mesure chaque ligne de l’en-tête et ajuste le bloc à sa largeur et à sa hauteur. `StudentCardPdf.cs` et `CardWordWriter.cs` reprennent l’ordre et les marges. `CardGeneratorManifest.cs` identifie la disposition V7 et permet au client de signaler un serveur doté d’une disposition antérieure.
+
+Les quatre PDF générés avec des apprenants et coordonnées de démonstration ont été contrôlés par extraction des positions du texte et inspection du rendu. Les mentions figurent dans l’ordre attendu. La marge minimale mesurée entre le texte et le QR est de 2,8 mm sur ces exemples. Le contrôle couvre le modèle officiel et un en-tête long sur les deux générateurs. Aucun temps de génération comparatif n’a été mesuré. Le rendu dans Microsoft Word, l’impression physique et la recette sur appareil demeurent à vérifier. Les PDF existants doivent être régénérés avec le moteur V7.
+
+Sous .NET 10.0.405, 60 tests ciblés ont réussi. Les 14 tests de documents du serveur mobile, les 26 tests métier, API et mise en page concernés et les 20 tests du client couvrent notamment les deux moteurs PDF, l’ordre des mentions dans Word et l’identifiant annoncé par le serveur. Si les cartes sont produites par un appareil distant, mettre à jour cet hôte et le client avec la disposition V7 avant de régénérer le PDF.

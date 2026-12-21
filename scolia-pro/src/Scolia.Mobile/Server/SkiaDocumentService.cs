@@ -369,7 +369,7 @@ public sealed class SkiaDocumentService : IDocumentService
     Header(d.School, "BULLETIN DE NOTES", $"Année scolaire {d.AcademicYear}"), Footer(null), 22);
 
     // ---------- Cartes d'accès ----------
-    // Même dessin que l'ordinateur (CardDesign) : en-tête centré et logo, « Session AAAA » souligné, identité,
+    // Même dessin que l'ordinateur (CardDesign) : en-tête et logo, « Session AAAA » souligné, identité,
     // second logo, bande de filière, QR. Le cachet est apposé à la main.
 
     private const string Guide = "#8A96A6";
@@ -429,48 +429,9 @@ public sealed class SkiaDocumentService : IDocumentService
         f.Fill(x, y, w, h, CardDesign.Paper);
         f.Stroke(x, y, w, h, CardDesign.Frame, 0.4f);
 
-        // En-tête centré : logo, nom, service, filet, contacts ; le bloc de texte est centré sur le logo.
-        var header = d.Header;
         f.Image(logo, x + Mm(CardDesign.HeaderLeftMm), y + Mm(CardDesign.HeaderTopMm + (CardDesign.HeaderHeightMm - CardDesign.LogoMm) / 2),
             Mm(CardDesign.LogoMm), Mm(CardDesign.LogoMm));
-        var textX = x + Mm(CardDesign.HeaderTextLeftMm);
-        var textW = Mm(CardDesign.HeaderTextMm);
-        var name = CardDesign.SchoolName(header);
-        using var nameFont = CardText("LiberationSerif-Regular.ttf", CardDesign.SchoolNamePt(name));
-        using var departmentFont = CardText("LiberationSerif-Regular.ttf", CardDesign.DepartmentPt);
-        using var contactFont = CardText("Roboto-Regular.ttf", CardDesign.ContactPt);
-        var nameLines = Wrap(name, nameFont, textW);
-        var department = CardDesign.Department(header);
-        var contacts = CardDesign.Contacts(header).SelectMany(l => Wrap(l, contactFont, textW)).ToList();
-        var nameStep = nameFont.Size * 1.05f;
-        var blockH = nameLines.Count * nameStep + (department is null ? 0 : departmentFont.Size * 1.25f)
-            + (contacts.Count == 0 ? 0 : Mm(0.9f) + contacts.Count * contactFont.Size * 1.12f);
-        var top = y + Mm(CardDesign.HeaderTopMm) + Math.Max(0, (Mm(CardDesign.HeaderHeightMm) - blockH) / 2);
-        var ink = PdfFlow.Color(CardDesign.HeaderInk);
-        var muted = PdfFlow.Color(CardDesign.HeaderMuted);
-        var line = top;
-        foreach (var text in nameLines)
-        {
-            line += nameStep;
-            Draw(canvas, text, textX, line - nameFont.Size * 0.2f, nameFont, ink, 0.02f);
-        }
-        if (department is not null)
-        {
-            line += departmentFont.Size * 1.25f;
-            Draw(canvas, department, textX, line - departmentFont.Size * 0.25f, departmentFont, ink, 0.08f);
-        }
-        if (contacts.Count > 0)
-        {
-            line += Mm(0.35f);
-            using (var rule = new SkiaSharp.SKPaint { Color = muted, StrokeWidth = 0.45f, IsAntialias = true })
-                canvas.DrawLine(textX, line, textX + textW, line, rule);
-            line += Mm(0.55f);
-            foreach (var text in contacts)
-            {
-                line += contactFont.Size * 1.12f;
-                Draw(canvas, text, textX, line - contactFont.Size * 0.22f, contactFont, muted, 0);
-            }
-        }
+        DrawCardHeader(canvas, d.Header, x + Mm(CardDesign.HeaderTextLeftMm), y + Mm(CardDesign.HeaderTopMm));
 
         // QR de contrôle, discret dans le coin libre.
         f.Image(DocumentService.QrPng(card.QrText), x + Mm(CardDesign.QrLeftMm), y + Mm(CardDesign.QrMarginMm), Mm(CardDesign.QrMm), Mm(CardDesign.QrMm), sharp: true);
@@ -494,7 +455,7 @@ public sealed class SkiaDocumentService : IDocumentService
         using (var probe = CardText("Montserrat-Medium.ttf", identityPt))
         {
             // Mesure réelle : la ligne la plus longue tient dans la largeur, sans renvoi à la ligne.
-            var widest = lines.Max(l => probe.MeasureText(l.Label + " : " + l.Value) + (l.Label.Length + 3 + l.Value.Length) * CardDesign.IdentityTracking * identityPt);
+            var widest = lines.Max(l => TrackedWidth(l.Label + " : " + l.Value, probe, CardDesign.IdentityTracking));
             if (widest > Mm(CardDesign.IdentityWidthMm)) identityPt *= Mm(CardDesign.IdentityWidthMm) / widest;
         }
         using (var identityFont = CardText("Montserrat-Medium.ttf", identityPt))
@@ -510,6 +471,62 @@ public sealed class SkiaDocumentService : IDocumentService
         // Second logo en bas à droite, et bande de couleur de la filière tout en bas.
         f.Image(logo, x + Mm(CardDesign.BottomLogoLeftMm), y + Mm(CardDesign.BottomLogoTopMm), Mm(CardDesign.BottomLogoMm), Mm(CardDesign.BottomLogoMm));
         f.Fill(x, y + Mm(CardDesign.BandTopMm), w, Mm(CardDesign.BandMm), card.Color.StartsWith('#') ? card.Color : "#" + card.Color);
+    }
+
+    private static void DrawCardHeader(SkiaSharp.SKCanvas canvas, SchoolCardHeader header, float x, float y)
+    {
+        var width = Mm(CardDesign.HeaderTextMm);
+        var height = Mm(CardDesign.HeaderHeightMm);
+        var name = CardDesign.SchoolName(header);
+        using var nameFont = CardText("LiberationSerif-Regular.ttf", CardDesign.SchoolNamePt(name));
+        using var administrationFont = CardText("LiberationSerif-Regular.ttf", CardDesign.AdministrationPt);
+        using var contactFont = CardText("Roboto-Regular.ttf", CardDesign.ContactPt);
+        var ink = PdfFlow.Color(CardDesign.HeaderInk);
+        var muted = PdfFlow.Color(CardDesign.HeaderMuted);
+        var names = Wrap(name, nameFont, width);
+        var administration = CardDesign.AdministrativeLines(header).SelectMany(line => Wrap(line, administrationFont, width)).ToList();
+        var contacts = CardDesign.Contacts(header).SelectMany(line => Wrap(line, contactFont, width)).ToList();
+        (IReadOnlyList<string> Lines, SkiaSharp.SKFont Font, SkiaSharp.SKColor Color)[] sections =
+            [(names, nameFont, ink), (administration, administrationFont, ink), (contacts, contactFont, muted)];
+
+        var separator = contacts.Count > 0 ? Mm(1f) : 0;
+        var contentHeight = sections.Sum(section => section.Lines.Count * HeaderLineHeight(section.Font)) + separator;
+        var contentWidth = sections.SelectMany(section => section.Lines.Select(line => section.Font.MeasureText(line))).DefaultIfEmpty(0).Max();
+        // Un mot insécable, comme une adresse de courriel, est conservé intégralement.
+        var scale = Math.Min(1f, Math.Min((width - 0.5f) / Math.Max(1f, contentWidth), height / Math.Max(1f, contentHeight)));
+        var top = 0f;
+        canvas.Save();
+        canvas.ClipRect(new SkiaSharp.SKRect(x, y, x + width, y + height));
+        canvas.Translate(x, y + (height - contentHeight * scale) / 2);
+        canvas.Scale(scale);
+        foreach (var (lines, font, color) in sections)
+        {
+            if (font == contactFont && contacts.Count > 0)
+            {
+                using var rule = new SkiaSharp.SKPaint { Color = muted, StrokeWidth = 0.45f, IsAntialias = true };
+                var ruleY = top + separator / 3;
+                canvas.DrawLine(0, ruleY, width / scale, ruleY, rule);
+                top += separator;
+            }
+
+            foreach (var line in lines)
+            {
+                Draw(canvas, line, 0, top - font.Metrics.Ascent, font, color, 0);
+                top += HeaderLineHeight(font);
+            }
+        }
+        canvas.Restore();
+    }
+
+    private static float HeaderLineHeight(SkiaSharp.SKFont font) =>
+        font.Metrics.Descent - font.Metrics.Ascent + 0.08f * font.Size;
+
+    private static float TrackedWidth(string text, SkiaSharp.SKFont font, float tracking)
+    {
+        var width = 0f;
+        foreach (var character in text)
+            width += font.MeasureText(character.ToString()) + tracking * font.Size;
+        return width;
     }
 
     /// <summary>Texte sur une ligne, avec un espacement entre les lettres (en cadratins).</summary>
@@ -534,7 +551,7 @@ public sealed class SkiaDocumentService : IDocumentService
     {
         var lines = new List<string>();
         var current = string.Empty;
-        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             var candidate = current.Length == 0 ? word : current + " " + word;
             if (current.Length > 0 && font.MeasureText(candidate) > width) { lines.Add(current); current = word; }

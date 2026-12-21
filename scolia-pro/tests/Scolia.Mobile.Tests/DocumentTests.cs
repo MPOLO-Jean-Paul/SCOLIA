@@ -2,6 +2,7 @@ using System.Text;
 using Scolia.Application.Abstractions;
 using Scolia.Application.Dtos;
 using Scolia.Infrastructure.Documents;
+using Scolia.Domain.School;
 using Scolia.Domain.Students;
 using Scolia.Mobile.Server;
 
@@ -134,5 +135,29 @@ public sealed class DocumentTests
             File.WriteAllBytes(Path.Combine(dir, "cartes-telephone.docx"), word);
             File.WriteAllBytes(Path.Combine(dir, "cartes-ordinateur.docx"), new DocumentService().StudentCardsWord(doc));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Les_cartes_acceptent_un_entete_officiel_et_des_coordonnees_longues(bool longHeader)
+    {
+        var header = new SchoolCardHeader(CardHeaderDefaults.Country, CardHeaderDefaults.Ministry, CardHeaderDefaults.Direction,
+            CardHeaderDefaults.Division, CardHeaderDefaults.CityZone, CardHeaderDefaults.Institute, CardHeaderDefaults.Address,
+            DocumentService.DefaultLogo(), "+243 810 000 000", "secretariat@ecole.example", "www.ecole.example");
+        if (longHeader)
+            header = header with
+            {
+                Institute = "Institut supérieur de démonstration des métiers de la santé et du développement communautaire",
+                Email = "secretariat.administratif-et-academique@etablissement-de-demonstration.example",
+                Address = "Avenue des Écoles 123, bâtiment administratif C, deuxième entrée du campus, quartier de démonstration",
+            };
+        var item = new CardItem("EXEMPLE", "DEMONSTRATION", "Camille", "PROMOTION DE DÉMONSTRATION", "#7437E7", "SCOLIA|DEMO", "DEMO123");
+        var document = new CardDocument(header, "DÉCEMBRE 2026", "2026-2027", [item]);
+        var pdf = phone.StudentCards(document);
+        var desktop = new DocumentService().StudentCards(document);
+        AssertPdf(pdf, 1);
+        AssertPdf(desktop, 1);
+        Keep(longHeader ? "entete-long" : "entete-officiel", pdf, () => desktop);
     }
 }

@@ -36,7 +36,7 @@ public class CardDesignTests
     }
 
     [Fact]
-    public void L_en_tete_reprend_le_nom_le_service_et_les_contacts_configures()
+    public void L_en_tete_place_le_pays_sous_le_nom_avant_les_autres_mentions()
     {
         var configured = Sample() with
         {
@@ -46,13 +46,16 @@ public class CardDesignTests
                 "+243 812 345 678", "secretariat@ecole.example", "www.ecole.example", "Servir et soigner")
         };
         var xml = WordXml(configured);
-        foreach (var item in new[] { "UNIVERSITÉ DE DÉMONSTRATION", "DIRECTION DES ÉTUDES · DIVISION DU BUDGET",
-            "Tél. +243 812 345 678", "secretariat@ecole.example", "www.ecole.example",
-            "Avenue de l'Exemple 12, Lubumbashi, République démocratique du Congo" })
-            Assert.Contains(Esc(item), xml, StringComparison.Ordinal);
-        // Le ministère ne sert que si aucun service n'est configuré.
-        Assert.DoesNotContain("MINISTÈRE DE L'ENSEIGNEMENT", xml, StringComparison.Ordinal);
-        Assert.Equal("MINISTÈRE DE L'ENSEIGNEMENT", CardDesign.Department(configured.Header with { Direction = null, Division = null }));
+        var texts = System.Xml.Linq.XDocument.Parse(xml)
+            .Descendants(System.Xml.Linq.XName.Get("t", "http://schemas.openxmlformats.org/wordprocessingml/2006/main"))
+            .Select(element => element.Value).ToArray();
+        Assert.Equal(
+            ["UNIVERSITÉ DE DÉMONSTRATION", "République démocratique du Congo", "Ministère de l'Enseignement",
+                "Direction des études", "Division du budget", "Tél. +243 812 345 678  ·  secretariat@ecole.example  ·  www.ecole.example",
+                "Avenue de l'Exemple 12, Lubumbashi", "Session 2026"],
+            texts.Take(8));
+        Assert.Equal(["République démocratique du Congo", "Division du budget"],
+            CardDesign.AdministrativeLines(configured.Header with { Ministry = " ", Direction = null }));
 
         var pdf = new DocumentService().StudentCards(configured);
         Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
@@ -75,6 +78,9 @@ public class CardDesignTests
         Assert.Equal(85.6f, Scolia.Domain.Students.StudentCardRules.CardWidthMm);
         Assert.Equal(53.98f, Scolia.Domain.Students.StudentCardRules.CardHeightMm);
         Assert.True(Scolia.Domain.Students.StudentCardRules.FitsOnPage());
+        Assert.True(CardDesign.HeaderTextLeftMm + CardDesign.HeaderTextMm < CardDesign.QrLeftMm);
+        Assert.True(CardDesign.HeaderTopMm + CardDesign.HeaderHeightMm < CardDesign.SessionTopMm);
+        Assert.True(CardDesign.IdentityLeftMm + CardDesign.IdentityWidthMm < CardDesign.BottomLogoLeftMm);
         Assert.Equal("2026", Scolia.Domain.Students.StudentCardRules.SessionYear("NOVEMBRE 2026"));
         Assert.Equal("MUKENDI KABEYA GRÂCE",
             Scolia.Domain.Students.StudentCardRules.FullName("Mukendi", "Kabeya", "Grâce"));
