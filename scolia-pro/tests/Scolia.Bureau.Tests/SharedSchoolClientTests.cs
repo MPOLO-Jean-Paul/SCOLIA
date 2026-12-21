@@ -50,6 +50,48 @@ public sealed class SharedSchoolClientTests
         Assert.Equal(new[] { "/api/login", "/api/learner-search", "/api/logout" }, actions);
     }
 
+    [Theory]
+    [InlineData(200, true, true)]
+    [InlineData(200, true, false)]
+    [InlineData(200, false, false)]
+    [InlineData(401, false, false)]
+    [InlineData(503, false, false)]
+    public async Task Central_session_requires_confirmed_access_before_opening(int status, bool complete, bool registryAccess)
+    {
+        var cookies = new CookieContainer();
+        var requests = new List<string>();
+        using var client = new SharedSchoolClient(cookies, new Stub(async request =>
+        {
+            var uri = request.RequestUri!;
+            requests.Add(uri.AbsolutePath);
+            if (uri.AbsolutePath == "/api/login")
+            {
+                cookies.SetCookies(uri, "__Host-scolia_session=test; Secure; HttpOnly; Path=/");
+                return JsonResponse(HttpStatusCode.OK, "{}");
+            }
+            Assert.Equal("{}", await request.Content!.ReadAsStringAsync());
+            if (uri.AbsolutePath == "/api/logout") return JsonResponse(HttpStatusCode.OK, "{}");
+            Assert.Equal("/api/pointage-context", uri.AbsolutePath);
+            return JsonResponse((HttpStatusCode)status, complete ? JsonSerializer.Serialize(new
+            {
+                today = "2026-12-21", name = "", available = false, writable = true,
+                canReadRegistry = registryAccess, canConfigure = false, recorded = false,
+            }) : "{}");
+        }));
+        var opening = client.OpenSessionAsync("ecole", "test@example.invalid", "Fictif-2026!", CancellationToken.None);
+        if (complete)
+        {
+            Assert.Equal(registryAccess, (await opening).CanReadRegistry);
+            Assert.Equal(new[] { "/api/login", "/api/pointage-context" }, requests);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ApiException>(() => opening);
+            Assert.Equal(status == 200 ? 502 : status, error.Status);
+            Assert.Equal(new[] { "/api/login", "/api/pointage-context", "/api/logout" }, requests);
+        }
+    }
+
     [Fact]
     public async Task An_html_protection_page_is_never_treated_as_a_school_session()
     {
@@ -150,11 +192,15 @@ public sealed class SharedSchoolClientTests
                 """);
 
         var bytes = stream.ToArray();
+        var scopes = new List<(string? Query, string? Promotion, string? Month)>();
         using var client = new SharedSchoolClient(new CookieContainer(), new Stub(async request =>
         {
             Assert.Equal("/api/registry-export", request.RequestUri!.AbsolutePath);
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
             Assert.Equal(2, body.RootElement.GetProperty("version").GetInt32());
+            var root = body.RootElement;
+            scopes.Add((root.GetProperty("q").GetString(), root.GetProperty("promotion").GetString(),
+                root.GetProperty("month").GetString()));
             var content = new ByteArrayContent(bytes);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
@@ -162,7 +208,12 @@ public sealed class SharedSchoolClientTests
 
         if (accepted)
         {
-            Assert.Equal(bytes, await client.RegistryWorkbookAsync("", null, null, CancellationToken.None));
+            Assert.Equal(bytes, await client.RegistryWorkbookAsync("KAB", "INF1", "2026-10", CancellationToken.None));
+            Assert.Equal(bytes, await client.YearWorkbookAsync(CancellationToken.None));
+            Assert.Equal(("KAB", "INF1", "2026-10"), scopes[0]);
+            Assert.Equal("", scopes[1].Query);
+            Assert.Null(scopes[1].Promotion);
+            Assert.Null(scopes[1].Month);
             return;
         }
         var error = await Assert.ThrowsAsync<ApiException>(() => client.RegistryWorkbookAsync("", null, null, CancellationToken.None));

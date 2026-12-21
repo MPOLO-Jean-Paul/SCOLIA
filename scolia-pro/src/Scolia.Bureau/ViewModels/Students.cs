@@ -274,15 +274,27 @@ public sealed class StudentsPage : PageViewModel
         var promotionId = Promotion?.Value;
         var month = SelectedEnrollmentMonth;
         var includePayments = Shell.Can(Perm.PaymentsRead);
-        var scope = FilterScope;
-        return Shell.Ask(new FormViewModel(includePayments ? "Classeur avec paiements" : "Classeur sans paiements", scope,
-            _ => Shell.SaveRegistryAsync(includePayments, promotionId, month))
+        var filtered = !string.IsNullOrEmpty(promotionId) || month is not null;
+        var form = new FormViewModel(includePayments ? "Classeur avec paiements" : "Classeur sans paiements",
+            "Registre de l’année courante", f =>
+                filtered && f.ChoiceValue("scope") == "year"
+                    ? Shell.SaveRegistryAsync(includePayments)
+                    : Shell.SaveRegistryAsync(includePayments, promotionId, month))
         {
             SubmitText = "Choisir où enregistrer",
-            Message = includePayments
-                ? "Le fichier contient les dossiers sélectionnés, leurs inscriptions et leurs reçus de l’année courante. Réimportez-le depuis Données → Importation du classeur."
-                : "Le fichier contient les dossiers et inscriptions sélectionnés de l’année courante. Réimportez-le depuis Données → Importation du classeur.",
-        });
+            Message = (includePayments
+                ? "Le classeur contient les dossiers, les inscriptions et les reçus. "
+                : "Le classeur contient les dossiers et les inscriptions. ")
+                + "Seuls la promotion et le mois d’inscription limitent l’export. La recherche et les autres filtres sont ignorés. "
+                + "Réimportez-le depuis Données → Importation du classeur.",
+        };
+        if (filtered)
+            form.AddChoice("scope", "Dossiers à exporter", new List<ChoiceItem>
+            {
+                new("selection", FilterScope),
+                new("year", "Toute l’année · toutes les promotions"),
+            }, "selection", required: true);
+        return Shell.Ask(form);
     }
 
     public StudentRow? Selected { get => selected; set => Set(ref selected, value); }

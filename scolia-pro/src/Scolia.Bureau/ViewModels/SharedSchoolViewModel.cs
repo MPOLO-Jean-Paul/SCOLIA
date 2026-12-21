@@ -19,6 +19,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     private SharedRegistry? registry;
     private PickedFile? pendingWorkbook;
     private string importSummary = "";
+    private readonly bool startOnPointage;
     private bool closed, signedIn, busy, pointage, positionAllowed, confirmZone;
     private string school = "", email = "", password = "", query = "", message = "", zonePassword = "", radius = "50";
     private IReadOnlyList<SharedLearner> results = [];
@@ -34,13 +35,14 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         saveWorkbook = save;
         pickWorkbook = pick;
-        pointage = openPointage;
+        startOnPointage = pointage = openPointage;
         Close = new RelayCommand(close);
         SignIn = new AsyncCommand(SignInAsync);
         Search = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, 1, ct)));
         Previous = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, (registry?.Page ?? 1) - 1, ct)));
         Next = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, (registry?.Page ?? 1) + 1, ct)));
-        Export = new AsyncCommand(() => RunAsync(ExportAsync));
+        Export = new AsyncCommand(() => RunAsync((s, ct) => ExportAsync(s, false, ct), keepRegistry: true));
+        ExportYear = new AsyncCommand(() => RunAsync((s, ct) => ExportAsync(s, true, ct), keepRegistry: true));
         PreviewImport = new AsyncCommand(() => RunAsync(PreviewImportAsync, keepRegistry: true));
         ApplyImport = new AsyncCommand(() => RunAsync(ApplyImportAsync, keepRegistry: true));
         CancelImport = new RelayCommand(() =>
@@ -72,6 +74,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public AsyncCommand Previous { get; }
     public AsyncCommand Next { get; }
     public AsyncCommand Export { get; }
+    public AsyncCommand ExportYear { get; }
+    public bool ShowYearExport => CanExport && (!string.IsNullOrWhiteSpace(Query) ||
+        !string.IsNullOrEmpty(Promotion?.Value) || !string.IsNullOrEmpty(Month?.Value));
     public AsyncCommand PreviewImport { get; }
     public AsyncCommand ApplyImport { get; }
     public RelayCommand CancelImport { get; }
@@ -85,7 +90,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public string School { get => school; set => Set(ref school, value); }
     public string Email { get => email; set => Set(ref email, value); }
     public string Password { get => password; set => Set(ref password, value); }
-    public string Query { get => query; set => Set(ref query, value); }
+    public string Query { get => query; set { if (Set(ref query, value)) Raise(nameof(ShowYearExport)); } }
     public string Message
     {
         get => message;
@@ -118,8 +123,8 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public IReadOnlyList<SharedLearner> Results { get => results; private set => Set(ref results, value); }
     public IReadOnlyList<ChoiceItem> Promotions { get => promotions; private set => Set(ref promotions, value); }
     public IReadOnlyList<ChoiceItem> Months { get => months; private set => Set(ref months, value); }
-    public ChoiceItem? Promotion { get => promotion; set => Set(ref promotion, value); }
-    public ChoiceItem? Month { get => month; set => Set(ref month, value); }
+    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value)) Raise(nameof(ShowYearExport)); } }
+    public ChoiceItem? Month { get => month; set { if (Set(ref month, value)) Raise(nameof(ShowYearExport)); } }
 
     public bool CanConfigure => context?.CanConfigure == true;
     public bool CanCheck => context is { Available: true, Writable: true, Recorded: false, Radius: not null };
@@ -153,13 +158,14 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         try
         {
             Message = "Connexion au service central…";
-            await session.SignInAsync(School.Trim(), Email.Trim(), secret, lifetime.Token);
+            var access = await session.OpenSessionAsync(School.Trim(), Email.Trim(), secret, lifetime.Token);
             if (closed) return;
             client = session;
+            pointage = startOnPointage || !access.CanReadRegistry;
+            ApplyContext(access);
+            Message = "";
             signedIn = true;
             RaiseMode();
-            await LoadContextAsync(session, lifetime.Token);
-            if (!HasRegistryAccess) { pointage = true; RaiseMode(); }
             if (!pointage) await LoadRegistryAsync(session, 1, lifetime.Token);
         }
         catch (Exception e) when (Expected(e)) { HandleFailure(e); }
@@ -187,6 +193,11 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         var next = await session.PointageAsync(ct);
         if (!IsCurrent(session)) return;
+        ApplyContext(next);
+    }
+
+    private void ApplyContext(PointageContext next)
+    {
         context = next;
         if (next.Radius is { } value) Radius = value.ToString(CultureInfo.InvariantCulture);
         Raise(nameof(HasRegistryAccess));
@@ -216,14 +227,17 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         RaiseRegistry();
     }
 
-    private async Task ExportAsync(SharedSchoolClient session, CancellationToken ct)
+    private async Task ExportAsync(SharedSchoolClient session, bool wholeYear, CancellationToken ct)
     {
         if (!CanExport || saveWorkbook is null) return;
         Message = "Préparation du classeur…";
-        var file = await session.RegistryWorkbookAsync(Query.Trim(), EmptyToNull(Promotion?.Value), EmptyToNull(Month?.Value), ct);
+        var file = wholeYear
+            ? await session.YearWorkbookAsync(ct)
+            : await session.RegistryWorkbookAsync(Query.Trim(), EmptyToNull(Promotion?.Value), EmptyToNull(Month?.Value), ct);
         if (!IsCurrent(session)) return;
         var name = await saveWorkbook(file, () => IsCurrent(session), ct);
-        if (IsCurrent(session)) Message = name is null ? "Enregistrement annulé." : $"Classeur enregistré · {name}";
+        if (IsCurrent(session)) Message = name is null ? "Enregistrement annulé."
+            : wholeYear ? $"Registre annuel enregistré · {name}" : $"Classeur enregistré · {name}";
     }
 
     private async Task PreviewImportAsync(SharedSchoolClient session, CancellationToken ct)
@@ -367,7 +381,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         }
         Message = error switch
         {
-            ApiException or InvalidOperationException or IOException => error.Message,
+            ApiException or InvalidOperationException => error.Message,
+            OperationCanceledException => "Le serveur central n’a pas répondu à temps. Réessayez.",
+            HttpRequestException or IOException => "Connexion au serveur central interrompue. Vérifiez votre accès Internet puis réessayez.",
             _ => "Le service central est momentanément indisponible. Réessayez.",
         };
     }
@@ -377,6 +393,8 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         client?.Dispose();
         client = null;
         signedIn = false;
+        Password = "";
+        Radius = "50";
         context = null;
         registry = null;
         Results = [];
@@ -406,7 +424,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
 
     private void RaiseRegistry()
     {
-        Raise(nameof(Summary)); Raise(nameof(CanExport)); Raise(nameof(CanImport)); Raise(nameof(CanPrevious)); Raise(nameof(CanNext));
+        Raise(nameof(Summary)); Raise(nameof(CanExport)); Raise(nameof(ShowYearExport)); Raise(nameof(CanImport)); Raise(nameof(CanPrevious)); Raise(nameof(CanNext));
         Raise(nameof(PageLabel)); Raise(nameof(Counts)); Raise(nameof(HasCounts));
     }
 

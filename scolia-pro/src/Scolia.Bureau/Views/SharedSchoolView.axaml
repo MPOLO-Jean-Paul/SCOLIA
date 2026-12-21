@@ -16,8 +16,8 @@
         </Button>
       </Grid>
       <ScrollViewer Grid.Row="1" IsVisible="{Binding SignInRequired}" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="10" MaxWidth="420" HorizontalAlignment="Stretch" Margin="0,4,0,14">
-          <TextBlock Text="Connectez-vous avec votre compte de l’établissement." TextWrapping="Wrap" />
+        <StackPanel IsEnabled="{Binding Idle}" Spacing="10" MaxWidth="420" HorizontalAlignment="Stretch" Margin="0,4,0,14">
+          <TextBlock Text="Utilisez l’identifiant de votre établissement et votre compte SCOLIA central." TextWrapping="Wrap" />
           <TextBlock Text="Identifiant de l’établissement" Classes="fieldlabel" />
           <TextBox Classes="w11" Text="{Binding School}" AutomationProperties.Name="Identifiant de l’établissement" MaxLength="60" />
           <TextBlock Text="Adresse e-mail" Classes="fieldlabel" />
@@ -53,6 +53,10 @@
               <Button Grid.Column="1" Content="Importer Excel" Classes="ghost" Command="{Binding PreviewImport}" MinHeight="48"
                       IsVisible="{Binding CanImport}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             </Grid>
+            <Button Command="{Binding ExportYear}" Classes="ghost" IsVisible="{Binding ShowYearExport}"
+                    IsEnabled="{Binding Idle}" MinHeight="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+              <TextBlock Text="Exporter toute l’année sans filtres" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
             <Border Classes="card" Padding="14,12" IsVisible="{Binding HasImportPreview}">
               <StackPanel Spacing="8">
                 <TextBlock Text="Aperçu de l’import" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
