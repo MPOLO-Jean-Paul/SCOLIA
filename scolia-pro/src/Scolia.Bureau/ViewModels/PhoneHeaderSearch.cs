@@ -15,7 +15,7 @@ public sealed class PhoneHeaderSearchVm : Observable
     {
         this.shell = shell;
         Toggle = new RelayCommand(ActivateOrClose);
-        Close = new RelayCommand(() => IsOpen = false);
+        Close = new RelayCommand(CloseFilter);
         Clear = new RelayCommand(() => Query = string.Empty);
     }
     public RelayCommand Toggle { get; }
@@ -47,7 +47,7 @@ public sealed class PhoneHeaderSearchVm : Observable
     public bool IsContextual => Scope(shell.Current).Length > 0 && !shell.PhoneMenuOpen;
     public string ShortcutText => IsContextual ? "Filtre" : "Ctrl+K";
     public string SearchHint => shell.PhoneMenuOpen ? "Rechercher une fonctionnalité ou un paramètre du menu"
-        : IsContextual ? "Filtrer uniquement les données de cet écran"
+        : IsContextual ? HasQuery ? "Filtre actif, modifier ou effacer" : "Filtrer les données de cet écran"
         : "Recherche globale : dossiers, reçus et fonctionnalités autorisées";
     public static string Scope(PageViewModel? page) => page switch
     {
@@ -109,7 +109,11 @@ public sealed class PhoneHeaderSearchVm : Observable
                 default: return;
             }
             Raise(nameof(Query));
-            if (hadQuery != HasQuery) Raise(nameof(HasQuery));
+            if (hadQuery != HasQuery)
+            {
+                Raise(nameof(HasQuery));
+                Raise(nameof(SearchHint));
+            }
         }
     }
     public void ActivateOrClose()
@@ -133,7 +137,15 @@ public sealed class PhoneHeaderSearchVm : Observable
         }
         // Sur une liste, la saisie est liée uniquement au filtre du métier affiché.
         // Téléphone : la loupe ouvre et ferme le filtre. Ordinateur : il reste ouvert, le raccourci y place le curseur.
-        if (Scope(shell.Current).Length > 0) IsOpen = !shell.Phone || !IsOpen;
+        if (Scope(shell.Current).Length == 0) return;
+        if (shell.Phone && IsOpen) CloseFilter();
+        else IsOpen = true;
+    }
+
+    private void CloseFilter()
+    {
+        StopListening();
+        IsOpen = false;
     }
     /// <summary>Ouvre le filtre de l'écran, sans le refermer s'il est déjà ouvert.</summary>
     public void Open()

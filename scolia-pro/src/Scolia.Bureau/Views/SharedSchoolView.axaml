@@ -48,7 +48,7 @@
           <StackPanel Spacing="10" Margin="0,0,0,8">
             <TextBlock Text="{Binding Summary}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
             <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding CanExport}" IsEnabled="{Binding Idle}">
-              <Button Content="Exporter Excel" Classes="ghost" Command="{Binding Export}" MinHeight="48"
+              <Button Content="Exporter Excel" Classes="ghost" Command="{Binding Export}" MinHeight="48" IsEnabled="{Binding CanExportResults}"
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
               <Button Grid.Column="1" Content="Importer Excel" Classes="ghost" Command="{Binding PreviewImport}" MinHeight="48"
                       IsVisible="{Binding CanImport}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
@@ -88,6 +88,10 @@
               </StackPanel>
               <Button Content="Appliquer les filtres" Command="{Binding Search}" Classes="primary" MinHeight="44"
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <Button Content="Réinitialiser les filtres" Command="{Binding ResetFilters}" Classes="ghost" MinHeight="44"
+                      IsVisible="{Binding HasFilters}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <TextBlock Text="Filtres modifiés. Appliquez-les pour actualiser l’effectif et l’export des résultats."
+                         IsVisible="{Binding FiltersPending}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
               <Expander Header="Effectif par promotion" IsVisible="{Binding HasCounts}" HorizontalContentAlignment="Stretch">
                 <ListBox ItemsSource="{Binding Counts}" MaxHeight="180" AutomationProperties.Name="Effectifs du registre">
                   <ListBox.ItemTemplate>

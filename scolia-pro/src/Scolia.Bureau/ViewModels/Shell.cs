@@ -1290,6 +1290,19 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public RelayCommand BackCommand { get; private set; } = null!;
     public RelayCommand ForwardCommand { get; private set; } = null!;
 
+    public bool TryGoBackOnPhone()
+    {
+        if (HeaderSearch.IsOpen)
+        {
+            HeaderSearch.Close.Execute(null);
+            return true;
+        }
+        if (Current is SettingsPage settings && settings.TryBackToMobileSections()) return true;
+        if (!IsLoggedIn || !CanGoBack) return false;
+        GoBack();
+        return true;
+    }
+
     /// <summary>Affiche un écran, le mémorise dans les récents et l'historique, puis charge ses données.</summary>
     public async Task Open(Func<PageViewModel> create)
     {
@@ -1401,14 +1414,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         Raise(nameof(CanGoForward));
     }
 
-    /// <summary>Recharge l'écran courant.</summary>
-    /// <summary>Recharge l'écran affiché et le confirme d'un message discret.</summary>
-    public async Task Reload()
-    {
-        if (Current is not { } page) return;
-        await page.RefreshAsync();
-        Notify($"{page.Title} : données à jour.");
-    }
+    /// <summary>Recharge l'écran affiché et indique le résultat.</summary>
+    public Task Reload() => Current?.ReloadAsync() ?? Task.CompletedTask;
 
     /// <summary>Exécute une action métier : les erreurs deviennent une notification, jamais un plantage.</summary>
     private int running;

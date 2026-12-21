@@ -22,17 +22,17 @@
          Evite que les boutons de pagination recouvrent les champs aux petites largeurs. -->
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
       <StackPanel Spacing="{DynamicResource ContentGap10}">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9" VerticalAlignment="Center">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9" VerticalAlignment="Center" IsVisible="{Binding NotPhone}">
           <mi:MaterialIcon Kind="AccountGroupOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
           <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="300">
           <StackPanel Spacing="3">
             <TextBlock Text="{Binding EffectifText}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding FilterScope}" Classes="muted" TextWrapping="Wrap" />
             <TextBlock Text="{Binding PaymentScope}" Classes="muted" IsVisible="{Binding HasPaymentScope}" TextWrapping="Wrap" />
           </StackPanel>
-          <Button Grid.Column="1" Classes="ghost" Content="Exporter Excel" MinHeight="44"
+          <Button Grid.Column="1" Classes="ghost" Content="Exporter Excel" MinHeight="44" HorizontalAlignment="Left"
                   Command="{Binding ExportRegistry}" IsVisible="{Binding CanExportRegistry}" />
         </Grid>
         <Expander Header="Effectif par promotion" IsVisible="{Binding HasPromotionCounts}"
@@ -91,7 +91,8 @@
             </StackPanel>
           </Button>
         </WrapPanel>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding Phone}">
+        <Grid x:Name="PrimaryRegistryFilters" ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding Phone}"
+              infra:Adaptive.StackBelow="300">
           <StackPanel Spacing="4">
             <TextBlock Text="Promotion" Classes="fieldlabel" />
             <ComboBox Classes="w11" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}"
@@ -131,10 +132,12 @@
         </Expander>
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center" Margin="0,0,0,2">
           <TextBlock Text="{Binding PageText}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <Button Grid.Column="1" Classes="toolicon" Command="{Binding PreviousPage}" IsEnabled="{Binding CanPrevious}" ToolTip.Tip="Page précédente">
+          <Button Grid.Column="1" Classes="toolicon" Command="{Binding PreviousPage}" IsEnabled="{Binding CanPrevious}"
+                  AutomationProperties.Name="Page précédente" ToolTip.Tip="Page précédente" MinWidth="44" MinHeight="44">
             <mi:MaterialIcon Kind="ChevronLeft" Width="20" Height="20" />
           </Button>
-          <Button Grid.Column="2" Classes="toolicon" Command="{Binding NextPage}" IsEnabled="{Binding CanNext}" ToolTip.Tip="Page suivante">
+          <Button Grid.Column="2" Classes="toolicon" Command="{Binding NextPage}" IsEnabled="{Binding CanNext}"
+                  AutomationProperties.Name="Page suivante" ToolTip.Tip="Page suivante" MinWidth="44" MinHeight="44">
             <mi:MaterialIcon Kind="ChevronRight" Width="20" Height="20" />
           </Button>
         </Grid>
