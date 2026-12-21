@@ -65,7 +65,12 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{action:stri
    if(!a||!valid)return error('Identifiants invalides.',401);
    const t=token(),remember=b.remember==='yes';
    const issued=await tx(async c=>{
-    const {rows:[fresh]}=await c.query('SELECT password_hash FROM accounts WHERE id=$1 AND institution_id=$2 AND active FOR UPDATE',[a.id,a.institution_id]);
+    // Recheck account and institution after password verification, before issuing a session.
+    const {rows:[fresh]}=await c.query(`
+      SELECT a.password_hash FROM accounts a JOIN institutions i ON i.id=a.institution_id
+      WHERE a.id=$1 AND a.institution_id=$2 AND a.active AND a.email=$3 AND i.slug=$4
+        AND i.access_state<>'suspended'
+      FOR SHARE OF i FOR UPDATE OF a`,[a.id,a.institution_id,email,slug]);
     if(!fresh||fresh.password_hash!==a.password_hash)return false;
     await c.query("INSERT INTO sessions(token_hash,institution_id,account_id,expires_at) VALUES($1,$2,$3,now()+$4::int*interval '1 second')",[digest(t),a.institution_id,a.id,sessionSeconds(remember)]);
     await c.query('DELETE FROM login_limits WHERE key=$1',[key]);return true;

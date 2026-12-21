@@ -111,10 +111,20 @@ try {
     [hash,school.admin.id]);
   const post = (action,body,cookie='') => fetch(origin+'/api/'+action,{method:'POST',redirect:'manual',
     headers:{origin,'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});
-  const login = await post('login',{...account,password});
+  const connect = () => post('login',{email:account.email.toUpperCase(),slug:account.slug.toUpperCase(),password});
+  const login = await connect();
   assert.equal(login.status,200);
   const sessionCookie = login.headers.get('set-cookie')?.split(';')[0];
   assert.match(sessionCookie??'',/^__Host-scolia_session=.+/);
+  const permissions = await post('pointage-context',{},sessionCookie);
+  assert.equal(permissions.status,200);
+  const rights = await permissions.json();
+  assert.equal(rights.canReadRegistry,true);
+  assert.equal(rights.canConfigure,true);
+  assert.equal(rights.writable,true);
+  assert.equal(rights.available,false);
+  assert.equal(rights.name,'');
+  assert.match(rights.today,/^\d{4}-\d{2}-\d{2}$/);
   school.admin.cookie = sessionCookie;
   const valid = await workbook();
   assert.equal((await send(valid,'preview')).status,401);
@@ -179,6 +189,18 @@ try {
   assert.deepEqual(await records(other),{students:0,promotions:0,receipts:0,allocations:0});
   assert.equal((await post('logout',{},sessionCookie)).status,200);
   assert.equal((await post('learner-registry',{page:1},sessionCookie)).status,401);
+  assert.equal((await post('pointage-context',{},sessionCookie)).status,401);
+  const next = await connect();
+  assert.equal(next.status,200);
+  const nextCookie = next.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(nextCookie && nextCookie!==sessionCookie);
+  await client.query("UPDATE sessions SET expires_at=now()-interval '1 second' WHERE account_id=$1",[school.admin.id]);
+  assert.equal((await post('pointage-context',{},nextCookie)).status,401);
+  await client.query("UPDATE institutions SET access_state='suspended' WHERE id=$1",[school.id]);
+  const blocked = await connect();
+  assert.equal(blocked.status,401);
+  assert.equal(blocked.headers.get('set-cookie'),null);
+  console.log('Authentification native validée : accès, déconnexion, reconnexion, expiration et suspension.');
   console.log('Classeur central : aperçu sans écriture, import atomique, réessai simultané, soldes exacts et isolation validés.');
 } finally {
   if (previousInitialization!==undefined)
