@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net.Http;
+using System.Text.Json;
 using System.Windows.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -443,7 +444,8 @@ public sealed class SearchViewModel : Observable
 {
     private readonly ShellViewModel shell;
     private readonly bool settingsOnly;
-    private DispatcherTimer? timer;
+    private CancellationTokenSource? activeSearch;
+    private Task searchTask = Task.CompletedTask;
     private string query = string.Empty;
     private SearchHitRow? selected;
     private string message;
@@ -492,6 +494,13 @@ public sealed class SearchViewModel : Observable
     private ToggleVoiceCommand? listen;
     /// <summary>Fermer la recherche interrompt l'écoute et ignore toute ancienne transcription.</summary>
     public void StopListening() => voiceSession.Cancel(active => Listening = active);
+
+    public void CancelSearch()
+    {
+        activeSearch?.Cancel();
+        searchTask = Task.CompletedTask;
+        UpdateResults([], IdleMessage, finished: false);
+    }
     public ObservableCollection<RecentSearchRow> Recent { get; } = [];
     public bool HasRecent => Recent.Count > 0;
     public IReadOnlyList<SearchShortcutRow> Shortcuts { get; }
@@ -526,8 +535,11 @@ public sealed class SearchViewModel : Observable
             Raise(nameof(IsIdle));
             Raise(nameof(HasResults));
             Raise(nameof(HasQuery));
-            IsEmptyResult = false;
-            Schedule();
+            activeSearch?.Cancel();
+            Selected = null;
+            var request = new CancellationTokenSource();
+            activeSearch = request;
+            searchTask = SearchAsync(query.Trim(), request);
         }
     }
     public string Message { get => message; private set => Set(ref message, value); }
@@ -536,13 +548,9 @@ public sealed class SearchViewModel : Observable
     public AsyncCommand Open { get; }
     public RelayCommand Close { get; }
 
-    private void Schedule()
-    {
-        timer?.Stop();
-        timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
-        timer.Tick += async (_, _) => { timer?.Stop(); await shell.Run(SearchAsync); };
-        timer.Start();
-    }
+    private string IdleMessage => settingsOnly
+        ? "Saisissez au moins deux caractères pour retrouver un réglage."
+        : $"Saisissez au moins deux caractères pour trouver un {shell.StudentTerms.Singular}, un reçu ou un réglage.";
 
     /// <summary>Résultats rangés par sorte, comme ceux de la recherche du menu : un bloc par sorte, un titre au-dessus.</summary>
     public IReadOnlyList<SearchGroupVm> Groups { get; private set; } = [];
@@ -558,25 +566,105 @@ public sealed class SearchViewModel : Observable
         _ => type.ToUpperInvariant(),
     };
 
-    public async Task SearchAsync()
+    public Task SearchAsync() => searchTask;
+
+    private async Task SearchAsync(string text, CancellationTokenSource request)
     {
-        // Une recherche lancée tout de suite (Entrée, voix) remplace celle qui attendait la fin de la frappe.
-        timer?.Stop();
-        Results.Clear();
-        Selected = null;
-        Groups = [];
-        Raise(nameof(Groups));
-        IsEmptyResult = false;
-        if (Query.Trim().Length < 2)
+        var token = request.Token;
+        var session = shell.Session;
+        var store = shell.Api.Offline;
+        var user = store?.User;
+        var generation = store?.ReadGeneration;
+        bool CanPublish() => !token.IsCancellationRequested && !shell.IsLocked &&
+            ReferenceEquals(shell.Session, session) && ReferenceEquals(shell.Api.Offline, store) &&
+            store?.User == user && store?.ReadGeneration == generation;
+
+        try
         {
-            Message = settingsOnly
-                ? "Saisissez au moins deux caractères pour retrouver un réglage."
-                : $"Saisissez au moins deux caractères pour trouver un {shell.StudentTerms.Singular}, un reçu ou un réglage.";
-            return;
+            if (text.Length < 2)
+            {
+                UpdateResults([], IdleMessage, finished: false);
+                return;
+            }
+            var (strong, weak) = FindCommands(text);
+            var looksLikeCode = text.Any(char.IsDigit) || text.All(c => char.IsLetter(c) && char.IsUpper(c));
+            void Publish(IEnumerable<SearchHitDto> data, string? status = null, bool finished = true)
+            {
+                if (!CanPublish()) return;
+                var hits = data.Where(h => h.Type != "Reçu" || shell.Can(Perm.PaymentsRead))
+                    .Select(h => new SearchHitRow(h, OpenHitAsync));
+                var rows = (looksLikeCode ? hits.Concat(strong) : strong.Concat(hits)).Concat(weak).ToList();
+                UpdateResults(rows, status ?? (rows.Count == 0 ? "Aucun résultat dans les catégories autorisées."
+                    : Format.Count(rows.Count, "résultat", "résultats")), finished);
+                if (looksLikeCode && !finished && Selected is { Type: "Paramètre" or "Fonctionnalité" }) Selected = null;
+            }
+
+            if (settingsOnly || !shell.Can(Perm.StudentsRead))
+            {
+                Publish([]);
+                return;
+            }
+
+            var path = "api/recherche" + ScoliaClient.Query(("q", text));
+            Publish([], shell.Api.IsOnline ? "Recherche dans les données scolaires…" : "Recherche sur cet appareil…", finished: false);
+            var local = store is null ? Task.FromResult<IReadOnlyList<SearchHitDto>>([])
+                : Task.Run(() => ReadLocalHits(store, text, path, token), token);
+            if (!shell.Api.IsOnline)
+            {
+                Publish(await local, "Recherche hors ligne · données disponibles sur cet appareil.");
+                return;
+            }
+
+            // Les réglages et les suggestions locales s'affichent pendant que le serveur confirme les résultats.
+            var remote = ReadRemoteHitsAsync(path, token);
+            if (await Task.WhenAny(local, remote) == local && local.IsCompletedSuccessfully && local.Result is { Count: > 0 } suggestions)
+                Publish(suggestions, "Suggestions locales · vérification en cours…", finished: false);
+            try { Publish(await remote); }
+            catch (ApiException ex) when (ex.Status is 401 or 403 or 423)
+            {
+                Publish([], "Les données scolaires sont indisponibles pour cette session.");
+            }
+            catch (Exception ex) when (ex is ApiException or HttpRequestException or IOException or JsonException)
+            {
+                Publish(await local, "Serveur indisponible · données disponibles sur cet appareil.");
+            }
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(activeSearch, request)) activeSearch = null;
+            request.Dispose();
+        }
+    }
+
+    private async Task<List<SearchHitDto>> ReadRemoteHitsAsync(string path, CancellationToken token)
+    {
+        await Task.Delay(90, token);
+        return await shell.Api.GetFreshAsync<List<SearchHitDto>>(path, token) ?? [];
+    }
+
+    private static IReadOnlyList<SearchHitDto> ReadLocalHits(OfflineStore store, string text, string path, CancellationToken token)
+    {
+        try
+        {
+            var cached = store.ReadPage(path) is { } saved
+                ? JsonSerializer.Deserialize<List<SearchHitDto>>(saved.Json, Json.Options) ?? [] : [];
+            var learners = OfflineStudentSearch.Suggest(store, text, token).Select(row => new SearchHitDto(
+                "Apprenant", Format.FullName(row.LastName, row.MiddleName, row.FirstName),
+                $"Matricule {row.Matricule}", $"/apprenants/{row.Id}"));
+            return learners.Concat(cached).DistinctBy(hit => hit.Url).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return [];
+        }
+    }
+
+    private (List<SearchHitRow> Strong, List<SearchHitRow> Weak) FindCommands(string text)
+    {
         // Réglages : catalogue local filtré selon les permissions et jamais envoyé au serveur.
         // Sur un compte Promoteur, aucune requête sur les dossiers des apprenants n'est autorisée.
-        var terms = new PhoneSettingsSearchVm(shell) { Query = Query.Trim() };
+        var terms = new PhoneSettingsSearchVm(shell) { Query = text };
         // Classement compris sans formation : une fonction dont le TITRE correspond vient en tête ;
         // une fonction trouvée seulement par un mot-clé caché passe après les apprenants et les reçus.
         // « ACC » trouve donc d'abord les matricules ACC…, pas « Thème et couleurs » (mot-clé « accent »).
@@ -591,14 +679,14 @@ public sealed class SearchViewModel : Observable
                 or "Texte et polices" or "Fenêtres et affichage" or "Animations et fluidité"
                 or "Sons" or "Sécurité du compte" or "Poste et réseau" or "À propos et mises à jour"
                 or "Établissement" or "Années scolaires" or "Sections"
-                or "Promotions et frais" or "Nouvelle promotion" or "Nouvelle année"
+                or "Promotions et frais" or "Catégories de frais" or "Nouvelle promotion" or "Nouvelle année"
                 or "Utilisateurs";
             // Un filtre de catégorie seul ne suffit pas : « Administration » contient
             // aussi bien les réglages que le pointage des enseignants.
             if (settingsOnly && !isSetting) continue;
             var kind = isSetting ? "Paramètre" : "Fonctionnalité";
             // Un seul geste (toucher, clic ou Entrée) lance la commande réelle du résultat.
-            (PhoneSettingsSearchVm.Matches(Query.Trim(), setting.Title) ? strong : weak).Add(new SearchHitRow(
+            (PhoneSettingsSearchVm.Matches(text, setting.Title) ? strong : weak).Add(new SearchHitRow(
                 new SearchHitDto(kind, setting.Title, setting.Section,
                     "/native/" + Uri.EscapeDataString(setting.Title)), _ =>
                 {
@@ -614,39 +702,17 @@ public sealed class SearchViewModel : Observable
                 }));
         }
 
-        // Une saisie qui ressemble à un matricule (« ACC », « INF104 ») cherche d'abord des dossiers.
-        var raw = Query.Trim();
-        var looksLikeCode = raw.Any(char.IsDigit) || (raw.Length >= 2 && raw.All(c => char.IsLetter(c) && char.IsUpper(c)));
-        if (!looksLikeCode) foreach (var hit in strong) Results.Add(hit);
-        var dataUnavailable = false;
-        if (!settingsOnly && shell.Can(Perm.StudentsRead))
-        {
-            var current = Query.Trim();
-            try
-            {
-                var hits = await shell.Api.GetAsync<List<SearchHitDto>>(
-                    "api/recherche" + ScoliaClient.Query(("q", current)));
-                // Un aller-retour ancien ne doit pas écraser une nouvelle saisie.
-                if (!string.Equals(current, Query.Trim(), StringComparison.Ordinal)) return;
-                foreach (var h in hits)
-                {
-                    if (h.Type == "Reçu" && !shell.Can(Perm.PaymentsRead)) continue;
-                    Results.Add(new SearchHitRow(h, OpenHitAsync));
-                }
-            }
-            catch (HttpRequestException) { dataUnavailable = true; }
-            catch (ApiException) { dataUnavailable = true; }
-        }
-        if (looksLikeCode) foreach (var hit in strong) Results.Add(hit);
-        foreach (var hit in weak) Results.Add(hit);
+        return (strong, weak);
+    }
+
+    private void UpdateResults(IReadOnlyList<SearchHitRow> rows, string status, bool finished)
+    {
+        CollectionSync.Apply(Results, rows, (current, next) => current.Hit == next.Hit);
         Selected = Results.Count > 0 ? Results[0] : null;
         Groups = Results.GroupBy(r => GroupTitle(r.Type)).Select(g => new SearchGroupVm(g.Key, g.ToList())).ToList();
         Raise(nameof(Groups));
-        IsEmptyResult = Results.Count == 0;
-        Message = dataUnavailable
-            ? "Serveur indisponible : utilisez les paramètres et fonctionnalités locales."
-            : Results.Count == 0 ? "Aucun résultat dans les catégories autorisées."
-            : Format.Count(Results.Count, "résultat", "résultats");
+        IsEmptyResult = finished && Results.Count == 0;
+        Message = status;
     }
 
     // Le clavier utilise exactement la même commande que le clic/toucher sur le résultat.
@@ -762,6 +828,7 @@ public sealed class SearchHitRow
     public string Type => Hit.Type;
     public string Title => Hit.Title;
     public string Subtitle => Hit.Subtitle;
+    public string ResultDetail => string.IsNullOrWhiteSpace(Subtitle) ? Type : $"{Type} · {Subtitle}";
 
     /// <summary>Icône du résultat, la même que celle de son outil dans le volet latéral.</summary>
     public MaterialIconKind Icon => Hit.Type == "Reçu" ? MaterialIconKind.ReceiptText

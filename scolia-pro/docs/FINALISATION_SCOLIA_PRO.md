@@ -304,3 +304,16 @@ Sur la capture du registre à 1 024 × 768 avec une taille de texte de 120 %, le
 La 1.3.35 Android a été publiée le 21 décembre 2026 à 11 h 03 UTC sur le canal stable, depuis le commit `45bc9fa6a2e25d5275c42d1263907e5e062ac67c`. GitHub Actions a vérifié la signature de l’APK et sa compatibilité avec la 1.3.34. Le circuit Windows a échoué à l’étape de signature Authenticode. La distribution publique comprend uniquement l’APK Android et son fichier d’empreinte. [Version 1.3.35](https://github.com/MPOLO-Jean-Paul/SCOLIA/releases/tag/scolia-pro-v1.3.35) · [Workflow de distribution](https://github.com/MPOLO-Jean-Paul/SCOLIA/actions/runs/50782065745)
 
 Le téléchargement de 130 731 818 octets correspond à l’empreinte publiée par GitHub et au fichier `.sha256`. Le lecteur du flux officiel sélectionne la 1.3.35 depuis la 1.3.34 et ne repropose pas le même paquet après la mise à jour. SHA-256 `c4f711d5cdf46ca15855977ae709b2d7bff5e27cdc7177553fc99c968ee13dee`. [APK Android](https://github.com/MPOLO-Jean-Paul/SCOLIA/releases/download/scolia-pro-v1.3.35/SCOLIA_Pro_1.3.35_Android.apk)
+
+## Interfaces natives et recherche
+
+L’accueil mobile, la barre d’actions, les onglets et les feuilles utilisent des angles plus sobres et des séparations communes. La recherche générale dispose des mêmes raccourcis et lignes de résultats sur Android et sur bureau. Sur ordinateur, le champ reste dans la barre de commandes depuis l’accueil. Le registre des apprenants regroupe l’effectif, les filtres et l’export dans un panneau de commandes. Les sélecteurs Sexe et Paiement ont été élargis pour rendre les libellés lisibles avec le texte agrandi. Dans les réglages d’apparence, les couleurs se réorganisent sur les écrans étroits en gardant leurs noms lisibles.
+
+Les réglages et les fonctionnalités apparaissent dès la saisie. Les suggestions de dossiers utilisent l’index chiffré déjà disponible pour le compte. Les résultats du serveur remplacent les suggestions locales quand la vérification aboutit. Les requêtes devenues obsolètes sont annulées dans la recherche générale, le registre et l’encaissement. La recherche de reçus respecte le droit de lecture sur le serveur comme dans le client.
+
+| Mesure sur la saisie « police » | Avant | Après |
+| --- | --- | --- |
+| Médiane avant disponibilité des suggestions | 183,73 ms | 0,05 ms |
+| 95e percentile | 184,54 ms | 0,28 ms |
+
+Mesure avec Avalonia Headless, 20 saisies après échauffement sur le même environnement. Elle couvre la disponibilité des résultats de réglages pour l’interface. Le rendu physique, le temps de réponse réseau et la première lecture d’un registre local volumineux suivent d’autres délais. Le test de transport utilise un serveur fictif qui retarde une réponse pour vérifier que les commandes locales s’affichent et qu’une ancienne réponse reste hors des résultats.

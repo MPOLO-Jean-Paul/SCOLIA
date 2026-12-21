@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Scolia.Bureau.Api;
+using Scolia.Domain.Common;
 
 namespace Scolia.Bureau.Infrastructure;
 
@@ -12,7 +13,7 @@ namespace Scolia.Bureau.Infrastructure;
 public static class OfflineStudentSearch
 {
     public sealed record Result(PagedResult<StudentListItem> Page, int Loaded, int Registered, bool Complete);
-    private sealed record Indexed(StudentListItem Student, string SearchKey);
+    private sealed record Indexed(StudentListItem Student, string SearchKey, string NormalizedKey);
     private sealed record Snapshot(IReadOnlyList<Indexed> Rows, int Loaded, int Registered, bool Complete);
     private sealed class CachedIndex
     {
@@ -24,6 +25,21 @@ public static class OfflineStudentSearch
     }
 
     private static readonly ConditionalWeakTable<OfflineStore, CachedIndex> Indexes = new();
+
+    internal static IReadOnlyList<StudentListItem> Suggest(OfflineStore store, string text, CancellationToken token)
+    {
+        var terms = TextKey.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (terms.Length == 0 || LoadIndex(store, needDates: false) is not { } snapshot) return [];
+        var matches = new List<StudentListItem>(8);
+        foreach (var row in snapshot.Rows)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!terms.All(term => row.NormalizedKey.Contains(term, StringComparison.Ordinal))) continue;
+            matches.Add(row.Student);
+            if (matches.Count == 8) break;
+        }
+        return matches;
+    }
 
     /// <summary>Filtre en mémoire sans refaire des centaines de requêtes SQLite.</summary>
     public static Result? Search(OfflineStore store, string? query, string? promotionCode,
@@ -133,8 +149,11 @@ public static class OfflineStudentSearch
             .OrderBy(s => s.LastName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.MiddleName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.FirstName, StringComparer.OrdinalIgnoreCase)
-            .Select(s => new Indexed(s, string.Join(" ", s.Matricule, s.LastName,
-                s.MiddleName, s.FirstName, s.GuardianPhone ?? string.Empty)))
+            .Select(s =>
+            {
+                var nameAndCode = string.Join(" ", s.Matricule, s.LastName, s.MiddleName, s.FirstName);
+                return new Indexed(s, $"{nameAndCode} {s.GuardianPhone}", TextKey.Normalize(nameAndCode));
+            })
             .ToList();
         return new Snapshot(ordered, ordered.Count, registered + provisional.Count,
             snapshotFound && loadedFromServer >= registered);

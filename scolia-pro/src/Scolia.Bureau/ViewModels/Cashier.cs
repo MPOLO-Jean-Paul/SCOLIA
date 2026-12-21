@@ -24,6 +24,7 @@ public sealed class CashierPage : PageViewModel
     private readonly Guid? initialStudent;
     private Guid? requestedFee;
     private DispatcherTimer? searchTimer;
+    private CancellationTokenSource? searchRequest;
     private DispatcherTimer? previewTimer;
     private string search = string.Empty;
     // La recherche se fait dans la barre du haut ; le bouton du corps le rappelle, sans message en double.
@@ -153,12 +154,13 @@ public sealed class CashierPage : PageViewModel
             if (!Set(ref search, value)) return;
             // Invalide immédiatement les anciennes réponses pendant la nouvelle saisie.
             searchVersion++;
+            searchRequest?.Cancel();
             Results.Clear();
             SearchStatus = search.Trim().Length == 0 ? null
                 : search.Trim().Length < 2 ? "Encore un caractère : nom ou matricule, deux caractères au moins."
                 : "Recherche en cours…";
             searchTimer?.Stop();
-            var scheduled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Shell.Api.IsOnline ? 300 : 75) };
+            var scheduled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Shell.Api.IsOnline ? 100 : 1) };
             searchTimer = scheduled;
             scheduled.Tick += async (_, _) =>
             {
@@ -374,6 +376,7 @@ public sealed class CashierPage : PageViewModel
     {
         // Une recherche lancée tout de suite (Entrée) remplace celle qui attendait la fin de la frappe : une seule requête.
         searchTimer?.Stop();
+        searchRequest?.Cancel();
         var version = ++searchVersion;
         var query = search.Trim();
         Results.Clear();
@@ -383,18 +386,20 @@ public sealed class CashierPage : PageViewModel
             return;
         }
         SearchStatus = "Recherche en cours…";
+        using var request = new CancellationTokenSource();
+        searchRequest = request;
         try
         {
             PagedResult<StudentListItem>? page = null;
-            var local = !Shell.Api.IsOnline ? await FindLocallyAsync(query) : null;
+            var local = !Shell.Api.IsOnline ? await FindLocallyAsync(query, request.Token) : null;
             if (local is null)
             {
                 try
                 {
                     page = await Shell.Api.GetAsync<PagedResult<StudentListItem>>(
-                        "api/apprenants" + ScoliaClient.Query(("q", query), ("taille", 12)));
+                        "api/apprenants" + ScoliaClient.Query(("q", query), ("taille", 12)), request.Token);
                 }
-                catch (OfflineException) { local = await FindLocallyAsync(query); }
+                catch (OfflineException) { local = await FindLocallyAsync(query, request.Token); }
             }
             page ??= local?.Page;
             if (version != searchVersion) return;
@@ -410,11 +415,14 @@ public sealed class CashierPage : PageViewModel
                 : local is { Complete: false } ? "Recherche limitée aux dossiers téléchargés ; préparation hors ligne incomplète."
                 : null;
         }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            if (version == searchVersion) SearchStatus = "Recherche indisponible. Vérifiez la connexion puis réessayez.";
+            if (version != searchVersion) return;
+            SearchStatus = "Recherche indisponible. Vérifiez la connexion puis réessayez.";
             throw;
         }
+        finally { if (ReferenceEquals(searchRequest, request)) searchRequest = null; }
     }
 
     internal Task SearchForFlutterAsync(string term)
@@ -442,14 +450,14 @@ public sealed class CashierPage : PageViewModel
         await PreviewAsync();
     }
 
-    private Task<OfflineStudentSearch.Result?> FindLocallyAsync(string term)
+    private Task<OfflineStudentSearch.Result?> FindLocallyAsync(string term, CancellationToken token)
     {
         var store = Shell.Api.Offline;
         // Initialisation SQLite, déchiffrement et classement hors du thread
         // UI : les interactions Android restent réactives pendant le cache froid.
         return store is null
             ? Task.FromResult<OfflineStudentSearch.Result?>(null)
-            : Task.Run(() => OfflineStudentSearch.Search(store, term, null, null, 1, 50));
+            : Task.Run(() => OfflineStudentSearch.Search(store, term, null, null, 1, 50), token);
     }
 
     public async Task ChooseAsync(PayerRow row)

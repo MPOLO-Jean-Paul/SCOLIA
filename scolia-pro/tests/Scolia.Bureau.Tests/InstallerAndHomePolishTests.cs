@@ -106,9 +106,9 @@ public sealed class InstallerAndHomePolishTests
         }
         var shell = XDocument.Load(Source("src/Scolia.Bureau/Views/MainView.axaml"));
         Assert.Contains(shell.Descendants(), e => e.Attributes().Any(a => a.Name.LocalName == "Classes.homepane" && a.Value == "{Binding IsHomePage}"));
-        var search = Assert.Single(shell.Descendants(), e => e.Attributes().Any(a => a.Name.LocalName == "Name" && a.Value == "HomeSidebarSearch"));
-        Assert.Equal("{Binding SearchCommand}", (string?)search.Attribute("Command"));
-        Assert.Equal("{Binding IsHomePage}", (string?)search.Attribute("IsVisible"));
+        var search = Assert.Single(shell.Descendants(), e => e.Attributes().Any(a => a.Name.LocalName == "Name" && a.Value == "HeaderFinderBar"));
+        Assert.Equal("{Binding !HeaderSearch.IsOpen}", (string?)search.Attribute("IsVisible"));
+        Assert.Contains(search.Descendants(), e => (string?)e.Attribute("Text") == "{Binding HeaderFinder.Query, Mode=TwoWay}");
         var actionStyle = Assert.Single(home.Descendants(), e => (string?)e.Attribute("Selector") == "Button.pbiAction");
         var minimumHeight = Assert.Single(actionStyle.Elements(), e => (string?)e.Attribute("Property") == "MinHeight");
         Assert.True(double.Parse(minimumHeight.Attribute("Value")!.Value, System.Globalization.CultureInfo.InvariantCulture) >= 64);

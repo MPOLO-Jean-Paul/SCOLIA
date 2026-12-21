@@ -59,15 +59,15 @@
     </Style>
   </UserControl.Styles>
   <StackPanel x:Name="Sections" Spacing="{DynamicResource ContentGap22}" Margin="0,0,0,12">
-    <Border x:Name="WelcomeCard" Classes="workpanel" Background="{DynamicResource PhoneSurfaceBrush}">
+    <Border x:Name="WelcomeCard" Background="{DynamicResource WelcomeBrush}" BorderBrush="{DynamicResource PhoneDividerBrush}"
+            BorderThickness="1" CornerRadius="12" Padding="14">
       <StackPanel Spacing="{DynamicResource ContentGap10}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <StackPanel Spacing="{DynamicResource ContentGap4}">
-            <TextBlock Text="{Binding Greeting}" Classes="mobilewelcome" />
-            <TextBlock Text="{Binding HeaderSchoolLine}" Classes="mobiledetail" />
+            <TextBlock Text="{Binding Greeting}" Classes="mobilewelcome" FontSize="{DynamicResource FsPageHeading}" />
             <TextBlock Text="{Binding DateLine}" Classes="mobiledetail" />
           </StackPanel>
-          <Border Grid.Column="1" Width="42" Height="42" CornerRadius="21" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+          <Border Grid.Column="1" Width="42" Height="42" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
             <TextBlock Text="{Binding Initials}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </Grid>

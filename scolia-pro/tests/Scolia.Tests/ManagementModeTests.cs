@@ -60,11 +60,16 @@ public sealed class ManagementModeTests : IDisposable
         using var admin = await app.InstalledAdmin(demo: true);
         using var oldSecretary = await Account(admin, "secretaire-mode", "Secretariat");
         using var oldAccountant = await Account(admin, "comptable-mode", "Comptabilite");
+        var receipt = (await admin.GetAsync("/api/paiements?pageSize=1").Ok()).GetProperty("items")[0].GetProperty("number").GetString()!;
+        var receiptSearch = "/api/recherche?q=" + Uri.EscapeDataString(receipt);
+        Assert.Contains((await admin.GetAsync(receiptSearch).Ok()).EnumerateArray(), hit => hit.GetProperty("type").GetString() == "Reçu");
         var enrollment = (await admin.GetAsync("/api/apprenants?taille=1").Ok()).GetProperty("items")[0].GetProperty("enrollmentId").GetString();
         await Mode(admin, "Separee");
         Assert.Equal(HttpStatusCode.Unauthorized, (await oldSecretary.GetAsync("/api/session")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await oldAccountant.GetAsync("/api/session")).StatusCode);
         using var accountant = await app.Login("comptable-mode", "Personnel2026!");
+        Assert.DoesNotContain((await admin.GetAsync(receiptSearch).Ok()).EnumerateArray(), hit => hit.GetProperty("type").GetString() == "Reçu");
+        Assert.Contains((await accountant.GetAsync(receiptSearch).Ok()).EnumerateArray(), hit => hit.GetProperty("type").GetString() == "Reçu");
         foreach (var path in new[] { "/api/paiements", "/api/depenses", "/api/caisse/situation", "/api/rapports/tableau-de-bord", "/api/pilotage/synthese", "/api/prises-en-charge" })
             Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(path)).StatusCode);
         foreach (var path in new[] { "/api/paiements", "/api/depenses", "/api/caisse/arretes", "/api/personnel/paie/2026-11/preparation",

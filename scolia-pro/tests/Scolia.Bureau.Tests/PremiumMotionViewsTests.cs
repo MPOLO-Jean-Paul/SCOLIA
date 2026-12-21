@@ -69,8 +69,8 @@ public sealed class PremiumMotionViewsTests
     [Fact]
     public void Les_raccourcis_de_recherche_affichent_leur_nom_sans_coupure_sur_telephone()
     {
-        var view = Load("Views/Phone/SearchView.axaml");
-        var shortcut = Assert.Single(view.Descendants(), node =>
+        Assert.Contains(Load("Views/Phone/SearchView.axaml").Descendants(), node => node.Name.LocalName == "SearchResultsView");
+        var shortcut = Assert.Single(Load("Views/SearchResultsView.axaml").Descendants(), node =>
             node.Name.LocalName == "TextBlock" &&
             node.Attribute("Text")?.Value == "{Binding Label}");
         Assert.Equal("Wrap", shortcut.Attribute("TextWrapping")?.Value);

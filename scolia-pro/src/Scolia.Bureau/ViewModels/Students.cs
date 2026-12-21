@@ -35,6 +35,7 @@ public sealed class StudentsPage : PageViewModel
     private bool ready;
     private string subtitle = string.Empty;
     private DispatcherTimer? debounce;
+    private CancellationTokenSource? filterLoad;
     private IReadOnlyList<ChoiceItem> promotions = [];
 
     public StudentsPage(ShellViewModel shell) : base(shell)
@@ -375,23 +376,29 @@ public sealed class StudentsPage : PageViewModel
             ("sexe", Gender?.Value), ("paiement", Payment?.Value), ("periodeId", HasMonthFilter ? Month?.Value : null),
             ("page", page), ("taille", PageSize), ("effectifs", "true"));
         OfflineStudentSearch.Result? local = null;
-        if (!Shell.Api.IsOnline && !paymentFiltered && Gender is { Value.Length: > 0 })
-            Shell.Notify("Hors ligne : le tri par sexe reprend dès le retour du serveur.");
-        if (!Shell.Api.IsOnline && !paymentFiltered && Shell.Api.Offline is { } store)
-        {
-            var promotionCode = Promotion?.Value is { Length: > 0 } selectedPromotion
-                ? Promotions.FirstOrDefault(x => x.Value == selectedPromotion)?.Label.Split('·')[0].Trim()
-                : null;
-            // La reconstruction d'un index (cache froid) et les recherches
-            // sur plusieurs milliers de dossiers ne doivent jamais figer l'UI.
-            var localTerm = Search.Trim();
-            var localStatus = Status?.Value;
-            var localPage = page;
-            local = await Task.Run(() => OfflineStudentSearch.Search(
-                store, localTerm, promotionCode, localStatus, localPage, PageSize, enrolledMonth));
-        }
         PagedResult<StudentListItem> result;
-        try { result = local?.Page ?? await Shell.Api.GetAsync<PagedResult<StudentListItem>>("api/apprenants" + query); }
+        using var request = new CancellationTokenSource();
+        filterLoad = request;
+        try
+        {
+            if (!Shell.Api.IsOnline && !paymentFiltered && Gender is { Value.Length: > 0 })
+                Shell.Notify("Hors ligne : le tri par sexe reprend dès le retour du serveur.");
+            if (!Shell.Api.IsOnline && !paymentFiltered && Shell.Api.Offline is { } store)
+            {
+                var promotionCode = Promotion?.Value is { Length: > 0 } selectedPromotion
+                    ? Promotions.FirstOrDefault(x => x.Value == selectedPromotion)?.Label.Split('·')[0].Trim()
+                    : null;
+                // La reconstruction d'un index (cache froid) et les recherches
+                // sur plusieurs milliers de dossiers ne doivent jamais figer l'UI.
+                var localTerm = Search.Trim();
+                var localStatus = Status?.Value;
+                var localPage = page;
+                local = await Task.Run(() => OfflineStudentSearch.Search(
+                    store, localTerm, promotionCode, localStatus, localPage, PageSize, enrolledMonth), request.Token);
+            }
+            result = local?.Page ?? await Shell.Api.GetAsync<PagedResult<StudentListItem>>("api/apprenants" + query, request.Token);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { return; }
         catch (OfflineException) when (paymentFiltered)
         {
             if (revision != filterRevision) return;
@@ -406,6 +413,7 @@ public sealed class StudentsPage : PageViewModel
             RaiseRegistryLabels();
             return;
         }
+        finally { if (ReferenceEquals(filterLoad, request)) filterLoad = null; }
         if (revision != filterRevision) return;
         page = result.Page;
         if (local is null && enrolledMonth is { } selectedMonth && result.Items.Any(row =>
@@ -470,8 +478,9 @@ public sealed class StudentsPage : PageViewModel
     private void ScheduleSearch()
     {
         filterRevision++;
+        filterLoad?.Cancel();
         debounce?.Stop();
-        var scheduled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Shell.Api.IsOnline ? 300 : 75) };
+        var scheduled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Shell.Api.IsOnline ? 100 : 1) };
         debounce = scheduled;
         scheduled.Tick += async (_, _) =>
         {
@@ -487,6 +496,7 @@ public sealed class StudentsPage : PageViewModel
     private void ApplyFilter()
     {
         filterRevision++;
+        filterLoad?.Cancel();
         debounce?.Stop();
         debounce = null;
         page = 1;

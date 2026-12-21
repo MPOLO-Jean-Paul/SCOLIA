@@ -165,6 +165,8 @@ public sealed class OfflineDatabaseTests : IDisposable
 
         // Les autres comptes n'ont pas accès à l'index de l'utilisateur.
         Assert.Null(OfflineStudentSearch.Search(Store("comptabilite"), "MPOLO", null, null, 1));
+        Assert.Equal("INF001", Assert.Single(OfflineStudentSearch.Suggest(school, "jean Mpôlo", CancellationToken.None)).Matricule);
+        Assert.Empty(OfflineStudentSearch.Suggest(Store("comptabilite"), "MPOLO", CancellationToken.None));
     }
 
     [Fact]

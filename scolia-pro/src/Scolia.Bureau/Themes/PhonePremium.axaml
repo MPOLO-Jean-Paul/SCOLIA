@@ -65,13 +65,14 @@
     <Setter Property="Margin" Value="16,14,16,120" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Border.phonebar">
-    <Setter Property="Background" Value="{DynamicResource PhoneBgBrush}" />
-    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
     <Setter Property="Padding" Value="4,2,4,6" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.phoneicon">
     <Setter Property="Width" Value="48" /><Setter Property="Height" Value="48" />
-    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Foreground" Value="{DynamicResource Text2Brush}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.phoneicon.primaryaction">
@@ -83,9 +84,9 @@
     <Setter Property="Grid.Column" Value="0" />
     <Setter Property="Grid.ColumnSpan" Value="6" />
     <Setter Property="Margin" Value="12,4,12,0" />
-    <Setter Property="FontSize" Value="26" />
-    <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="LineHeight" Value="32" />
+    <Setter Property="FontSize" Value="{DynamicResource FsTitle}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LineHeight" Value="{DynamicResource LhPhoneHeading}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone :is(UserControl).shortphone TextBlock#PhonePageHeading">
     <Setter Property="Grid.Row" Value="0" />
@@ -103,7 +104,7 @@
   </Style>
   <Style Selector="LayoutTransformControl.phone Border.phonegroup, LayoutTransformControl.phone Border.phoneblockcard, LayoutTransformControl.phone Border.workpanel, LayoutTransformControl.phone Border.mobilecard, LayoutTransformControl.phone Border.card, LayoutTransformControl.phone Border.tile">
     <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
-    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="CornerRadius" Value="12" />
     <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="infra:Reveal.Enabled" Value="False" />
@@ -232,7 +233,7 @@
   </Style>
   <Style Selector="LayoutTransformControl.phone Border.tabicon">
     <Setter Property="Width" Value="48" /><Setter Property="Height" Value="32" />
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.phonetab TextBlock">
     <Setter Property="FontWeight" Value="Medium" />
@@ -245,7 +246,8 @@
   </Style>
   <Style Selector="LayoutTransformControl.phone Border.phonetabs">
     <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
-    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
   </Style>
   <Style Selector="LayoutTransformControl.phone TextBlock.phonemenutitle">
     <Setter Property="FontSize" Value="32" />
@@ -275,7 +277,7 @@
   <!-- Les feuilles et les actions fixes utilisent les mêmes surfaces que les pages. -->
   <Style Selector="LayoutTransformControl.phone Border.phonesheet">
     <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
-    <Setter Property="CornerRadius" Value="28,28,0,0" />
+    <Setter Property="CornerRadius" Value="16,16,0,0" />
     <Setter Property="Padding" Value="12,10,12,16" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Border.stickybar">
@@ -283,11 +285,11 @@
     <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.stickyaction">
-    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="CornerRadius" Value="8" />
     <Setter Property="MinHeight" Value="48" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.sheetitem">
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button#CancelSheetButton">
     <Setter Property="CornerRadius" Value="24" />

@@ -42,6 +42,37 @@ if (args.Length > 3 && args[3] == "icones-mobiles")
     return;
 }
 
+if (args.Length > 3 && args[3] == "latence-recherche")
+{
+    using var client = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+    var model = new ShellViewModel(client, new Preferences { Animations = false });
+    var samples = new List<double>();
+    using var stop = new CancellationTokenSource();
+    Exception? failure = null;
+    Dispatcher.UIThread.Post(async () =>
+    {
+        try
+        {
+            for (var i = 0; i < 21; i++)
+            {
+                var finder = new SearchViewModel(model, settingsOnly: true);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                finder.Query = "police";
+                while (finder.Results.Count == 0 && watch.Elapsed < TimeSpan.FromSeconds(2)) await Task.Delay(1);
+                if (finder.Results.Count == 0) throw new InvalidOperationException("Aucun résultat local reçu.");
+                if (i > 0) samples.Add(watch.Elapsed.TotalMilliseconds);
+            }
+        }
+        catch (Exception ex) { failure = ex; }
+        finally { stop.Cancel(); }
+    });
+    Dispatcher.UIThread.MainLoop(stop.Token);
+    if (failure is not null) throw failure;
+    samples.Sort();
+    Console.WriteLine(FormattableString.Invariant($"20 saisies | médiane {(samples[9] + samples[10]) / 2:F2} ms | p95 {samples[18]:F2} ms"));
+    return;
+}
+
 if (args.Length > 3 && args[3] == "fonctionnement")
 {
     FunctionalClientChecks.Run(output);
@@ -2330,14 +2361,15 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
     Save(window, $"accueil-powerbi-{window.Width}x{window.Height}-sombre.png");
     if (!Preferences.MobileLayout)
     {
-        var search = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HomeSidebarSearch");
         var headerSearch = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "HeaderFinderBar");
-        if (search.IsEffectivelyVisible == headerSearch.IsEffectivelyVisible)
-            throw new InvalidOperationException("Accueil : un seul accès à la recherche générale doit être affiché.");
-        if (search.IsEffectivelyVisible) search.Command!.Execute(null);
-        else shell.ShowSearch();
+        if (!headerSearch.IsEffectivelyVisible)
+            throw new InvalidOperationException("Accueil : la recherche générale reste dans la barre de commandes.");
+        shell.FindInHeader();
+        if (!shell.HeaderFinderOpen || shell.HasDialog)
+            throw new InvalidOperationException("Accueil : le raccourci doit activer la recherche de la barre.");
+        shell.CloseHeaderFinder();
     }
-    else shell.ShowSearch();
+    shell.ShowSearch();
     if (shell.Dialog is not SearchViewModel)
         throw new InvalidOperationException("L'accès à la recherche doit ouvrir l'interface de recherche.");
     SaveWorkspaceDialog("fenetre-recherche.png");

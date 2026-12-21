@@ -355,7 +355,7 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Equal("48", Setting(more, "MinWidth"));
         Assert.Equal("48", Setting(more, "MinHeight"));
         var indicator = StyleOf(styles, "LayoutTransformControl.phone Border.tabicon");
-        Assert.Equal("16", Setting(indicator, "CornerRadius"));
+        Assert.Equal("8", Setting(indicator, "CornerRadius"));
         var compact = StyleOf(styles, "LayoutTransformControl.phone :is(UserControl).shortphone TextBlock#PhonePageHeading");
         Assert.Equal("2", Setting(compact, "MaxLines"));
         Assert.Equal("CharacterEllipsis", Setting(compact, "TextTrimming"));
@@ -383,7 +383,7 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Equal("26", Setting(capsule, "CornerRadius"));
         Assert.Equal("52", Setting(capsule, "MinHeight"));
         var groups = StyleOf(styles, "LayoutTransformControl.phone Border.phonegroup, LayoutTransformControl.phone Border.phoneblockcard, LayoutTransformControl.phone Border.workpanel, LayoutTransformControl.phone Border.mobilecard, LayoutTransformControl.phone Border.card, LayoutTransformControl.phone Border.tile");
-        Assert.Equal("20", Setting(groups, "CornerRadius"));
+        Assert.Equal("12", Setting(groups, "CornerRadius"));
         Assert.Equal("0", Setting(groups, "BorderThickness"));
         var view = Elements("Views/PhoneFrame.axaml");
         Assert.Contains(view, e => Attr(e, "Classes") == "phonesearchcapsule settingssearchcontrol" &&
@@ -416,7 +416,7 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupprimary"), "CornerRadius"));
         Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupsecondary"), "CornerRadius"));
         var styles = Elements("Themes/PhonePremium.axaml");
-        Assert.Equal("28,28,0,0", Setting(StyleOf(styles, "LayoutTransformControl.phone Border.phonesheet"), "CornerRadius"));
+        Assert.Equal("16,16,0,0", Setting(StyleOf(styles, "LayoutTransformControl.phone Border.phonesheet"), "CornerRadius"));
         Assert.Equal("48", Setting(StyleOf(styles, "LayoutTransformControl.phone Button.stickyaction"), "MinHeight"));
         var view = Elements("Views/PhoneFrame.axaml");
         Assert.Equal("{DynamicResource PhoneCapsuleBrush}", Attr(Named(view, "CancelSheetButton"), "Background"));
