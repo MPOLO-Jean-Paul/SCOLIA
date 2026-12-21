@@ -828,7 +828,7 @@ public sealed class SearchHitRow
     public string Type => Hit.Type;
     public string Title => Hit.Title;
     public string Subtitle => Hit.Subtitle;
-    public string ResultDetail => string.IsNullOrWhiteSpace(Subtitle) ? Type : $"{Type} · {Subtitle}";
+    public string ResultDetail => Subtitle?.Trim() is not { Length: > 0 } detail || detail == "Matricule" ? Type : $"{Type} · {detail}";
 
     /// <summary>Icône du résultat, la même que celle de son outil dans le volet latéral.</summary>
     public MaterialIconKind Icon => Hit.Type == "Reçu" ? MaterialIconKind.ReceiptText

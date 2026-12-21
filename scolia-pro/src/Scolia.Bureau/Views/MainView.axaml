@@ -309,6 +309,13 @@
       <Setter Property="ClipToBounds" Value="True" />
       <Setter Property="Padding" Value="0,6,0,0" />
     </Style>
+    <Style Selector="Border#HeaderFinderBar">
+      <Setter Property="Grid.Column" Value="3" />
+    </Style>
+    <Style Selector="Border#HeaderFinderBar.homefinder">
+      <Setter Property="Grid.Column" Value="2" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
   </UserControl.Styles>
 
   <!-- Toute l'interface suit la taille de la fenêtre : la mise en page de 1280 × 720, agrandie ou réduite d'un bloc -->
@@ -421,7 +428,7 @@
             </StackPanel>
           </Grid>
           <!-- La commande globale reste au même endroit, y compris sur l’accueil. -->
-          <Border x:Name="HeaderFinderBar" Grid.Column="3" Classes="googlebar commandsearch" MaxWidth="460" MinWidth="160" Margin="16,0,12,0"
+          <Border x:Name="HeaderFinderBar" Classes="googlebar commandsearch" Classes.homefinder="{Binding IsHomePage}" MaxWidth="460" MinWidth="160" Margin="16,0,12,0"
                   VerticalAlignment="Center" IsVisible="{Binding !HeaderSearch.IsOpen}">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
               <PathIcon Data="{x:Static infra:HomeGlyphs.Search}" Width="20" Height="20" Margin="14,0,4,0" VerticalAlignment="Center"
