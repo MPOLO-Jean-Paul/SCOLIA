@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Scolia.Bureau.Api;
+using Scolia.Bureau.ViewModels;
 
 namespace Scolia.Bureau.Tests;
 
@@ -219,6 +220,67 @@ public sealed class SharedSchoolClientTests
         var error = await Assert.ThrowsAsync<ApiException>(() => client.RegistryWorkbookAsync("", null, null, CancellationToken.None));
         Assert.Equal(409, error.Status);
         Assert.Contains("sans les paiements", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Registry_keeps_pagination_and_export_on_the_filters_that_were_applied()
+    {
+        var cookies = new CookieContainer();
+        var pages = new List<(int Page, string? Month)>();
+        var exports = new List<string?>();
+        using var client = new SharedSchoolClient(cookies, new Stub(async request =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/api/login":
+                    cookies.SetCookies(request.RequestUri, "__Host-scolia_session=test; Secure; HttpOnly; Path=/");
+                    return JsonResponse(HttpStatusCode.OK, "{}");
+                case "/api/pointage-context":
+                    return JsonResponse(HttpStatusCode.OK, """
+                        {"today":"2026-10-12","name":"","available":false,"writable":true,"canReadRegistry":true,"canConfigure":false}
+                        """);
+                case "/api/logout": return JsonResponse(HttpStatusCode.OK, "{}");
+            }
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            var month = json.RootElement.GetProperty("month").GetString();
+            if (request.RequestUri.AbsolutePath == "/api/registry-export")
+            {
+                exports.Add(month);
+                return JsonResponse(HttpStatusCode.ServiceUnavailable, "{}");
+            }
+            Assert.Equal("/api/learner-registry", request.RequestUri.AbsolutePath);
+            var page = json.RootElement.GetProperty("page").GetInt32();
+            pages.Add((page, month));
+            return JsonResponse(HttpStatusCode.OK, $$"""
+                {"year":{"label":"2026-2027","start":"2026-09-01","end":"2027-06-30"},"promotions":[],"counts":[],"items":[],"total":80,"page":{{page}},"more":true,"canExport":true}
+                """);
+        }));
+        await using var registry = new SharedSchoolViewModel(() => { }, (_, _, _) => Task.FromResult<string?>("test.xlsx"),
+            createClient: () => client) { School = "ecole", Email = "test@example.invalid", Password = "Fictif" };
+        await registry.SignIn.ExecuteAsync();
+        Assert.True(registry.CanNext);
+
+        registry.Month = Assert.Single(registry.Months, m => m.Value == "2026-10");
+        Assert.True(registry.FiltersPending);
+        Assert.False(registry.CanNext);
+        Assert.False(registry.CanExportResults);
+        await registry.Next.ExecuteAsync();
+        await registry.Export.ExecuteAsync();
+        Assert.Single(pages);
+        Assert.Empty(exports);
+        await registry.ExportYear.ExecuteAsync();
+        Assert.Null(Assert.Single(exports));
+
+        await registry.Search.ExecuteAsync();
+        Assert.False(registry.FiltersPending);
+        await registry.Next.ExecuteAsync();
+        await registry.Export.ExecuteAsync();
+        Assert.Equal([(1, null), (1, "2026-10"), (2, "2026-10")], pages);
+        Assert.Equal([null, "2026-10"], exports);
+
+        await registry.ResetFilters.ExecuteAsync();
+        Assert.False(registry.HasFilters);
+        Assert.Equal((1, (string?)null), pages[^1]);
     }
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>

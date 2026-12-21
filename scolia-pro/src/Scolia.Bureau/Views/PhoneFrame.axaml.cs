@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -53,12 +55,20 @@ public partial class PhoneFrame : UserControl
     private Func<Action>? captureScroll;
     private long navigationRevision;
     private long scrollInteractionRevision;
+    private readonly ConditionalWeakTable<PageViewModel, ScrollPosition> scrollPositions = new();
+    private PageViewModel? displayedPage;
+
+    private sealed class ScrollPosition
+    {
+        public Vector Offset { get; set; }
+    }
 
     private void AttachShell()
     {
         ReleaseShell();
         if (Shell is not { } shell) return;
         subscribedShell = shell;
+        displayedPage = shell.PhonePage;
         ApplyTransition();
         QueueAlignBottomTabs();
         shell.Prefs.PropertyChanged += OnPreferencesChanged;
@@ -98,6 +108,7 @@ public partial class PhoneFrame : UserControl
             if (shell.KeepScrollPosition == captureScroll) shell.KeepScrollPosition = null;
         }
         subscribedShell = null;
+        displayedPage = null;
         captureScroll = null;
     }
 
@@ -130,11 +141,26 @@ public partial class PhoneFrame : UserControl
 
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        // Une nouvelle page s'ouvre en haut, sans toucher la position d'une page simplement actualisée.
-        if (args.PropertyName == nameof(ShellViewModel.PhonePage))
+        if (args.PropertyName == nameof(ShellViewModel.PhonePage) && subscribedShell is { } shell)
         {
-            navigationRevision++;
+            var next = shell.PhonePage;
+            if (ReferenceEquals(displayedPage, next)) return;
+            if (displayedPage is { } previous)
+                scrollPositions.GetValue(previous, static _ => new ScrollPosition()).Offset = PhoneScroll.Offset;
+            displayedPage = next;
+            var revision = ++navigationRevision;
+            var interaction = scrollInteractionRevision;
             if (PhoneScroll.Offset != default) PhoneScroll.Offset = default;
+            if (next is not null && scrollPositions.TryGetValue(next, out var saved) && saved.Offset != default)
+            {
+                var offset = saved.Offset;
+                // Les limites du défilement appartiennent à la page suivante après sa mesure.
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (ReferenceEquals(Shell, shell) && navigationRevision == revision
+                        && scrollInteractionRevision == interaction) PhoneScroll.Offset = offset;
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+            }
         }
         if (args.PropertyName == nameof(ShellViewModel.PhoneTabs)) QueueAlignBottomTabs();
     }
@@ -176,6 +202,8 @@ public partial class PhoneFrame : UserControl
         shell.HeaderSearch.Close.Execute(null);
         e.Handled = true;
     }
+
+    private void OnPageBackClick(object? sender, RoutedEventArgs e) => Shell?.TryGoBackOnPhone();
 
     /// <summary>Le clavier entre dans le résultat sans ouvrir de recherche globale.</summary>
     private void OnSettingsSearchKeyDown(object? sender, KeyEventArgs e)

@@ -234,9 +234,9 @@ public abstract class PageViewModel : Observable
             await LoadAsync();
             lastLoadSucceeded = true;
         }
-        catch (ApiException ex) { if (!quiet) Shell.Notify(ex.Message); }
-        catch (HttpRequestException) { if (!quiet) Shell.Notify("Le serveur SCOLIA ne répond pas."); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { if (!quiet) Shell.Notify($"Erreur inattendue : {ex.Message}"); }
+        catch (ApiException ex) { if (!quiet && IsDisplayed) Shell.Notify(ex.Message); }
+        catch (HttpRequestException) { if (!quiet && IsDisplayed) Shell.Notify("Le serveur SCOLIA ne répond pas."); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { if (!quiet && IsDisplayed) Shell.Notify($"Erreur inattendue : {ex.Message}"); }
         finally
         {
             skeletonCancellation?.Cancel();
@@ -315,16 +315,29 @@ public abstract class PageViewModel : Observable
     /// <summary>Action lancée par un double-clic sur une ligne : celle marquée « ouvrir », sinon la première action de ligne.</summary>
     public ActionVm? DefaultRowAction => Actions.FirstOrDefault(a => a.Default) ?? Actions.FirstOrDefault(a => a.Row);
 
-    /// <summary>Recharge les données depuis le serveur, puis le confirme : la commande ne paraît jamais sans effet.</summary>
-    protected void ActionRefresh() =>
-        Actions.Add(new ActionVm("Actualiser", MaterialIconKind.Refresh, new AsyncCommand(async () =>
+    private bool IsDisplayed => ReferenceEquals(Shell.Current, this) && !Shell.IsLocked;
+    private bool manualRefresh;
+
+    /// <summary>Actualisation commune aux commandes de la barre et de la page.</summary>
+    public async Task ReloadAsync()
+    {
+        if (manualRefresh || !IsDisplayed) return;
+        manualRefresh = true;
+        try
         {
+            var restoreScroll = Shell.KeepScrollPosition?.Invoke();
             await RefreshAsync();
-            if (!lastLoadSucceeded) return;
+            restoreScroll?.Invoke();
+            if (!lastLoadSucceeded || !IsDisplayed) return;
             Shell.Notify(Shell.Api.IsOnline
                 ? $"{Title} : données à jour."
                 : $"{Title} : dernière copie disponible sur cet appareil · hors ligne.");
-        })));
+        }
+        finally { manualRefresh = false; }
+    }
+
+    protected void ActionRefresh() =>
+        Actions.Add(new ActionVm("Actualiser", MaterialIconKind.Refresh, new AsyncCommand(ReloadAsync)));
 
     /// <summary>Date d'un sélecteur de calendrier, ou aujourd'hui.</summary>
     protected static DateOnly ToDay(DateTime? value) =>

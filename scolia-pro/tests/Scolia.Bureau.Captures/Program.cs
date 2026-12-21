@@ -2978,14 +2978,30 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         {
             var roleStudents = new StudentsPage(shell);
             ShowRole(() => roleStudents, "apprenants");
+            var registryView = window.GetVisualDescendants().OfType<StudentsView>().First(v => v.IsEffectivelyVisible);
+            var registryFilters = registryView.FindControl<Grid>("PrimaryRegistryFilters")!;
+            if (Preferences.MobileLayout && registryFilters.Bounds.Width < 300)
+                CheckRole("Apprenants : les filtres étroits disposent chacun de la largeur de la page",
+                    registryFilters.ColumnDefinitions.Count == 1 && registryFilters.RowDefinitions.Count == 2);
             CheckForm(roleStudents, "inscription");
             if (roleStudents.Items.FirstOrDefault() is { } student)
             {
+                var scroll = window.GetVisualDescendants().OfType<ScrollViewer>()
+                    .FirstOrDefault(v => v.Name == "PhoneScroll" && v.IsEffectivelyVisible);
+                var readingOffset = scroll is null ? 0 : Math.Clamp(scroll.Extent.Height - scroll.Viewport.Height, 0, 180);
+                if (readingOffset > 0) scroll!.Offset = new Vector(0, readingOffset);
                 var detail = new StudentDetailPage(shell, student.Id);
                 ShowRole(() => detail, "dossier-droits");
                 CheckRole("La consultation individuelle reste accessible", detail.Actions.Any(action => action.Label == "Relevé de compte") == shell.Can(Perm.StudentFinanceRead));
                 CheckRole("Les opérations de prise en charge suivent le métier", detail.Actions.Any(action => action.Label == "Prise en charge") == shell.Can(Perm.SponsorshipManage));
                 CheckRole("Encaisser suit les droits du compte", detail.Actions.Any(action => action.Label == "Encaisser") == shell.Can(Perm.PaymentsCreate));
+                if (readingOffset > 0)
+                {
+                    CheckRole("Apprenants : le retour depuis un dossier est pris en charge", shell.TryGoBackOnPhone());
+                    Wait(Task.Delay(250));
+                    CheckRole("Apprenants : le retour conserve la position dans la liste",
+                        ReferenceEquals(shell.Current, roleStudents) && Math.Abs(scroll!.Offset.Y - readingOffset) < 1);
+                }
             }
         }
         if (allowed.Contains(typeof(StaffPage)))

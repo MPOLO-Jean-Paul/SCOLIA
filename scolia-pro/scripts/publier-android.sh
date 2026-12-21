@@ -64,6 +64,7 @@ case "$version" in
   1.3.32) minimum=3665120 ;;
   1.3.33) minimum=3665956 ;;
   1.3.34) minimum=3666660 ;;
+  1.3.35) minimum=3666668 ;;
 esac
 if (( minimum > 0 )); then
   if [[ -n "${SCOLIA_VERSION_CODE:-}" && ( ! "$code" =~ ^[0-9]+$ || "$code" -lt "$minimum" ) ]]; then
