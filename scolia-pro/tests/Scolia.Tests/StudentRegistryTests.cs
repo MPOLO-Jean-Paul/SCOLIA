@@ -138,6 +138,41 @@ public sealed class StudentRegistryTests
             enrollmentId = other, amount = 65m, feeItemIds = new[] { otherFee }, method = "Especes",
         }).Ok();
 
+        var annual = await admin.GetByteArrayAsync(RegistryUrl + "?version=2");
+        using (var complete = new XLWorkbook(new MemoryStream(annual)))
+        using (var annualTarget = new ScoliaApp())
+        using (var annualAdmin = await annualTarget.InstalledAdmin())
+        {
+            Assert.Contains("FIN1", ColumnValues(complete, "PROMOTIONS", 1));
+            Assert.Contains("FIN2", ColumnValues(complete, "PROMOTIONS", 1));
+            Assert.Equal(new[] { "DUPONT", "MARTIN" }, ColumnValues(complete, "APPRENANTS", 2));
+            Assert.Equal("3", complete.Worksheet("NOTICE").Cell("B15").GetString());
+            Assert.Equal("4", complete.Worksheet("NOTICE").Cell("B16").GetString());
+
+            // Removing a whole receipt and its allocations leaves every remaining sum balanced.
+            using var truncated = new XLWorkbook(new MemoryStream(annual));
+            foreach (var sheet in new[] { "PAIEMENTS", "AFFECTATIONS" })
+                foreach (var row in truncated.Worksheet(sheet).RowsUsed().Where(r => r.Cell(1).GetString() == canceledId).ToList())
+                    row.Clear(XLClearOptions.Contents);
+            using var buffer = new MemoryStream();
+            truncated.SaveAs(buffer);
+            var rejected = await Import(annualAdmin, buffer.ToArray(), apply: true);
+            Assert.False(rejected.GetProperty("applied").GetBoolean());
+            Assert.Contains("PAIEMENTS", rejected.GetProperty("errors").ToString(), StringComparison.Ordinal);
+            Assert.Equal(0, (await annualAdmin.GetAsync("/api/apprenants").Ok()).GetProperty("total").GetInt32());
+
+            var result = await Import(annualAdmin, annual, apply: true);
+            Assert.True(result.GetProperty("applied").GetBoolean(), result.ToString());
+            Assert.Equal(3, result.GetProperty("receipts").GetInt32());
+            Assert.Equal(4, result.GetProperty("allocations").GetInt32());
+            using var reexport = new XLWorkbook(new MemoryStream(await annualAdmin.GetByteArrayAsync(RegistryUrl + "?version=2")));
+            for (var column = 1; column <= 24; column++)
+                Assert.Equal(ColumnValues(complete, "APPRENANTS", column), ColumnValues(reexport, "APPRENANTS", column));
+            for (var column = 1; column <= 16; column++)
+                Assert.Equal(ColumnValues(complete, "PAIEMENTS", column), ColumnValues(reexport, "PAIEMENTS", column));
+            Assert.Equal(AllocationDetails(complete), AllocationDetails(reexport));
+        }
+
         var bytes = await admin.GetByteArrayAsync($"{RegistryUrl}?version=2&promotionId={included}");
         using var book = new XLWorkbook(new MemoryStream(bytes));
         Assert.Equal("SCOLIA REGISTRE 2", book.Worksheet("NOTICE").Cell("A1").GetString());
@@ -196,6 +231,16 @@ public sealed class StudentRegistryTests
             enrollmentId = restoredEnrollment, amount = 10m, feeItemIds = new[] { restoredFee }, method = "Especes",
         }).Ok();
         Assert.EndsWith("-000003", next.GetProperty("number").GetString());
+    }
+
+    private static string[] AllocationDetails(XLWorkbook book)
+    {
+        // The destination generates new fee IDs. Compare the actual fee behind each ID.
+        var fees = book.Worksheet("FRAIS").RowsUsed().Where(r => r.RowNumber() >= 5)
+            .ToDictionary(r => r.Cell(1).GetString(), r => string.Join("|", Enumerable.Range(2, 8).Select(i => r.Cell(i).GetString())));
+        return book.Worksheet("AFFECTATIONS").RowsUsed().Where(r => r.RowNumber() >= 5)
+            .Select(r => string.Join("|", r.Cell(1).GetString(), fees[r.Cell(2).GetString()], r.Cell(3).GetString()))
+            .Order(StringComparer.Ordinal).ToArray();
     }
 
     private static string[] ColumnValues(XLWorkbook book, string sheet, int column) =>

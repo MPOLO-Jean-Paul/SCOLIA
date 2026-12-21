@@ -101,7 +101,19 @@ public sealed partial class LegacyImportService(ScoliaDbContext db, IWriteGate g
             DateText(e.ExitDate), e.ExitReason, e.IsReEnrollment ? "Oui" : "Non",
         }));
         if (finance is not null)
+        {
             WriteFinanceSheets(book, notice, school, finance);
+            int[] counts = [promotions.Count, entries.Count, finance.Categories.Count, finance.Fees.Count,
+                finance.Receipts.Count, finance.Allocations.Count];
+            notice.Cell("A10").Value = "Contrôle du registre";
+            notice.Cell("B10").Value = "Lignes";
+            notice.Column(2).Width = 18;
+            for (var i = 0; i < RegistrySheets.Length; i++)
+            {
+                notice.Cell(11 + i, 1).Value = RegistrySheets[i];
+                notice.Cell(11 + i, 2).Value = counts[i].ToString(Invariant);
+            }
+        }
         ct.ThrowIfCancellationRequested();
         using var stream = new MemoryStream();
         book.SaveAs(stream);
@@ -177,6 +189,8 @@ public sealed partial class LegacyImportService(ScoliaDbContext db, IWriteGate g
                         errors.Add($"{name} : vérifiez l’année {year.Label}, les colonnes du registre et l’absence de formules.");
                         continue;
                     }
+                    if (version == FinanceVersion && !CheckRegistryCounts(workbook, notice!, name, errors))
+                        continue;
                     ReadPromotions(registryPromotions, promotions, warnings);
                     ReadRegistryStudents(directory, name, year.Label, students, errors);
                     if (version == FinanceVersion)

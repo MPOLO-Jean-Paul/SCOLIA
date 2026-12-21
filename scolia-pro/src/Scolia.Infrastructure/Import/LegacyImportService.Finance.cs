@@ -12,6 +12,27 @@ namespace Scolia.Infrastructure.Import;
 
 public sealed partial class LegacyImportService
 {
+    private static readonly string[] RegistrySheets =
+        ["PROMOTIONS", "APPRENANTS", "CATEGORIES", "FRAIS", "PAIEMENTS", "AFFECTATIONS"];
+
+    private static bool CheckRegistryCounts(XLWorkbook book, IXLWorksheet notice, string source, List<string> errors)
+    {
+        // Earlier version 2 workbooks have no inventory.
+        if (notice.Range("A10:B16").IsEmpty()) return true;
+        var valid = true;
+        for (var i = 0; i < RegistrySheets.Length; i++)
+        {
+            var name = RegistrySheets[i];
+            if (Text(notice.Cell(11 + i, 1)) == name &&
+                int.TryParse(Text(notice.Cell(11 + i, 2)), NumberStyles.None, Invariant, out var count) &&
+                book.TryGetWorksheet(name, out var sheet) && sheet.RowsUsed().Count(row => row.RowNumber() >= 5) == count)
+                continue;
+            errors.Add($"{source} : le nombre de lignes de {name} ne correspond pas à l’export. Récupérez le classeur original.");
+            valid = false;
+        }
+        return valid;
+    }
+
     private static readonly string[] CategoryHeaders = ["Catégorie", "Montant proposé", "Échéance proposée", "Active", "Ordre"];
     private static readonly string[] FeeHeaders = ["Clé frais", "Promotion", "Type", "Mois", "Catégorie", "Libellé", "Montant dû", "Échéance", "Ordre"];
     private static readonly string[] ReceiptHeaders = ["Clé reçu", "N° reçu", "Code de vérification", "Matricule", "Date", "Montant payé",
@@ -75,6 +96,13 @@ public sealed partial class LegacyImportService
 
     private static void WriteFinanceSheets(XLWorkbook book, IXLWorksheet notice, SchoolProfile school, FinanceWorkbook data)
     {
+        var feeKeys = data.Fees.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+        var allocations = data.Allocations.ToLookup(a => a.ReceiptId);
+        if (data.Allocations.Any(a => !feeKeys.Contains(a.FeeKey)) ||
+            data.Receipts.Any(r => !allocations.Contains(r.Receipt.Id) ||
+                allocations[r.Receipt.Id].Sum(a => a.Amount) != r.Receipt.Amount))
+            throw new DomainException("registre", "Export interrompu : vérifiez les frais et les affectations de chaque reçu.");
+
         static string? Day(DateOnly? date) => date?.ToString("yyyy-MM-dd", Invariant);
         static string Amount(decimal amount) => amount.ToString("0.##", Invariant);
 
