@@ -263,24 +263,6 @@
                      LayoutTransformControl.anim:not(.phone) Grid#DesktopArea Button.navcategory:pressed">
       <Setter Property="RenderTransform" Value="scale(0.97)" />
     </Style>
-    <!-- Les résultats de la barre descendent en fondu, comme le menu du téléphone -->
-    <Style Selector="Border#HeaderFinderDrop">
-      <Setter Property="RenderTransform"><TranslateTransform /></Setter>
-    </Style>
-    <Style Selector="LayoutTransformControl.anim Border#HeaderFinderDrop[IsVisible=True]">
-      <Style.Animations>
-        <Animation Duration="0:0:0.17" Easing="{x:Static infra:Motion.Spring}" FillMode="Both">
-          <KeyFrame Cue="0%">
-            <Setter Property="TranslateTransform.Y" Value="-8" />
-            <Setter Property="Opacity" Value="0" />
-          </KeyFrame>
-          <KeyFrame Cue="100%">
-            <Setter Property="TranslateTransform.Y" Value="0" />
-            <Setter Property="Opacity" Value="1" />
-          </KeyFrame>
-        </Animation>
-      </Style.Animations>
-    </Style>
     <!-- Cartes d'avatar : l'illustration grandit doucement au survol et à l'appui (désactivé sans animations) -->
     <Style Selector="LayoutTransformControl.anim:not(.phone) Image.featureillustration">
       <Setter Property="Transitions">
@@ -320,12 +302,19 @@
     <!-- Liste de la recherche de la barre : une carte claire, ombrée, posée sous la barre -->
     <Style Selector="Border.finderdrop">
       <Setter Property="Background" Value="{DynamicResource BgBrush}" />
-      <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="BoxShadow" Value="0 12 36 0 #33000000" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BoxShadow" Value="0 6 22 0 #27000000" />
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="ClipToBounds" Value="True" />
       <Setter Property="Padding" Value="0,6,0,0" />
+    </Style>
+    <Style Selector="Border#HeaderFinderBar">
+      <Setter Property="Grid.Column" Value="3" />
+    </Style>
+    <Style Selector="Border#HeaderFinderBar.homefinder">
+      <Setter Property="Grid.Column" Value="2" />
+      <Setter Property="Grid.ColumnSpan" Value="2" />
     </Style>
   </UserControl.Styles>
 
@@ -438,24 +427,14 @@
                          TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
             </StackPanel>
           </Grid>
-          <!-- Recherche générale, dans la barre même, façon Android : on tape ici, les résultats se déroulent dessous.
-               Sur une liste, la même place sert au filtre de la page (ci-dessous). -->
-          <Border x:Name="HeaderFinderBar" Grid.Column="3" Classes="googlebar pill" MaxWidth="460" MinWidth="160" Margin="16,0,12,0"
-                  VerticalAlignment="Center">
-            <Border.IsVisible>
-              <MultiBinding Converter="{x:Static BoolConverters.And}">
-                <Binding Path="!HeaderSearch.IsOpen" />
-                <MultiBinding Converter="{x:Static BoolConverters.Or}">
-                  <Binding Path="!IsHomePage" />
-                  <Binding Path="!SidebarShown" />
-                </MultiBinding>
-              </MultiBinding>
-            </Border.IsVisible>
+          <!-- La commande globale reste au même endroit, y compris sur l’accueil. -->
+          <Border x:Name="HeaderFinderBar" Classes="googlebar commandsearch" Classes.homefinder="{Binding IsHomePage}" MaxWidth="460" MinWidth="160" Margin="16,0,12,0"
+                  VerticalAlignment="Center" IsVisible="{Binding !HeaderSearch.IsOpen}">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
               <PathIcon Data="{x:Static infra:HomeGlyphs.Search}" Width="20" Height="20" Margin="14,0,4,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource MutedBrush}" IsHitTestVisible="False" />
               <TextBox x:Name="HeaderFinderBox" Grid.Column="1" Classes="searchfield" MinHeight="{DynamicResource FieldHeight}"
-                       Text="{Binding HeaderFinder.Query, Mode=TwoWay}" PlaceholderText="{Binding HeaderFinder.Placeholder}"
+                       MaxLength="120" Text="{Binding HeaderFinder.Query, Mode=TwoWay}" PlaceholderText="{Binding HeaderFinder.Placeholder}"
                        GotFocus="OnHeaderFinderFocus" KeyDown="OnHeaderFinderKeyDown" ToolTip.Tip="{Binding GlobalSearchTip}" AutomationProperties.Name="Recherche générale" />
               <Button Grid.Column="3" Classes="baricon" Command="{Binding HeaderFinder.ClearQuery}" IsVisible="{Binding HeaderFinder.HasQuery}"
                       ToolTip.Tip="Effacer" Width="40" Height="40">
@@ -472,14 +451,14 @@
             </Grid>
           </Border>
           <!-- Filtre ouvert : la barre de la recherche de l'accueil, façon Google, en pilule -->
-          <Border Grid.Column="3" Classes="googlebar pill" MaxWidth="460" MinWidth="160" Margin="16,0,12,0" VerticalAlignment="Center"
+          <Border Grid.Column="3" Classes="googlebar commandsearch" MaxWidth="460" MinWidth="160" Margin="16,0,12,0" VerticalAlignment="Center"
                   IsVisible="{Binding HeaderSearch.IsOpen}">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto">
               <!-- Filtre toujours ouvert sur une liste : une loupe fixe, Échap vide le texte -->
               <PathIcon Data="{x:Static infra:HomeGlyphs.Search}" Width="20" Height="20" Margin="14,0,4,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource MutedBrush}" IsHitTestVisible="False" />
               <TextBox x:Name="DesktopContextSearchBox" Grid.Column="1" Classes="searchfield"
-                       Text="{Binding HeaderSearch.Query, Mode=TwoWay}" PlaceholderText="{Binding HeaderSearch.Placeholder}"
+                       MaxLength="120" Text="{Binding HeaderSearch.Query, Mode=TwoWay}" PlaceholderText="{Binding HeaderSearch.Placeholder}"
                        KeyDown="OnDesktopContextSearchKeyDown" MinHeight="{DynamicResource FieldHeight}" AutomationProperties.Name="{Binding HeaderSearch.Placeholder}" />
               <Button Grid.Column="2" Classes="baricon" Command="{Binding HeaderSearch.Clear}" IsVisible="{Binding HeaderSearch.HasQuery}"
                       ToolTip.Tip="Effacer" Width="40" Height="40">
@@ -608,17 +587,6 @@
                   <TextBlock Text="{Binding SchoolTitle}" Classes="muted" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <PathIcon Grid.Column="2" Classes="workspacechevron" Data="{x:Static infra:HomeGlyphs.Chevron}" />
-              </Grid>
-            </Button>
-            <Button x:Name="HomeSidebarSearch" IsVisible="{Binding IsHomePage}" Command="{Binding SearchCommand}"
-                    AutomationProperties.Name="Rechercher dans SCOLIA" ToolTip.Tip="{Binding GlobalSearchTip}"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="36" Padding="10,6"
-                    Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource FieldLineBrush}" BorderThickness="1" CornerRadius="6">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                <TextBlock Text="Rechercher dans SCOLIA" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" />
-                <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Search}" Width="16" Height="16"
-                          Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
               </Grid>
             </Button>
           </StackPanel>

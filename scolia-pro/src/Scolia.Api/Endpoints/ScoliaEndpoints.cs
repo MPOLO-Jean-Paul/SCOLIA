@@ -229,7 +229,8 @@ public static class ScoliaEndpoints
         api.MapGet("/verifier-bulletin/{code}", (string code, DeliberationService s, CancellationToken ct) => s.VerifyBulletinAsync(code, ct)).RequireRateLimiting("connexion");
 
         var secured = api.MapGroup("").RequireAuthorization();
-        secured.MapGet("/recherche", (string? q, SearchService search, CancellationToken ct) => search.SearchAsync(q, ct)).RequireAuthorization(Permissions.StudentsRead);
+        secured.MapGet("/recherche", (string? q, SearchService search, ICurrentUser current, CancellationToken ct) =>
+            search.SearchAsync(q, current.HasPermission(Permissions.PaymentsRead), ct)).RequireAuthorization(Permissions.StudentsRead);
         // Révision des données : les postes la comparent pour recharger l'écran après une écriture faite ailleurs.
         secured.MapGet("/revision", (DataRevision revision) => Results.Ok(new { revision = revision.Value, epoch = revision.Epoch }));
 

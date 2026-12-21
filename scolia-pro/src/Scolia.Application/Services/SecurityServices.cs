@@ -299,7 +299,7 @@ public sealed class AuditService(IAppDbContext db)
 
 public sealed class SearchService(IAppDbContext db)
 {
-    public async Task<IReadOnlyList<SearchHit>> SearchAsync(string? text, CancellationToken ct = default)
+    public async Task<IReadOnlyList<SearchHit>> SearchAsync(string? text, bool includeReceipts, CancellationToken ct = default)
     {
         var terms = TextKey.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (terms.Length == 0) return [];
@@ -317,8 +317,12 @@ public sealed class SearchService(IAppDbContext db)
                 .Select(e => new { e.StudentId, e.Id, e.EnrolledOn }).ToListAsync(ct))
             .GroupBy(e => e.StudentId).ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.EnrolledOn).First().Id);
         var codes = await AnonymousDisplay.CodesAsync(db, latest.Values, ct);
-        var hits = found.Select(s => new SearchHit("Apprenant", $"{s.FullName}",
-            $"Matricule {(latest.TryGetValue(s.Id, out var e) ? AnonymousDisplay.Of(codes, e) : AnonymousDisplay.Pending)}", $"/apprenants/{s.Id}")).ToList();
+        var hits = found.Select(s =>
+        {
+            var code = latest.TryGetValue(s.Id, out var enrollment) ? AnonymousDisplay.Of(codes, enrollment) : AnonymousDisplay.Pending;
+            return new SearchHit("Apprenant", s.FullName, string.IsNullOrWhiteSpace(code) ? "" : $"Matricule {code}", $"/apprenants/{s.Id}");
+        }).ToList();
+        if (!includeReceipts) return hits;
         var number = string.Join(' ', terms);
         var receipts = await db.Receipts.AsNoTracking().Where(r => r.Number.Contains(number)).OrderByDescending(r => r.Date).Take(5)
             .Select(r => new { r.Id, r.Number, r.Date, r.Amount }).ToListAsync(ct);

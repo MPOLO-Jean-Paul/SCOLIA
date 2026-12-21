@@ -5,8 +5,8 @@
              x:Class="Scolia.Bureau.Views.SearchResultsView">
   <!-- Résultats accessibles au clavier, identiques dans la recherche desktop et mobile.
        Deux colonnes seulement si chaque raccourci a réellement la place nécessaire. -->
-  <ScrollViewer x:Name="Scroller" MaxHeight="440" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="8,4,8,12" Spacing="{DynamicResource ContentGap8}">
+  <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="12,4,12,12" Spacing="{DynamicResource ContentGap8}">
       <StackPanel IsVisible="{Binding IsIdle}" Spacing="{DynamicResource ContentGap10}">
         <StackPanel IsVisible="{Binding HasRecent}" Spacing="{DynamicResource ContentGap4}">
           <Grid ColumnDefinitions="*,Auto">
@@ -47,7 +47,7 @@
                                        Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="13" FontWeight="SemiBold"
-                               VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" />
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
                     <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="16" Height="16"
                                      Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                   </Grid>
@@ -60,25 +60,20 @@
       </StackPanel>
 
       <StackPanel IsVisible="{Binding HasResults}" Spacing="{DynamicResource ContentGap6}">
-        <TextBlock Text="{Binding Message}" Classes="searchsection" TextWrapping="Wrap" IsVisible="{Binding !IsEmptyResult}" />
+        <TextBlock Text="{Binding Message}" Classes="muted" Margin="8,6" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="{Binding !IsEmptyResult}" />
         <ItemsControl ItemsSource="{Binding Results}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Button Classes="searchrow" Command="{Binding Open}" AutomationProperties.Name="{Binding Title}" ToolTip.Tip="{Binding Title}" MinHeight="66">
+              <Button Classes="searchrow" Command="{Binding Open}" AutomationProperties.Name="{Binding Title}" ToolTip.Tip="{Binding Title}" MinHeight="56">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
-                  <Border Width="38" Height="38" CornerRadius="11" Background="{Binding Brush}" VerticalAlignment="Center">
-                    <mi:MaterialIcon Kind="{Binding Icon}" Width="20" Height="20" Foreground="White"
+                  <Border Width="34" Height="34" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center">
+                    <mi:MaterialIcon Kind="{Binding Icon}" Width="18" Height="18" Foreground="{Binding Brush}"
                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Border>
                   <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
-                      <Border Classes="typepill" VerticalAlignment="Top">
-                        <TextBlock Text="{Binding Type}" FontSize="11" FontWeight="Medium" />
-                      </Border>
-                      <TextBlock Grid.Column="1" Text="{Binding Subtitle}" ToolTip.Tip="{Binding Subtitle}" Classes="muted" FontSize="12"
-                                 TextWrapping="Wrap" MaxLines="2" VerticalAlignment="Center" />
-                    </Grid>
+                    <TextBlock Text="{Binding ResultDetail}" ToolTip.Tip="{Binding ResultDetail}" Classes="muted" FontSize="{DynamicResource FsSmall}"
+                               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
                   <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="16" Height="16"
                                    Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
@@ -90,7 +85,7 @@
         <StackPanel IsVisible="{Binding IsEmptyResult}" HorizontalAlignment="Center" Spacing="{DynamicResource ContentGap8}" Margin="20,32,20,12">
           <mi:MaterialIcon Kind="Magnify" Width="32" Height="32" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
           <TextBlock Text="Aucun résultat" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" />
-          <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
+          <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
       </StackPanel>
     </StackPanel>

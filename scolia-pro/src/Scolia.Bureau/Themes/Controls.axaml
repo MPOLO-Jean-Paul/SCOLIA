@@ -492,6 +492,17 @@
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     <Setter Property="BorderThickness" Value="1,1,1,2" />
   </Style>
+  <Style Selector="Border.googlebar.commandsearch">
+    <Setter Property="Background" Value="{DynamicResource SearchBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FieldLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="2,0,4,0" />
+    <Setter Property="MinHeight" Value="{DynamicResource SearchBarHeight}" />
+  </Style>
+  <Style Selector="Border.googlebar.commandsearch:focus-within">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+  </Style>
   <Style Selector="TextBox.searchfield">
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Background" Value="Transparent" />
@@ -501,7 +512,7 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="Border.googlebar.pill TextBox.searchfield">
+  <Style Selector="Border.googlebar.pill TextBox.searchfield, Border.googlebar.commandsearch TextBox.searchfield">
     <Setter Property="FontSize" Value="{DynamicResource FsSearch}" />
   </Style>
   <Style Selector="TextBox.searchfield /template/ Border#PART_BorderElement">

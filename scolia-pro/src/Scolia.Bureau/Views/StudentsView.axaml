@@ -5,6 +5,12 @@
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.StudentsView">
   <UserControl.Styles>
+    <Style Selector="Border.registrycommands">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
     <Style Selector="Button.studentcard">
       <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
@@ -20,21 +26,22 @@
   <Grid RowDefinitions="Auto,*">
     <!-- Barre de commande WinUI 3 : titre, filtres adaptatifs, navigation sur sa propre ligne.
          Evite que les boutons de pagination recouvrent les champs aux petites largeurs. -->
-    <Border Grid.Row="0" Classes="band" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
+    <Border Grid.Row="0" Classes="registrycommands" Margin="0,0,0,12" Padding="12">
       <StackPanel Spacing="{DynamicResource ContentGap10}">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9" VerticalAlignment="Center" IsVisible="{Binding NotPhone}">
-          <mi:MaterialIcon Kind="AccountGroupOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
-          <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="230">
+          <Grid ColumnDefinitions="3,*" ColumnSpacing="9" VerticalAlignment="Center">
+            <Border Background="{DynamicResource AccentBrush}" CornerRadius="1.5" />
+            <TextBlock Grid.Column="1" Text="{Binding EffectifText}" FontSize="{DynamicResource FsPageHeading}"
+                       FontWeight="SemiBold" TextWrapping="Wrap" />
+          </Grid>
+          <Button Grid.Column="1" Classes="ghost" infra:Icons.Lead="MicrosoftExcel" Content="Exporter Excel" MinHeight="44" Padding="8,5"
+                  HorizontalAlignment="Left" Command="{Binding ExportRegistry}" IsVisible="{Binding CanExportRegistry}" />
         </Grid>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="300">
-          <StackPanel Spacing="3">
-            <TextBlock Text="{Binding EffectifText}" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding FilterScope}" Classes="muted" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding PaymentScope}" Classes="muted" IsVisible="{Binding HasPaymentScope}" TextWrapping="Wrap" />
-          </StackPanel>
-          <Button Grid.Column="1" Classes="ghost" Content="Exporter Excel" MinHeight="44" HorizontalAlignment="Left"
-                  Command="{Binding ExportRegistry}" IsVisible="{Binding CanExportRegistry}" />
-        </Grid>
+        <StackPanel Spacing="3">
+          <TextBlock Text="{Binding FilterScope}" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding PaymentScope}" Classes="muted" IsVisible="{Binding HasPaymentScope}" TextWrapping="Wrap" />
+        </StackPanel>
+        <Border Height="1" Background="{DynamicResource LineBrush}" />
         <Expander Header="Effectif par promotion" IsVisible="{Binding HasPromotionCounts}"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <ListBox ItemsSource="{Binding PromotionCounts}" MaxHeight="158" AutomationProperties.Name="Effectifs du registre">
@@ -72,12 +79,12 @@
           </StackPanel>
           <StackPanel Classes="field">
             <TextBlock Text="Sexe" Classes="fieldlabel" />
-            <ComboBox Width="160" ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" AutomationProperties.Name="Filtrer par sexe" />
+            <ComboBox Width="190" ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" AutomationProperties.Name="Filtrer par sexe" />
           </StackPanel>
           <!-- Paiement : en ordre, en retard, jamais payé ou pris en charge ; puis un mois précis si besoin -->
           <StackPanel Classes="field">
             <TextBlock Text="Paiement" Classes="fieldlabel" />
-            <ComboBox Width="190" ItemsSource="{Binding PaymentChoices}" SelectedItem="{Binding Payment}" AutomationProperties.Name="Filtrer par paiement" />
+            <ComboBox Width="245" ItemsSource="{Binding PaymentChoices}" SelectedItem="{Binding Payment}" AutomationProperties.Name="Filtrer par paiement" />
           </StackPanel>
           <StackPanel Classes="field" IsVisible="{Binding HasMonthFilter}">
             <TextBlock Text="Mois des frais" Classes="fieldlabel" />

@@ -458,6 +458,33 @@ internal static class FunctionalClientChecks
             api.Offline = null;
             try { Directory.Delete(cacheRoot, recursive: true); } catch (IOException) { }
         }
+        Role("Secretariat", Perm.StudentsRead);
+        var slowSearch = Signal();
+        server.Reply = async request =>
+        {
+            if (request.Url!.AbsolutePath != "/api/recherche") return new { };
+            if (request.QueryString["q"] == "police")
+            {
+                await slowSearch.Task;
+                return new[] { new SearchHitDto("Apprenant", "Ancien résultat", "", "/apprenants/ancien") };
+            }
+            return new[]
+            {
+                new SearchHitDto("Apprenant", "Résultat actuel", "", "/apprenants/actuel"),
+                new SearchHitDto("Reçu", "Résultat réservé", "", "/paiements/recus/test"),
+            };
+        };
+        var finder = new SearchViewModel(shell) { Query = "police" };
+        Check("Recherche : les réglages sont visibles sans attendre le serveur", finder.Results.Any(row => row.Title == "Texte et polices"));
+        Until(() => server.Reads.Any(path => path.Contains("/api/recherche?q=police", StringComparison.Ordinal)));
+        var previousSearch = finder.SearchAsync();
+        finder.Query = "kabeya";
+        Wait(finder.SearchAsync());
+        Wait(previousSearch);
+        slowSearch.SetResult();
+        Pump();
+        Check("Recherche : une ancienne réponse et les reçus non autorisés restent hors des résultats",
+            finder.Results.Count == 1 && finder.Results[0].Title == "Résultat actuel");
         CheckMobileResume(server, Check);
         File.WriteAllLines(Path.Combine(output, "fonctionnement-verifie.txt"), report);
         Console.WriteLine(string.Join(Environment.NewLine, report));

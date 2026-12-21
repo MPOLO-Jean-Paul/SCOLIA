@@ -9,6 +9,20 @@ namespace Scolia.Bureau.Tests;
 public sealed class NativeSearchNavigationTests
 {
     [Fact]
+    public void Un_reglage_est_affiche_pendant_la_saisie_sans_attendre_de_minuterie()
+    {
+        using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+        var shell = new ShellViewModel(api, new Preferences());
+        var finder = new SearchViewModel(shell, settingsOnly: true) { Query = "police" };
+
+        Assert.Contains(finder.Results, item => item.Title == "Texte et polices");
+        Assert.True(finder.SearchAsync().IsCompletedSuccessfully);
+        finder.Query = "xyz-introuvable";
+        Assert.Empty(finder.Results);
+        Assert.True(finder.IsEmptyResult);
+    }
+
+    [Fact]
     public void Un_seul_clic_sur_un_resultat_ouvre_son_identifiant_exact()
     {
         string? destination = null;

@@ -462,7 +462,10 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             var previousDialog = dialog;
             if (!Set(ref dialog, value)) return;
             if (previousDialog is SearchViewModel oldSearch)
+            {
                 oldSearch.StopListening();
+                oldSearch.CancelSearch();
+            }
             Raise(nameof(HasDialog));
             Raise(nameof(CenteredDialog));
             Raise(nameof(FullScreenDialog));
@@ -1656,11 +1659,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     /// <summary>
     /// Ctrl+K et « Rechercher » : sur l'ordinateur, le curseur va dans la barre du haut, sans autre fenêtre.
-    /// Le volet d'accueil, le téléphone et les listes filtrées ouvrent la fenêtre de recherche.
+    /// Le téléphone et les listes filtrées ouvrent la fenêtre de recherche.
     /// </summary>
     public void FindInHeader()
     {
-        if (!Phone && !(IsHomePage && SidebarShown) && !HeaderSearch.IsOpen && !HasDialog
+        if (!Phone && !HeaderSearch.IsOpen && !HasDialog
             && !BackstageOpen && HeaderFinderRequested is not null)
         {
             HeaderFinderOpen = true;
@@ -1839,6 +1842,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         Banner = null;
         LockScreen.Shown(byRequest);
         IsLocked = true;
+        if (Dialog is SearchViewModel) CloseDialog();
+        CloseHeaderFinder();
         CloseSharedSchool();
     }
 
