@@ -150,11 +150,15 @@ public sealed class SharedSchoolClientTests
                 """);
 
         var bytes = stream.ToArray();
+        var scopes = new List<(string? Query, string? Promotion, string? Month)>();
         using var client = new SharedSchoolClient(new CookieContainer(), new Stub(async request =>
         {
             Assert.Equal("/api/registry-export", request.RequestUri!.AbsolutePath);
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
             Assert.Equal(2, body.RootElement.GetProperty("version").GetInt32());
+            var root = body.RootElement;
+            scopes.Add((root.GetProperty("q").GetString(), root.GetProperty("promotion").GetString(),
+                root.GetProperty("month").GetString()));
             var content = new ByteArrayContent(bytes);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
@@ -162,7 +166,12 @@ public sealed class SharedSchoolClientTests
 
         if (accepted)
         {
-            Assert.Equal(bytes, await client.RegistryWorkbookAsync("", null, null, CancellationToken.None));
+            Assert.Equal(bytes, await client.RegistryWorkbookAsync("KAB", "INF1", "2026-10", CancellationToken.None));
+            Assert.Equal(bytes, await client.YearWorkbookAsync(CancellationToken.None));
+            Assert.Equal(("KAB", "INF1", "2026-10"), scopes[0]);
+            Assert.Equal("", scopes[1].Query);
+            Assert.Null(scopes[1].Promotion);
+            Assert.Null(scopes[1].Month);
             return;
         }
         var error = await Assert.ThrowsAsync<ApiException>(() => client.RegistryWorkbookAsync("", null, null, CancellationToken.None));

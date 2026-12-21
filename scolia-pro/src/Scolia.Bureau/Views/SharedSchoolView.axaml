@@ -53,6 +53,10 @@
               <Button Grid.Column="1" Content="Importer Excel" Classes="ghost" Command="{Binding PreviewImport}" MinHeight="48"
                       IsVisible="{Binding CanImport}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             </Grid>
+            <Button Command="{Binding ExportYear}" Classes="ghost" IsVisible="{Binding ShowYearExport}"
+                    IsEnabled="{Binding Idle}" MinHeight="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+              <TextBlock Text="Exporter toute l’année sans filtres" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
             <Border Classes="card" Padding="14,12" IsVisible="{Binding HasImportPreview}">
               <StackPanel Spacing="8">
                 <TextBlock Text="Aperçu de l’import" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />

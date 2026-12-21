@@ -76,6 +76,9 @@ internal sealed class SharedSchoolClient : IDisposable
 
     public Task<PointageContext> PointageAsync(CancellationToken ct) => ReadAsync<PointageContext>("pointage-context", new { }, ct);
 
+    public Task<byte[]> YearWorkbookAsync(CancellationToken ct) =>
+        RegistryWorkbookAsync("", null, null, ct);
+
     public async Task<byte[]> RegistryWorkbookAsync(string term, string? promotion, string? month, CancellationToken ct)
     {
         using var response = await SendAsync("registry-export", new { q = term, promotion, month, version = 2 }, ct, workbook: true);
