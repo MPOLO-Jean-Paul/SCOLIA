@@ -944,6 +944,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             return "Ce poste héberge déjà SCOLIA ; il n'a pas besoin d'être invité.";
 
         var linked = await api.AcceptDeviceInvitationAsync(invitationToken);
+        return CompleteDeviceInvitation(linked);
+    }
+
+    public string CompleteDeviceInvitation(ScoliaClient.PairedDevice linked)
+    {
         if (IsLoggedIn) CloseLocalSession();
 
         // Le nom vient du serveur vérifié et non du QR, qui reste une simple invitation.
@@ -976,17 +981,42 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         return false;
     }
 
-    public async Task JoinInternetAsync(Scolia.Transport.RemoteLink link)
+    public Task JoinInternetAsync(Scolia.Transport.RemoteLink link) => JoinInternetAsync(link, null);
+
+    internal async Task JoinInternetAsync(Scolia.Transport.RemoteLink link, string? verifiedSchool)
     {
+        // Obtenir l'identité et persister la configuration avant de déconnecter
+        // l'utilisateur, arrêter son serveur ou retargeter le client courant.
+        var school = verifiedSchool;
+        if (string.IsNullOrWhiteSpace(school))
+        {
+            using var probe = new ScoliaClient(link.VirtualServer);
+            probe.UseRemote(link);
+            var installation = await probe.GetAsync<SetupStatusDto>("api/installation");
+            school = installation.SchoolName ?? "Établissement";
+        }
+        var previous = ConnectionStore.Load();
+        var next = new ConnectionSettings(ConnectionSettings.Internet, link.VirtualServer.ToString(),
+            School: school, Machine: "Internet chiffré", LanPromptDone: previous?.LanPromptDone ?? false);
+        if (!ConnectionStore.TrySave(next))
+            throw new IOException("Impossible de mémoriser la nouvelle connexion Internet.");
+        try
+        {
+            RemoteConnection.Save(new RemoteConfiguration(link, false, school));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            var restored = previous is null ? ConnectionStore.TryForget() : ConnectionStore.TrySave(previous);
+            throw new IOException(restored
+                ? "Impossible de mémoriser la liaison Internet ; la connexion précédente est conservée."
+                : "La liaison Internet n'a pas été mémorisée et le stockage de l'ancienne connexion n'a pas pu être restauré.", ex);
+        }
+
         if (IsLoggedIn) await LogoutAsync();
         // Aucun effacement de l'établissement précédemment porté par cet appareil.
         localServer?.Stop();
         RemoteConnection.StopHost();
         api.UseRemote(link);
-        var installation = await api.GetAsync<SetupStatusDto>("api/installation");
-        var school = installation.SchoolName ?? "Établissement";
-        RemoteConnection.Save(new RemoteConfiguration(link, false, school));
-        ConnectionStore.Save(new ConnectionSettings(ConnectionSettings.Internet, link.VirtualServer.ToString(), School: school, Machine: "Internet chiffré"));
         ChoosingServer = false;
         await ShowEntryAsync();
         Notify("Liaison Internet sécurisée prête. Connectez-vous avec votre compte habituel.");

@@ -55,30 +55,39 @@ public static class PairingFlow
     /// Relie cet appareil au serveur du code. Rend le message à afficher : la réussite est suivie de la page de
     /// connexion du compte, l'échec dit quelle voie vérifier.
     /// </summary>
-    public static async Task<string> JoinAsync(ShellViewModel shell, string text, Action<string>? progress = null)
+    public static Task<string> JoinAsync(ShellViewModel shell, string text, Action<string>? progress = null) =>
+        JoinAsync(shell, text, progress, static address => new Api.ScoliaClient(address));
+
+    internal static async Task<string> JoinAsync(ShellViewModel shell, string text, Action<string>? progress,
+        Func<Uri, Api.ScoliaClient> clientFactory)
     {
         if (!PairingCode.TryParse(text, out var code, out var error) || code is null) return error;
+
+        // Un simple lien sans autorisation ne doit jamais remplacer l'établissement déjà connecté.
+        if (string.IsNullOrWhiteSpace(code.AccessTicket))
+            return "Ce code ne contient aucune autorisation. Demandez un nouveau QR au responsable de l'établissement.";
 
         // Ne jamais transformer un ancien QR HTTPS privé en liaison HTTP locale.
         // Ces QR historiques peuvent être rejumelés par Render, sinon le
         // responsable génère un nouveau code dans la version actuelle.
         if (code.TailnetAddresses.Any(address => address.Scheme == Uri.UriSchemeHttps))
         {
-            var secureInternet = await TryInternetAsync(shell, code, progress);
+            var secureInternet = await TryInternetAsync(shell, code, progress, clientFactory);
             return secureInternet ?? "Ce code QR utilise une ancienne connexion privée. Générez un nouveau code QR sur le serveur, avec l'accès par Internet actif.";
         }
 
         progress?.Invoke("Recherche sur le réseau local…");
-        var lan = await CheckRoutesAsync(code.LanAddresses, code);
+        var lan = await CheckRoutesAsync(code.LanAddresses, code, clientFactory);
         if (lan is { } local)
         {
             progress?.Invoke("Serveur local reconnu : vérification de l'invitation…");
-            await shell.JoinAsync(new DiscoveredServer(local.Address.Host, local.School,
-                Machine(code, local.Address), string.Empty, local.Address));
-            return await ActivateAsync(shell, code, local.School, "réseau local", progress);
+            using var probe = clientFactory(local.Address);
+            return await ActivateAsync(shell, code, local.School, probe,
+                _ => shell.JoinAsync(new DiscoveredServer(local.Address.Host, local.School,
+                    Machine(code, local.Address), string.Empty, local.Address)), progress);
         }
 
-        var internet = await TryInternetAsync(shell, code, progress);
+        var internet = await TryInternetAsync(shell, code, progress, clientFactory);
         if (internet is not null) return internet;
 
         return code.HasInvitation
@@ -87,20 +96,20 @@ public static class PairingFlow
     }
 
     private static async Task<string?> TryInternetAsync(
-        ShellViewModel shell, PairingCode code, Action<string>? progress)
+        ShellViewModel shell, PairingCode code, Action<string>? progress, Func<Uri, Api.ScoliaClient> clientFactory)
     {
         if (!code.HasInvitation) return null;
         progress?.Invoke("Connexion Internet chiffrée…");
         try
         {
             var link = Scolia.Transport.RemoteLink.Parse(code.Invitation!);
-            using var probe = new Api.ScoliaClient(link.VirtualServer);
+            using var probe = clientFactory(link.VirtualServer);
             probe.UseRemote(link);
             // Un relais gratuit endormi et un réseau mobile lent demandent bien plus que quelques secondes :
             // jusqu'à une minute d'essais, en disant ce qui se passe.
             if (!await ReachInternetAsync(probe, progress)) return null;
-            await shell.JoinInternetAsync(link);
-            return await ActivateAsync(shell, code, code.School, "Internet sécurisé", progress);
+            return await ActivateAsync(shell, code, code.School, probe,
+                linked => shell.JoinInternetAsync(link, linked.SchoolName), progress);
         }
         catch (FormatException ex) { return ex.Message; }
         catch (Exception ex) when (ex is HttpRequestException or Api.ApiException or TaskCanceledException or IOException)
@@ -110,13 +119,13 @@ public static class PairingFlow
     private sealed record AvailableRoute(Uri Address, string School);
 
     private static async Task<AvailableRoute?> CheckRoutesAsync(
-        IEnumerable<Uri> addresses, PairingCode code)
+        IEnumerable<Uri> addresses, PairingCode code, Func<Uri, Api.ScoliaClient> clientFactory)
     {
         var candidates = addresses.Take(6).ToArray();
         if (candidates.Length == 0) return null;
         var probes = candidates.Select(async (address, priority) =>
         {
-            var school = await RespondsAsync(address);
+            var school = await RespondsAsync(address, clientFactory);
             // Ne jamais jumeler un autre établissement trouvé sur la même plage réseau.
             if (school is null || (code.School != "Établissement" &&
                 !string.Equals(school.Trim(), code.School.Trim(), StringComparison.OrdinalIgnoreCase)))
@@ -127,15 +136,34 @@ public static class PairingFlow
         return results.OrderBy(x => x.priority).Select(x => x.route).FirstOrDefault(x => x is not null);
     }
 
-    /// <summary>La connexion réseau n'accorde aucun droit : seule l'invitation émise par le compte du serveur ouvre la session.</summary>
-    private static async Task<string> ActivateAsync(ShellViewModel shell, PairingCode code, string school, string network, Action<string>? progress)
+    /// <summary>Accepter le ticket sur le client isolé AVANT de modifier la connexion du poste.
+    /// Une invitation invalide ne peut ainsi ni fermer sa session ni arrêter son serveur.</summary>
+    public static async Task<T> ValidateBeforeSwitchAsync<T>(Func<Task<Api.ScoliaClient.PairedDevice>> accept,
+        Func<Api.ScoliaClient.PairedDevice, Task<T>> switchConnection)
+    {
+        var linked = await accept();
+        return await switchConnection(linked);
+    }
+
+    private static async Task<string> ActivateAsync(ShellViewModel shell, PairingCode code, string school,
+        Api.ScoliaClient probe, Func<Api.ScoliaClient.PairedDevice, Task> switchConnection, Action<string>? progress)
     {
         if (string.IsNullOrWhiteSpace(code.AccessTicket))
-            return $"Relié à {school} par {network}, mais ce code ne contient aucune autorisation. Faites générer un nouveau QR depuis une session ouverte sur le serveur.";
+            return "Ce code ne contient aucune autorisation. Demandez au serveur un nouveau QR.";
+        var accepted = false;
         try
         {
             progress?.Invoke("Vérification de l'autorisation de cet appareil…");
-            var message = await shell.AcceptDeviceInvitationAsync(code.AccessTicket);
+            var message = await ValidateBeforeSwitchAsync(
+                () => probe.AcceptDeviceInvitationAsync(code.AccessTicket), async linked =>
+                {
+                    accepted = true;
+                    if (school != "Établissement" &&
+                        !string.Equals(school.Trim(), linked.SchoolName.Trim(), StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("L'établissement confirmé ne correspond pas au QR.");
+                    await switchConnection(linked);
+                    return shell.CompleteDeviceInvitation(linked);
+                });
             // Seul le QR émis par le serveur contient la route WSS et le ticket
             // qui vient d'être accepté. Ce même appareil peut désormais retrouver
             // le serveur sur Render sans nouveau QR lorsqu'il quitte le Wi-Fi.
@@ -158,20 +186,26 @@ public static class PairingFlow
         }
         catch (Api.ApiException ex) when (ex.Status is 401 or 403 or 429)
         {
-            return "La liaison réseau fonctionne, mais l'invitation est expirée, déjà utilisée ou non autorisée. Demandez au serveur un nouveau QR.";
+            return accepted
+                ? "Invitation acceptée, mais le changement de serveur n’a pas abouti. Vérifiez la connexion et réessayez."
+                : "L'invitation est expirée, déjà utilisée ou non autorisée. Votre connexion actuelle est conservée. Demandez au serveur un nouveau QR.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
         }
         catch (Exception ex) when (ex is Api.OfflineException or HttpRequestException or TaskCanceledException or IOException)
         {
-            return "La liaison a été enregistrée, mais le serveur n'a pas validé l'invitation. Vérifiez le Wi-Fi ou l'accès par Internet et réessayez avec un nouveau QR.";
+            return "Le jumelage n'a pas pu être terminé. Vérifiez le Wi-Fi ou Internet et demandez un nouveau QR si nécessaire.";
         }
     }
 
     /// <summary>Nom de l'établissement si SCOLIA répond à cette adresse dans le délai, sinon null.</summary>
-    private static async Task<string?> RespondsAsync(Uri address)
+    private static async Task<string?> RespondsAsync(Uri address, Func<Uri, Api.ScoliaClient> clientFactory)
     {
         try
         {
-            using var probe = new Api.ScoliaClient(address);
+            using var probe = clientFactory(address);
             if (!await WithinAsync(probe.IsRunningAsync())) return null;
             var status = await probe.GetAsync<Api.SetupStatusDto>("api/installation").WaitAsync(ProbeDelay);
             return status.SchoolName ?? "Établissement";

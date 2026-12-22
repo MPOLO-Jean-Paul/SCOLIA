@@ -30,7 +30,6 @@ public sealed class PairingViewModel : Observable
         CodeText = string.Empty;
         Image = null;
         Renew = new AsyncCommand(RenewInvitationAsync);
-        _ = RenewInvitationAsync();
 
         var routes = new List<PairingRouteVm>();
         foreach (var lan in Code.LanAddresses)
@@ -52,6 +51,8 @@ public sealed class PairingViewModel : Observable
             shell.CloseDialog();
             _ = shell.Run(() => shell.Open(() => new NetworkHubPage(shell)));
         });
+        // La première demande et les renouvellements utilisent la même exclusion AsyncCommand.
+        _ = Renew.ExecuteAsync();
     }
 
     // ---------- Validité du code : 5 minutes, un seul appareil ----------
@@ -68,7 +69,13 @@ public sealed class PairingViewModel : Observable
         countdown?.Stop();
         countdown = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Tick());
         countdown.Start();
-        Tick();
+        // Le constructeur peut terminer avant que le Shell ait affecté Dialog.
+        // Afficher le temps initial sans arrêter le timer sur cet état transitoire.
+        var left = expiresUtc - DateTime.UtcNow;
+        RemainingText = left > TimeSpan.Zero
+            ? $"Valable encore {(int)left.TotalMinutes}:{left.Seconds:00}" : string.Empty;
+        Raise(nameof(RemainingText));
+        Raise(nameof(HasRemaining));
     }
 
     private void Tick()
@@ -83,7 +90,7 @@ public sealed class PairingViewModel : Observable
             Image = null;
             CodeText = string.Empty;
             RemainingText = string.Empty;
-            ProgressText = "Ce code a expiré sans être utilisé. Générez-en un nouveau pour relier l'appareil.";
+            ProgressText = "Ce code n'est plus valable. Générez-en un nouveau si un autre appareil doit être relié.";
             foreach (var name in new[] { nameof(Expired), nameof(Image), nameof(CodeText), nameof(Ready), nameof(RemainingText), nameof(HasRemaining), nameof(ProgressText) })
                 Raise(name);
             return;
@@ -115,6 +122,11 @@ public sealed class PairingViewModel : Observable
             Raise(nameof(ProgressText));
             return;
         }
+        // L'ancien compte à rebours ne doit jamais effacer une invitation en cours de création.
+        countdown?.Stop();
+        RemainingText = string.Empty;
+        Raise(nameof(RemainingText));
+        Raise(nameof(HasRemaining));
         ProgressText = "Génération d'un accès à usage unique…";
         Expired = false;
         Raise(nameof(Expired));
@@ -162,8 +174,8 @@ public sealed class PairingViewModel : Observable
 
     public string Title => "Relier un autre appareil";
     public string Steps => Platform.IsMobile
-        ? "Sur l'autre appareil : Changer d'ordinateur principal, puis Scanner le code QR."
-        : "Sur l'autre appareil : Changer d'ordinateur principal, puis Scanner le code QR. Sur un ordinateur, collez le code copié.";
+        ? "Ouvrez la connexion au serveur, choisissez Scanner le code QR, puis connectez-vous avec votre compte."
+        : "Ouvrez la connexion au serveur, scannez le code QR ou collez le code copié, puis connectez-vous avec votre compte.";
     public string Footer => "Ce QR autorise uniquement un appareil à retrouver le serveur. Chaque personne doit ensuite ouvrir sa propre session. L'appareil reste autorisé après une coupure, jusqu'à son retrait dans Réseau et activité.";
 
     public AsyncCommand Copy { get; }

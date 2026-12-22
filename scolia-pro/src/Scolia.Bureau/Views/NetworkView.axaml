@@ -24,14 +24,15 @@
                téléchargement des seuls dossiers et comptes permis au rôle. -->
           <Border Classes="phonegroup" IsVisible="{Binding IsLinked}">
             <StackPanel Margin="14,12" Spacing="{DynamicResource ContentGap8}">
-              <TextBlock Text="Données accessibles hors ligne" FontWeight="SemiBold" />
+              <TextBlock Text="Données accessibles hors ligne" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding Sync.PreparationText}" Classes="muted" TextWrapping="Wrap"
                          FontSize="{DynamicResource FsSmall}" />
               <Button Classes="primary" Command="{Binding Sync.PrepareOffline}"
                       IsEnabled="{Binding !Sync.Preparing}"
-                      Content="{Binding PrepareLabel}"
-                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                      MinHeight="42" />
+                      AutomationProperties.Name="{Binding PrepareLabel}"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44">
+                <TextBlock Text="{Binding PrepareLabel}" TextWrapping="Wrap" TextAlignment="Center" />
+              </Button>
               <TextBlock Text="La préparation se fait lorsque le serveur est disponible. Elle récupère les dossiers et comptes autorisés, et conserve les écritures locales jusqu'à leur confirmation."
                          Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
             </StackPanel>
@@ -44,7 +45,7 @@
                 <mi:MaterialIcon Kind="ShareVariantOutline" />
               </Border>
               <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap6}">
-                <TextBlock Text="Partage de ce serveur" FontWeight="SemiBold" />
+                <TextBlock Text="Partage de ce serveur" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="Wi-Fi de l'établissement, accès par Internet et appareils autorisés se règlent au même endroit."
                            Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                 <Button Command="{Binding OpenSharing}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
@@ -59,7 +60,7 @@
             <StackPanel Margin="14,12" Spacing="{DynamicResource ContentGap10}">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="340">
                 <StackPanel Spacing="{DynamicResource ContentGap3}">
-                  <TextBlock Text="Appareils autorisés" FontWeight="SemiBold" />
+                  <TextBlock Text="Appareils autorisés" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Remote.DeviceStatus}" Classes="muted"
                              FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                 </StackPanel>
@@ -128,14 +129,20 @@
                       <mi:MaterialIcon Kind="CloudUploadOutline" Width="22" Height="22" Foreground="{DynamicResource ToneOrange}" Margin="0,0,12,0" VerticalAlignment="Top" IsVisible="{Binding !IsConflict}" />
                       <mi:MaterialIcon Kind="AlertCircleOutline" Width="22" Height="22" Foreground="{DynamicResource ToneRed}" Margin="0,0,12,0" VerticalAlignment="Top" IsVisible="{Binding IsConflict}" />
                       <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}">
-                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding When}" Classes="muted" FontSize="{DynamicResource FsSmall}" />
+                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding When}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource ToneRed}" TextWrapping="Wrap" IsVisible="{Binding IsConflict}" />
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0" IsVisible="{Binding IsConflict}">
-                          <Button infra:Icons.Lead="Refresh" Content="Réessayer" Command="{Binding Retry}" />
-                          <Button infra:Icons.Lead="TrashCanOutline" Classes="danger" Content="Abandonner" Command="{Binding Discard}"
-                                  ToolTip.Tip="Demande confirmation avant de retirer cette opération refusée de la file locale" />
-                        </StackPanel>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowSpacing="6" infra:Adaptive.StackBelow="230" Margin="0,6,0,0" IsVisible="{Binding IsConflict}">
+                          <Button Command="{Binding Retry}" MinHeight="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                  AutomationProperties.Name="Réessayer l’opération">
+                            <TextBlock Text="Réessayer" TextWrapping="Wrap" TextAlignment="Center" />
+                          </Button>
+                          <Button Grid.Column="1" Classes="danger" Command="{Binding Discard}" MinHeight="44"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" AutomationProperties.Name="Abandonner l’opération"
+                                  ToolTip.Tip="Demande confirmation avant de retirer cette opération refusée de la file locale">
+                            <TextBlock Text="Abandonner" TextWrapping="Wrap" TextAlignment="Center" />
+                          </Button>
+                        </Grid>
                       </StackPanel>
                     </Grid>
                   </DataTemplate>
@@ -148,14 +155,12 @@
         </StackPanel>
       </ScrollViewer>
 
-      <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="18,8,18,18">
-        <Button Classes="primary" Command="{Binding Sync.SyncNow}" HorizontalAlignment="Left" Height="40" ToolTip.Tip="Envoyer et recevoir maintenant les changements des autres postes">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <mi:MaterialIcon Kind="Sync" Width="18" Height="18" />
-            <TextBlock Text="Synchroniser" TextTrimming="CharacterEllipsis" />
-          </StackPanel>
+      <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="16,10,16,12">
+        <Button Classes="primary" Command="{Binding Sync.SyncNow}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44"
+                AutomationProperties.Name="Synchroniser" ToolTip.Tip="Envoyer et recevoir maintenant les changements des autres postes">
+          <TextBlock Text="Synchroniser" TextWrapping="Wrap" TextAlignment="Center" />
         </Button>
-        <Button Grid.Column="1" Content="Fermer" Command="{Binding Close}" Height="40" />
+        <Button Grid.Column="1" Content="Fermer" Command="{Binding Close}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44" />
       </Grid>
     </Grid>
   </Border>

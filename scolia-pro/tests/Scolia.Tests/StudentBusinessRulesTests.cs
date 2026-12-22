@@ -15,6 +15,37 @@ public sealed class StudentBusinessRulesTests : IDisposable
         birthPlace = "Lubumbashi", guardianPhone = "0812345678"
     };
 
+
+    [Fact]
+    public async Task Reactivation_respects_capacity_and_status_date()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotion = await admin.Post("/api/etablissement/promotions", new
+        {
+            code = "INF1", name = "Première infirmière", level = 1, isActive = true,
+            capacity = 1, monthlyFee = 55000m, oneTimeFees = Array.Empty<object>()
+        }).Ok();
+        var promotionId = promotion.GetProperty("id").GetString();
+        var first = await admin.Post("/api/apprenants", new
+        {
+            identity = Identity("MUKENDI"), promotionId, enrolledOn = DateOnly.FromDateTime(DateTime.Today)
+        }).Ok();
+        var enrollmentId = first.GetProperty("enrollments")[0].GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Put($"/api/inscriptions/{enrollmentId}/statut",
+            new { status = "Sorti", reason = "Transfert", date = DateOnly.FromDateTime(DateTime.Today.AddDays(-1)) }).Fail()).Status);
+        await admin.Put($"/api/inscriptions/{enrollmentId}/statut", new { status = "Sorti", reason = "Transfert" }).Ok();
+        var second = await admin.Post("/api/apprenants", new { identity = Identity("NGOY"), promotionId }).Ok();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Put($"/api/inscriptions/{enrollmentId}/statut",
+            new { status = "Actif" }).Fail()).Status);
+        var after = await admin.GetAsync($"/api/apprenants/{first.GetProperty("id").GetString()}").Ok();
+        Assert.Equal("Sorti", after.GetProperty("enrollments")[0].GetProperty("status").GetString());
+        var replacementId = second.GetProperty("enrollments")[0].GetProperty("id").GetString();
+        await admin.Put($"/api/inscriptions/{replacementId}/statut", new { status = "Sorti", reason = "Transfert" }).Ok();
+        await admin.Put($"/api/inscriptions/{enrollmentId}/statut", new { status = "Actif" }).Ok();
+        var restored = await admin.GetAsync($"/api/apprenants/{first.GetProperty("id").GetString()}").Ok();
+        Assert.Equal("Actif", restored.GetProperty("enrollments")[0].GetProperty("status").GetString());
+    }
+
     [Fact]
     public async Task Future_date_or_disabled_promotion_cannot_create_an_enrollment()
     {
