@@ -355,8 +355,11 @@ internal static class FunctionalClientChecks
         Role("Secretariat");
         server.Reply = _ => Task.FromResult<object>(new { });
         var category = new FeeCategoryDto(Guid.NewGuid(), "Frais précis", 36.75m, null, true, 1, 0);
+        var beforeFeeCalendar = server.Reads.Count(p => p.Contains("/api/etablissement/annees", StringComparison.Ordinal));
         var editingFee = SettingsPage.CategoryFormAsync(shell, category);
         Until(() => shell.Dialog is FormViewModel);
+        Check("Frais fixes : ouvrir Modifier ne dépend pas du calendrier réseau", server.Reads.Count(p =>
+            p.Contains("/api/etablissement/annees", StringComparison.Ordinal)) == beforeFeeCalendar);
         var feeForm = (FormViewModel)shell.Dialog!;
         Check("Frais : ouvrir Modifier conserve les centimes", feeForm.Amount("montant") == 36.75m);
         var feeWrites = server.Writes.Count;
@@ -364,6 +367,17 @@ internal static class FunctionalClientChecks
         Wait(editingFee);
         using var feePayload = JsonDocument.Parse(server.Writes.Skip(feeWrites).Single().Body);
         Check("Frais : enregistrer sans retoucher le montant conserve sa valeur", feePayload.RootElement.GetProperty("amount").GetDecimal() == 36.75m);
+        var scheduleEdit = SettingsPage.CategoryFormAsync(shell, category);
+        Until(() => shell.Dialog is FormViewModel);
+        var scheduleForm = (FormViewModel)shell.Dialog!;
+        var frequency = scheduleForm.Find("frequence");
+        frequency.Choice = frequency.Options.Single(x => x.Value == "Monthly");
+        Check("Frais annuels : masquer seulement les champs d’échéances fixes", !scheduleForm.Fields.Any(f => f.Key is "nombre" or "echeance"));
+        var beforeScheduleWrites = server.Writes.Count;
+        Wait(scheduleForm.Submit.ExecuteAsync());
+        Check("Ancien serveur : aucun échéancier non reconnu écrit", server.Writes.Count == beforeScheduleWrites && ReferenceEquals(shell.Dialog, scheduleForm));
+        scheduleForm.Cancel.Execute(null);
+        Wait(scheduleEdit);
         server.StatusCode = 404;
         var legacyFilters = new DashboardFiltersVm();
         Wait(legacyFilters.EnsureAsync(api, true));

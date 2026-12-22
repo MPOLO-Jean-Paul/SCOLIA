@@ -120,7 +120,7 @@ public sealed record SectionDto(Guid Id, string Code, string Name, bool IsActive
 public sealed record FeeItemDto(Guid Id, string Kind, string Label, decimal Amount, DateOnly DueDate, int Order, Guid? PeriodId, Guid? CategoryId = null);
 
 /// <summary>Catégorie de frais du catalogue de l'établissement (inscription, examen, tenue…), avec son montant.</summary>
-public sealed record FeeCategoryDto(Guid Id, string Name, decimal Amount, DateOnly? DueDate, bool IsActive, int Order, int PromotionCount);
+public sealed record FeeCategoryDto(Guid Id, string Name, decimal Amount, DateOnly? DueDate, bool IsActive, int Order, int PromotionCount, string Frequency = "Fixed", int InstallmentCount = 1);
 
 public sealed record PromotionDto(
     Guid Id, Guid AcademicYearId, string Code, string Name, Guid? SectionId, string? SectionName, int Level, int? Capacity, bool IsActive,

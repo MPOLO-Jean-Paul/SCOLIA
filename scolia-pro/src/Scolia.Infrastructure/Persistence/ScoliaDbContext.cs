@@ -331,7 +331,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             e.HasIndex(x => x.CategoryId);
             e.HasOne<FeeCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
         });
-        b.Entity<FeeCategory>(e => { e.ToTable("CategoriesFrais"); e.HasIndex(x => x.NameKey).IsUnique(); e.Property(x => x.Name).HasMaxLength(FeeCategory.MaxNameLength); });
+        b.Entity<FeeCategory>(e => { e.ToTable("CategoriesFrais"); e.HasIndex(x => x.NameKey).IsUnique(); e.Property(x => x.Name).HasMaxLength(FeeCategory.MaxNameLength); e.Property(x => x.InstallmentCount).HasDefaultValue(1); });
         b.Entity<Student>(e =>
         {
             e.ToTable("Apprenants");

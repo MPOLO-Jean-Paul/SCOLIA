@@ -22,11 +22,11 @@ public sealed class FeeCategoryService(IAppDbContext db, IWriteGate gate, IAudit
                                                join p in db.Promotions.AsNoTracking() on f.PromotionId equals p.Id
                                                where p.AcademicYearId == year && f.CategoryId != null
                                                group f by f.CategoryId into g
-                                               select new { Id = g.Key!.Value, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count, ct);
+                                               select new { Id = g.Key!.Value, Count = g.Select(f => f.PromotionId).Distinct().Count() }).ToDictionaryAsync(x => x.Id, x => x.Count, ct);
         return categories.Select(c => ToDto(c, usage.GetValueOrDefault(c.Id))).ToList();
     }
 
-    public static FeeCategoryDto ToDto(FeeCategory c, int promotions) => new(c.Id, c.Name, c.Amount, c.DueDate, c.IsActive, c.Order, promotions);
+    public static FeeCategoryDto ToDto(FeeCategory c, int promotions) => new(c.Id, c.Name, c.Amount, c.DueDate, c.IsActive, c.Order, promotions, c.Frequency.ToString(), c.InstallmentCount);
 
     public Task<FeeCategoryDto> UpsertAsync(Guid? id, FeeCategoryUpsert input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
@@ -52,11 +52,32 @@ public sealed class FeeCategoryService(IAppDbContext db, IWriteGate gate, IAudit
             (LmdInstallmentPlan.IsTranche(name) || (id is not null && LmdInstallmentPlan.IsTranche(category.Name))) &&
             (input.ApplyToPromotions || (id is not null && category.Name != name)))
             throw new DomainException("tranches", "Les tranches académiques se règlent séparément dans chaque promotion.");
+        var frequency = input.Frequency is null ? category.Frequency : input.Frequency switch
+        {
+            "Fixed" => FeeFrequency.Fixed,
+            "Monthly" => FeeFrequency.Monthly,
+            _ => throw new DomainException("frequency", "Choisissez des frais fixes ou des frais mensuels."),
+        };
+        var count = input.InstallmentCount ?? (frequency == category.Frequency ? category.InstallmentCount : 1);
+        if (count is < 1 or > FeeCategory.MaxInstallments || frequency == FeeFrequency.Monthly && count != 1)
+            throw new DomainException("installmentCount", "Choisissez 1 à 5 échéances pour un frais fixe ; un frais mensuel suit le calendrier scolaire.");
+        if (frequency == FeeFrequency.Monthly && input.DueDate is not null)
+            throw new DomainException("dueDate", "Un frais mensuel reprend les échéances de l’année scolaire.");
+        if (InstitutionProfiles.Canonicalize(school.InstitutionType) == InstitutionProfiles.SuperieurLmd &&
+            LmdInstallmentPlan.IsTranche(name) && (frequency != FeeFrequency.Fixed || count != 1))
+            throw new DomainException("tranches", "Les tranches académiques se règlent séparément dans chaque promotion.");
+        if (id is not null && (frequency != category.Frequency || count != category.InstallmentCount ||
+            IsRepeated(category) && input.Frequency is not null && input.DueDate != category.DueDate) &&
+            await db.FeeItems.AnyAsync(f => f.CategoryId == category.Id, ct))
+            throw new DomainException("frequency", "Cette catégorie est déjà appliquée. Créez une nouvelle catégorie pour changer sa fréquence sans modifier l’historique.");
         var renamed = id is not null && category.Name != name;
+        var formerName = category.Name;
+        category.Frequency = frequency;
+        category.InstallmentCount = count;
         category.Name = name;
         category.NameKey = key;
         category.Amount = input.Amount;
-        category.DueDate = input.DueDate;
+        if (!IsRepeated(category) || input.Frequency is not null || id is null) category.DueDate = input.DueDate;
         category.IsActive = input.IsActive;
         if (id is null) db.FeeCategories.Add(category);
 
@@ -67,7 +88,8 @@ public sealed class FeeCategoryService(IAppDbContext db, IWriteGate gate, IAudit
                                         join y in db.AcademicYears on p.AcademicYearId equals y.Id
                                         where f.CategoryId == category.Id && y.Status != AcademicYearStatus.Closed
                                         select f).ToListAsync(ct))
-                item.Label = name;
+                item.Label = item.Label.StartsWith(formerName + " · ", StringComparison.Ordinal)
+                    ? name + item.Label[formerName.Length..] : name;
 
         var applied = 0;
         if (input.ApplyToPromotions && category.IsActive)
@@ -77,37 +99,81 @@ public sealed class FeeCategoryService(IAppDbContext db, IWriteGate gate, IAudit
             $"Catégorie de frais « {name} » : {Money.Display(input.Amount, school.CurrencySymbol)}" +
             (applied > 0 ? $", appliquée à {applied} promotion(s)." : "."));
         await db.SaveChangesAsync(ct);
-        var count = await db.FeeItems.CountAsync(f => f.CategoryId == category.Id, ct);
-        return ToDto(category, count);
+        var yearId = await db.AcademicYears.AsNoTracking().Where(y => y.IsCurrent).Select(y => (Guid?)y.Id).FirstOrDefaultAsync(ct);
+        var promotionCount = yearId is null ? 0 : await (from f in db.FeeItems.AsNoTracking()
+            join p in db.Promotions.AsNoTracking() on f.PromotionId equals p.Id
+            where f.CategoryId == category.Id && p.AcademicYearId == yearId
+            select p.Id).Distinct().CountAsync(ct);
+        return ToDto(category, promotionCount);
     }, ct);
 
     /// <summary>Ajoute ou met à jour la catégorie dans toutes les promotions actives de l'année courante.</summary>
     private async Task<int> ApplyAsync(FeeCategory category, CancellationToken ct)
     {
         var year = await YearContext.CurrentAsync(db, ct);
+        if (year.Status == AcademicYearStatus.Closed)
+            throw new DomainException("annee", "Cette année scolaire est clôturée : les frais appliqués restent archivés.");
         var promotions = await db.Promotions.Include(p => p.Fees).Where(p => p.AcademicYearId == year.Id && p.IsActive).ToListAsync(ct);
-        var due = DueDateIn(category, year);
         var itemIds = promotions.SelectMany(p => p.Fees).Where(f => f.CategoryId == category.Id).Select(f => f.Id).ToList();
         var paid = await PaidByItemAsync(db, itemIds, ct);
         foreach (var promotion in promotions)
+            ApplySchedule(db, promotion, year, category, FeeKind.Autre, category.Amount, null, paid,
+                promotion.Fees.Where(f => f.CategoryId == category.Id));
+        return promotions.Count;
+    }
+
+    public static bool IsRepeated(FeeCategory category) =>
+        category.Frequency == FeeFrequency.Monthly || category.InstallmentCount > 1;
+
+    // Les frais du catalogue ont leur propre nature comptable, même quand ils suivent les mois.
+    // Ne pas les marquer Mensualite ni leur assigner PeriodId : les rapports de mensualités et le lot restent inchangés.
+    internal static IReadOnlyList<(string Label, DateOnly Due)> Schedule(FeeCategory category, AcademicYear year, DateOnly? due)
+    {
+        if (category.Frequency == FeeFrequency.Monthly)
+            return year.Periods.OrderBy(p => p.Order).Select(p => ($"{category.Name} · {p.Name}", p.DueDate)).ToList();
+        var first = due ?? DueDateIn(category, year);
+        if (category.InstallmentCount <= 1) return [(category.Name, first)];
+        var available = year.EndDate.DayNumber - first.DayNumber;
+        if (first < year.StartDate || available < category.InstallmentCount - 1)
+            throw new DomainException("dueDate", "Choisissez une première échéance qui laisse assez de jours dans l’année scolaire.");
+        return Enumerable.Range(0, category.InstallmentCount).Select(i => (
+            $"{category.Name} · échéance {i + 1}/{category.InstallmentCount}",
+            first.AddDays((int)((long)available * i / (category.InstallmentCount - 1))))).ToList();
+    }
+
+    internal static void ApplySchedule(IAppDbContext db, Promotion promotion, AcademicYear year, FeeCategory category,
+        FeeKind kind, decimal amount, DateOnly? due, IReadOnlyDictionary<Guid, decimal> paid,
+        IEnumerable<FeeItem> assigned)
+    {
+        var items = assigned.OrderBy(f => f.DueDate).ThenBy(f => f.Order).ToList();
+        var schedule = Schedule(category, year, due);
+        if (items.Count != 0 && items.Count != schedule.Count)
+            throw new DomainException("frequency", $"Le calendrier de « {category.Name} » ne correspond plus à cette promotion. Les échéances existantes sont conservées.");
+        for (var i = 0; i < schedule.Count; i++)
         {
-            var item = promotion.Fees.FirstOrDefault(f => f.CategoryId == category.Id);
-            if (item is null)
+            var slot = schedule[i];
+            if (items.Count == 0)
             {
-                item = new FeeItem
+                var item = new FeeItem
                 {
-                    PromotionId = promotion.Id, CategoryId = category.Id, Kind = FeeKind.Autre, Label = category.Name,
-                    Amount = category.Amount, DueDate = due, Order = 100 + promotion.Fees.Count,
+                    PromotionId = promotion.Id, CategoryId = category.Id, Kind = kind, Label = slot.Label,
+                    Amount = amount, DueDate = slot.Due, Order = 100 + promotion.Fees.Count,
                 };
                 promotion.Fees.Add(item);
                 db.FeeItems.Add(item);
                 continue;
             }
-            EnsureNotBelowPaid(item, category.Amount, paid);
-            item.Amount = category.Amount;
-            item.DueDate = due;
+            var existing = items[i];
+            EnsureNotBelowPaid(existing, amount, paid);
+            existing.CategoryId = category.Id;
+            existing.Amount = amount;
+            // La promotion ne modifie pas la date ou le libellé des échéances récurrentes déjà créées.
+            if (!IsRepeated(category))
+            {
+                existing.Label = slot.Label;
+                existing.DueDate = slot.Due;
+            }
         }
-        return promotions.Count;
     }
 
     public Task DeleteAsync(Guid id, CancellationToken ct = default) => gate.RunAsync(async () =>

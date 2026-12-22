@@ -27,7 +27,7 @@ public sealed class StartPage : PageViewModel
     public AsyncCommand OpenHome { get; }
 
     // Les cartes ouvrent les écrans existants, selon les droits du compte. Les commandes
-    // de création Inscrire et Encaisser restent exclusivement dans le volet Windows.
+    // de création Inscrire et Encaisser restent dans les actions dédiées.
     private IReadOnlyList<NavItemVm> AllowedTools => Shell.Navigation.SelectMany(g => g.Items)
         .Where(i => i.PageType != typeof(StartPage) && i.PageType != typeof(HomePage) &&
                     i.PageType != typeof(CashierPage)).ToList();
@@ -39,7 +39,9 @@ public sealed class StartPage : PageViewModel
             Type[] order = [typeof(StudentsPage), typeof(ReceiptsPage), typeof(MonthlyPage),
                 typeof(ReportsPage), typeof(DashboardPage), typeof(CardsPage), typeof(AttendancePage), typeof(DebtorsPage)];
             var allowed = AllowedTools;
-            return order.Select(t => allowed.FirstOrDefault(i => i.PageType == t)).OfType<NavItemVm>().ToList();
+            var recent = RecentTools.Select(i => i.PageType).ToHashSet();
+            return order.Where(t => !recent.Contains(t))
+                .Select(t => allowed.FirstOrDefault(i => i.PageType == t)).OfType<NavItemVm>().ToList();
         }
     }
     public bool HasRecommended => Recommended.Count > 0;

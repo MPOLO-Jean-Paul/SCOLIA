@@ -496,6 +496,7 @@ public static class ScoliaEndpoints
             .RequireAuthorization(Permissions.SettingsWrite);
 
         g.MapGet("/categories-frais", (FeeCategoryService s, CancellationToken ct) => s.ListAsync(ct));
+        g.MapGet("/categories-frais/calendriers", () => new { supported = true });
         g.MapPost("/categories-frais", (FeeCategoryUpsert input, FeeCategoryService s, CancellationToken ct) => s.UpsertAsync(null, input, ct))
             .RequireAuthorization(Permissions.SettingsWrite);
         g.MapPut("/categories-frais/{id:guid}", (Guid id, FeeCategoryUpsert input, FeeCategoryService s, CancellationToken ct) => s.UpsertAsync(id, input, ct))

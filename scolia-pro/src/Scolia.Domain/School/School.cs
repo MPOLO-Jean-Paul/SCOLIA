@@ -163,6 +163,8 @@ public sealed class Promotion : Entity
 
 public enum FeeKind { Mensualite = 0, Inscription = 1, Examen = 2, Autre = 3 }
 
+public enum FeeFrequency { Fixed = 0, Monthly = 1 }
+
 /// <summary>
 /// Catégorie de frais créée par l'établissement (inscription, examen, tenue, carte…), avec son montant.
 /// Seules les catégories créées existent : aucune n'est imposée. La mensualité n'est pas une catégorie :
@@ -175,6 +177,9 @@ public sealed class FeeCategory : Entity
     public decimal Amount { get; set; }
     /// <summary>Échéance proposée ; à défaut, les frais sont exigibles dès la rentrée.</summary>
     public DateOnly? DueDate { get; set; }
+    public FeeFrequency Frequency { get; set; }
+    public int InstallmentCount { get; set; } = 1;
+    public const int MaxInstallments = 5;
     public bool IsActive { get; set; } = true;
     public int Order { get; set; }
     /// <summary>Clé normalisée du nom, pour refuser les doublons.</summary>

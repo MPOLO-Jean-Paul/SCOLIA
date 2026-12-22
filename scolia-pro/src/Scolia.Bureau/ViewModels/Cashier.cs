@@ -872,8 +872,10 @@ public sealed class ReceiptsPage : PageViewModel
     private string totalsText = "Chargement des encaissements…";
     private string? scopeNotice;
 
-    public ReceiptsPage(ShellViewModel shell) : base(shell)
+    public ReceiptsPage(ShellViewModel shell, DateTime? initialFrom = null, DateTime? initialTo = null) : base(shell)
     {
+        from = initialFrom;
+        to = initialTo;
         OpenReceiptOnPhone = new RelayCommand<ReceiptRowVm>(row =>
         {
             if (row is null) return;
