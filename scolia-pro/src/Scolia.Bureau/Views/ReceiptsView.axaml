@@ -23,7 +23,7 @@
       <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*">
+  <Grid RowDefinitions="Auto,*,Auto">
     <!-- Surface Fluent Windows 11 : commandes hiérarchisées et filtres flexibles. -->
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
       <StackPanel Spacing="{DynamicResource ContentGap9}">
@@ -31,8 +31,20 @@
           <mi:MaterialIcon Kind="ReceiptTextOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" />
           <TextBlock Text="Journal des encaissements" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
         </StackPanel>
-        <TextBlock Text="Recherchez par reçu, apprenant, date ou mode de règlement." Classes="muted" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding TotalsText}" Classes="kpi" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding ScopeNotice}" IsVisible="{Binding HasScopeNotice}" Classes="muted" TextWrapping="Wrap" />
+        <Button Command="{Binding OpenPaidMonth}" IsVisible="{Binding CanOpenPaidMonth}" Classes="ghost"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <mi:MaterialIcon Kind="CalendarCheck" Width="18" Height="18" />
+            <TextBlock Grid.Column="1" Text="Apprenants en ordre par mois et promotion" TextWrapping="Wrap" />
+          </Grid>
+        </Button>
         <WrapPanel IsVisible="{Binding NotPhone}">
+        <StackPanel Classes="field">
+          <TextBlock Text="Type de frais" Classes="fieldlabel" />
+          <ComboBox Width="220" ItemsSource="{Binding Fees}" SelectedItem="{Binding Fee}" AutomationProperties.Name="Type de frais" />
+        </StackPanel>
         <StackPanel Classes="field pagesearch">
           <TextBlock Text="Rechercher" Classes="fieldlabel" />
           <TextBox Classes="search clearButton" Width="260" Text="{Binding Search}" PlaceholderText="N° de reçu, matricule, nom" AutomationProperties.Name="Recherche" />
@@ -58,8 +70,12 @@
           <ComboBox Width="220" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Promotion" />
         </StackPanel>
         </WrapPanel>
-        <Expander Header="Filtres des reçus" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+        <Expander Header="Type de frais, dates et promotion" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
           <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
+                <TextBlock Text="Type de frais" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Fees}" SelectedItem="{Binding Fee}" AutomationProperties.Name="Type de frais" />
+              </StackPanel>
               <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Du" Classes="fieldlabel" />
                 <CalendarDatePicker Classes="w11" PlaceholderText="Début" SelectedDateFormat="Short" HorizontalAlignment="Stretch" SelectedDate="{Binding From}" AutomationProperties.Name="Date de début" />
@@ -130,6 +146,17 @@
         <DataGridTextColumn infra:GridPriority.Level="3" Header="Caissier" Binding="{Binding Cashier}" Width="Auto" MinWidth="150" />
       </DataGrid.Columns>
     </DataGrid>
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,8,0,0">
+      <Button Classes="phoneicon" Command="{Binding PreviousPage}" IsEnabled="{Binding CanPreviousPage}"
+              AutomationProperties.Name="Page précédente" ToolTip.Tip="Page précédente">
+        <mi:MaterialIcon Kind="ChevronLeft" />
+      </Button>
+      <TextBlock Grid.Column="1" Text="{Binding PageText}" TextAlignment="Center" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <Button Grid.Column="2" Classes="phoneicon" Command="{Binding NextPage}" IsEnabled="{Binding CanNextPage}"
+              AutomationProperties.Name="Page suivante" ToolTip.Tip="Page suivante">
+        <mi:MaterialIcon Kind="ChevronRight" />
+      </Button>
+    </Grid>
     <c:EmptyState Grid.Row="1" Icon="ReceiptTextOutline" Title="Aucun reçu sur ces critères" Hint="Changez la période, le mode de paiement ou le statut." IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
   </Grid>
 </UserControl>

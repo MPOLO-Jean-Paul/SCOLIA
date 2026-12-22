@@ -11,7 +11,7 @@ public class SettingsNavigationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Retoucher_la_destination_active_conserve_la_page_mobile(bool phone)
+    public async Task Retoucher_la_destination_active_conserve_la_page_et_les_filtres(bool phone)
     {
         using var api = new ScoliaClient(new Uri("http://localhost:5080/"));
         var shell = new ShellViewModel(api, new Preferences()) { Phone = phone };
@@ -19,11 +19,27 @@ public class SettingsNavigationTests
             "ToneNeutral", typeof(NavigationProbePage), () => new NavigationProbePage(shell), shell);
         await destination.Open.ExecuteAsync();
         var first = shell.Current;
+        if (phone) shell.PhoneMenuOpen = true;
 
         await destination.Open.ExecuteAsync();
 
-        Assert.Equal(phone, ReferenceEquals(first, shell.Current));
-        Assert.Equal(!phone, shell.CanGoBack);
+        Assert.Same(first, shell.Current);
+        Assert.False(shell.CanGoBack);
+        Assert.False(shell.PhoneMenuOpen);
+    }
+
+    [Fact]
+    public void Paiements_ouvre_la_periode_demandee_sans_chercher_un_apprenant()
+    {
+        using var api = new ScoliaClient(new Uri("http://localhost:5080/"));
+        var shell = new ShellViewModel(api, new Preferences());
+        var from = new DateTime(2026, 12, 1);
+        var to = new DateTime(2026, 12, 22);
+        var page = new ReceiptsPage(shell, from, to);
+        Assert.Equal("Paiements", page.Title);
+        Assert.Equal(from, page.From);
+        Assert.Equal(to, page.To);
+        Assert.Equal("recus", PhoneHeaderSearchVm.Scope(page));
     }
 
     private sealed class NavigationProbePage(ShellViewModel shell) : PageViewModel(shell)

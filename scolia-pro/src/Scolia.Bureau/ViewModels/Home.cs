@@ -160,8 +160,9 @@ public sealed class HomePage : PageViewModel
         DashboardDto d;
         overviewAttempted = true;
         try { d = await Shell.Api.GetAsync<DashboardDto>("api/rapports/tableau-de-bord"); }
-        catch (OfflineException)
+        catch (ApiException)
         {
+            // Une erreur serveur ne doit pas conserver de chiffres périmés sous le titre du jour.
             OverviewAvailable = false;
             Raise(nameof(OverviewUnavailable));
             DailyDetailsAvailable = false;
@@ -186,11 +187,13 @@ public sealed class HomePage : PageViewModel
                 new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new ReceiptDetailPage(Shell, r.Id))))));
 
         AsyncCommand Go(Func<PageViewModel> page) => new(() => Shell.Run(() => Shell.Open(page)));
+        var today = DateTime.Today;
+        var monthStart = new DateTime(today.Year, today.Month, 1);
         nextKpis.Add(new HomeKpiVm("Encaissé aujourd'hui", Money(t?.CollectedToday ?? d.CollectedToday),
             t is null ? "Journée en cours" : Format.Count(t.ReceiptsToday, "reçu émis", "reçus émis"), MaterialIconKind.HandCoin, ThemeBrush.Get("ToneGreen"),
-            Go(() => new ReceiptsPage(Shell))));
+            Go(() => Shell.Can(Perm.PaymentsRead) ? new ReceiptsPage(Shell, today, today) : new DashboardPage(Shell))));
         nextKpis.Add(new HomeKpiVm("Encaissé ce mois", Money(d.CollectedThisMonth), $"{Money(d.CollectedTotal)} depuis la rentrée", MaterialIconKind.CalendarMonth, ThemeBrush.Get("ToneBlue"),
-            Go(() => new DashboardPage(Shell))));
+            Go(() => Shell.Can(Perm.PaymentsRead) ? new ReceiptsPage(Shell, monthStart, today) : new DashboardPage(Shell))));
         nextKpis.Add(new HomeKpiVm($"{Shell.StudentTerms.PluralTitle} actifs", d.ActiveStudents.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")),
             d.NewThisMonth > 0 ? $"{Format.Count(d.NewThisMonth, "inscrit", "inscrits")} ce mois" : "Aucune inscription ce mois", MaterialIconKind.AccountGroup, ThemeBrush.Get("ToneIndigo"),
             Go(() => new StudentsPage(Shell))));
@@ -271,18 +274,18 @@ public sealed class HomePage : PageViewModel
             () => Shell.Open(() => new CashierPage(Shell)));
         Add(Perm.StudentsWrite,  $"Inscrire {Shell.StudentTerms.Indefinite}", "Créer un dossier et enregistrer son code anonyme lorsqu’il est disponible.", MaterialIconKind.AccountPlus, "ToneBlue",
             () => StudentForms.CreateAsync(Shell), "Inscrire");
+        Add(Perm.PaymentsRead, "Paiements", "Consulter les encaissements et leurs reçus.", MaterialIconKind.ReceiptText, "TonePurple",
+            () => Shell.Open(() => new ReceiptsPage(Shell)));
+        Add(Perm.StudentsRead, Shell.StudentTerms.PluralTitle, "Rechercher un dossier et ouvrir sa fiche.", MaterialIconKind.AccountGroup, "ToneBlue",
+            () => Shell.Open(() => new StudentsPage(Shell)));
         Add(Perm.ReportsRead, "Recouvrement", "Voir les retards et relancer les parents.", MaterialIconKind.ChartBar, "ToneOrange",
             () => Shell.Open(() => new DebtorsPage(Shell)), "Retards");
         Add(Perm.ReportsRead, "Rapports et exports", "Tous les documents en PDF ou en Excel.", MaterialIconKind.FileChart, "ToneRed",
             () => Shell.Open(() => new ReportsPage(Shell)), "Rapports");
-        Add(Perm.PaymentsRead, "Journal des reçus", "Retrouver et consulter les reçus de l’établissement.", MaterialIconKind.ReceiptText, "TonePurple",
-            () => Shell.Open(() => new ReceiptsPage(Shell)), "Reçus");
         Add(Perm.AcademicsRead, "Présences", "Faire l'appel du jour par promotion.", MaterialIconKind.ClipboardCheck, "ToneTeal",
             () => Shell.Open(() => new AttendancePage(Shell)));
         Add(Perm.ReportsRead, "Tableau de bord", "Recettes, retards et indicateurs de l'année.", MaterialIconKind.ChartBox, "ToneBlue",
             () => Shell.Open(() => new DashboardPage(Shell)), "Indicateurs");
-        Add(Perm.StudentsRead, Shell.StudentTerms.PluralTitle, "Rechercher un dossier et ouvrir sa fiche.", MaterialIconKind.AccountGroup, "ToneBlue",
-            () => Shell.Open(() => new StudentsPage(Shell)));
         while (Tools.Count > 6) Tools.RemoveAt(Tools.Count - 1);
     }
 }

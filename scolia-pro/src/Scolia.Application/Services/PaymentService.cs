@@ -222,8 +222,34 @@ public sealed class PaymentService(IAppDbContext db, IWriteGate gate, IAuditLog 
             var t = term;
             query = query.Where(x => x.s.SearchText.Contains(t) || x.r.Number.Contains(t));
         }
+        // Une catégorie sélectionnée ne rend pas tout le reçu imputable à cette catégorie.
+        // On filtre et additionne les affectations, et non le montant global du reçu mixte.
+        var scope = string.IsNullOrWhiteSpace(q.FeeScope) ? null : q.FeeScope.Trim();
+        var matched = from allocation in db.ReceiptAllocations.AsNoTracking()
+                      join fee in db.FeeItems.AsNoTracking() on allocation.FeeItemId equals fee.Id
+                      select new { allocation, fee };
+        if (scope == "monthly")
+            matched = matched.Where(x => x.fee.Kind == FeeKind.Mensualite && x.fee.CategoryId == null);
+        else if (scope is not null)
+        {
+            if (!Guid.TryParse(scope, out var categoryId) || categoryId == Guid.Empty)
+                throw new DomainException("feeScope", "Catégorie de frais inconnue.");
+            scope = categoryId.ToString();
+            matched = matched.Where(x => x.fee.CategoryId == categoryId);
+        }
+        if (scope is not null)
+            query = query.Where(x => matched.Any(a => a.allocation.ReceiptId == x.r.Id));
+
         var total = await query.CountAsync(ct);
-        var validAmounts = await query.Where(x => x.r.Status == OperationStatus.Valide).Select(x => x.r.Amount).ToListAsync(ct);
+        // SQLite ne traduit pas toutes les agrégations décimales : sommer les seuls montants,
+        // sans récupérer les dossiers ni faire une requête par reçu.
+        var valid = query.Where(x => x.r.Status == OperationStatus.Valide);
+        var payerCount = await valid.Select(x => x.r.StudentId).Distinct().CountAsync(ct);
+        var validAmounts = scope is null
+            ? await valid.Select(x => x.r.Amount).ToListAsync(ct)
+            : await (from r in valid
+                     join a in matched on r.r.Id equals a.allocation.ReceiptId
+                     select a.allocation.Amount).ToListAsync(ct);
         var pageSize = Math.Clamp(q.PageSize, 1, 1000);
         var page = Math.Max(1, q.Page);
         var found = await query.OrderByDescending(x => x.r.Date).ThenByDescending(x => x.r.Number).Skip((page - 1) * pageSize).Take(pageSize)
@@ -231,8 +257,19 @@ public sealed class PaymentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                 x.r.Amount, x.r.Method, x.r.Status, x.r.CashierName, x.r.Reference), x.r.EnrollmentId })
             .ToListAsync(ct);
         var receiptCodes = await AnonymousDisplay.CodesAsync(db, found.Select(x => x.EnrollmentId), ct);
-        var rows = found.Select(x => x.Row with { Matricule = AnonymousDisplay.Of(receiptCodes, x.EnrollmentId) }).ToList();
-        return new PagedResult<ReceiptSummaryRow>(rows, total, page, pageSize, validAmounts.Sum());
+        var amounts = new Dictionary<Guid, decimal>();
+        if (scope is not null)
+        {
+            var ids = found.Select(x => x.Row.Id).ToList();
+            var allocations = await matched.Where(x => ids.Contains(x.allocation.ReceiptId))
+                .Select(x => new { x.allocation.ReceiptId, x.allocation.Amount }).ToListAsync(ct);
+            amounts = allocations.GroupBy(x => x.ReceiptId).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+        }
+        var rows = found.Select(x => x.Row with {
+            Matricule = AnonymousDisplay.Of(receiptCodes, x.EnrollmentId),
+            Amount = scope is null ? x.Row.Amount : amounts.GetValueOrDefault(x.Row.Id),
+        }).ToList();
+        return new PagedResult<ReceiptSummaryRow>(rows, total, page, pageSize, validAmounts.Sum()) { ReceiptFeeScope = scope, ReceiptPayerCount = payerCount };
     }
 
     /// <summary>Vérification publique (QR code) : n'expose que le strict nécessaire.</summary>

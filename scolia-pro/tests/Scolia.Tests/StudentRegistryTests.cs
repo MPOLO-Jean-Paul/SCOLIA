@@ -10,6 +10,32 @@ public sealed class StudentRegistryTests
     private const string RegistryUrl = "/api/apprenants/registre.xlsx";
 
     [Fact]
+    public async Task Financial_registry_roundtrip_preserves_category_schedule_and_repeated_rows()
+    {
+        using var source = new ScoliaApp();
+        using var admin = await source.InstalledAdmin();
+        await PromotionAsync(admin, "REG1");
+        await admin.Post("/api/etablissement/categories-frais", new
+            { name = "Transport", amount = 100m, frequency = "Monthly", applyToPromotions = true }).Ok();
+        await admin.Post("/api/etablissement/categories-frais", new
+            { name = "Ateliers", amount = 250m, frequency = "Fixed", installmentCount = 3, applyToPromotions = true }).Ok();
+        var bytes = await admin.GetByteArrayAsync(RegistryUrl + "?version=2");
+        using var before = new XLWorkbook(new MemoryStream(bytes));
+
+        using var target = new ScoliaApp();
+        using var importer = await target.InstalledAdmin();
+        var first = await Import(importer, bytes, apply: true);
+        Assert.True(first.GetProperty("applied").GetBoolean(), first.ToString());
+        var second = await Import(importer, bytes, apply: true);
+        Assert.True(second.GetProperty("applied").GetBoolean(), second.ToString());
+        using var after = new XLWorkbook(new MemoryStream(await importer.GetByteArrayAsync(RegistryUrl + "?version=2")));
+        Assert.Contains("Monthly", ColumnValues(after, "CATEGORIES", 6));
+        Assert.Contains("3", ColumnValues(after, "CATEGORIES", 7));
+        Assert.Equal(ColumnValues(before, "FRAIS", 6), ColumnValues(after, "FRAIS", 6));
+        Assert.Equal(ColumnValues(before, "FRAIS", 8), ColumnValues(after, "FRAIS", 8));
+    }
+
+    [Fact]
     public async Task Financial_export_keeps_its_sheets_when_empty_and_requires_receipt_permission()
     {
         using var app = new ScoliaApp();

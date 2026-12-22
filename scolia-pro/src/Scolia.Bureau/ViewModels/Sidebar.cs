@@ -17,17 +17,22 @@ public sealed class NavItemVm : Observable
         Icon = FeatureVisuals.ForPage(page, icon);
         Brush = IconPalette.Get(FeatureVisuals.NavigationTone(tone));
         PageType = page;
-        // Sur téléphone, retoucher l'onglet courant conserve la page et son défilement.
+        // Retoucher l'outil courant conserve les filtres, la sélection et le défilement
+        // sur bureau et téléphone. Actualiser reste une action séparée.
         // Une fiche de détail a son propre type : l'onglet peut toujours revenir à sa liste.
-        Open = new AsyncCommand(() => shell.Phone && shell.Current?.GetType() == page
-            ? Task.CompletedTask : shell.Run(() => shell.Open(create)));
+        Open = new AsyncCommand(() =>
+        {
+            if (shell.Current?.GetType() != page) return shell.Run(() => shell.Open(create));
+            shell.PhoneMenuOpen = false;
+            return Task.CompletedTask;
+        });
     }
 
     public string Label { get; }
     /// <summary>Libellé court des onglets du téléphone, où la place manque : « Reçus » pour « Journal des reçus ».</summary>
     public string TabLabel => PageType == typeof(StartPage) ? "Outils"
         : PageType == typeof(StudentsPage) ? "Dossiers"
-        : PageType == typeof(CashierPage) ? "Paiement"
+        : PageType == typeof(ReceiptsPage) ? "Paiement"
         : Label switch
     {
         "Journal des reçus" => "Reçus",
@@ -155,9 +160,9 @@ public static class Sidebar
                 Item("Réinscriptions", MaterialIconKind.School, "ToneIndigo", Perm.StudentsWrite, typeof(ReEnrollmentPage), () => new ReEnrollmentPage(shell)),
                 Item("Cartes d'accès", MaterialIconKind.CardAccountDetails, "ToneBlue", Perm.AcademicsRead, typeof(CardsPage), () => new CardsPage(shell))),
             Group("Finances",
+                Item("Paiements", MaterialIconKind.HandCoin, "ToneGreen", Perm.PaymentsRead, typeof(ReceiptsPage), () => new ReceiptsPage(shell)),
                 Item("Encaisser", MaterialIconKind.HandCoin, "ToneGreen", Perm.PaymentsCreate, typeof(CashierPage), () => new CashierPage(shell)),
                 Item("Encaissement par lot", MaterialIconKind.FormatListChecks, "ToneTeal", Perm.PaymentsCreate, typeof(BatchPaymentPage), () => new BatchPaymentPage(shell)),
-                Item("Journal des reçus", MaterialIconKind.ReceiptText, "ToneOrange", Perm.PaymentsRead, typeof(ReceiptsPage), () => new ReceiptsPage(shell)),
                 Item("Suivi mensuel", MaterialIconKind.CalendarCheck, "ToneIndigo", Perm.ReportsRead, typeof(MonthlyPage), () => new MonthlyPage(shell)),
                 Item("Recouvrement", MaterialIconKind.ChartBar, "ToneOrange", Perm.ReportsRead, typeof(DebtorsPage), () => new DebtorsPage(shell)),
                 Item("Caisse", MaterialIconKind.CashMultiple, "ToneGreen", Perm.PaymentsRead, typeof(CashPage), () => new CashPage(shell)),

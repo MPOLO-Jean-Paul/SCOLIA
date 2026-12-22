@@ -308,8 +308,17 @@ public sealed partial class ReportService(IAppDbContext db, IClock clock, Accoun
             receipts.AddRange(next.Items);
         }
         var period = q.From is null && q.To is null ? "Toutes dates" : $"Du {q.From:dd/MM/yyyy} au {q.To:dd/MM/yyyy}";
-        return new TableDocument(PaymentService.Header(school), "Journal des encaissements", $"{period} · {receipts.Count} reçu(s)",
-            ["Date", "N° reçu", "Matricule", "Apprenant", "Promotion", "Mode", "Référence", "Statut", "Montant"],
+        var feeLabel = string.Empty;
+        if (page.ReceiptFeeScope == "monthly") feeLabel = " · Mensualités";
+        else if (Guid.TryParse(page.ReceiptFeeScope, out var categoryId))
+        {
+            var category = await db.FeeCategories.AsNoTracking().Where(x => x.Id == categoryId)
+                .Select(x => x.Name).FirstOrDefaultAsync(ct);
+            feeLabel = $" · {category ?? "Catégorie de frais"}";
+        }
+        return new TableDocument(PaymentService.Header(school), "Journal des encaissements", $"{period}{feeLabel} · {receipts.Count} reçu(s)",
+            ["Date", "N° reçu", "Matricule", "Apprenant", "Promotion", "Mode", "Référence", "Statut",
+                page.ReceiptFeeScope is null ? "Montant" : "Montant imputé"],
             receipts.Select(r => (IReadOnlyList<string>)[r.Date.ToString("dd/MM/yyyy"), r.Number, r.Matricule, r.StudentName, r.PromotionCode, r.Method, r.Reference ?? "", r.Status,
                 Money.Display(r.Amount, school.CurrencySymbol)]).ToList(),
             ["", "", "", "", "", "", "", "Total valide", Money.Display(page.Sum ?? 0, school.CurrencySymbol)], Landscape: true);

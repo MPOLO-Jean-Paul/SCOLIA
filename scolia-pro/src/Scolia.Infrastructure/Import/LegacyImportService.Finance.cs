@@ -34,12 +34,13 @@ public sealed partial class LegacyImportService
     }
 
     private static readonly string[] CategoryHeaders = ["Catégorie", "Montant proposé", "Échéance proposée", "Active", "Ordre"];
+    private static readonly string[] CategoryScheduleHeaders = [.. CategoryHeaders, "Fréquence", "Nombre d’échéances"];
     private static readonly string[] FeeHeaders = ["Clé frais", "Promotion", "Type", "Mois", "Catégorie", "Libellé", "Montant dû", "Échéance", "Ordre"];
     private static readonly string[] ReceiptHeaders = ["Clé reçu", "N° reçu", "Code de vérification", "Matricule", "Date", "Montant payé",
         "Mode", "Référence", "Payeur", "Téléphone du payeur", "Observation", "Caissier", "Statut", "Annulé le (UTC)", "Annulé par", "Motif"];
     private static readonly string[] AllocationHeaders = ["Clé reçu", "Clé frais", "Montant affecté"];
 
-    private sealed record RegistryCategory(string Name, decimal Amount, DateOnly? DueDate, bool Active, int Order);
+    private sealed record RegistryCategory(string Name, decimal Amount, DateOnly? DueDate, bool Active, int Order, FeeFrequency Frequency, int InstallmentCount);
     private sealed record RegistryFee(string Key, string Promotion, FeeKind Kind, string? Month, string? Category,
         string Label, decimal Amount, DateOnly DueDate, int Order);
     private sealed record RegistryReceipt(string Matricule, Receipt Receipt);
@@ -79,7 +80,7 @@ public sealed partial class LegacyImportService
         var categoryNames = categories.ToDictionary(c => c.Id, c => c.Name);
         var months = year.Periods.ToDictionary(p => p.Id, MonthOf);
         return new FinanceWorkbook(
-            categories.Select(c => new RegistryCategory(c.Name, c.Amount, c.DueDate, c.IsActive, c.Order)).ToList(),
+            categories.Select(c => new RegistryCategory(c.Name, c.Amount, c.DueDate, c.IsActive, c.Order, c.Frequency, c.InstallmentCount)).ToList(),
             fees.Select(x => new RegistryFee(x.Fee.Id.ToString(), x.Code, x.Fee.Kind,
                 x.Fee.PeriodId is { } periodId ? months.GetValueOrDefault(periodId) : null,
                 x.Fee.CategoryId is { } categoryId ? categoryNames.GetValueOrDefault(categoryId) : null,
@@ -110,9 +111,9 @@ public sealed partial class LegacyImportService
         notice.Cell("B7").Value = school.CurrencyCode;
         notice.Cell("A8").Value = "Importez les onglets ensemble. Les reçus annulés sont conservés dans l’historique, hors des totaux encaissés.";
         notice.Row(8).Height = 32;
-        WriteRegistrySheet(book.AddWorksheet("CATEGORIES"), CategoryHeaders, data.Categories.Select(c => new string?[]
+        WriteRegistrySheet(book.AddWorksheet("CATEGORIES"), CategoryScheduleHeaders, data.Categories.Select(c => new string?[]
         {
-            c.Name, Amount(c.Amount), Day(c.DueDate), c.Active ? "Oui" : "Non", c.Order.ToString(Invariant),
+            c.Name, Amount(c.Amount), Day(c.DueDate), c.Active ? "Oui" : "Non", c.Order.ToString(Invariant), c.Frequency.ToString(), c.InstallmentCount.ToString(Invariant),
         }));
         WriteRegistrySheet(book.AddWorksheet("FRAIS"), FeeHeaders, data.Fees.Select(f => new string?[]
         {
@@ -166,12 +167,22 @@ public sealed partial class LegacyImportService
             catch (DomainException) { return false; }
         }
 
-        var categories = Read<RegistryCategory>("CATEGORIES", CategoryHeaders, c =>
-            c[0].Length is > 0 and <= FeeCategory.MaxNameLength &&
-            TextKey.Normalize(c[0]).Length > 0 && Amount(c[1], out var amount, zeroAllowed: true) &&
-            TryDay(c[2], out var due) && c[3] is "Oui" or "Non" &&
-            int.TryParse(c[4], NumberStyles.None, Invariant, out var order)
-                ? new RegistryCategory(c[0], amount, due, c[3] == "Oui", order) : null);
+        var hasSchedule = book.TryGetWorksheet("CATEGORIES", out var categorySheet) &&
+            !categorySheet.Range("F4:G4").IsEmpty();
+        var categories = Read<RegistryCategory>("CATEGORIES", hasSchedule ? CategoryScheduleHeaders : CategoryHeaders, c =>
+        {
+            var frequency = FeeFrequency.Fixed;
+            var count = 1;
+            if (hasSchedule && (!NamedEnum<FeeFrequency>(c[5], out frequency) ||
+                !int.TryParse(c[6], NumberStyles.None, Invariant, out count) || count is < 1 or > FeeCategory.MaxInstallments ||
+                frequency == FeeFrequency.Monthly && (count != 1 || c[2].Length != 0)))
+                return null;
+            return c[0].Length is > 0 and <= FeeCategory.MaxNameLength &&
+                TextKey.Normalize(c[0]).Length > 0 && Amount(c[1], out var amount, zeroAllowed: true) &&
+                TryDay(c[2], out var due) && c[3] is "Oui" or "Non" &&
+                int.TryParse(c[4], NumberStyles.None, Invariant, out var order)
+                    ? new RegistryCategory(c[0], amount, due, c[3] == "Oui", order, frequency, count) : null;
+        });
         var fees = Read<RegistryFee>("FRAIS", FeeHeaders, f =>
             f[0].Length is > 0 and <= 80 && f[1].Length is > 0 and <= 4 &&
             NamedEnum(f[2], out FeeKind kind) && (kind == FeeKind.Mensualite ? f[3].Length == 7 && f[4].Length == 0 : f[3].Length == 0) &&
@@ -335,12 +346,13 @@ public sealed partial class LegacyImportService
             var key = TextKey.Normalize(row.Name);
             if (categories.TryGetValue(key, out var stored))
             {
-                if (stored.Amount != row.Amount || stored.DueDate != row.DueDate || stored.IsActive != row.Active)
+                if (stored.Amount != row.Amount || stored.DueDate != row.DueDate || stored.IsActive != row.Active ||
+                    stored.Frequency != row.Frequency || stored.InstallmentCount != row.InstallmentCount)
                     errors.Add($"Catégorie « {row.Name} » : les paramètres des frais diffèrent dans SCOLIA.");
                 continue;
             }
             var category = new FeeCategory { Name = row.Name, NameKey = key, Amount = row.Amount, DueDate = row.DueDate,
-                IsActive = row.Active, Order = row.Order };
+                IsActive = row.Active, Order = row.Order, Frequency = row.Frequency, InstallmentCount = row.InstallmentCount };
             categories.Add(key, category);
             if (apply) db.FeeCategories.Add(category);
         }
@@ -361,7 +373,8 @@ public sealed partial class LegacyImportService
 
             var matches = promotion.Fees.Where(f => f.Kind == row.Kind &&
                 (period is not null ? f.PeriodId == period.Id :
-                    category is not null ? f.CategoryId == category.Id :
+                    category is not null ? f.CategoryId == category.Id &&
+                        (!FeeCategoryService.IsRepeated(category) || f.Label == row.Label) :
                     f.CategoryId is null && TextKey.Normalize(f.Label) == TextKey.Normalize(row.Label))).ToList();
             var fee = matches.FirstOrDefault(f => f.Id.ToString() == row.Key) ?? (matches.Count == 1 ? matches[0] : null);
             if (matches.Count > 0 && (fee is null || fee.Amount != row.Amount || fee.DueDate != row.DueDate || fee.Label != row.Label))

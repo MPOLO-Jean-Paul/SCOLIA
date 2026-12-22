@@ -865,9 +865,17 @@ public sealed class ReceiptsPage : PageViewModel
     private string subtitle = string.Empty;
     private bool ready;
     private DispatcherTimer? timer;
+    private ChoiceItem? fee;
+    private int pageNumber = 1;
+    private int totalPages = 1;
+    private string? confirmedFilters;
+    private string totalsText = "Chargement des encaissements…";
+    private string? scopeNotice;
 
-    public ReceiptsPage(ShellViewModel shell) : base(shell)
+    public ReceiptsPage(ShellViewModel shell, DateTime? initialFrom = null, DateTime? initialTo = null) : base(shell)
     {
+        from = initialFrom;
+        to = initialTo;
         OpenReceiptOnPhone = new RelayCommand<ReceiptRowVm>(row =>
         {
             if (row is null) return;
@@ -875,6 +883,10 @@ public sealed class ReceiptsPage : PageViewModel
             _ = Shell.Run(OpenSelectedAsync);
         });
         if (Shell.Can(Perm.PaymentsCreate)) Action("Encaisser", MaterialIconKind.HandCoin, () => Shell.Open(() => new CashierPage(Shell)), primary: true);
+        OpenPaidMonth = new AsyncCommand(() => Shell.Run(() => Shell.Can(Perm.ReportsRead)
+            ? Shell.Open(() => new MonthlyPage(Shell, "paye")) : Task.CompletedTask));
+        PreviousPage = new RelayCommand(() => ChangePage(-1));
+        NextPage = new RelayCommand(() => ChangePage(1));
         Action("Ouvrir le reçu", MaterialIconKind.ReceiptText, OpenSelectedAsync, open: true);
         Action("Excel", MaterialIconKind.FileExcel, () => ExportAsync("xlsx"));
         Action("PDF", MaterialIconKind.FilePdfBox, () => ExportAsync("pdf"));
@@ -887,7 +899,7 @@ public sealed class ReceiptsPage : PageViewModel
         });
     }
 
-    public override string Title => "Journal des reçus";
+    public override string Title => "Paiements";
     public override string Subtitle => subtitle;
     public override MaterialIconKind Glyph => MaterialIconKind.ReceiptTextOutline;
 
@@ -898,6 +910,51 @@ public sealed class ReceiptsPage : PageViewModel
         [new(string.Empty, "Tous les statuts"), new("Valide", "Validé"),
          new("En attente", "À synchroniser"), new("Annule", "Annulé")];
     public IReadOnlyList<ChoiceItem> Promotions { get; private set; } = [];
+    public IReadOnlyList<ChoiceItem> Fees { get; private set; } =
+        [new(string.Empty, "Tous les frais"), new("monthly", "Mensualités")];
+    public ChoiceItem? Fee { get => fee; set { if (Set(ref fee, value) && ready) FilterChanged(); } }
+    public string TotalsText { get => totalsText; private set => Set(ref totalsText, value); }
+    public string? ScopeNotice { get => scopeNotice; private set { if (Set(ref scopeNotice, value)) Raise(nameof(HasScopeNotice)); } }
+    public bool HasScopeNotice => !string.IsNullOrWhiteSpace(ScopeNotice);
+    public string PageText => $"Page {pageNumber} sur {totalPages}";
+    public bool CanPreviousPage => pageNumber > 1;
+    public bool CanNextPage => pageNumber < totalPages;
+    public RelayCommand PreviousPage { get; }
+    public RelayCommand NextPage { get; }
+    public AsyncCommand OpenPaidMonth { get; }
+    public bool CanOpenPaidMonth => Shell.Can(Perm.ReportsRead);
+    private void RaisePages()
+    {
+        Raise(nameof(PageText));
+        Raise(nameof(CanPreviousPage));
+        Raise(nameof(CanNextPage));
+    }
+    private void Invalidate()
+    {
+        confirmedFilters = null;
+        pageNumber = totalPages = 1;
+        TotalsText = "Actualisation des encaissements…";
+        ScopeNotice = null;
+        Selected = null;
+        Items.Clear();
+        RaisePages();
+    }
+    private void FilterChanged()
+    {
+        Invalidate();
+        _ = Shell.Run(RefreshAsync);
+    }
+    private void ChangePage(int delta)
+    {
+        var next = Math.Clamp(pageNumber + delta, 1, totalPages);
+        if (next == pageNumber) return;
+        pageNumber = next;
+        confirmedFilters = null;
+        Selected = null;
+        Items.Clear();
+        RaisePages();
+        _ = Shell.Run(RefreshAsync);
+    }
 
     public string Search
     {
@@ -905,6 +962,7 @@ public sealed class ReceiptsPage : PageViewModel
         set
         {
             if (!Set(ref search, value)) return;
+            Invalidate();
             timer?.Stop();
             var scheduled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Shell.Api.IsOnline ? 300 : 75) };
             timer = scheduled;
@@ -919,11 +977,11 @@ public sealed class ReceiptsPage : PageViewModel
         }
     }
 
-    public DateTime? From { get => from; set { if (Set(ref from, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public DateTime? To { get => to; set { if (Set(ref to, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public ChoiceItem? Method { get => method; set { if (Set(ref method, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public ChoiceItem? Status { get => status; set { if (Set(ref status, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public DateTime? From { get => from; set { if (Set(ref from, value) && ready) FilterChanged(); } }
+    public DateTime? To { get => to; set { if (Set(ref to, value) && ready) FilterChanged(); } }
+    public ChoiceItem? Method { get => method; set { if (Set(ref method, value) && ready) FilterChanged(); } }
+    public ChoiceItem? Status { get => status; set { if (Set(ref status, value) && ready) FilterChanged(); } }
+    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) FilterChanged(); } }
     public ReceiptRowVm? Selected { get => selected; set => Set(ref selected, value); }
 
     public override async Task LoadAsync()
@@ -932,6 +990,16 @@ public sealed class ReceiptsPage : PageViewModel
         {
             Promotions = await PromotionChoicesAsync(withAll: true);
             promotion = Promotions[0];
+            try
+            {
+                var categories = await Shell.Api.GetAsync<List<FeeCategoryDto>>("api/etablissement/categories-frais");
+                Fees = Fees.Take(2).Concat(categories.OrderBy(x => x.Order).Select(x =>
+                    new ChoiceItem(x.Id.ToString(), x.Name + (x.IsActive ? "" : " (archivé)")))).ToList();
+            }
+            catch (ApiException) { /* Les anciens serveurs ou la copie locale peuvent ne pas exposer les catégories. */ }
+            fee = Fees[0];
+            Raise(nameof(Fees));
+            Raise(nameof(Fee));
             method = Methods[0];
             status = Statuses[0];
             Raise(nameof(Promotions));
@@ -941,14 +1009,23 @@ public sealed class ReceiptsPage : PageViewModel
             ready = true;
         }
 
+        var request = Filters(PageSize);
+        var requestedScope = Fee?.Value is { Length: > 0 } value ? value : null;
+        confirmedFilters = null;
         PagedResult<ReceiptRowDto>? page = null;
-        try { page = await Shell.Api.GetAsync<PagedResult<ReceiptRowDto>>("api/paiements" + Filters(PageSize)); }
+        var cachedFallback = false;
+        var pendingOnly = Status?.Value == "En attente";
+        try
+        {
+            if (!pendingOnly) page = await Shell.Api.GetAsync<PagedResult<ReceiptRowDto>>("api/paiements" + request);
+        }
         catch (OfflineException)
         {
             // Un filtre jamais consulté n'empêche pas de fouiller les reçus
             // déjà enregistrés sur cet appareil.
-            var cached = Shell.Api.Offline?.ReadPage(
-                "api/paiements" + ScoliaClient.Query(("page", 1), ("pageSize", 200)));
+            cachedFallback = true;
+            var cached = requestedScope is null && pageNumber == 1 ? Shell.Api.Offline?.ReadPage(
+                "api/paiements" + ScoliaClient.Query(("page", 1), ("pageSize", 200))) : null;
             if (cached is not null)
             {
                 try { page = System.Text.Json.JsonSerializer.Deserialize<PagedResult<ReceiptRowDto>>(
@@ -956,31 +1033,52 @@ public sealed class ReceiptsPage : PageViewModel
                 catch (System.Text.Json.JsonException) { }
             }
         }
-        var provisional = Shell.Api.Offline is { } store ? OfflineFinance.PendingRows(store) : [];
+        if (!string.Equals(request, Filters(PageSize), StringComparison.Ordinal)) return;
+        if (requestedScope is not null && !string.Equals(page?.ReceiptFeeScope, requestedScope, StringComparison.Ordinal))
+        {
+            CollectionSync.Apply(Items, Array.Empty<ReceiptRowVm>());
+            TotalsText = "Total indisponible";
+            ScopeNotice = "Ce serveur ne confirme pas le filtre de frais. Actualisez ou choisissez Tous les frais.";
+            return;
+        }
+        var provisional = requestedScope is null && pageNumber == 1 && Shell.Api.Offline is { } store
+            ? OfflineFinance.PendingRows(store) : [];
         var rows = (page?.Items ?? []).Concat(provisional)
             .DistinctBy(r => r.Id)
-            .Where(r => string.IsNullOrWhiteSpace(Search) || string.Join(" ", r.Number,
+            .Where(r => (!cachedFallback && r.Status != "En attente") || MatchesLocal(r))
+            .OrderByDescending(r => r.Date).ThenByDescending(r => r.Number).ToList();
+        bool MatchesLocal(ReceiptRowDto r) => (string.IsNullOrWhiteSpace(Search) || string.Join(" ", r.Number,
                 r.Matricule, r.StudentName, r.PromotionCode, r.Reference ?? string.Empty)
                     .Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase))
-            .Where(r => From is null || r.Date >= ToDay(From))
-            .Where(r => To is null || r.Date <= ToDay(To))
-            .Where(r => string.IsNullOrWhiteSpace(Method?.Value) ||
+            && (From is null || r.Date >= ToDay(From))
+            && (To is null || r.Date <= ToDay(To))
+            && (string.IsNullOrWhiteSpace(Method?.Value) ||
                 string.Equals(r.Method, Method.Value, StringComparison.OrdinalIgnoreCase))
-            .Where(r => string.IsNullOrWhiteSpace(Status?.Value) ||
-                string.Equals(r.Status, Status.Value, StringComparison.OrdinalIgnoreCase))
-            .Where(r => string.IsNullOrWhiteSpace(Promotion?.Value) ||
+            && (string.IsNullOrWhiteSpace(Status?.Value) ||
+                Scolia.Domain.Common.TextKey.Normalize(r.Status) == Scolia.Domain.Common.TextKey.Normalize(Status.Value))
+            && (string.IsNullOrWhiteSpace(Promotion?.Value) ||
                 string.Equals(r.PromotionCode,
                     Promotions.FirstOrDefault(p => p.Value == Promotion.Value)?.Label.Split('·')[0].Trim(),
-                    StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(r => r.Date).ThenByDescending(r => r.Number).Take(PageSize).ToList();
+                    StringComparison.OrdinalIgnoreCase));
         CollectionSync.Apply(Items, rows.Select(r => new ReceiptRowVm(r.Id, r.Number, Format.Date(r.Date), r.Matricule, r.StudentName, r.PromotionCode, Money(r.Amount),
                 Labels.Method(r.Method), r.Status == "En attente" ? "À synchroniser" : Labels.Status(r.Status),
                 ThemeBrush.Get(r.Status == "Valide" ? "ToneGreen" : r.Status == "En attente" ? "ToneOrange" : "ToneRed"), r.Cashier)));
         // Séparer les encaissements localement saisis des recettes officiellement
         // acceptées : aucun double comptage dans les chiffres du serveur.
         var localTotal = rows.Where(r => r.Status == "En attente").Sum(r => r.Amount);
-        var sum = page?.Sum is { } s ? $" · confirmés {Money(s)}" : string.Empty;
-        subtitle = $"{Format.Count(rows.Count, "versement", "versements")}{sum}"
+        var exactPage = page is not null && !cachedFallback;
+        totalPages = exactPage ? Math.Max(1, (int)Math.Ceiling(page!.Total / (double)PageSize)) : 1;
+        RaisePages();
+        var total = exactPage && page!.Sum is { } amount
+            ? $"{Money(amount)} · {Format.Count(page.Total, "reçu correspondant", "reçus correspondants")}" +
+                (page.ReceiptPayerCount is { } payers ? $" · {Format.Count(payers, "apprenant distinct", "apprenants distincts")}" : "")
+            : "Total global indisponible";
+        TotalsText = pendingOnly ? $"À synchroniser : {Money(localTotal)}"
+            : (requestedScope is null ? "Total encaissé confirmé : " : "Total imputé confirmé : ") + total;
+        ScopeNotice = cachedFallback || !Shell.Api.IsOnline ? "Copie locale : les chiffres en attente ne sont pas des encaissements confirmés."
+            : requestedScope is not null ? "Le montant affiché est la part du reçu affectée à ce type de frais. Ouvrez le reçu pour son montant intégral." : null;
+        if (exactPage) confirmedFilters = request;
+        subtitle = $"{Format.Count(rows.Count, "versement", "versements")} affichés"
             + (localTotal > 0 ? $" · locaux {Money(localTotal)} à synchroniser" : string.Empty)
             + (!Shell.Api.IsOnline ? " · copie locale" : string.Empty);
         Raise(nameof(Subtitle));
@@ -996,6 +1094,7 @@ public sealed class ReceiptsPage : PageViewModel
         method = Methods.FirstOrDefault(x => x.Value == (mode ?? "")) ?? throw new ArgumentException("Mode invalide.");
         status = Statuses.FirstOrDefault(x => x.Value == (state ?? "")) ?? throw new ArgumentException("Statut invalide.");
         promotion = Promotions.FirstOrDefault(x => x.Value == (promotionId ?? "")) ?? throw new ArgumentException("Promotion invalide.");
+        pageNumber = 1;
         await LoadAsync();
     }
 
@@ -1003,12 +1102,24 @@ public sealed class ReceiptsPage : PageViewModel
 
     private string Filters(int? size) => ScoliaClient.Query(
         ("search", Search.Trim()), ("from", ToDayOrNull(From)), ("to", ToDayOrNull(To)), ("method", Method?.Value),
-        ("status", Status?.Value), ("promotionId", Promotion?.Value), ("page", 1), ("pageSize", size));
+        ("status", Status?.Value), ("promotionId", Promotion?.Value), ("page", size.HasValue ? pageNumber : 1),
+        ("pageSize", size), ("feeScope", Fee?.Value is { Length: > 0 } f ? f : null));
 
     private static DateOnly? ToDayOrNull(DateTime? value) => value is null ? null : ToDay(value);
 
     private async Task ExportAsync(string format)
     {
+        if (Status?.Value == "En attente")
+        {
+            Shell.Notify("Les versements locaux seront exportables après confirmation du serveur.");
+            return;
+        }
+        if (Fee?.Value is { Length: > 0 } &&
+            !string.Equals(confirmedFilters, Filters(PageSize), StringComparison.Ordinal))
+        {
+            Shell.Notify("Actualisez la liste : le serveur doit confirmer le filtre de frais avant l’export.");
+            return;
+        }
         await Shell.Download($"api/paiements/export{Filters(null)}&format={format}", $"recus.{format}");
     }
 

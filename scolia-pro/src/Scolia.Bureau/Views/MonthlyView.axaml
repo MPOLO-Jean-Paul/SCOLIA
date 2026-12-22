@@ -36,8 +36,6 @@
           <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion, Mode=TwoWay}" AutomationProperties.Name="Promotion" />
           <TextBlock Text="État" Classes="fieldlabel" />
           <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding StateChoices}" SelectedItem="{Binding State, Mode=TwoWay}" AutomationProperties.Name="État du paiement" />
-          <TextBlock Text="Rechercher" Classes="fieldlabel" />
-          <TextBox Classes="search clearButton" Text="{Binding Search, Mode=TwoWay}" PlaceholderText="Nom ou matricule" AutomationProperties.Name="Rechercher par nom ou matricule" />
         </StackPanel>
       </Expander>
       <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8">
