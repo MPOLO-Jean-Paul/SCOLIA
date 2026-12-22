@@ -421,8 +421,6 @@ public sealed class DeliberationApiTests : IDisposable
     {
         var admin = await app.InstalledAdmin();
         var setup = await SetupAsync(admin, "MUKENDI", "KASONGO");
-        await admin.Post($"{D}/codes/attribution", new { promotionId = setup.PromotionId }).Ok();
-        var codes = await CodesAsync(admin, setup.PromotionId);
         var staff = await admin.Post("/api/personnel", new
         {
             lastName = "LUMBALA", middleName = "", firstName = "Paul", gender = "M", function = "Enseignant", phone = "0812345678", email = (string?)null,
@@ -436,6 +434,15 @@ public sealed class DeliberationApiTests : IDisposable
         var (second, _) = await admin.Post("/api/utilisateurs", new { userName = "prof.bis", displayName = "Bis", role = "Enseignant", password = "Provisoire1", staffMemberId = staffId }).Fail();
         Assert.Equal(HttpStatusCode.Conflict, second);
         var teacher = await app.FirstLogin("prof.lumbala", "Provisoire1", "Lumbala2026");
+
+        // Un identifiant technique exposé sur la feuille ne permet pas de coter une copie sans code actif.
+        var (uncoded, _) = await teacher.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1",
+            new[] { new { enrollmentId = setup.Enrollments[0], value = (decimal?)75m } }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, uncoded);
+        var empty = await admin.GetAsync($"{D}/feuille?coursId={setup.S1Course}&nature=S1").Ok();
+        Assert.All(empty.GetProperty("rows").EnumerateArray(), r => Assert.Equal(JsonValueKind.Null, r.GetProperty("value").ValueKind));
+        await admin.Post($"{D}/codes/attribution", new { promotionId = setup.PromotionId }).Ok();
+        var codes = await CodesAsync(admin, setup.PromotionId);
 
         // Mes cours : seulement le cours attribué, rien d'autre de la scolarité.
         var mine = (await teacher.GetAsync($"{D}/mes-cours").Ok()).EnumerateArray().ToList();
@@ -459,10 +466,36 @@ public sealed class DeliberationApiTests : IDisposable
         // Encodage par code et par feuille, puis remise : l'enseignant ne peut plus modifier, le jury si.
         await teacher.Post($"{D}/cotes-par-code", new { code = codes[setup.Enrollments[0]], courseId = setup.S1Course, kind = "S1", value = 75m }).Ok();
         await teacher.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = setup.Enrollments[1], value = (decimal?)45m } }).Ok();
-        await teacher.Post($"{D}/remise?coursId={setup.S1Course}&nature=S1", new { }).Ok();
+        var receipt = await teacher.Post($"{D}/remise?coursId={setup.S1Course}&nature=S1", new { }).Ok();
+        Assert.Equal(2, receipt.GetProperty("graded").GetInt32());
+
+        // Les mêmes cotes, non réinterprétées, parviennent immédiatement à la feuille nominative du jury.
+        var received = await admin.GetAsync($"{D}/feuille?coursId={setup.S1Course}&nature=S1").Ok();
+        Assert.Equal(receipt.GetProperty("submittedAtUtc").GetDateTime(), received.GetProperty("submittedAtUtc").GetDateTime());
+        Assert.Equal(receipt.GetProperty("submittedBy").GetString(), received.GetProperty("submittedBy").GetString());
+        var receivedRows = received.GetProperty("rows").EnumerateArray().ToDictionary(r => r.GetProperty("enrollmentId").GetString()!);
+        Assert.Equal(75m, receivedRows[setup.Enrollments[0]].GetProperty("value").GetDecimal());
+        Assert.Equal(45m, receivedRows[setup.Enrollments[1]].GetProperty("value").GetDecimal());
+        Assert.NotNull(receivedRows[setup.Enrollments[0]].GetProperty("fullName").GetString());
+        var progress = await admin.GetAsync($"{D}/suivi?promotionId={setup.PromotionId}&periode=S1").Ok();
+        var receivedProgress = Assert.Single(progress.GetProperty("rows").EnumerateArray(), r => r.GetProperty("courseId").GetString() == setup.S1Course);
+        Assert.Equal("Remis", receivedProgress.GetProperty("status").GetString());
+        Assert.Equal(2, receivedProgress.GetProperty("graded").GetInt32());
         var (locked, _) = await teacher.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = setup.Enrollments[1], value = (decimal?)50m } }).Fail();
         Assert.Equal(HttpStatusCode.Conflict, locked);
-        await admin.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = setup.Enrollments[1], value = (decimal?)50m } }).Ok();
+        // Si le jury efface une cote par correction, le suivi n'annonce plus une feuille complète.
+        await admin.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = setup.Enrollments[1], value = (decimal?)null } }).Ok();
+        var changedProgress = await admin.GetAsync($"{D}/suivi?promotionId={setup.PromotionId}&periode=S1").Ok();
+        var changed = Assert.Single(changedProgress.GetProperty("rows").EnumerateArray(), r => r.GetProperty("courseId").GetString() == setup.S1Course);
+        Assert.Equal("Remis · incomplet", changed.GetProperty("status").GetString());
+        Assert.Equal(1, changed.GetProperty("graded").GetInt32());
+        var (teacherReturn, _) = await teacher.Post($"{D}/renvoi?coursId={setup.S1Course}&nature=S1", new { reason = "Correction demandée" }).Fail();
+        Assert.Equal(HttpStatusCode.Forbidden, teacherReturn);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.Post($"{D}/renvoi?coursId={setup.S1Course}&nature=S1", new { reason = "Correction demandée" })).StatusCode);
+        await teacher.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = setup.Enrollments[1], value = (decimal?)50m } }).Ok();
+        await teacher.Post($"{D}/remise?coursId={setup.S1Course}&nature=S1", new { }).Ok();
+        var corrected = await admin.GetAsync($"{D}/feuille?coursId={setup.S1Course}&nature=S1").Ok();
+        Assert.Equal(50m, corrected.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("enrollmentId").GetString() == setup.Enrollments[1]).GetProperty("value").GetDecimal());
         Assert.Equal(HttpStatusCode.OK, (await teacher.GetAsync($"{D}/feuille/export?coursId={setup.S1Course}&nature=S1&format=xlsx")).StatusCode);
         Assert.True((await teacher.GetAsync($"{D}/mes-cours").Ok())[0].GetProperty("course").GetProperty("submittedS1").GetBoolean());
 
