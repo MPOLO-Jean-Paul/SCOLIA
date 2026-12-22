@@ -28,5 +28,7 @@ public sealed class AnonymousCodeAnnualTests
         var path = $"api/deliberation/codes/{Guid.NewGuid()}";
         Assert.False(ScoliaClient.Queueable(HttpMethod.Put, path));
         Assert.False(CloudOperationRules.Queueable("PUT", path));
+        Assert.False(ScoliaClient.Queueable(HttpMethod.Post, "api/deliberation/codes/attribution"));
+        Assert.False(CloudOperationRules.Queueable("POST", "api/deliberation/codes/attribution"));
     }
 }

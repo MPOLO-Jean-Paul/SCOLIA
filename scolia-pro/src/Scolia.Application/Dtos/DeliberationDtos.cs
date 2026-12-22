@@ -12,7 +12,7 @@ public sealed record DeliberationSettingsDto(bool EncodingS1Open, bool EncodingS
 /// <summary>Code anonyme d'un apprenant inscrit. <c>Code</c> vide : aucun code encore attribué.</summary>
 public sealed record AnonymousCodeRowDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string? Code, bool IsManual, DateTime? AssignedAtUtc, int AssignmentCount = 0);
 
-public sealed record CodeAssignmentRequest(Guid? PromotionId);
+public sealed record CodeAssignmentRequest(Guid? PromotionId, Guid? ExpectedAcademicYearId = null);
 public sealed record CodeAssignmentResult(int Assigned, int AlreadyCoded, int Total);
 
 /// <summary>Code officiel saisi à la main, ou tirage d'un nouveau code (<c>Code</c> vide). Remplacer un code exige une fraude confirmée, le motif, le code actif attendu et le mot de passe du compte connecté.</summary>
