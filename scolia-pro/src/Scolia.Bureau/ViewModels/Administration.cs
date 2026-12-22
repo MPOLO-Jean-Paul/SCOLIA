@@ -1154,7 +1154,7 @@ public sealed class SettingsPage : PageViewModel
         var categories = await Shell.Api.GetAsync<List<FeeCategoryDto>>("api/etablissement/categories-frais");
         Categories.Clear();
         foreach (var c in categories)
-            Categories.Add(new FeeCategoryRowVm(c.Id, c.Name, Money(c.Amount), c.DueDate is { } d ? Format.Date(d) : "À la rentrée",
+            Categories.Add(new FeeCategoryRowVm(c.Id, c.Name, Money(c.Amount), CategoryScheduleLabel(c),
                 Format.Count(c.PromotionCount, "promotion", "promotions"), c.IsActive ? "Oui" : "Non", c));
         subtitle = categories.Count == 0
             ? "Aucune catégorie : seules les mensualités sont facturées"
@@ -1162,19 +1162,31 @@ public sealed class SettingsPage : PageViewModel
         Raise(nameof(Subtitle));
     }
 
+    private static string CategoryScheduleLabel(FeeCategoryDto category) => category.Frequency == "Monthly"
+        ? "Chaque mois scolaire"
+        : category.InstallmentCount > 1
+            ? $"{category.InstallmentCount} échéances/an"
+            : category.DueDate is { } d ? Format.Date(d) : "À la rentrée";
+
     /// <summary>Création ou modification d'une catégorie de frais, appliquée si besoin à toutes les promotions de l'année.</summary>
     public static async Task CategoryFormAsync(ShellViewModel shell, FeeCategoryDto? existing)
     {
+        var years = await shell.Api.GetAsync<List<AcademicYearDto>>("api/etablissement/annees");
+        var schoolMonths = years.FirstOrDefault(y => y.IsCurrent)?.Periods.Count ?? 0;
         var form = new FormViewModel(existing is null ? "Nouvelle catégorie de frais" : "Modifier la catégorie",
-            "Par exemple : frais d'inscription, frais d'examen, tenue, carte d'élève. La mensualité se règle dans chaque promotion.", async f =>
+            "Le montant est dû à chaque échéance. La mensualité obligatoire de la promotion se règle séparément.", async f =>
         {
+            var frequency = f.ChoiceValue("frequence") ?? "Fixed";
+            var installments = frequency == "Fixed" ? int.Parse(f.ChoiceValue("nombre") ?? "1", CultureInfo.InvariantCulture) : 1;
             var body = new
             {
                 name = f.Text("nom"),
                 amount = f.Amount("montant"),
-                dueDate = f.Day("echeance"),
+                dueDate = frequency == "Fixed" ? f.Day("echeance") : null,
                 isActive = f.Flag("actif"),
                 applyToPromotions = f.Flag("appliquer"),
+                frequency,
+                installmentCount = installments,
             };
             if (existing is null) await shell.Api.SendAsync(HttpMethod.Post, "api/etablissement/categories-frais", body);
             else await shell.Api.SendAsync(HttpMethod.Put, $"api/etablissement/categories-frais/{existing.Id}", body);
@@ -1182,11 +1194,38 @@ public sealed class SettingsPage : PageViewModel
             return true;
         });
         form.Add("nom", "Nom de la catégorie", value: existing?.Name, required: true);
-        form.Add("montant", "Montant", FieldKind.Amount, existing?.Amount.ToString("0.##", CultureInfo.InvariantCulture), required: true);
-        form.AddDay("echeance", "Échéance (facultative)", existing?.DueDate);
+        var frequencyField = form.AddChoice("frequence", "Fréquence",
+            [new("Fixed", "Fixe : 1 à 5 échéances par an"), new("Monthly", "Mensuelle : chaque mois scolaire")],
+            existing?.Frequency ?? "Fixed", required: true);
+        var amount = form.Add("montant", "Montant par échéance", FieldKind.Amount, existing?.Amount.ToString("0.##", CultureInfo.InvariantCulture), required: true);
+        var count = form.AddChoice("nombre", "Nombre d'échéances dans l'année", Enumerable.Range(1, FeeCategory.MaxInstallments)
+            .Select(n => new ChoiceItem(n.ToString(CultureInfo.InvariantCulture), $"{n}")).ToList(),
+            (existing?.InstallmentCount ?? 1).ToString(CultureInfo.InvariantCulture), required: true);
+        var date = form.AddDay("echeance", "Première échéance (facultative)", existing?.DueDate);
         form.AddFlag("actif", "Catégorie active", existing?.IsActive ?? true);
         form.AddFlag("appliquer", existing is null ? "Appliquer à toutes les promotions de l'année courante" : "Mettre à jour le montant dans toutes les promotions de l'année courante",
             existing is null);
+        void UpdateSchedule()
+        {
+            var monthly = frequencyField.Choice?.Value == "Monthly";
+            if (monthly) { form.Fields.Remove(count); form.Fields.Remove(date); }
+            else if (!form.Fields.Contains(count))
+            {
+                var i = form.Fields.IndexOf(amount) + 1;
+                form.Fields.Insert(i, count);
+                form.Fields.Insert(i + 1, date);
+            }
+            var number = monthly ? schoolMonths : int.Parse(count.Choice?.Value ?? "1", CultureInfo.InvariantCulture);
+            var value = form.Amount("montant");
+            amount.Hint = number > 0 && value > 0 && value <= decimal.MaxValue / number
+                ? $"Total pour l'année : {Format.Money(value * number, shell.Session?.CurrencySymbol ?? string.Empty)} ({number} échéance(s))."
+                : monthly ? "Reprend le calendrier de paiement de l'année scolaire." : "La première échéance est à la rentrée par défaut.";
+        }
+        form.Changed = field =>
+        {
+            if (field == frequencyField || field == amount || field == count) UpdateSchedule();
+        };
+        UpdateSchedule();
         if (await shell.Ask(form) && shell.Current is SettingsPage page) await page.RefreshAsync();
     }
 
@@ -1520,7 +1559,8 @@ public sealed class SettingsPage : PageViewModel
         List<FeeCategoryDto> categories;
         try { categories = await shell.Api.GetAsync<List<FeeCategoryDto>>("api/etablissement/categories-frais"); }
         catch (ApiException) { categories = []; }
-        var applied = existing?.Fees.Where(f => f.CategoryId is not null).ToDictionary(f => f.CategoryId!.Value) ?? [];
+        var applied = existing?.Fees.Where(f => f.CategoryId is not null).GroupBy(f => f.CategoryId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderBy(f => f.DueDate).First()) ?? [];
         var shown = categories.Where(c => c.IsActive || applied.ContainsKey(c.Id)).ToList();
         // Un complexe réunit plusieurs niveaux : il faut sélectionner le cycle de
         // chaque classe, sans le déduire du code ou de la section.
@@ -1613,6 +1653,7 @@ public sealed class SettingsPage : PageViewModel
                 lmdAnnualFee = newPlan ? new { annualTotal = total, count } : null,
                 oneTimeFees = fees,
                 managesCategories = true,
+                managesFeeSchedules = true,
             };
             if (existing is null) await shell.Api.SendAsync(HttpMethod.Post, "api/etablissement/promotions", body);
             else await shell.Api.SendAsync(HttpMethod.Put, $"api/etablissement/promotions/{existing.Id}", body);
@@ -1650,13 +1691,13 @@ public sealed class SettingsPage : PageViewModel
         form.AddFlag("actif", "Promotion active", existing?.IsActive ?? true);
         form.AddHeader("Autres frais", shown.Count == 0
             ? "Aucune catégorie de frais n'est créée. Créez les frais d'inscription ou d'examen dans Configuration, Catégories de frais si nécessaires."
-            : "Montant de chaque catégorie pour cette promotion. Vide : la catégorie ne s'applique pas.");
+            : "Montant par échéance pour cette promotion. Vide : la catégorie ne s'applique pas.");
         foreach (var category in shown)
         {
             var value = applied.TryGetValue(category.Id, out var item) ? item.Amount
                 : existing is null && category.IsActive ? category.Amount : (decimal?)null;
             form.Add($"categorie-{category.Id:N}", category.Name + (category.IsActive ? string.Empty : " (désactivée)"), FieldKind.Amount,
-                value?.ToString("0.##", CultureInfo.InvariantCulture), hint: $"Montant du catalogue : {Format.Money(category.Amount, shell.Session?.CurrencySymbol ?? string.Empty)}");
+                value?.ToString("0.##", CultureInfo.InvariantCulture), hint: $"{CategoryScheduleLabel(category)} · Montant par échéance : {Format.Money(category.Amount, shell.Session?.CurrencySymbol ?? string.Empty)}");
         }
         await PredictPromotionAsync(shell, form, sections, existing);
         if (university && !schoolIsPublic)

@@ -46,10 +46,10 @@ public sealed record SectionUpsert(string Code, string Name, bool IsActive);
 public sealed record FeeItemDto(Guid Id, string Kind, string Label, decimal Amount, DateOnly DueDate, int Order, Guid? PeriodId, Guid? CategoryId = null);
 
 /// <summary>Catégorie de frais du catalogue de l'établissement, avec le nombre de promotions de l'année courante qui l'appliquent.</summary>
-public sealed record FeeCategoryDto(Guid Id, string Name, decimal Amount, DateOnly? DueDate, bool IsActive, int Order, int PromotionCount);
+public sealed record FeeCategoryDto(Guid Id, string Name, decimal Amount, DateOnly? DueDate, bool IsActive, int Order, int PromotionCount, string Frequency = "Fixed", int InstallmentCount = 1);
 
 /// <summary>Création ou modification d'une catégorie ; ApplyToPromotions l'ajoute (ou met son montant à jour) dans les promotions actives de l'année courante.</summary>
-public sealed record FeeCategoryUpsert(string Name, decimal Amount, DateOnly? DueDate, bool IsActive = true, bool ApplyToPromotions = false);
+public sealed record FeeCategoryUpsert(string Name, decimal Amount, DateOnly? DueDate, bool IsActive = true, bool ApplyToPromotions = false, string? Frequency = null, int? InstallmentCount = null);
 
 public sealed record PromotionDto(Guid Id, Guid AcademicYearId, string Code, string Name, Guid? SectionId, string? SectionName, int Level, int? Capacity,
     bool IsActive, string? NextPromotionCode, decimal MonthlyFee, decimal AnnualTotal, int StudentCount, IReadOnlyList<FeeItemDto> Fees,
@@ -59,7 +59,7 @@ public sealed record PromotionDto(Guid Id, Guid AcademicYearId, string Code, str
 /// les frais ponctuels (inscription, examen…) sont ajoutés en plus.</summary>
 public sealed record PromotionUpsert(string Code, string Name, Guid? SectionId, int Level, int? Capacity, bool IsActive, string? NextPromotionCode,
     decimal MonthlyFee, IReadOnlyList<OneTimeFee>? OneTimeFees, bool ManagesCategories = false,
-    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null, LmdAnnualFeeInput? LmdAnnualFee = null);
+    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null, LmdAnnualFeeInput? LmdAnnualFee = null, bool ManagesFeeSchedules = false);
 
 /// <summary>Autre frais d'une promotion. CategoryId désigne la catégorie du catalogue ; les anciens clients
 /// n'envoient que la nature et le libellé, rapprochés du nom d'une catégorie existante.</summary>

@@ -112,6 +112,68 @@ public sealed class FeeCategoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Category_schedules_keep_monthly_ledger_and_legacy_edits_independent()
+    {
+        var admin = await app.InstalledAdmin();
+        var inf = await admin.Post("/api/etablissement/promotions", Promotion("INF1", 55000m)).Ok();
+        var promotionId = inf.GetProperty("id").GetString()!;
+        var years = await admin.GetAsync("/api/etablissement/annees").Ok();
+        var monthCount = years[0].GetProperty("periods").GetArrayLength();
+        var fixedFee = await admin.Post("/api/etablissement/categories-frais", new
+            { name = "Ateliers", amount = 250m, frequency = "Fixed", installmentCount = 5, applyToPromotions = true }).Ok();
+        var monthlyFee = await admin.Post("/api/etablissement/categories-frais", new
+            { name = "Transport", amount = 100m, frequency = "Monthly", applyToPromotions = true }).Ok();
+        var fixedId = fixedFee.GetProperty("id").GetString();
+        var monthlyId = monthlyFee.GetProperty("id").GetString();
+        Assert.Equal(1, fixedFee.GetProperty("promotionCount").GetInt32());
+        Assert.Equal(1, monthlyFee.GetProperty("promotionCount").GetInt32());
+        var catalogue = await admin.GetAsync("/api/etablissement/categories-frais").Ok();
+        Assert.All(catalogue.EnumerateArray(), c => Assert.Equal(1, c.GetProperty("promotionCount").GetInt32()));
+
+        async Task<JsonElement[]> Lines() =>
+            (await admin.GetAsync("/api/etablissement/promotions").Ok())[0].GetProperty("fees").EnumerateArray().ToArray();
+        JsonElement[] Of(JsonElement[] lines, string? id) => lines.Where(f => f.GetProperty("categoryId").GetString() == id).ToArray();
+        var all = await Lines();
+        Assert.Equal(monthCount, all.Count(f => f.GetProperty("kind").GetString() == "Mensualite"));
+        Assert.Equal(monthCount, Of(all, monthlyId).Length);
+        Assert.Equal(5, Of(all, fixedId).Length);
+        Assert.Equal(5, Of(all, fixedId).Select(f => f.GetProperty("dueDate").GetString()).Distinct().Count());
+        Assert.All(Of(all, monthlyId), f => Assert.Equal("Autre", f.GetProperty("kind").GetString()));
+        var latest = await admin.Put($"/api/etablissement/promotions/{promotionId}", Promotion("INF1", 56000m)).Ok();
+        Assert.Equal(5, Of(latest.GetProperty("fees").EnumerateArray().ToArray(), fixedId).Length);
+
+        var enrollmentId = await Enroll(admin, promotionId, "Mukendi", "0812345678");
+        var paidLine = Of(all, fixedId)[0];
+        await admin.Post("/api/paiements", new
+        {
+            enrollmentId, amount = 250m, method = "Especes",
+            feeItemIds = new[] { paidLine.GetProperty("id").GetString() },
+        }).Ok();
+        var (_, denied) = await admin.Put($"/api/etablissement/categories-frais/{fixedId}", new
+            { name = "Ateliers", amount = 250m, frequency = "Fixed", installmentCount = 2 }).Fail();
+        Assert.Contains("historique", denied.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var (_, remove) = await admin.Put($"/api/etablissement/promotions/{promotionId}", new
+            { code = "INF1", name = "Promotion INF1", level = 1, isActive = true, monthlyFee = 56000m,
+                oneTimeFees = Array.Empty<object>(), managesCategories = true, managesFeeSchedules = true }).Fail();
+        Assert.Contains("historique", remove.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(5, Of(await Lines(), fixedId).Length);
+    }
+
+    [Theory]
+    [InlineData("Fixed", 0)]
+    [InlineData("Fixed", 6)]
+    [InlineData("Monthly", 2)]
+    [InlineData("Unknown", 1)]
+    public async Task Invalid_category_schedules_are_rejected(string frequency, int installmentCount)
+    {
+        var admin = await app.InstalledAdmin();
+        var (status, _) = await admin.Post("/api/etablissement/categories-frais", new
+            { name = "Ateliers", amount = 250m, frequency, installmentCount }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(0, (await admin.GetAsync("/api/etablissement/categories-frais").Ok()).GetArrayLength());
+    }
+
+    [Fact]
     public async Task Unused_category_is_removed_from_promotions_when_deleted()
     {
         var admin = await app.InstalledAdmin();

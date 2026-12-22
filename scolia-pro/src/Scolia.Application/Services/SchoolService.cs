@@ -100,6 +100,8 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
         if (input.CopyPromotionsFromCurrent && previous is not null)
         {
             var promotions = await db.Promotions.AsNoTracking().Include(p => p.Fees).Where(p => p.AcademicYearId == previous.Id).ToListAsync(ct);
+            var recurring = (await db.FeeCategories.AsNoTracking().Where(c =>
+                c.Frequency == FeeFrequency.Monthly || c.InstallmentCount > 1).ToListAsync(ct)).ToDictionary(c => c.Id);
             foreach (var old in promotions)
             {
                 var monthly = old.Fees.Where(f => f.Kind == FeeKind.Mensualite).Select(f => f.Amount).DefaultIfEmpty(0).Max();
@@ -114,8 +116,21 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
                 if (monthly > 0) copy.Fees.AddRange(MonthlyFees(copy.Id, year, monthly));
                 var shift = year.FirstCalendarYear - previous.FirstCalendarYear;
                 var order = 100;
-                foreach (var f in old.Fees.Where(f => f.Kind != FeeKind.Mensualite).OrderBy(f => f.Order))
+                var other = old.Fees.Where(f => f.Kind != FeeKind.Mensualite).OrderBy(f => f.Order).ToList();
+                foreach (var f in other.Where(f => f.CategoryId is not { } categoryId || !recurring.ContainsKey(categoryId)))
                     copy.Fees.Add(new FeeItem { PromotionId = copy.Id, Kind = f.Kind, CategoryId = f.CategoryId, Label = f.Label, Amount = f.Amount, DueDate = f.DueDate.AddYears(shift), Order = order++ });
+                foreach (var group in other.Where(f => f.CategoryId is { } categoryId && recurring.ContainsKey(categoryId))
+                             .GroupBy(f => f.CategoryId!.Value))
+                {
+                    var category = recurring[group.Key];
+                    var first = group.OrderBy(f => f.DueDate).First();
+                    DateOnly? proposed = category.Frequency == FeeFrequency.Monthly ? null : first.DueDate.AddYears(shift);
+                    if (proposed is { } d && (d < year.StartDate || year.EndDate.DayNumber - d.DayNumber < category.InstallmentCount - 1))
+                        proposed = year.StartDate;
+                    foreach (var slot in FeeCategoryService.Schedule(category, year, proposed))
+                        copy.Fees.Add(new FeeItem { PromotionId = copy.Id, Kind = first.Kind, CategoryId = category.Id,
+                            Label = slot.Label, Amount = first.Amount, DueDate = slot.Due, Order = order++ });
+                }
                 db.Promotions.Add(copy);
             }
         }
@@ -164,6 +179,11 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
 
             var promotions = await db.Promotions.Include(p => p.Fees)
                 .Where(p => p.AcademicYearId == id).ToListAsync(ct);
+            var assignedCategories = promotions.SelectMany(p => p.Fees).Where(f => f.CategoryId != null)
+                .Select(f => f.CategoryId!.Value).Distinct().ToList();
+            if (await db.FeeCategories.AnyAsync(c => assignedCategories.Contains(c.Id) &&
+                (c.Frequency == FeeFrequency.Monthly || c.InstallmentCount > 1), ct))
+                throw new DomainException("periodes", "Des catégories à échéances multiples utilisent ce calendrier. Leurs échéances sont conservées ; configurez le nouveau calendrier lors de la création de l’année suivante.");
             var monthlyFees = promotions.SelectMany(p => p.Fees)
                 .Where(f => f.Kind == FeeKind.Mensualite).ToList();
             var feeIds = monthlyFees.Select(f => f.Id).ToList();
@@ -545,9 +565,33 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
             else existing.Amount = input.MonthlyFee;
         }
 
+        // Une catégorie répétée est gérée en bloc ; un ancien client qui l’ignore ne la retire jamais.
+        var scheduledCategories = categories.Where(FeeCategoryService.IsRepeated).ToDictionary(c => c.Id);
+        foreach (var fee in wanted.Where(w => scheduledCategories.ContainsKey(w.Category.Id)).ToList())
+        {
+            FeeCategoryService.ApplySchedule(db, promotion, year, fee.Category, fee.Kind, fee.Amount, fee.DueDate, paidByItem,
+                promotion.Fees.Where(f => f.CategoryId == fee.Category.Id));
+            wanted.Remove(fee);
+        }
+        var retainedSchedules = (input.OneTimeFees ?? []).Select(f => f.CategoryId).OfType<Guid>().ToHashSet();
+        if (input.ManagesFeeSchedules && input.ManagesCategories)
+        {
+            var scheduledToRemove = promotion.Fees.Where(f => f.CategoryId is { } categoryId &&
+                scheduledCategories.ContainsKey(categoryId) && !retainedSchedules.Contains(categoryId)
+                && !(input.OneTimeFees ?? []).Any(x => x.CategoryId is null &&
+                    TextKey.Normalize(x.Label) == scheduledCategories[categoryId].NameKey)).ToList();
+            var removeIds = scheduledToRemove.Select(f => f.Id).ToList();
+            if (removeIds.Count > 0 && (await db.ReceiptAllocations.AnyAsync(a => removeIds.Contains(a.FeeItemId), ct)
+                || await db.SponsorshipLines.AnyAsync(l => removeIds.Contains(l.FeeItemId), ct)))
+                throw new DomainException("oneTimeFees", "Une échéance de la catégorie possède déjà un historique financier : elle ne peut pas être retirée.");
+            foreach (var item in scheduledToRemove) promotion.Fees.Remove(item);
+            db.FeeItems.RemoveRange(scheduledToRemove);
+        }
+
         // Autres frais : une rubrique par catégorie choisie. Un client récent envoie la liste complète des catégories
         // (ManagesCategories) ; un ancien client ne connaît que l'inscription et l'examen : les autres catégories restent.
         var managed = promotion.Fees.Where(f => f.Kind != FeeKind.Mensualite
+            && (f.CategoryId is not { } categoryId || !scheduledCategories.ContainsKey(categoryId))
             && (input.ManagesCategories || f.Kind is FeeKind.Inscription or FeeKind.Examen ||
                 (input.LmdAnnualFee is not null && LmdInstallmentPlan.IsTranche(f.Label)))).ToList();
         foreach (var old in managed)
