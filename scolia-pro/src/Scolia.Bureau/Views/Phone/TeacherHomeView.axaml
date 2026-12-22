@@ -66,8 +66,9 @@
       </StackPanel>
     </Border>
 
-    <StackPanel Spacing="{DynamicResource ContentGap12}" IsVisible="{Binding !IsBlocked}">
-      <TextBlock Text="Mes cours" Classes="mobilesection" />
+    <Expander x:Name="TeacherCoursesExpander" Classes="mobileexpander" IsExpanded="True" IsVisible="{Binding !IsBlocked}">
+      <Expander.Header><TextBlock Text="Mes cours" Classes="mobilesection" TextWrapping="Wrap" /></Expander.Header>
+      <StackPanel Spacing="{DynamicResource ContentGap12}">
       <c:EmptyState Icon="BookOpenVariant" Title="Aucun cours attribué" Hint="Les cours attribués par le secrétariat apparaîtront ici." IsVisible="{Binding NoCourses}" />
       <ItemsControl ItemsSource="{Binding Courses}">
         <ItemsControl.ItemTemplate><DataTemplate>
@@ -76,8 +77,8 @@
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                 <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top"><mi:MaterialIcon Kind="BookOpenVariant" /></Border>
                 <StackPanel Grid.Column="1" Spacing="4">
-                  <TextBlock Text="{Binding Title}" Classes="mobilebody" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Promotion}" Classes="mobiledetail" />
+                  <TextBlock Text="{Binding Title}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Promotion}" Classes="mobiledetail" TextWrapping="Wrap" />
                 </StackPanel>
                 <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
               </Grid>
@@ -93,7 +94,8 @@
           </Button>
         </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl>
-    </StackPanel>
+      </StackPanel>
+    </Expander>
 
     <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding !IsBlocked}">
       <TextBlock Text="En bref" Classes="mobilesection" />
@@ -124,7 +126,7 @@
           <TextBlock Grid.Column="1" Text="Règles de l'encodage" Classes="mobilebody" FontWeight="Medium" VerticalAlignment="Center" />
         </Grid>
       </Expander.Header>
-      <TextBlock Text="{Binding Rules}" Classes="mobilebody" Margin="16,4,16,16" />
+      <TextBlock Text="{Binding Rules}" Classes="mobilebody" Margin="16,4,16,16" TextWrapping="Wrap" />
     </Expander>
   </StackPanel>
 </UserControl>

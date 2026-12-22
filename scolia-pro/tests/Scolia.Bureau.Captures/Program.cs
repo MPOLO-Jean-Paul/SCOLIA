@@ -2993,6 +2993,17 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         Wait(teacher.LoadAsync());
         var cards = teacher.Courses.ToArray();
         CheckRole("Les cours de démonstration sont chargés", cards.Length == 4);
+        if (Preferences.MobileLayout)
+        {
+            var fold = window.GetVisualDescendants().OfType<Expander>().Single(e => e.Name == "TeacherCoursesExpander");
+            fold.IsExpanded = false;
+            Wait(Task.Delay(100));
+            CheckRole("Accueil enseignant : cours repliables", !fold.IsExpanded && teacher.Courses.SequenceEqual(cards));
+            fold.IsExpanded = true;
+            Wait(Task.Delay(100));
+            CheckRole("Accueil enseignant : cours restaurés sans rechargement", teacher.Courses.Zip(cards).All(pair => ReferenceEquals(pair.First, pair.Second)));
+        }
+
         var reset = false;
         System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, e) =>
             reset |= e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset;
@@ -3008,6 +3019,29 @@ if (args.Length > 3 && args[3] == "finitions-roles")
             var marks = new MarksPage(shell, course.PromotionId, course.CourseId);
             ShowRole(() => marks, "cotes");
             CheckRole("La feuille enseignant conserve l'anonymat", marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MarkListToggle");
+            var table = window.GetVisualDescendants().OfType<DataGrid>().Single(g => g.Name == "MarkTable");
+            CheckRole("La saisie par code reste prioritaire et la liste est fermée", !marks.MarkListExpanded && !table.IsEffectivelyVisible && toggle.IsEffectivelyVisible);
+            var courseBefore = marks.Course;
+            var originalRows = marks.Rows.ToArray();
+            var firstRow = originalRows.FirstOrDefault();
+            var originalValue = firstRow?.Value;
+            if (firstRow is not null) firstRow.Value = "7";
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Wait(Task.Delay(150));
+            CheckRole("La liste des cotes s'ouvre", marks.MarkListExpanded && table.IsEffectivelyVisible);
+            CheckRole("La liste anonyme exclut les colonnes d'identité", table.Columns.Where(c => Equals(c.Header, "Matricule") || Equals(c.Header, "Nom complet")).All(c => !GridPriority.GetAllowed(c)));
+            if (Preferences.MobileLayout)
+                CheckRole("Les cartes ne présentent pas les noms ou matricules", !table.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && (t.Text is "Anonyme" or "Nom complet" or "Matricule")));
+            RenderRole("cotes-liste-visible");
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Wait(Task.Delay(100));
+            CheckRole("Masquer conserve cours, feuille et modification locale", !marks.MarkListExpanded && !table.IsEffectivelyVisible &&
+                ReferenceEquals(courseBefore, marks.Course) && marks.Rows.Zip(originalRows).All(pair => ReferenceEquals(pair.First, pair.Second)) &&
+                marks.Rows.Count == originalRows.Length && (firstRow is null || firstRow.Value == "7"));
+            if (firstRow is not null) firstRow.Value = originalValue!;
+            RenderRole("cotes-liste-repliee");
+
             if (Preferences.MobileLayout)
             {
                 var picker = window.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.Name == "MobileCoursePicker");

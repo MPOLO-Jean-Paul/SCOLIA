@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              xmlns:c="using:Scolia.Bureau.Controls"
+             xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.MarksView">
   <Grid ColumnDefinitions="3*,4*" RowDefinitions="Auto,*" infra:Adaptive.StackBelow="760">
     <Border Grid.ColumnSpan="2" Classes="band" Margin="0,0,0,10">
@@ -94,7 +95,7 @@
           <StackPanel Spacing="{DynamicResource ContentGap7}">
             <TextBlock Text="Code anonyme de l'apprenant" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBox Text="{Binding CodeQuery, Mode=TwoWay}" MaxLength="16" MinHeight="48"
-                     PlaceholderText="Tapez les premières lettres ou chiffres du code"
+                     PlaceholderText="Saisir ou rechercher un code"
                      AutomationProperties.Name="Rechercher un code anonyme dans la promotion" />
             <ListBox ItemsSource="{Binding CodeSuggestions}" SelectedItem="{Binding SelectedSuggestion}"
                      Height="108" IsVisible="{Binding HasCodeSuggestions}"
@@ -116,9 +117,20 @@
         </Border>
         <c:EmptyState Grid.Row="4" Icon="Pen" Title="2. Encodez les cotes"
                       Hint="Choisissez un cours : ses apprenants s'affichent ici. « Saisie par code anonyme » encode copie par copie." IsVisible="{Binding NoCourse}" />
-        <DataGrid x:Name="MarkTable" Grid.Row="4" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" infra:GridPriority.Adaptive="True" IsReadOnly="{Binding !CanEditSheet}" BorderThickness="0" CornerRadius="0" IsVisible="{Binding !NoCourse}" AutomationProperties.Name="Feuille d’encodage">
+        <!-- La liste garde son instance et ses liaisons : replier ne change ni les cotes ni le cours. -->
+        <Grid Grid.Row="4" RowDefinitions="Auto,*" IsVisible="{Binding !NoCourse}">
+          <Button x:Name="MarkListToggle" Click="OnToggleMarkList" MinHeight="48" Margin="10,4,10,8"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                  AutomationProperties.Name="{Binding MarkListToggleLabel}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Text="{Binding MarkListToggleLabel}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <mi:MaterialIcon Grid.Column="1" Kind="ChevronDown" IsVisible="{Binding !MarkListExpanded}" Width="20" Height="20" />
+              <mi:MaterialIcon Grid.Column="1" Kind="ChevronUp" IsVisible="{Binding MarkListExpanded}" Width="20" Height="20" />
+            </Grid>
+          </Button>
+        <DataGrid x:Name="MarkTable" Grid.Row="1" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" infra:GridPriority.Adaptive="True" IsReadOnly="{Binding !CanEditSheet}" BorderThickness="0" CornerRadius="0" IsVisible="{Binding MarkListExpanded}" AutomationProperties.Name="Feuille d’encodage" BeginningEdit="OnBeginningMarkEdit">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="Code" Binding="{Binding Code}" IsReadOnly="True" Width="Auto" MinWidth="100" />
+            <DataGridTextColumn Header="Code" Binding="{Binding DisplayCode}" IsReadOnly="True" Width="Auto" MinWidth="100" />
             <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" IsReadOnly="True" Width="Auto" MinWidth="110" infra:GridPriority.Level="2" />
             <DataGridTextColumn Header="Nom complet" Binding="{Binding FullName}" IsReadOnly="True" Width="*" MinWidth="120" />
             <DataGridTextColumn Header="Cote" Binding="{Binding Value}" Width="Auto" MinWidth="90" />
@@ -131,6 +143,7 @@
             </DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
+        </Grid>
       </Grid>
     </Border>
   </Grid>

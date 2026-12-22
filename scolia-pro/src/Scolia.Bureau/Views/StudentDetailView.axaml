@@ -22,6 +22,17 @@
         </StackPanel>
       </Border>
 
+      <!-- Le secrétariat retrouve l'attribution sur la fiche, aussi sur téléphone. -->
+      <Border Classes="card" IsVisible="{Binding CanManageAnonymousCode}">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
+          <TextBlock Text="Code anonyme annuel" Classes="heading" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding AnnualAnonymousCode}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="Une attribution par année. Régénération exceptionnelle en cas de fraude, avec mot de passe." Classes="muted" TextWrapping="Wrap" />
+          <Button Content="{Binding AnonymousCodeActionLabel}" Command="{Binding ManageAnonymousCodeCommand}"
+                  HorizontalAlignment="Stretch" MinHeight="44" AutomationProperties.Name="{Binding AnonymousCodeActionLabel}" />
+        </StackPanel>
+      </Border>
+
       <!-- Indicateurs du compte -->
       <ItemsControl ItemsSource="{Binding Totals}" ItemTemplate="{StaticResource KpiTile}" Margin="0,0,-12,0">
         <ItemsControl.ItemsPanel>

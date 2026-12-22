@@ -10,13 +10,13 @@ public sealed record DeliberationSettingsDto(bool EncodingS1Open, bool EncodingS
     bool TeacherUpdates = false, bool TeacherDownloads = true);
 
 /// <summary>Code anonyme d'un apprenant inscrit. <c>Code</c> vide : aucun code encore attribué.</summary>
-public sealed record AnonymousCodeRowDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string? Code, bool IsManual, DateTime? AssignedAtUtc);
+public sealed record AnonymousCodeRowDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string? Code, bool IsManual, DateTime? AssignedAtUtc, int AssignmentCount = 0);
 
 public sealed record CodeAssignmentRequest(Guid? PromotionId);
 public sealed record CodeAssignmentResult(int Assigned, int AlreadyCoded, int Total);
 
-/// <summary>Code officiel saisi à la main, ou tirage d'un nouveau code (<c>Code</c> vide). Remplacer un code exige un motif.</summary>
-public sealed record CodeChangeRequest(string? Code, string? Reason);
+/// <summary>Code officiel saisi à la main, ou tirage d'un nouveau code (<c>Code</c> vide). Remplacer un code exige une fraude confirmée, le motif, le code actif attendu et le mot de passe du compte connecté.</summary>
+public sealed record CodeChangeRequest(string? Code, string? Reason, string? Password = null, bool ConfirmFraud = false, string? ExpectedCode = null);
 
 /// <summary>Résolution d'un code pour l'encodage anonyme : la promotion, jamais le nom.</summary>
 public sealed record CodeLookupDto(string Code, Guid EnrollmentId, Guid PromotionId, string PromotionCode);

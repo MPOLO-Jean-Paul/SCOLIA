@@ -69,7 +69,7 @@ public sealed class Enrollment : Entity
 }
 
 /// <summary>Le mode Historique préserve sans changement les dossiers saisis en pourcentage.</summary>
-public enum SponsorshipMode { Historique = 0, Complete = 1, PartielleMensuelle = 2 }
+public enum SponsorshipMode { Historique = 0, Complete = 1, PartielleMensuelle = 2, PartielleResteMensuel = 3 }
 
 /// <summary>Prise en charge liée à une inscription et à son année scolaire.</summary>
 public sealed class Sponsorship : Entity
@@ -81,7 +81,7 @@ public sealed class Sponsorship : Entity
     public bool IsActive { get; set; } = true;
     /// <summary>Complète : toutes les rubriques ; partielle : montant fixe par mensualité ; historique : lignes en %.</summary>
     public SponsorshipMode Mode { get; set; } = SponsorshipMode.Historique;
-    /// <summary>Montant pris en charge par mois scolaire en mode partiel (dans la devise de l'école).</summary>
+    /// <summary>Montant couvert en PartielleMensuelle ; montant à payer par l'apprenant en PartielleResteMensuel. Modes distincts : aucune réinterprétation des anciennes données.</summary>
     public decimal MonthlyAmount { get; set; }
     public List<SponsorshipLine> Lines { get; set; } = [];
 }

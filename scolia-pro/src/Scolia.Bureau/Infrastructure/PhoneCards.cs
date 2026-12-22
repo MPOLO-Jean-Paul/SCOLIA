@@ -135,7 +135,8 @@ public static class PhoneCards
 
     private static Control Card(DataGrid grid)
     {
-        var columns = grid.Columns.ToList();
+        // Les colonnes exclues par les droits (identités d'une feuille anonyme) ne font pas partie de la carte.
+        var columns = grid.Columns.Where(GridPriority.GetAllowed).ToList();
         // Une colonne de cases à cocher, qu'elle soit une colonne de cases ou un modèle qui ne contient qu'une case,
         // se place à gauche de la carte, comme dans les listes à cocher des Réglages.
         var checks = columns.Where(IsCheck).ToList();
@@ -321,6 +322,8 @@ public static class PhoneCards
             {
                 var box = new TextBox { MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
                 if (text.Binding is { } b) box.Bind(TextBox.TextProperty, b);
+                if (grid.DataContext is MarksPage { IsTeacher: true } && HeaderText(column) == "Cote")
+                    box.Bind(InputElement.IsEnabledProperty, new Binding(nameof(MarkEditRowVm.HasOfficialCode)));
                 return box;
             }
             case DataGridTextColumn text:

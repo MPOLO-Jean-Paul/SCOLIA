@@ -122,20 +122,49 @@ public sealed class DeliberationApiTests : IDisposable
         Assert.Equal(3, codes.Values.Distinct().Count());
         Assert.All(codes.Values, c => Assert.Matches("^[A-Z][0-9]{2}[A-Z][0-9][A-Z]$", c));
 
-        // Code officiel d'ITMCD saisi à la main ; remplacer exige un motif ; un code déjà pris est refusé.
+        // Les nouvelles inscriptions sont complétées sans régénérer les codes annuels existants.
+        var late = await admin.Post("/api/apprenants", new
+        {
+            identity = new { lastName = "RETARDATAIRE", middleName = "Kabeya", firstName = "Grace", birthPlace = "Lubumbashi", birthDate = new DateOnly(2007, 3, 14), gender = "F", guardianPhone = "0812345678", guardianName = "Parent" },
+            promotionId = setup.PromotionId, enrolledOn = DateOnly.FromDateTime(DateTime.Today), confirmDuplicate = false,
+        }).Ok();
+        var lateEnrollment = late.GetProperty("enrollments")[0].GetProperty("id").GetString()!;
+        var completion = await admin.Post($"{D}/codes/attribution", new { promotionId = setup.PromotionId }).Ok();
+        Assert.Equal(1, completion.GetProperty("assigned").GetInt32());
+        var completeCodes = await CodesAsync(admin, setup.PromotionId);
+        Assert.Contains(lateEnrollment, completeCodes.Keys);
+        Assert.All(codes, old => Assert.Equal(old.Value, completeCodes[old.Key]));
+
+        // Un code déjà attribué est immuable hors fraude confirmée, motif, mot de passe et code attendu.
         var target = setup.Enrollments[0];
-        var (noReason, _) = await admin.Put($"{D}/codes/{target}", new { code = "itm-26-ab12", reason = (string?)null }).Fail();
-        Assert.Equal(HttpStatusCode.BadRequest, noReason);
-        var manual = await admin.Put($"{D}/codes/{target}", new { code = "itm-26-ab12", reason = "Code officiel ITMCD" }).Ok();
-        Assert.Equal("ITM-26-AB12", manual.GetProperty("code").GetString());
-        Assert.True(manual.GetProperty("isManual").GetBoolean());
-        var (taken, _) = await admin.Put($"{D}/codes/{setup.Enrollments[1]}", new { code = "ITM-26-AB12", reason = "Essai de doublon" }).Fail();
+        var oldCode = codes[target];
+        var (manual, _) = await admin.Put($"{D}/codes/{target}", new { code = "itm-26-ab12", reason = "Code officiel ITMCD" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, manual);
+        var (noFraud, _) = await admin.Put($"{D}/codes/{target}", new { reason = "Fraude constatée", expectedCode = oldCode, password = "Scolia2026!" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, noFraud);
+        var (noPassword, _) = await admin.Put($"{D}/codes/{target}", new { confirmFraud = true, expectedCode = oldCode, reason = "Fraude constatée" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, noPassword);
+        var (wrongPassword, _) = await admin.Put($"{D}/codes/{target}", new { confirmFraud = true, expectedCode = oldCode, reason = "Fraude constatée", password = "incorrect" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, wrongPassword);
+        Assert.Equal(oldCode, (await CodesAsync(admin, setup.PromotionId))[target]);
+
+        var replacement = await admin.Put($"{D}/codes/{target}", new { confirmFraud = true, expectedCode = oldCode, reason = "Fraude constatée", password = "Scolia2026!" }).Ok();
+        var nextCode = replacement.GetProperty("code").GetString()!;
+        Assert.NotEqual(oldCode, nextCode);
+        Assert.False(replacement.GetProperty("isManual").GetBoolean());
+        Assert.Equal(2, replacement.GetProperty("assignmentCount").GetInt32());
+        var (third, _) = await admin.Put($"{D}/codes/{target}", new { confirmFraud = true, expectedCode = nextCode, reason = "Deuxième fraude", password = "Scolia2026!" }).Fail();
+        Assert.Equal(HttpStatusCode.Conflict, third);
+        Assert.Equal(nextCode, (await CodesAsync(admin, setup.PromotionId))[target]);
+
+        // L'ancien code n'est jamais réattribué, même en saisie manuelle.
+        var (taken, _) = await admin.Put($"{D}/codes/{setup.Enrollments[1]}", new { code = nextCode }).Fail();
         Assert.Equal(HttpStatusCode.Conflict, taken);
-        // L'ancien code n'est jamais réattribué ni reconnu.
-        var (reuse, _) = await admin.Put($"{D}/codes/{setup.Enrollments[1]}", new { code = codes[target], reason = "Essai de réemploi" }).Fail();
+        var (reuse, _) = await admin.Put($"{D}/codes/{setup.Enrollments[1]}", new { code = oldCode }).Fail();
         Assert.Equal(HttpStatusCode.Conflict, reuse);
-        var lookup = await admin.GetAsync($"{D}/codes/resolution?code=itm-26-ab12").Ok();
+        var lookup = await admin.GetAsync($"{D}/codes/resolution?code={nextCode}").Ok();
         Assert.Equal(target, lookup.GetProperty("enrollmentId").GetString());
+        Assert.False((await admin.GetAsync($"{D}/codes/resolution?code={oldCode}")).IsSuccessStatusCode);
 
         var list = await admin.GetAsync($"{D}/codes/liste?promotionId={setup.PromotionId}&format=xlsx");
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
@@ -877,7 +906,7 @@ public sealed class DeliberationApiTests : IDisposable
         await admin.Post($"{D}/codes/attribution", new { promotionId = setup.PromotionId }).Ok();
         var former = (await CodesAsync(admin, setup.PromotionId))[setup.Enrollments[0]];
         await admin.Put($"{D}/codes/{setup.Enrollments[0]}",
-            new { code = "ITM-26-AB12", reason = "Reprise du code officiel" }).Ok();
+            new { confirmFraud = true, expectedCode = former, reason = "Fraude constatée", password = "Scolia2026!" }).Ok();
 
         var preview = await admin.Post($"{D}/codes/import", new
         {

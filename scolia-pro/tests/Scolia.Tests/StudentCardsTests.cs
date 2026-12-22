@@ -227,8 +227,7 @@ public sealed class StudentCardsApiTests : IDisposable
             Assert.DoesNotContain("ATTRIBUER", blankXml, StringComparison.Ordinal);
         }
 
-        await admin.Post("/api/deliberation/codes/attribution",
-            new { promotionId = promotion }).Ok();
+        // Le code officiel est saisi à la première attribution, sans remplacement annuel.
         await admin.Put($"/api/deliberation/codes/{enrollmentId}",
             new { code = "itm-26-ab12", reason = "Code officiel de l'etablissement" }).Ok();
 
@@ -287,7 +286,7 @@ public sealed class StudentCardsApiTests : IDisposable
         Assert.Equal(string.Empty, await AttendanceMatricule());
         Assert.Equal(string.Empty, await BatchMatricule());
 
-        await admin.Post("/api/deliberation/codes/attribution", new { promotionId = promotion }).Ok();
+        // Le code officiel est saisi à la première attribution, sans remplacement annuel.
         await admin.Put($"/api/deliberation/codes/{enrollmentId}",
             new { code = "itm-26-zz99", reason = "Code officiel de l'etablissement" }).Ok();
 

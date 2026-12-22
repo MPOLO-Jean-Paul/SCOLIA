@@ -19,8 +19,23 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
     {
         SponsorshipMode.Complete => "Complète",
         SponsorshipMode.PartielleMensuelle => "Partielle",
+        SponsorshipMode.PartielleResteMensuel => "Partielle (reste fixe)",
         _ => "Historique"
     };
+
+    private static decimal DisplayAmountFor(FeeItem fee, Sponsorship sponsor, decimal paid, bool wholeAmounts,
+        IEnumerable<Sponsorship> agreements)
+    {
+        var amount = SponsorshipCoverage.EffectiveAmountFor(fee, sponsor, paid, wholeAmounts);
+        if (sponsor.IsActive && sponsor.Mode == SponsorshipMode.Complete)
+        {
+            // Un nouvel accord complet ne compte pas une deuxième fois la part historique déjà acquise.
+            var acquired = agreements.Where(s => !s.IsActive && s.Mode == SponsorshipMode.PartielleResteMensuel)
+                .Sum(s => SponsorshipCoverage.EffectiveAmountFor(fee, s, paid, wholeAmounts));
+            amount = Math.Max(0m, amount - acquired);
+        }
+        return amount;
+    }
 
     public async Task<IReadOnlyList<SponsorshipDto>> ListAsync(Guid enrollmentId, CancellationToken ct = default)
     {
@@ -34,12 +49,7 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
         {
             var lines = fees.Values.Select(fee =>
             {
-                var configured = SponsorshipCoverage.AmountFor(fee, s, school.WholeAmountsOnly);
-                // Les paiements déjà enregistrés ne sont jamais annulés par une
-                // prise en charge complète : le garant assume seulement le reste.
-                var amount = s.Mode == SponsorshipMode.Complete
-                    ? Math.Max(0m, fee.Amount - paid.GetValueOrDefault(fee.Id))
-                    : Math.Min(fee.Amount, configured);
+                var amount = DisplayAmountFor(fee, s, paid.GetValueOrDefault(fee.Id), school.WholeAmountsOnly, list);
                 var percentage = s.Mode == SponsorshipMode.Historique
                     ? s.Lines.FirstOrDefault(l => l.FeeItemId == fee.Id)?.Percent ?? 0m
                     : fee.Amount > 0 ? decimal.Round(amount * 100m / fee.Amount, 2) : 0m;
@@ -68,6 +78,7 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
             .Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
         var map = await accounts.ComputeAsync(year.Id, rows.Select(r => r.EnrollmentId).Distinct().ToList(), null, ct);
         var codes = await AnonymousDisplay.CodesAsync(db, rows.Select(r => r.EnrollmentId), ct);
+        var agreements = sponsors.Values.ToLookup(s => s.EnrollmentId);
         return rows.Select(r =>
         {
             var sponsor = sponsors[r.SponsorshipId];
@@ -75,10 +86,7 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
             var paid = data.Account.Lines.ToDictionary(l => l.FeeItemId, l => l.Paid);
             var amount = data.Promotion.Fees.Sum(f =>
             {
-                var configured = SponsorshipCoverage.AmountFor(f, sponsor, school.WholeAmountsOnly);
-                return sponsor.Mode == SponsorshipMode.Complete
-                    ? Math.Max(0m, f.Amount - paid.GetValueOrDefault(f.Id))
-                    : Math.Min(f.Amount, configured);
+                return DisplayAmountFor(f, sponsor, paid.GetValueOrDefault(f.Id), school.WholeAmountsOnly, agreements[r.EnrollmentId]);
             });
             return new SponsorshipListItem(r.SponsorshipId, r.EnrollmentId, AnonymousDisplay.Of(codes, r.EnrollmentId),
                 $"{r.LastName} {r.MiddleName} {r.FirstName}", r.Code, r.SponsorName, r.Reason,
@@ -107,6 +115,11 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
             v.Require(input.Lines is null || input.Lines.Count == 0, "lines",
                 "Aucun montant mensuel n'est requis en couverture complète.");
         }
+        else if (mode == SponsorshipMode.PartielleResteMensuel)
+        {
+            v.Require(input.Lines is null || input.Lines.Count == 0, "lines", "Le montant à payer s'applique automatiquement à chaque mensualité.");
+            v.Require(input.MonthlyAmount is > 0m, "monthlyAmount", "Indiquez le montant positif à payer par l'apprenant chaque mois.");
+        }
         else
         {
             v.Require(input.Lines is { Count: > 0 } || input.MonthlyAmount is > 0,
@@ -130,7 +143,15 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
         var monthly = fees.Values.Where(f => f.Kind == FeeKind.Mensualite && f.Amount > 0).ToList();
         // Compatibilité : un ancien client peut envoyer un montant uniforme. L'interface
         // actuelle envoie un montant distinct pour chaque mois sélectionné.
-        var monthlyAmount = mode == SponsorshipMode.PartielleMensuelle ? input.MonthlyAmount ?? 0m : 0m;
+        var monthlyAmount = mode is SponsorshipMode.PartielleMensuelle or SponsorshipMode.PartielleResteMensuel ? input.MonthlyAmount ?? 0m : 0m;
+        if (mode == SponsorshipMode.PartielleResteMensuel)
+        {
+            Money.EnsureValid(monthlyAmount, school.WholeAmountsOnly, "monthlyAmount");
+            if (input.EffectiveFrom < year.StartDate || input.EffectiveFrom > year.EndDate)
+                throw new DomainException("effectiveFrom", "La date d'effet doit appartenir à l'année scolaire de l'inscription.");
+            if (!monthly.Any(f => f.DueDate >= input.EffectiveFrom && f.Amount > monthlyAmount))
+                throw new DomainException("monthlyAmount", "Aucune mensualité à partir de cette date ne dépasse le montant proposé : aucune prise en charge ne serait nécessaire.");
+        }
         if (mode == SponsorshipMode.PartielleMensuelle)
         {
             if (monthly.Count == 0) throw new DomainException("lines", "Aucune mensualité n'est configurée pour cette promotion.");
@@ -167,11 +188,19 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
                 ?? throw new NotFoundException("Prise en charge introuvable.");
         }
 
+        if (id is not null && sponsorship.Mode == SponsorshipMode.PartielleResteMensuel)
+            throw new DomainException("type", "Ce forfait ne peut pas être réécrit. Terminez-le et créez une nouvelle prise en charge pour préserver les échéances acquises.");
+
         var others = await db.Sponsorships.AsNoTracking().Include(s => s.Lines)
-            .Where(s => s.EnrollmentId == enrollmentId && s.IsActive && s.Id != sponsorship.Id).ToListAsync(ct);
-        if (mode == SponsorshipMode.Complete && others.Count > 0 ||
-            others.Any(s => s.Mode == SponsorshipMode.Complete))
+            .Where(s => s.EnrollmentId == enrollmentId && s.Id != sponsorship.Id &&
+                (s.IsActive || s.Mode == SponsorshipMode.PartielleResteMensuel && s.Lines.Any())).ToListAsync(ct);
+        var activeOthers = others.Where(s => s.IsActive).ToList();
+        if (mode == SponsorshipMode.Complete && activeOthers.Count > 0 ||
+            activeOthers.Any(s => s.Mode == SponsorshipMode.Complete))
             throw new DomainException("type", "Une couverture complète ne peut se superposer à une autre prise en charge active.");
+        if (mode == SponsorshipMode.PartielleResteMensuel && activeOthers.Count > 0 ||
+            activeOthers.Any(s => s.Mode == SponsorshipMode.PartielleResteMensuel))
+            throw new DomainException("type", "Le forfait à payer ne peut pas être superposé à une autre prise en charge active. Terminez d'abord l'accord existant.");
 
         // Conflits : ne jamais effacer un paiement existant, dépasser le coût d'une
         // mensualité ni réécrire les montants d'autres garants.
@@ -179,6 +208,7 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
         {
             Mode = mode,
             MonthlyAmount = monthlyAmount,
+            EffectiveFrom = input.EffectiveFrom,
             IsActive = true,
             Lines = (input.Lines ?? []).Select(l => new SponsorshipLine
             { FeeItemId = l.FeeItemId, Percent = l.Percent, Amount = l.Amount ?? 0m }).ToList()
@@ -187,8 +217,13 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
         {
             if (mode == SponsorshipMode.Complete) continue;
             var paid = data.Account.Lines.FirstOrDefault(l => l.FeeItemId == fee.Id)?.Paid ?? 0m;
-            var alreadyCovered = others.Sum(s => SponsorshipCoverage.AmountFor(fee, s, school.WholeAmountsOnly));
-            var proposed = SponsorshipCoverage.AmountFor(fee, provisional, school.WholeAmountsOnly);
+            var alreadyCovered = SponsorshipCoverage.TotalFor(fee, others, paid, school.WholeAmountsOnly);
+            var configured = SponsorshipCoverage.AmountFor(fee, provisional, school.WholeAmountsOnly);
+            if (configured > 0m && others.Any(s => !s.IsActive &&
+                    s.Mode == SponsorshipMode.PartielleResteMensuel && SponsorshipCoverage.AmountFor(fee, s, school.WholeAmountsOnly) > 0m))
+                throw new DomainException("effectiveFrom", $"« {fee.Label} » bénéficie déjà d'un ancien forfait acquis : choisissez des échéances ultérieures.");
+            var proposed = SponsorshipCoverage.EffectiveAmountFor(fee, provisional, paid, school.WholeAmountsOnly);
+            if (proposed <= 0m) continue;
             if (alreadyCovered + proposed > Math.Max(0m, fee.Amount - paid))
             {
                 if (paid > 0m)
@@ -213,7 +248,8 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
                   Amount = mode == SponsorshipMode.PartielleMensuelle ? line.Amount ?? 0m : 0m });
         audit.Record(id is null ? "priseencharge.creee" : "priseencharge.modifiee", "PriseEnCharge", sponsorship.Id.ToString(),
             $"{data.Enrollment.Student!.Matricule} : {Label(mode).ToLowerInvariant()} par {sponsorship.SponsorName}.",
-            new { motif = input.Reason, type = Label(mode), montantUniforme = monthlyAmount,
+            new { motif = input.Reason, type = Label(mode), montantUniforme = mode == SponsorshipMode.PartielleMensuelle ? monthlyAmount : 0m,
+                montantAPayerChaqueMois = mode == SponsorshipMode.PartielleResteMensuel ? monthlyAmount : (decimal?)null,
                 montantsParMois = mode == SponsorshipMode.PartielleMensuelle
                     ? (input.Lines ?? []).Select(l => new { l.FeeItemId, l.Amount }).ToList()
                     : null });
@@ -225,13 +261,28 @@ public sealed class SponsorshipService(IAppDbContext db, IWriteGate gate, IAudit
     {
         await EffectivePermissions.RequireAsync(db, user, Permissions.SponsorshipManage, ct);
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("reason", "Précisez le motif de fin de prise en charge.");
-        var s = await db.Sponsorships.FirstOrDefaultAsync(x => x.Id == id && x.EnrollmentId == enrollmentId, ct)
+        var s = await db.Sponsorships.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id && x.EnrollmentId == enrollmentId, ct)
             ?? throw new NotFoundException("Prise en charge introuvable.");
         var enrollment = await db.Enrollments.AsNoTracking().FirstAsync(e => e.Id == enrollmentId, ct);
         var year = await YearContext.GetAsync(db, enrollment.AcademicYearId, ct);
         if (year.Status == AcademicYearStatus.Closed)
             throw new DomainException("annee", "Les prises en charge d’une année clôturée sont archivées.");
         if (!s.IsActive) throw new ConflictException("Cette prise en charge est déjà terminée.");
+        if (s.Mode == SponsorshipMode.PartielleResteMensuel)
+        {
+            // Les échéances antérieures et les mensualités déjà payées en totalité selon le forfait
+            // sont acquises. Les échéances futures non soldées redeviennent au tarif normal.
+            var data = await accounts.ForEnrollmentAsync(enrollmentId, null, ct);
+            var school = await YearContext.SchoolAsync(db, ct);
+            var settled = data.Account.Lines.Where(l => l.Paid > 0m && l.Remaining == 0m)
+                .Select(l => l.FeeItemId).ToHashSet();
+            foreach (var fee in data.Promotion.Fees.Where(f => f.DueDate < clock.Today || settled.Contains(f.Id)))
+            {
+                var amount = SponsorshipCoverage.AmountFor(fee, s, school.WholeAmountsOnly);
+                if (amount > 0m)
+                    s.Lines.Add(new SponsorshipLine { SponsorshipId = s.Id, FeeItemId = fee.Id, Amount = amount });
+            }
+        }
         s.IsActive = false;
         audit.Record("priseencharge.terminee", "PriseEnCharge", id.ToString(),
             $"Prise en charge par {s.SponsorName} terminée le {clock.Today:dd/MM/yyyy}.", new { motif = reason });

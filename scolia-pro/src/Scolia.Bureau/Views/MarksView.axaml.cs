@@ -29,6 +29,22 @@ public partial class MarksView : UserControl
         if (e.PropertyName == nameof(MarksPage.ShowNames)) ApplyColumns();
     }
 
+    private void OnToggleMarkList(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (model is null) return;
+        var table = this.FindControl<DataGrid>("MarkTable");
+        // Intégrer d'abord une édition de cellule à la saisie locale. Ni sauvegarde réseau ni changement de feuille.
+        if (model.MarkListExpanded && !model.Phone && table is { IsReadOnly: false } && !table.CommitEdit())
+            return;
+        model.MarkListExpanded = !model.MarkListExpanded;
+    }
+
+    private void OnBeginningMarkEdit(object? sender, DataGridBeginningEditEventArgs e)
+    {
+        if (model is { IsTeacher: true } && e.Row.DataContext is MarkEditRowVm { HasOfficialCode: false })
+            e.Cancel = true;
+    }
+
     private void ApplyColumns()
     {
         var table = this.FindControl<DataGrid>("MarkTable");

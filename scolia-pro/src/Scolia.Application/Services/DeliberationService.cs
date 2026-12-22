@@ -170,12 +170,13 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         var year = await YearContext.CurrentAsync(db, ct);
         var students = await EnrolledAsync(year.Id, promotionId, ct);
         var ids = students.Select(s => s.EnrollmentId).ToList();
-        var codes = await db.AnonymousCodes.AsNoTracking().Where(c => c.AcademicYearId == year.Id && c.IsActive && ids.Contains(c.EnrollmentId))
-            .ToDictionaryAsync(c => c.EnrollmentId, ct);
+        var history = await db.AnonymousCodes.AsNoTracking().Where(c => c.AcademicYearId == year.Id && ids.Contains(c.EnrollmentId)).ToListAsync(ct);
+        var codes = history.Where(c => c.IsActive).ToDictionary(c => c.EnrollmentId);
+        var counts = history.GroupBy(c => c.EnrollmentId).ToDictionary(g => g.Key, g => g.Count());
         return students.Select(s =>
         {
             var code = codes.GetValueOrDefault(s.EnrollmentId);
-            return new AnonymousCodeRowDto(s.EnrollmentId, s.Matricule, s.FullName, s.PromotionCode, code?.Code, code?.IsManual ?? false, code?.UpdatedAtUtc ?? code?.CreatedAtUtc);
+            return new AnonymousCodeRowDto(s.EnrollmentId, s.Matricule, s.FullName, s.PromotionCode, code?.Code, code?.IsManual ?? false, code?.UpdatedAtUtc ?? code?.CreatedAtUtc, counts.GetValueOrDefault(s.EnrollmentId));
         }).OrderBy(r => r.PromotionCode).ThenBy(r => r.FullName).ToList();
     }
 
@@ -188,7 +189,7 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         var year = await OpenYearAsync(ct);
         var students = await EnrolledAsync(year.Id, input.PromotionId, ct);
         var taken = (await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id).Select(c => c.Code).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
-        var coded = (await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id && c.IsActive).Select(c => c.EnrollmentId).ToListAsync(ct)).ToHashSet();
+        var coded = (await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id).Select(c => c.EnrollmentId).ToListAsync(ct)).ToHashSet();
         var assigned = 0;
         foreach (var s in students.Where(s => !coded.Contains(s.EnrollmentId)))
         {
@@ -206,7 +207,8 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
 
     /// <summary>
     /// Saisit le code officiel d'un apprenant (par exemple son code ITMCD) ou en tire un nouveau. Remplacer un code actif
-    /// exige le droit du jury et un motif ; l'ancien code reste réservé dans l'année et dans l'historique.
+    /// n'est permis qu'une seule fois en cas de fraude, sur confirmation du secrétariat et vérification du mot de passe.
+    /// L'ancien code reste réservé dans l'année et dans l'historique.
     /// </summary>
     public Task<AnonymousCodeRowDto> SetCodeAsync(Guid enrollmentId, CodeChangeRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
@@ -214,24 +216,36 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         var student = await EnrolledOneAsync(year.Id, enrollmentId, ct)
             ?? throw new NotFoundException("Cet apprenant n'est pas inscrit (actif) dans l'année courante.");
         var all = await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id).ToListAsync(ct);
-        var current = all.FirstOrDefault(c => c.EnrollmentId == enrollmentId && c.IsActive);
+        var history = all.Where(c => c.EnrollmentId == enrollmentId).ToList();
+        var current = history.SingleOrDefault(c => c.IsActive);
         var manual = !string.IsNullOrWhiteSpace(input.Code);
         var code = manual ? AnonymousCodeRules.Official(input.Code) : AnonymousCodeRules.Generate(all.Select(c => c.Code).ToHashSet(StringComparer.Ordinal));
-        if (current?.Code == code) return Row(student, current);
+        if (current?.Code == code) return Row(student, current, history.Count);
         if (all.Any(c => c.Code == code))
             throw new ConflictException($"Le code {code} est déjà utilisé cette année (ou l'a été) : un code n'est jamais réattribué.");
         string? reason = null;
         if (current is not null)
         {
             if (!user.HasPermission(Permissions.DeliberationManage))
-                throw new DomainException("droits", "Seul le jury peut remplacer un code anonyme déjà attribué.");
-            reason = Reason(input.Reason, "Indiquez le motif du remplacement du code (5 caractères au moins).");
+                throw new ForbiddenException("Seul le secrétariat autorisé peut régénérer un code anonyme.");
+            if (history.Count >= 2)
+                throw new ConflictException("Ce code a déjà été régénéré cette année. Aucun troisième code ne peut être attribué.");
+            if (manual || !input.ConfirmFraud)
+                throw new DomainException("fraude", "Un code déjà attribué ne change que par régénération exceptionnelle en cas de fraude.");
+            if (!string.Equals(current.Code, AnonymousCodeRules.Normalize(input.ExpectedCode), StringComparison.Ordinal))
+                throw new ConflictException("Le code actif a changé depuis l'ouverture du dossier. Actualisez avant de réessayer.");
+            reason = Reason(input.Reason, "Indiquez le motif de la fraude (5 caractères au moins).");
+            await VerifyPasswordAsync(input.Password, ct);
             current.IsActive = false;
             current.ReplacedReason = reason;
             current.ReplacedAtUtc = DateTime.UtcNow;
             // Le code actif doit disparaître de l'index avant l'ajout du nouveau.
             audit.Record("deliberation.code.retire", "CodeAnonyme", enrollmentId.ToString(), $"Code anonyme {current.Code} de {student.Matricule} retiré. Motif : {reason}.");
             await db.SaveChangesAsync(ct);
+        }
+        else if (history.Count != 0 || input.ConfirmFraud)
+        {
+            throw new ConflictException("L'historique du code ne permet pas une nouvelle attribution. Actualisez le dossier.");
         }
         var created = new AnonymousCode { AcademicYearId = year.Id, EnrollmentId = enrollmentId, Code = code, IsManual = manual };
         db.AnonymousCodes.Add(created);
@@ -241,14 +255,14 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
                 : $"Code anonyme de {student.Matricule} remplacé : {current.Code} → {code}. Motif : {reason}.",
             new { previous = current?.Code, code, manual, reason });
         await db.SaveChangesAsync(ct);
-        return Row(student, created);
+        return Row(student, created, history.Count + 1);
     }, ct);
 
     /// <summary>
     /// Reprend les codes officiels déjà portés par les apprenants (export d'ITMCD, liste Excel) : chaque ligne est rattachée
     /// à une inscription de l'année par le matricule SCOLIA, ou par le nom complet (avec la promotion en cas d'homonymes).
     /// L'aperçu ne change rien ; l'application n'attribue que les lignes « À attribuer » : un code déjà différent se remplace
-    /// à la main, avec un motif, et un code déjà utilisé dans l'année n'est jamais réattribué.
+    /// uniquement par régénération exceptionnelle authentifiée, et un code déjà utilisé dans l'année n'est jamais réattribué.
     /// </summary>
     public Task<CodeImportResult> ImportCodesAsync(CodeImportRequest input, CancellationToken ct = default) =>
         // L'aperçu ne retient pas la file d'écriture des autres postes : seule l'application y passe.
@@ -264,6 +278,7 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         var byName = students.GroupBy(s => CodeImportParser.NameKey(s.FullName)).ToDictionary(g => g.Key, g => g.ToList());
         var all = await db.AnonymousCodes.AsNoTracking().Where(c => c.AcademicYearId == year.Id).ToListAsync(ct);
         var active = all.Where(c => c.IsActive).ToDictionary(c => c.EnrollmentId, c => c.Code);
+        var assignedEnrollments = all.Select(c => c.EnrollmentId).ToHashSet();
         var owners = all.GroupBy(c => c.Code, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().EnrollmentId, StringComparer.Ordinal);
         var seenCodes = new HashSet<string>(StringComparer.Ordinal);
         var seenStudents = new HashSet<Guid>();
@@ -286,7 +301,7 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             if (current == code) { lines.Add(Result("Déjà attribué", student)); continue; }
             // Les anciens codes restent définitivement réservés, même s'ils appartenaient à cet apprenant.
             if (owners.ContainsKey(code)) { lines.Add(Result("Code pris", student)); continue; }
-            if (current is not null) { lines.Add(Result("Code différent", student)); continue; }
+            if (current is not null || assignedEnrollments.Contains(student.EnrollmentId)) { lines.Add(Result("Code différent", student)); continue; }
             lines.Add(Result("À attribuer", student));
             toAssign.Add((student.EnrollmentId, code));
         }
@@ -341,8 +356,8 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             rows.Select(r => (IReadOnlyList<string>)[r.PromotionCode, r.Matricule, r.FullName, r.Code ?? "—"]).ToList());
     }
 
-    private static AnonymousCodeRowDto Row(EnrolledStudent s, AnonymousCode c) =>
-        new(s.EnrollmentId, s.Matricule, s.FullName, s.PromotionCode, c.Code, c.IsManual, c.UpdatedAtUtc ?? c.CreatedAtUtc);
+    private static AnonymousCodeRowDto Row(EnrolledStudent s, AnonymousCode c, int assignmentCount) =>
+        new(s.EnrollmentId, s.Matricule, s.FullName, s.PromotionCode, c.Code, c.IsManual, c.UpdatedAtUtc ?? c.CreatedAtUtc, assignmentCount);
 
     private async Task<(AnonymousCode Code, EnrolledStudent Student)> ResolveCodeAsync(Guid yearId, string? value, CancellationToken ct)
     {
