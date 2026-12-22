@@ -2638,6 +2638,17 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             File.WriteAllText(settings, "{\"Scolia\":{\"Reseau\":{\"AccesReseauLocal\":true}}}");
             shell.CloseDialog();
             Wait(shell.Open(() => new NetworkHubPage(shell)));
+            shell.ShowNetwork();
+            Save(window, $"dialogue-reseau-activite-{suffix}.png");
+            var network = window.GetVisualDescendants().OfType<NetworkView>().Single(v => v.IsEffectivelyVisible);
+            var networkSurface = network.GetVisualDescendants().OfType<Border>()
+                .Single(b => b.IsEffectivelyVisible && b.Classes.Contains("dialogsurface"));
+            if (networkSurface.TranslatePoint(default, window) is not { } origin || origin.X < -1 || origin.Y < -1 ||
+                origin.X + networkSurface.Bounds.Width > window.Bounds.Width + 1 ||
+                origin.Y + networkSurface.Bounds.Height > window.Bounds.Height + 1)
+                throw new InvalidOperationException("Dialogue Réseau et activité hors écran.");
+            shell.CloseDialog();
+            visited.Add("NetworkActivityDialog");
             shell.ShowPairing();
             var pairing = shell.Dialog as PairingViewModel ?? throw new InvalidOperationException("Dialogue QR absent.");
             for (var i = 0; i < 100 && !pairing.Ready; i++) Wait(Task.Delay(80));

@@ -19,8 +19,24 @@ public sealed record ConnectionSettings(string Mode, string? Url = null, string?
 /// <summary>Enregistre la connexion du poste dans le dossier de l'utilisateur.</summary>
 public static class ConnectionStore
 {
-    private static readonly string FilePath = Path.Combine(
+    private static readonly string DefaultFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "connexion.json");
+    private static readonly AsyncLocal<string?> ScopedPath = new();
+    private static string FilePath => ScopedPath.Value ?? DefaultFilePath;
+
+    // Les tests d'intégration peuvent isoler leur configuration, sans toucher au
+    // fichier personnel ni aux tests exécutés en parallèle.
+    internal static IDisposable UseIsolatedFile(string filePath)
+    {
+        var previous = ScopedPath.Value;
+        ScopedPath.Value = filePath;
+        return new RestorePath(previous);
+    }
+
+    private sealed class RestorePath(string? previous) : IDisposable
+    {
+        public void Dispose() => ScopedPath.Value = previous;
+    }
 
     public static ConnectionSettings? Load()
     {

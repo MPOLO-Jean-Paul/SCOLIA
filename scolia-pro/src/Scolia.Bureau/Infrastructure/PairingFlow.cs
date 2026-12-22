@@ -55,7 +55,11 @@ public static class PairingFlow
     /// Relie cet appareil au serveur du code. Rend le message à afficher : la réussite est suivie de la page de
     /// connexion du compte, l'échec dit quelle voie vérifier.
     /// </summary>
-    public static async Task<string> JoinAsync(ShellViewModel shell, string text, Action<string>? progress = null)
+    public static Task<string> JoinAsync(ShellViewModel shell, string text, Action<string>? progress = null) =>
+        JoinAsync(shell, text, progress, static address => new Api.ScoliaClient(address));
+
+    internal static async Task<string> JoinAsync(ShellViewModel shell, string text, Action<string>? progress,
+        Func<Uri, Api.ScoliaClient> clientFactory)
     {
         if (!PairingCode.TryParse(text, out var code, out var error) || code is null) return error;
 
@@ -68,22 +72,22 @@ public static class PairingFlow
         // responsable génère un nouveau code dans la version actuelle.
         if (code.TailnetAddresses.Any(address => address.Scheme == Uri.UriSchemeHttps))
         {
-            var secureInternet = await TryInternetAsync(shell, code, progress);
+            var secureInternet = await TryInternetAsync(shell, code, progress, clientFactory);
             return secureInternet ?? "Ce code QR utilise une ancienne connexion privée. Générez un nouveau code QR sur le serveur, avec l'accès par Internet actif.";
         }
 
         progress?.Invoke("Recherche sur le réseau local…");
-        var lan = await CheckRoutesAsync(code.LanAddresses, code);
+        var lan = await CheckRoutesAsync(code.LanAddresses, code, clientFactory);
         if (lan is { } local)
         {
             progress?.Invoke("Serveur local reconnu : vérification de l'invitation…");
-            using var probe = new Api.ScoliaClient(local.Address);
+            using var probe = clientFactory(local.Address);
             return await ActivateAsync(shell, code, local.School, probe,
                 () => shell.JoinAsync(new DiscoveredServer(local.Address.Host, local.School,
                     Machine(code, local.Address), string.Empty, local.Address)), progress);
         }
 
-        var internet = await TryInternetAsync(shell, code, progress);
+        var internet = await TryInternetAsync(shell, code, progress, clientFactory);
         if (internet is not null) return internet;
 
         return code.HasInvitation
@@ -92,14 +96,14 @@ public static class PairingFlow
     }
 
     private static async Task<string?> TryInternetAsync(
-        ShellViewModel shell, PairingCode code, Action<string>? progress)
+        ShellViewModel shell, PairingCode code, Action<string>? progress, Func<Uri, Api.ScoliaClient> clientFactory)
     {
         if (!code.HasInvitation) return null;
         progress?.Invoke("Connexion Internet chiffrée…");
         try
         {
             var link = Scolia.Transport.RemoteLink.Parse(code.Invitation!);
-            using var probe = new Api.ScoliaClient(link.VirtualServer);
+            using var probe = clientFactory(link.VirtualServer);
             probe.UseRemote(link);
             // Un relais gratuit endormi et un réseau mobile lent demandent bien plus que quelques secondes :
             // jusqu'à une minute d'essais, en disant ce qui se passe.
@@ -115,13 +119,13 @@ public static class PairingFlow
     private sealed record AvailableRoute(Uri Address, string School);
 
     private static async Task<AvailableRoute?> CheckRoutesAsync(
-        IEnumerable<Uri> addresses, PairingCode code)
+        IEnumerable<Uri> addresses, PairingCode code, Func<Uri, Api.ScoliaClient> clientFactory)
     {
         var candidates = addresses.Take(6).ToArray();
         if (candidates.Length == 0) return null;
         var probes = candidates.Select(async (address, priority) =>
         {
-            var school = await RespondsAsync(address);
+            var school = await RespondsAsync(address, clientFactory);
             // Ne jamais jumeler un autre établissement trouvé sur la même plage réseau.
             if (school is null || (code.School != "Établissement" &&
                 !string.Equals(school.Trim(), code.School.Trim(), StringComparison.OrdinalIgnoreCase)))
@@ -197,11 +201,11 @@ public static class PairingFlow
     }
 
     /// <summary>Nom de l'établissement si SCOLIA répond à cette adresse dans le délai, sinon null.</summary>
-    private static async Task<string?> RespondsAsync(Uri address)
+    private static async Task<string?> RespondsAsync(Uri address, Func<Uri, Api.ScoliaClient> clientFactory)
     {
         try
         {
-            using var probe = new Api.ScoliaClient(address);
+            using var probe = clientFactory(address);
             if (!await WithinAsync(probe.IsRunningAsync())) return null;
             var status = await probe.GetAsync<Api.SetupStatusDto>("api/installation").WaitAsync(ProbeDelay);
             return status.SchoolName ?? "Établissement";

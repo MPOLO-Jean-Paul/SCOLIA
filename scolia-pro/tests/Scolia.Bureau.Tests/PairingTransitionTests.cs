@@ -1,3 +1,7 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using Scolia.Bureau.ViewModels;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
 
@@ -31,5 +35,67 @@ public sealed class PairingTransitionTests
             linked => { Assert.True(accepted); Assert.Same(grant, linked); switches++; return Task.FromResult(linked.SchoolName); });
         Assert.Equal("École de test", result);
         Assert.Equal(1, switches);
+    }
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task Le_parcours_QR_refuse_conserve_session_et_configuration(HttpStatusCode status)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "scolia-pairing-flow-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        using var scope = ConnectionStore.UseIsolatedFile(Path.Combine(directory, "connexion.json"));
+        try
+        {
+            var current = new Uri("http://192.168.10.10:5080/");
+            var target = new Uri("http://192.168.20.20:5080/");
+            var config = new ConnectionSettings(ConnectionSettings.Remote, current.ToString(), School: "École actuelle");
+            Assert.True(ConnectionStore.TrySave(config));
+            using var api = new ScoliaClient(current);
+            var shell = new ShellViewModel(api, new Preferences());
+            var session = new SessionDto(Guid.NewGuid(), "test", "Compte de test", "Secretariat", "Secrétariat",
+                [], false, "École actuelle", "TEST", "2026-2027", "FC", "243");
+            var field = typeof(ShellViewModel).GetField("session", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            field.SetValue(shell, session);
+            var attempted = 0;
+            var qr = new PairingCode("École cible", "Poste", [target], AccessTicket: new string('A', 48)).Text();
+
+            var result = await PairingFlow.JoinAsync(shell, qr, null, address =>
+            {
+                Assert.Equal(target, address);
+                var client = new ScoliaClient(address);
+                var http = typeof(ScoliaClient).GetField("http", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                ((HttpClient)http.GetValue(client)!).Dispose();
+                http.SetValue(client, new HttpClient(new PairingHandler(status, () => attempted++)) { BaseAddress = address });
+                return client;
+            });
+
+            Assert.Contains("connexion actuelle est conservée", result);
+            Assert.Equal(1, attempted);
+            Assert.Same(session, field.GetValue(shell));
+            Assert.Equal(current, api.Server);
+            Assert.Equal(config, ConnectionStore.Load());
+            Assert.False(shell.DevicePairingSucceeded);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private sealed class PairingHandler(HttpStatusCode refusal, Action attempted) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/jumelage/accepter")
+            {
+                attempted();
+                return Task.FromResult(new HttpResponseMessage(refusal)
+                    { Content = JsonContent.Create(new { title = "Invitation refusée" }) });
+            }
+            if (path == "/api/installation")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = JsonContent.Create(new SetupStatusDto(true, "École cible")) });
+            Assert.Equal("/api/sante", path);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = JsonContent.Create(new { statut = "ok" }) });
+        }
     }
 }

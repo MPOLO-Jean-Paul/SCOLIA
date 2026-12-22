@@ -30,7 +30,6 @@ public sealed class PairingViewModel : Observable
         CodeText = string.Empty;
         Image = null;
         Renew = new AsyncCommand(RenewInvitationAsync);
-        _ = RenewInvitationAsync();
 
         var routes = new List<PairingRouteVm>();
         foreach (var lan in Code.LanAddresses)
@@ -52,6 +51,8 @@ public sealed class PairingViewModel : Observable
             shell.CloseDialog();
             _ = shell.Run(() => shell.Open(() => new NetworkHubPage(shell)));
         });
+        // La première demande et les renouvellements utilisent la même exclusion AsyncCommand.
+        _ = Renew.ExecuteAsync();
     }
 
     // ---------- Validité du code : 5 minutes, un seul appareil ----------
@@ -68,7 +69,13 @@ public sealed class PairingViewModel : Observable
         countdown?.Stop();
         countdown = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Tick());
         countdown.Start();
-        Tick();
+        // Le constructeur peut terminer avant que le Shell ait affecté Dialog.
+        // Afficher le temps initial sans arrêter le timer sur cet état transitoire.
+        var left = expiresUtc - DateTime.UtcNow;
+        RemainingText = left > TimeSpan.Zero
+            ? $"Valable encore {(int)left.TotalMinutes}:{left.Seconds:00}" : string.Empty;
+        Raise(nameof(RemainingText));
+        Raise(nameof(HasRemaining));
     }
 
     private void Tick()
