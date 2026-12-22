@@ -59,6 +59,35 @@ public static class EpstBulletinPdf
             });
     }
 
+    private static void GradeRow(RowDescriptor row, EpstBulletinLayout l, BulletinRow r, int columnCount)
+    {
+        var label = row.RelativeItem(l.Columns[0]).Height(BodyHeight).Border(0.5f).BorderColor(Rule)
+            .PaddingHorizontal(3).AlignMiddle().ScaleToFit().Text(r.Label)
+            .FontSize(r.Kind == BulletinRowKind.Subject ? 7.5f : 7.4f);
+        if (r.Kind != BulletinRowKind.Subject) label.Bold();
+        if (r.MergedValue is { } merged)
+        {
+            row.RelativeItem(l.Columns.Skip(1).Take(columnCount - 1).Sum()).Height(BodyHeight)
+                .Border(0.5f).BorderColor(Rule).PaddingHorizontal(3).AlignMiddle().ScaleToFit()
+                .Text(merged).FontSize(7.5f).Bold();
+            return;
+        }
+        for (var i = 0; i < columnCount - 1; i++)
+        {
+            var cell = r.Cells[i];
+            var box = row.RelativeItem(l.Columns[i + 1]).Height(BodyHeight).Border(0.5f).BorderColor(Rule)
+                .Background(cell.Tone == BulletinTone.Blocked ? Shade : Colors.White);
+            if (cell.Tone == BulletinTone.Diagonal)
+                box.Svg(size => string.Create(CultureInfo.InvariantCulture,
+                    $"<svg xmlns='http://www.w3.org/2000/svg' width='{size.Width}' height='{size.Height}'><path d='M0 {size.Height} L{size.Width} 0' stroke='#000' stroke-width='.6'/></svg>"));
+            else
+            {
+                var value = box.PaddingHorizontal(1).AlignCenter().AlignMiddle().ScaleToFit().Text(cell.Text).FontSize(7.3f);
+                if (cell.Bold) value.Bold();
+            }
+        }
+    }
+
     private static void Page(PageDescriptor page, EpstBulletinLayout l, IReadOnlyList<BulletinRow> rows,
         bool last, int number, int count)
     {
@@ -129,81 +158,66 @@ public static class EpstBulletinPdf
             });
         });
 
+        // Les feuillets sont déjà découpés par le modèle partagé. Une grille
+        // à coordonnées déterministes évite les contraintes de RowSpan de Table.
         page.Content().Column(content =>
         {
-            content.Item().Table(table =>
+            const float gridWidth = 539f;
+            var xs = new float[l.Columns.Count + 1];
+            var total = l.Columns.Sum();
+            for (var i = 0; i < l.Columns.Count; i++)
+                xs[i + 1] = xs[i] + gridWidth * l.Columns[i] / total;
+            xs[^1] = gridWidth;
+            content.Item().Layers(layers =>
             {
-                table.ColumnsDefinition(cols =>
-                {
-                    foreach (var w in l.Columns) cols.RelativeColumn(w);
-                });
+                layers.PrimaryLayer().Height(36);
                 foreach (var h in l.Head)
                 {
-                    var cell = table.Cell().Row((uint)h.Row + 1).Column((uint)h.Column + 1)
-                        .RowSpan((uint)h.RowSpan).ColumnSpan((uint)h.ColumnSpan)
-                        .Height(12 * h.RowSpan).Border(0.6f).BorderColor(Rule).Background(h.Black ? Shade : Colors.White)
-                        .PaddingHorizontal(1).AlignCenter().AlignMiddle().ScaleToFit();
-                    cell.Text(h.Text).Bold().FontSize(h.Column == 0 ? 9f : 7f);
-                }
-                var rowNumber = 4u;
-                var summaryCount = rows.Count(r => r.Kind == BulletinRowKind.Summary);
-                var panelDrawn = false;
-                foreach (var r in rows)
-                {
-                    var label = table.Cell().Row(rowNumber).Column(1).Height(BodyHeight).Border(0.5f).BorderColor(Rule)
-                        .PaddingHorizontal(3).AlignMiddle().ScaleToFit();
-                    var text = label.Text(r.Label).FontSize(r.Kind == BulletinRowKind.Subject ? 7.5f : 7.4f);
-                    if (r.Kind != BulletinRowKind.Subject) text.Bold();
-                    if (r.MergedValue is { } merged)
-                    {
-                        table.Cell().Row(rowNumber).Column(2).ColumnSpan((uint)r.Cells.Count).Height(BodyHeight)
-                            .Border(0.5f).BorderColor(Rule).PaddingHorizontal(3).AlignMiddle().ScaleToFit().Text(merged).FontSize(7.5f).Bold();
-                        rowNumber++;
-                        continue;
-                    }
-                    for (var i = 0; i < r.Cells.Count; i++)
-                    {
-                        if (l.HasRepechage && r.Kind == BulletinRowKind.Summary && i >= r.Cells.Count - 2)
-                        {
-                            if (!panelDrawn)
-                            {
-                                panelDrawn = true;
-                                table.Cell().Row(rowNumber).Column((uint)i + 2).ColumnSpan(2).RowSpan((uint)summaryCount)
-                                    .Height(summaryCount * BodyHeight).Border(0.5f).BorderColor(Rule).Padding(3)
-                                    .ScaleToFit().Column(col =>
-                                    {
-                                        foreach (var (decisionLabel, selected) in new[]
-                                        {
-                                            ("Passe (1)", l.Decision is "PASSE" or "PASSE APRÈS REPÊCHAGE"),
-                                            ("Double (1)", l.Decision == "DOUBLE"),
-                                            ("A échoué (1)", l.Decision?.StartsWith("A ÉCHOUÉ", StringComparison.Ordinal) == true),
-                                        })
-                                        {
-                                            var mention = col.Item().Text(decisionLabel).FontSize(7.5f);
-                                            if (l.Decision is not null and not "REPÊCHAGE" && !selected) mention.Strikethrough();
-                                            if (selected) mention.Bold();
-                                        }
-                                        col.Item().PaddingTop(1).Text("Le ……/……/………").FontSize(6.5f);
-                                        col.Item().PaddingTop(4).AlignCenter().Text("Le Chef d'Établissement").Bold().FontSize(7);
-                                        col.Item().PaddingTop(5).AlignCenter().Text("Sceau de l'école").FontSize(6);
-                                    });
-                            }
-                            continue;
-                        }
-                        var cell = r.Cells[i];
-                        var box = table.Cell().Row(rowNumber).Column((uint)i + 2).Height(BodyHeight).Border(0.5f).BorderColor(Rule)
-                            .Background(cell.Tone == BulletinTone.Blocked ? Shade : Colors.White);
-                        if (cell.Tone == BulletinTone.Diagonal)
-                            box.Svg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12' preserveAspectRatio='none'><path d='M0 12 L30 0' stroke='#000' stroke-width='.6'/></svg>");
-                        else
-                        {
-                            var value = box.PaddingHorizontal(1).AlignCenter().AlignMiddle().ScaleToFit().Text(cell.Text).FontSize(7.3f);
-                            if (cell.Bold) value.Bold();
-                        }
-                    }
-                    rowNumber++;
+                    var start = xs[h.Column];
+                    var width = xs[h.Column + h.ColumnSpan] - start;
+                    layers.Layer().PaddingLeft(start).PaddingTop(12 * h.Row)
+                        .Width(width - 0.02f).Height(12 * h.RowSpan)
+                        .Border(0.6f).BorderColor(Rule).Background(h.Black ? Shade : Colors.White)
+                        .PaddingHorizontal(1).AlignCenter().AlignMiddle().ScaleToFit()
+                        .Text(h.Text).Bold().FontSize(h.Column == 0 ? 9f : 7f);
                 }
             });
+            var summary = rows.Where(r => r.Kind == BulletinRowKind.Summary).ToList();
+            foreach (var r in rows.Where(r => r.Kind != BulletinRowKind.Summary))
+                content.Item().Row(row => GradeRow(row, l, r, l.Columns.Count));
+            if (summary.Count > 0 && l.HasRepechage)
+            {
+                var numeric = l.Columns.Count - 2;
+                content.Item().Row(row =>
+                {
+                    row.RelativeItem(l.Columns.Take(numeric).Sum()).Column(col =>
+                    {
+                        foreach (var summaryRow in summary)
+                            col.Item().Row(r => GradeRow(r, l, summaryRow, numeric));
+                    });
+                    row.RelativeItem(l.Columns.Skip(numeric).Sum()).Height(summary.Count * BodyHeight)
+                        .Border(0.5f).BorderColor(Rule).Padding(3).ScaleToFit().Column(col =>
+                        {
+                            foreach (var (decisionLabel, selected) in new[]
+                            {
+                                ("Passe (1)", l.Decision is "PASSE" or "PASSE APRÈS REPÊCHAGE"),
+                                ("Double (1)", l.Decision == "DOUBLE"),
+                                ("A échoué (1)", l.Decision?.StartsWith("A ÉCHOUÉ", StringComparison.Ordinal) == true),
+                            })
+                            {
+                                var mention = col.Item().Text(decisionLabel).FontSize(7.5f);
+                                if (l.Decision is not null and not "REPÊCHAGE" && !selected) mention.Strikethrough();
+                                if (selected) mention.Bold();
+                            }
+                            col.Item().PaddingTop(1).Text("Le ……/……/………").FontSize(6.5f);
+                            col.Item().PaddingTop(4).AlignCenter().Text("Le Chef d'Établissement").Bold().FontSize(7);
+                            col.Item().PaddingTop(5).AlignCenter().Text("Sceau de l'école").FontSize(6);
+                        });
+                });
+            }
+            else
+                foreach (var r in summary)
+                    content.Item().Row(row => GradeRow(row, l, r, l.Columns.Count));
             if (count > 1)
                 content.Item().AlignRight().Text($"Feuillet {number} / {count}").FontSize(7);
             if (last && l.Warning is { } warning)
