@@ -10,6 +10,7 @@ namespace Scolia.Bureau.Tests;
 
 public sealed class MarkTransferWorkbookTests
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static TeacherCourseDto Course(Guid promotion, string name, string semester = "Annuel") =>
         new(promotion, name, new DeliberationCourseDto(Guid.NewGuid(), 1, "Soins infirmiers", semester,
             50m, null, 3, 0, 0, 0, false, false));
@@ -70,12 +71,12 @@ public sealed class MarkTransferWorkbookTests
             var course = Course(Guid.NewGuid(), "ACC2");
             var pupil = Row("P13W5R", null);
             var path = "api/deliberation/feuille" + ScoliaClient.Query(("coursId", course.Course.Id), ("nature", "Appui"), ("anonyme", "true"));
-            var json = JsonSerializer.Serialize(Sheet(course, "Appui", pupil), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var json = JsonSerializer.Serialize(Sheet(course, "Appui", pupil), JsonOptions);
             store.SavePage(path, json);
             store.Enqueue(new OutboxItem { User = "prof", Path = "api/deliberation/cotes-par-code", Method = "POST",
                 Key = "transfer-test", Body = JsonSerializer.Serialize(new { courseId = course.Course.Id, kind = "Appui", code = pupil.Code, value = 8.75m }) });
             var reopened = new OfflineStore(address, directory) { User = "prof" };
-            var restored = JsonSerializer.Deserialize<MarkSheetDto>(OfflineReplica.Project(path, reopened.ReadPage(path)!.Value.Json, reopened)!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            var restored = JsonSerializer.Deserialize<MarkSheetDto>(OfflineReplica.Project(path, reopened.ReadPage(path)!.Value.Json, reopened)!, JsonOptions)!;
             var rows = TeacherMarkTransfer.Graded(course, "Appui", restored).ToArray();
             TeacherMarkTransfer.RequirePendingIncluded(reopened.Outbox(), rows);
             var imported = MarkTransferWorkbook.Read(MarkTransferWorkbook.Write(new(1, "2026-2027", Guid.NewGuid(), rows)));
