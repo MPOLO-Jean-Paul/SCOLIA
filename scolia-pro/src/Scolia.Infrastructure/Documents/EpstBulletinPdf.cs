@@ -93,6 +93,8 @@ public static class EpstBulletinPdf
     {
         page.Size(PageSizes.A4);
         page.Margin(28);
+        // Cadre continu du formulaire officiel, y compris entre la grille et les signatures.
+        page.Background().Padding(28).Border(0.9f).BorderColor(Rule);
         page.DefaultTextStyle(style => style.FontFamily("Roboto").FontSize(7.5f).FontColor(Ink));
 
         page.Header().Border(0.9f).BorderColor(Rule).Column(header =>
