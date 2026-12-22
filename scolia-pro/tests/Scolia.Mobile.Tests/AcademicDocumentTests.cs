@@ -170,7 +170,7 @@ public sealed class AcademicDocumentTests
         var layout = EpstBulletinLayout.For(d, d.Pupils[0]);
         var sheets = layout.PageRows();
         Assert.Equal(count, sheets.SelectMany(sheet => sheet).Count(row => row.Kind == BulletinRowKind.Subject));
-        Assert.Single(sheets.Where(sheet => sheet.Any(row => row.Kind == BulletinRowKind.Summary)));
+        Assert.Single(sheets, sheet => sheet.Any(row => row.Kind == BulletinRowKind.Summary));
         Assert.All(sheets, sheet => Assert.InRange(sheet.Count, 1, 38));
         if (count == 23) Assert.Single(sheets);
         else Assert.True(sheets.Count >= 2);
