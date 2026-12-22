@@ -76,7 +76,7 @@ public static class PhoneFit
 
     private static void OnBorderLoaded(Border border, RoutedEventArgs e)
     {
-        if (PhoneLayout.Active && border.Classes.Contains("band")) FoldFilters(border);
+        if (PhoneLayout.Active && border.Classes.Contains("band") && !border.Classes.Contains("nofold")) FoldFilters(border);
         if (!PhoneLayout.Active || !border.Classes.Contains("segmented") || border.Child is not StackPanel { Orientation: Orientation.Horizontal } row) return;
         if (SegmentStates.TryGetValue(border, out _)) return;
         var state = new SegmentState();
@@ -129,11 +129,16 @@ public static class PhoneFit
         if (band.Child is not Panel panel || panel.Children.OfType<Button>().Any(b => b.Classes.Contains("filtertoggle"))) return;
         var fields = panel.Children.OfType<StackPanel>().Where(f => f.Classes.Contains("field")).ToList();
         if (fields.Count < FoldFrom) return;
-        var primary = fields.FirstOrDefault(f => f.Children.OfType<TextBox>().Any()) ?? fields[0];
-        var folded = panel.Children.OfType<Control>().Where(c => c != primary && c.IsVisible).ToList();
+        var primary = fields.FirstOrDefault(f => f.IsVisible && f.Children.OfType<TextBox>().Any())
+            ?? fields.FirstOrDefault(f => f.IsVisible) ?? fields[0];
+        var folded = panel.Children.OfType<Control>().Where(c => c != primary).ToList();
+        // Ne jamais remplacer les expressions IsVisible des champs conditionnels.
+        // La valeur temporaire de priorité Animation masque aussi un champ qui devient applicable
+        // pendant que le volet est replié ; sa suppression restitue exactement la liaison initiale.
+        var hidden = new List<IDisposable>();
         var toggle = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
         toggle.Classes.Add("filtertoggle");
-        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var icon = new Material.Icons.Avalonia.MaterialIcon { Kind = Material.Icons.MaterialIconKind.FilterVariant, Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) };
         var chevron = new Material.Icons.Avalonia.MaterialIcon { Kind = Material.Icons.MaterialIconKind.ChevronDown, Width = 18, Height = 18 };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -160,11 +165,22 @@ public static class PhoneFit
         int Active() => baseline is null ? 0 : inputs.Count(c => !Equals(Read(c), baseline[c]));
         void Show()
         {
-            foreach (var control in folded) control.IsVisible = open;
+            if (open)
+            {
+                foreach (var mask in hidden) mask.Dispose();
+                hidden.Clear();
+            }
+            else if (hidden.Count == 0)
+            {
+                foreach (var control in folded)
+                    if (control.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation) is { } mask)
+                        hidden.Add(mask);
+            }
             var active = Active();
             label.Text = open ? "Masquer les filtres" : active > 0 ? $"Filtres · {active} actif{(active > 1 ? "s" : string.Empty)}" : "Filtres";
             chevron.Kind = open ? Material.Icons.MaterialIconKind.ChevronUp : Material.Icons.MaterialIconKind.ChevronDown;
             toggle.Classes.Set("active", !open && active > 0);
+            Avalonia.Automation.AutomationProperties.SetName(toggle, label.Text);
         }
         toggle.Click += (_, _) =>
         {
@@ -179,6 +195,7 @@ public static class PhoneFit
                 case ComboBox box: box.SelectionChanged += (_, _) => { if (!open) Show(); }; break;
                 case CalendarDatePicker date: date.SelectedDateChanged += (_, _) => { if (!open) Show(); }; break;
                 case CheckBox check: check.IsCheckedChanged += (_, _) => { if (!open) Show(); }; break;
+                case TextBox text: text.TextChanged += (_, _) => { if (!open) Show(); }; break;
             }
         panel.Children.Insert(panel.Children.IndexOf(primary) + 1, toggle);
         Show();

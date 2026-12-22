@@ -73,7 +73,9 @@ def main():
                 scenarios = [("desktop", "1440x1000", False, False),
                              ("desktop-sombre", "1440x1000", False, True),
                              ("mobile", "390x844", True, False),
-                             ("mobile-sombre", "390x844", True, True)]
+                             ("mobile-sombre", "390x844", True, True),
+                             ("mobile-compact", "320x640", True, True),
+                             ("desktop-compact", "1024x700", False, False)]
                 for name, size, mobile, dark in scenarios:
                     destination = output / name
                     destination.mkdir(exist_ok=True)
@@ -91,15 +93,28 @@ def main():
                                                 cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT,
                                                 timeout=240, check=False)
                     report = destination / "interfaces-verifiees.txt"
-                    status = report.read_text(encoding="utf-8").splitlines()[0] if report.exists() else "rapport absent"
+                    report_lines = report.read_text(encoding="utf-8").splitlines() if report.exists() else []
+                    status = report_lines[0] if report_lines else "rapport absent"
                     layout_report = destination / "debordements.txt"
                     overflows = sum(int(value) for value in re.findall(r": (\d+) débordement\(s\)",
                         layout_report.read_text(encoding="utf-8") if layout_report.exists() else ""))
-                    failed = result.returncode != 0 or overflows > 0
+                    failed = (result.returncode != 0 or not report.exists() or not status.split()[0].isdigit()
+                              or (mobile and not layout_report.exists()) or overflows > 0)
                     if failed:
                         failures.append(name)
                     print(f"{'ECHEC' if failed else 'OK'} {name} {size} : {status} "
                           f"Débordements : {overflows}.", flush=True)
+                    if failed:
+                        # Le journal CI doit nommer chaque vue défectueuse, sans accès aux archives.
+                        if layout_report.exists():
+                            lines = layout_report.read_text(encoding="utf-8").splitlines()
+                            for line in lines:
+                                if "aucun débordement" not in line:
+                                    print(line, flush=True)
+                        if report.exists():
+                            print(report.read_text(encoding="utf-8"), flush=True)
+                        else:
+                            print((destination / "verification.log").read_text(encoding="utf-8")[-8000:], flush=True)
             finally:
                 server.terminate()
                 try:

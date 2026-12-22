@@ -2522,6 +2522,70 @@ if (args.Length > 3 && args[3] == "commandes")
 
 // Défilement du téléphone (argument « defilement ») : la page reste là où le doigt la laisse, en descendant
 // comme en remontant. Chaque pas compare la position demandée à celle obtenue après la mise en page.
+// Vérifie les champs conditionnels sur un vrai arbre visuel Avalonia, sans données scolaires.
+void VerifyConditionalFilters()
+{
+    var source = new Border { IsVisible = false };
+    StackPanel Field(string label)
+    {
+        var field = new StackPanel();
+        field.Classes.Add("field");
+        field.Children.Add(new TextBlock { Text = label });
+        field.Children.Add(new ComboBox());
+        return field;
+    }
+    var primary = Field("Promotion");
+    var secondary = Field("Mois");
+    var conditional = Field("Session");
+    conditional.Bind(Visual.IsVisibleProperty, new Avalonia.Data.Binding(nameof(Visual.IsVisible)) { Source = source });
+    var panel = new WrapPanel { Children = { primary, secondary, conditional } };
+    var band = new Border { Child = panel };
+    band.Classes.Add("band");
+    var form = new Border { Child = new WrapPanel { Children = { Field("Code"), Field("Intitulé"), Field("Maximum") } } };
+    form.Classes.Add("band");
+    form.Classes.Add("nofold");
+    var fixture = new Window { Width = 360, Height = 600, Content = new StackPanel { Children = { band, form } } };
+    try
+    {
+        fixture.Show();
+        Wait(Task.Delay(200));
+        var toggle = panel.Children.OfType<Button>().Single(b => b.Classes.Contains("filtertoggle"));
+        void Click()
+        {
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Wait(Task.Delay(50));
+        }
+        void Expect(bool regular, bool dependent)
+        {
+            if (!primary.IsVisible || secondary.IsVisible != regular || conditional.IsVisible != dependent)
+                throw new InvalidOperationException("Filtres mobiles : les conditions de visibilité ont été altérées.");
+        }
+        Expect(false, false);
+        Click();
+        Expect(true, false);
+        source.IsVisible = true;
+        Wait(Task.Delay(50));
+        Expect(true, true);
+        Click();
+        Expect(false, false);
+        source.IsVisible = false;
+        Wait(Task.Delay(50));
+        Expect(false, false);
+        Click();
+        Expect(true, false);
+        Click();
+        source.IsVisible = true;
+        Wait(Task.Delay(50));
+        Expect(false, false);
+        Click();
+        Expect(true, true);
+        if (((WrapPanel)form.Child!).Children.Count != 3 || ((WrapPanel)form.Child!).Children.Any(c => !c.IsVisible))
+            throw new InvalidOperationException("Les champs obligatoires d'une évaluation ont été repliés.");
+        Console.WriteLine("OK : filtres conditionnels et formulaire de saisie intacts après plusieurs ouvertures.");
+    }
+    finally { fixture.Close(); }
+}
+
 // Visite de tous les écrans : chaque page qui s'ouvre avec le seul shell est capturée (ordinateur ou téléphone).
 // SCOLIA_MOBILE=0 dotnet run -- <sortie> <serveur> <mot_de_passe> visite
 if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
@@ -2532,6 +2596,7 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
     window.Width = int.Parse(taille[0]);
     window.Height = int.Parse(taille[1]);
     var strict = args[3] == "visite-fluent";
+    if (strict && Preferences.MobileLayout) VerifyConditionalFilters();
     var failures = new List<string>();
     var visited = new List<string>();
     var suffix = Preferences.MobileLayout ? "mobile" : "bureau";

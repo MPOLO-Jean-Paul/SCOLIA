@@ -28,7 +28,7 @@ jobs:
     env:
       Scolia__Licence__AutomaticRegistration: 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
