@@ -146,11 +146,17 @@
         <DataGridTextColumn infra:GridPriority.Level="3" Header="Caissier" Binding="{Binding Cashier}" Width="Auto" MinWidth="150" />
       </DataGrid.Columns>
     </DataGrid>
-    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" Margin="0,8,0,0">
-      <Button Content="Précédent" Command="{Binding PreviousPage}" IsEnabled="{Binding CanPreviousPage}" />
-      <TextBlock Text="{Binding PageText}" VerticalAlignment="Center" />
-      <Button Content="Suivant" Command="{Binding NextPage}" IsEnabled="{Binding CanNextPage}" />
-    </StackPanel>
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,8,0,0">
+      <Button Classes="phoneicon" Command="{Binding PreviousPage}" IsEnabled="{Binding CanPreviousPage}"
+              AutomationProperties.Name="Page précédente" ToolTip.Tip="Page précédente">
+        <mi:MaterialIcon Kind="ChevronLeft" />
+      </Button>
+      <TextBlock Grid.Column="1" Text="{Binding PageText}" TextAlignment="Center" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <Button Grid.Column="2" Classes="phoneicon" Command="{Binding NextPage}" IsEnabled="{Binding CanNextPage}"
+              AutomationProperties.Name="Page suivante" ToolTip.Tip="Page suivante">
+        <mi:MaterialIcon Kind="ChevronRight" />
+      </Button>
+    </Grid>
     <c:EmptyState Grid.Row="1" Icon="ReceiptTextOutline" Title="Aucun reçu sur ces critères" Hint="Changez la période, le mode de paiement ou le statut." IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
   </Grid>
 </UserControl>
