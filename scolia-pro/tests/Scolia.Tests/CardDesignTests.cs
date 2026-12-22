@@ -27,8 +27,11 @@ public class CardDesignTests
     public void La_carte_Word_reprend_le_modele_Session_et_les_trois_champs_d_identite()
     {
         var xml = WordXml(Sample());
-        foreach (var label in new[] { "Session 2026", "MATRICULE : INF101", "NOMS : MUKENDI KABEYA Grâce", "PROMOTION : INF1", "ÉCOLE DE DÉMONSTRATION" })
+        foreach (var label in new[] { "Session 2026", "MATRICULE : INF101", "NOMS : MUKENDI KABEYA Grâce", "PROMOTION : INF1" })
             Assert.Contains(Esc(label), xml, StringComparison.Ordinal);
+        // Le nom de l’établissement peut se répartir sur plusieurs lignes, mais reste intégral.
+        var text = string.Join(" ", System.Xml.Linq.XDocument.Parse(xml).Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value));
+        Assert.Contains("ÉCOLE DE DÉMONSTRATION", text, StringComparison.Ordinal);
         // Session soulignée ; par carte : logo en haut, QR, second logo et bande de filière. Aucun cachet imprimé.
         Assert.Contains("<w:u w:val=\"single\"", xml, StringComparison.Ordinal);
         Assert.Equal(4 * Sample().Cards.Count, System.Text.RegularExpressions.Regex.Count(xml, "<w:drawing>"));
@@ -46,10 +49,11 @@ public class CardDesignTests
                 "+243 812 345 678", "secretariat@ecole.example", "www.ecole.example", "Servir et soigner")
         };
         var xml = WordXml(configured);
+        var text = string.Join(" ", System.Xml.Linq.XDocument.Parse(xml).Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value));
         foreach (var item in new[] { "UNIVERSITÉ DE DÉMONSTRATION", "DIRECTION DES ÉTUDES · DIVISION DU BUDGET",
             "Tél. +243 812 345 678", "secretariat@ecole.example", "www.ecole.example",
             "Avenue de l'Exemple 12, Lubumbashi, République démocratique du Congo" })
-            Assert.Contains(Esc(item), xml, StringComparison.Ordinal);
+            Assert.Contains(item, text, StringComparison.Ordinal);
         // Le ministère ne sert que si aucun service n'est configuré.
         Assert.DoesNotContain("MINISTÈRE DE L'ENSEIGNEMENT", xml, StringComparison.Ordinal);
         Assert.Equal("MINISTÈRE DE L'ENSEIGNEMENT", CardDesign.Department(configured.Header with { Direction = null, Division = null }));
@@ -64,6 +68,7 @@ public class CardDesignTests
         var card = new CardItem("MUKENDI", "TSHIDIBI", "DANNY", "L3 MSI", "#000000", "qr", "23MT355SI");
         Assert.Equal("MUKENDI TSHIDIBI Danny", CardDesign.DisplayName(card));
         Assert.Equal(CardDesign.IdentityMaxPt, CardDesign.IdentityPt(card));
+        Assert.True(CardDesign.IdentityLeftMm + CardDesign.IdentityWidthForLine(2) < CardDesign.BottomLogoLeftMm);
         var longName = card with { LastName = "KALOMBO WA NKONGOLO", MiddleName = "MUTOMBO KABEYA", FirstName = "Jean-Pierre Emmanuel" };
         Assert.True(CardDesign.IdentityPt(longName) < CardDesign.IdentityMaxPt);
         Assert.True(CardDesign.IdentityPt(longName) >= CardDesign.IdentityMinPt);

@@ -28,7 +28,7 @@ jobs:
     env:
       Scolia__Licence__AutomaticRegistration: 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -124,6 +124,8 @@ jobs:
         run: |
           SCOLIA_MOBILE=0 SCOLIA_TAILLE=1280x820 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/windows http://127.0.0.1:5293/ Scolia2026! premiere-configuration
           SCOLIA_MOBILE=1 SCOLIA_TAILLE=390x740 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/android http://127.0.0.1:5293/ Scolia2026! premiere-configuration
+          SCOLIA_MOBILE=1 SCOLIA_TAILLE=320x600 SCOLIA_CAPTURE_DARK=1 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/android-compact-sombre http://127.0.0.1:5293/ Scolia2026! premiere-configuration
+          SCOLIA_MOBILE=0 SCOLIA_TAILLE=740x600 SCOLIA_CAPTURE_DARK=1 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/windows-compact-sombre http://127.0.0.1:5293/ Scolia2026! premiere-configuration
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -175,6 +177,22 @@ jobs:
 
       - name: Tests du domaine et de l'API
         run: dotnet test Scolia.sln -c Release --no-build --logger "trx;LogFileName=resultats.trx"
+
+      - name: Cartes PDF longues - contrôle des coordonnées et de la zone QR
+        env:
+          SCOLIA_PDF_DIR: ${{ runner.temp }}/scolia-cartes-longues
+        run: |
+          command -v pdftotext >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+          dotnet test tests/Scolia.Mobile.Tests -c Release --no-build --filter FullyQualifiedName~Entete_long_des_cartes_ne_touche_ni_le_QR_ni_la_carte_voisine
+          python3 scripts/verifier-cartes-pdf.py "$SCOLIA_PDF_DIR/cartes-entete-long-telephone.pdf" "$SCOLIA_PDF_DIR/cartes-entete-long-ordinateur.pdf"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Cartes_Entete_Long
+          path: ${{ runner.temp }}/scolia-cartes-longues/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Catalogue Fluent et visite de toutes les interfaces natives
         run: python3 scripts/verifier-interfaces-fluent.py

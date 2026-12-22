@@ -5,7 +5,7 @@ namespace Scolia.Bureau.Api;
 public sealed record DeliberationSettingsDto(bool EncodingS1Open, bool EncodingS2Open, bool SupportEnabled, decimal PassPercent,
     bool TeacherUpdates = false, bool TeacherDownloads = true);
 
-public sealed record AnonymousCodeRowDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string? Code, bool IsManual, DateTime? AssignedAtUtc);
+public sealed record AnonymousCodeRowDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string? Code, bool IsManual, DateTime? AssignedAtUtc, int AssignmentCount = 0);
 
 public sealed record CodeAssignmentResult(int Assigned, int AlreadyCoded, int Total);
 public sealed record CodeInCourseDto(string Code, bool InPromotion, string Message);

@@ -28,7 +28,7 @@
             <DataTemplate>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="12,0" ToolTip.Tip="{Binding Name}" Background="Transparent">
                 <mi:MaterialIcon Kind="{Binding Icon}" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="1" Text="{Binding Kind}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding Kind}" VerticalAlignment="Center" TextWrapping="Wrap" />
               </Grid>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>

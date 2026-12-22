@@ -859,6 +859,8 @@ public static class ScoliaEndpoints
             s.CheckCodeInCourseAsync(coursId, code, ct)).RequireRateLimiting("connexion");
         sheets.MapPost("/cotes-par-code", (MarkByCodeRequest input, DeliberationService s, CancellationToken ct) => s.SaveByCodeAsync(input, ct));
         sheets.MapPost("/cotes/import", (MarkImportRequest input, DeliberationService s, CancellationToken ct) => s.ImportMarksAsync(input, ct));
+        g.MapPost("/cotes/transfert", (MarkTransferRequest input, DeliberationService s, CancellationToken ct) => s.TransferMarksAsync(input, ct))
+            .RequireAuthorization(Permissions.DeliberationManage, Permissions.AcademicsWrite);
         sheets.MapPost("/remise", (Guid coursId, string nature, DeliberationService s, CancellationToken ct) => s.SubmitAsync(coursId, nature, ct));
         sheets.MapGet("/feuille/export", async (Guid coursId, string nature, bool? echecs, string? format, DeliberationService s, ReportService reports, CancellationToken ct) =>
             Table(await s.SheetTableAsync(coursId, nature, echecs ?? false, ct), format, echecs == true ? "liste-des-echecs" : "releve-des-cotes", reports));

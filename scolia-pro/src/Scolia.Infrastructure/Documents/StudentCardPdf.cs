@@ -16,7 +16,7 @@ namespace Scolia.Infrastructure.Documents;
 internal static class StudentCardPdf
 {
     // Marqueur du code de mise en page réellement chargé par le serveur.
-    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V6";
+    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V7";
     private const string Guide = "#8A96A6";
 
     private static readonly float MmPt = 72f / 25.4f;
@@ -35,6 +35,7 @@ internal static class StudentCardPdf
     {
         var schoolLogo = d.Header.Logo is { Length: > 0 } logo ? logo :
             throw new InvalidOperationException("Le logo de l'établissement est nécessaire pour créer ses cartes d'accès.");
+        var plan = CardDesign.FitHeader(d.Header);
         var pages = new List<IReadOnlyList<CardItem>>();
         for (var start = 0; start < d.Cards.Count; start += StudentCardRules.CardsPerPage)
             pages.Add(d.Cards.Skip(start).Take(StudentCardRules.CardsPerPage).ToList());
@@ -61,7 +62,7 @@ internal static class StudentCardPdf
                                     if (col > 0) line.ConstantItem(Mm(ColumnGap)).Column(gutter => CutLineDown(gutter));
                                     var index = row * 2 + col;
                                     var cell = line.ConstantItem(Mm(CardWidth)).Height(Mm(CardHeight));
-                                    if (index < cards.Count) cell.Element(c => Card(c, d, cards[index], schoolLogo));
+                                    if (index < cards.Count) cell.Element(c => Card(c, d, cards[index], schoolLogo, plan));
                                 }
                             });
                         }
@@ -75,9 +76,8 @@ internal static class StudentCardPdf
     private static IContainer At(LayersDescriptor layers, float xMm, float yMm, float widthMm, float heightMm) =>
         layers.Layer().PaddingLeft(Mm(xMm)).PaddingTop(Mm(yMm)).AlignLeft().AlignTop().Width(Mm(widthMm)).Height(Mm(heightMm));
 
-    private static void Card(IContainer container, CardDocument d, CardItem card, byte[] schoolLogo)
+    private static void Card(IContainer container, CardDocument d, CardItem card, byte[] schoolLogo, CardDesign.HeaderPlan plan)
     {
-        var header = d.Header;
         container.Layers(layers =>
         {
             // Le cadre fin sert de repère de découpe ; le fond reste blanc comme la carte modèle.
@@ -89,7 +89,7 @@ internal static class StudentCardPdf
             {
                 row.ConstantItem(Mm(CardDesign.LogoMm)).AlignMiddle().Height(Mm(CardDesign.LogoMm)).Image(schoolLogo).FitArea();
                 row.ConstantItem(Mm(CardDesign.HeaderGapMm));
-                row.RelativeItem().AlignMiddle().ScaleToFit().Column(text => HeaderText(text, header));
+                row.RelativeItem().AlignMiddle().ScaleToFit().Column(text => HeaderText(text, plan));
             });
 
             // QR de contrôle, discret dans le coin libre.
@@ -110,7 +110,7 @@ internal static class StudentCardPdf
             for (var i = 0; i < lines.Count; i++)
             {
                 var (label, value) = lines[i];
-                At(layers, CardDesign.IdentityLeftMm, CardDesign.IdentityTopMm + i * CardDesign.IdentityStepMm, CardDesign.IdentityWidthMm, CardDesign.IdentityLineMm)
+                At(layers, CardDesign.IdentityLeftMm, CardDesign.IdentityTopMm + i * CardDesign.IdentityStepMm, CardDesign.IdentityWidthForLine(i), CardDesign.IdentityLineMm)
                     .ScaleToFit().Text(text =>
                     {
                         text.Span(label + " : ").Style(Identity(size));
@@ -130,20 +130,19 @@ internal static class StudentCardPdf
     private static TextStyle Identity(float size) => TextStyle.Default.FontFamily(CardDesign.SansFamily).Medium().FontSize(size)
         .LetterSpacing(CardDesign.IdentityTracking).FontColor(CardDesign.IdentityInk);
 
-    private static void HeaderText(ColumnDescriptor text, SchoolCardHeader header)
+    private static void HeaderText(ColumnDescriptor text, CardDesign.HeaderPlan plan)
     {
-        var name = CardDesign.SchoolName(header);
-        text.Spacing(Mm(0.35f));
-        text.Item().Text(name).FontFamily(CardDesign.SerifFamily).FontSize(CardDesign.SchoolNamePt(name))
-            .LetterSpacing(0.02f).LineHeight(1.02f).FontColor(CardDesign.HeaderInk);
-        if (CardDesign.Department(header) is { } department)
-            text.Item().Text(department).FontFamily(CardDesign.SerifFamily).FontSize(CardDesign.DepartmentPt)
-                .LetterSpacing(0.08f).FontColor(CardDesign.HeaderInk);
-        var contacts = CardDesign.Contacts(header);
-        if (contacts.Count == 0) return;
+        text.Spacing(Mm(0.1f));
+        foreach (var line in plan.Name)
+            text.Item().Text(line).FontFamily(CardDesign.SerifFamily).FontSize(plan.NamePt)
+                .LetterSpacing(0.02f).LineHeight(1.02f).FontColor(CardDesign.HeaderInk);
+        foreach (var line in plan.Department)
+            text.Item().Text(line).FontFamily(CardDesign.SerifFamily).FontSize(plan.DepartmentPt)
+                .LetterSpacing(0.08f).LineHeight(1.02f).FontColor(CardDesign.HeaderInk);
+        if (plan.Contacts.Count == 0) return;
         text.Item().PaddingTop(Mm(0.25f)).LineHorizontal(0.45f).LineColor(CardDesign.HeaderMuted);
-        foreach (var line in contacts)
-            text.Item().Text(line).FontFamily("Roboto").FontSize(CardDesign.ContactPt).LineHeight(1.05f).FontColor(CardDesign.HeaderMuted);
+        foreach (var line in plan.Contacts)
+            text.Item().Text(line).FontFamily("Roboto").FontSize(plan.ContactPt).LineHeight(1.05f).FontColor(CardDesign.HeaderMuted);
     }
 
     /// <summary>

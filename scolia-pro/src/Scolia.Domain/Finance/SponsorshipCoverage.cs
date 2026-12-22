@@ -15,11 +15,27 @@ public static class SponsorshipCoverage
                 sponsorship.Lines.Count > 0
                     ? sponsorship.Lines.FirstOrDefault(l => l.FeeItemId == fee.Id)?.Amount ?? 0m
                     : sponsorship.MonthlyAmount,
+            // Le montant convenu est ce que la famille doit payer, pas ce que le garant verse.
+            SponsorshipMode.PartielleResteMensuel when fee.Kind == FeeKind.Mensualite && sponsorship.IsActive
+                && fee.DueDate >= sponsorship.EffectiveFrom =>
+                Math.Max(0m, fee.Amount - sponsorship.MonthlyAmount),
+            // A la fin de l'accord, ses mensualités déjà acquises sont conservées en montants (pas en %).
+            SponsorshipMode.PartielleResteMensuel when !sponsorship.IsActive =>
+                sponsorship.Lines.FirstOrDefault(l => l.FeeItemId == fee.Id)?.Amount ?? 0m,
             SponsorshipMode.Historique => fee.Amount * (sponsorship.Lines
                 .FirstOrDefault(l => l.FeeItemId == fee.Id)?.Percent ?? 0m) / 100m,
             _ => 0m
         };
         return decimal.Round(Math.Max(0m, amount), wholeAmounts ? 0 : 2, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>Montant réellement couvert sans réduire un paiement déjà acquis.</summary>
+    public static decimal EffectiveAmountFor(FeeItem fee, Sponsorship sponsorship, decimal alreadyPaid, bool wholeAmounts = true)
+    {
+        var amount = AmountFor(fee, sponsorship, wholeAmounts);
+        var maximum = sponsorship.Mode is SponsorshipMode.Complete or SponsorshipMode.PartielleResteMensuel
+            ? Math.Max(0m, fee.Amount - alreadyPaid) : fee.Amount;
+        return Math.Clamp(amount, 0m, maximum);
     }
 
     /// <summary>
@@ -29,7 +45,7 @@ public static class SponsorshipCoverage
     public static decimal TotalFor(FeeItem fee, IEnumerable<Sponsorship> sponsorships,
         decimal alreadyPaid, bool wholeAmounts = true)
     {
-        var active = sponsorships.Where(s => s.IsActive).ToList();
+        var active = sponsorships.Where(s => s.IsActive || s.Mode == SponsorshipMode.PartielleResteMensuel && s.Lines.Count > 0).ToList();
         if (active.Any(s => s.Mode == SponsorshipMode.Complete))
             return Math.Max(0m, fee.Amount - alreadyPaid);
         // Garder la sémantique historique : additionner d'abord les pourcentages
@@ -40,6 +56,11 @@ public static class SponsorshipCoverage
             MidpointRounding.AwayFromZero);
         var monthly = active.Where(s => s.Mode == SponsorshipMode.PartielleMensuelle)
             .Sum(s => AmountFor(fee, s, wholeAmounts));
-        return Math.Clamp(oldAmount + monthly, 0m, Math.Max(0m, fee.Amount));
+        var legacy = Math.Clamp(oldAmount + monthly, 0m, Math.Max(0m, fee.Amount));
+        var recurring = active.Where(s => s.Mode == SponsorshipMode.PartielleResteMensuel)
+            .Sum(s => AmountFor(fee, s, wholeAmounts));
+        // Ne jamais produire de crédit fictif : un versement préexistant (même supérieur
+        // au nouveau forfait) reste acquis et diminue uniquement la part du garant.
+        return legacy + Math.Min(recurring, Math.Max(0m, fee.Amount - alreadyPaid - legacy));
     }
 }

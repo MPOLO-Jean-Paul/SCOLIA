@@ -392,6 +392,18 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                 throw new DomainException("promotionId", $"« {label} » : {Money.Number(paidValid)} déjà versé dépasse le montant prévu en {target.Code} ({Money.Number(newItem.Amount)}).");
             foreach (var a in group) a.FeeItemId = newItem.Id;
         }
+        // Les réductions déjà acquises d'un forfait terminé suivent la même échéance que les reçus.
+        var acquiredCoverage = await (from line in db.SponsorshipLines
+                                      join sponsor in db.Sponsorships on line.SponsorshipId equals sponsor.Id
+                                      where sponsor.EnrollmentId == enrollmentId && !sponsor.IsActive &&
+                                            sponsor.Mode == SponsorshipMode.PartielleResteMensuel
+                                      select line).ToListAsync(ct);
+        foreach (var line in acquiredCoverage)
+        {
+            if (!mapping.TryGetValue(line.FeeItemId, out var item))
+                throw new DomainException("promotionId", "Une mensualité bénéficiant d'une prise en charge acquise n'a pas d'équivalent dans la destination.");
+            line.FeeItemId = item.Id;
+        }
         var old = source.Code;
         enrollment.PromotionId = target.Id;
         enrollment.Student!.UpdatedAtUtc = clock.UtcNow;

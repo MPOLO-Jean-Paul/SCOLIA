@@ -507,31 +507,55 @@ if (args.Length > 3 && args[3] == "premiere-configuration")
     if (!Preferences.MobileLayout && choices.Any(b => Math.Abs(b.Bounds.Width - choices[0].Bounds.Width) > 2 ||
         Math.Abs(b.Bounds.Height - choices[0].Bounds.Height) > 2))
         throw new InvalidOperationException("Première configuration : les six cartes doivent avoir le même gabarit.");
+    var typeScroll = SetupScroller(Preferences.MobileLayout ? "SetupBodyScroll" : "SetupTypeScroll");
+    VerifySetupScroll(typeScroll, "choix du type");
+    if (Preferences.MobileLayout) VerifySetupFooter("SetupJoinButton");
+    typeScroll.Offset = new Vector(0, Math.Max(0, typeScroll.Extent.Height - typeScroll.Viewport.Height));
     shell.Setup.SelectInstitution.Execute("ComplexeScolaire");
     shell.Setup.IncludeMaternelle = true;
     shell.Setup.IncludePrimaire = true;
     shell.Setup.SchoolName = "Complexe scolaire de démonstration";
     shell.Setup.ShortName = "CSD";
     Save(window, "02-configuration-complexe.png");
+    var body = SetupScroller("SetupBodyScroll");
+    VerifySetupScroll(body, "établissement");
     VerifySetupFooter("SetupNextButton");
+    if (Preferences.MobileLayout) VerifySetupFooter("SetupBackButton");
     if (!shell.Setup.IsStepOne || shell.Setup.ValidateStepOne() is not null)
         throw new InvalidOperationException("Le complexe choisi ne peut pas être configuré.");
+    body.Offset = new Vector(0, Math.Max(0, body.Extent.Height - body.Viewport.Height));
     shell.Setup.Step = 2;
     Save(window, "03-comptes-securite.png");
+    VerifySetupScroll(body, "comptes et sécurité");
     VerifySetupFooter("SetupFinishButton");
+    if (Preferences.MobileLayout) VerifySetupFooter("SetupBackButton");
     shell.Setup.Back.Execute(null);
     shell.Setup.Back.Execute(null);
     Save(window, "04-retour-accueil.png");
     if (!shell.Setup.IsChoosingInstitution)
         throw new InvalidOperationException("Le retour au choix du type a échoué.");
+    VerifySetupScroll(SetupScroller(Preferences.MobileLayout ? "SetupBodyScroll" : "SetupTypeScroll"), "retour au choix du type");
+    ScrollViewer SetupScroller(string name) => window.GetVisualDescendants().OfType<ScrollViewer>()
+        .Single(v => v.Name == name && v.IsEffectivelyVisible);
+    void VerifySetupScroll(ScrollViewer scroll, string step)
+    {
+        if (!scroll.ClipToBounds || scroll.Extent.Width > scroll.Viewport.Width + 1)
+            throw new InvalidOperationException($"Configuration : débordement du contenu à l'étape {step}.");
+        if (Math.Abs(scroll.Offset.Y) > 1)
+            throw new InvalidOperationException($"Configuration : l'étape {step} a conservé le défilement précédent.");
+        if (scroll.Viewport.Height <= 0)
+            throw new InvalidOperationException($"Configuration : aucune zone de lecture à l'étape {step}.");
+        Console.WriteLine($"OK : {step}, contenu borné, début visible, zone utile {scroll.Viewport.Width:0} × {scroll.Viewport.Height:0}.");
+    }
     void VerifySetupFooter(string name)
     {
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name && b.IsEffectivelyVisible);
         if (button.TransformToVisual(window) is not { } matrix)
             throw new InvalidOperationException($"Commande de configuration non visible : {name}.");
         var bounds = new Rect(button.Bounds.Size).TransformToAABB(matrix);
-        if (bounds.Width <= 0 || bounds.Height <= 0 || bounds.Top < 0 || bounds.Bottom > window.Bounds.Height + 1)
-            throw new InvalidOperationException($"Commande de configuration hors fenêtre : {name}.");
+        if (bounds.Width <= 0 || bounds.Height < 44 || bounds.Left < -1 || bounds.Right > window.Bounds.Width + 1 ||
+            bounds.Top < 0 || bounds.Bottom > window.Bounds.Height + 1)
+            throw new InvalidOperationException($"Commande de configuration inaccessible ou trop petite : {name}.");
     }
     window.Close();
     return;
@@ -2498,6 +2522,70 @@ if (args.Length > 3 && args[3] == "commandes")
 
 // Défilement du téléphone (argument « defilement ») : la page reste là où le doigt la laisse, en descendant
 // comme en remontant. Chaque pas compare la position demandée à celle obtenue après la mise en page.
+// Vérifie les champs conditionnels sur un vrai arbre visuel Avalonia, sans données scolaires.
+void VerifyConditionalFilters()
+{
+    var source = new Border { IsVisible = false };
+    StackPanel Field(string label)
+    {
+        var field = new StackPanel();
+        field.Classes.Add("field");
+        field.Children.Add(new TextBlock { Text = label });
+        field.Children.Add(new ComboBox());
+        return field;
+    }
+    var primary = Field("Promotion");
+    var secondary = Field("Mois");
+    var conditional = Field("Session");
+    conditional.Bind(Visual.IsVisibleProperty, new Avalonia.Data.Binding(nameof(Visual.IsVisible)) { Source = source });
+    var panel = new WrapPanel { Children = { primary, secondary, conditional } };
+    var band = new Border { Child = panel };
+    band.Classes.Add("band");
+    var form = new Border { Child = new WrapPanel { Children = { Field("Code"), Field("Intitulé"), Field("Maximum") } } };
+    form.Classes.Add("band");
+    form.Classes.Add("nofold");
+    var fixture = new Window { Width = 360, Height = 600, Content = new StackPanel { Children = { band, form } } };
+    try
+    {
+        fixture.Show();
+        Wait(Task.Delay(200));
+        var toggle = panel.Children.OfType<Button>().Single(b => b.Classes.Contains("filtertoggle"));
+        void Click()
+        {
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Wait(Task.Delay(50));
+        }
+        void Expect(bool regular, bool dependent)
+        {
+            if (!primary.IsVisible || secondary.IsVisible != regular || conditional.IsVisible != dependent)
+                throw new InvalidOperationException("Filtres mobiles : les conditions de visibilité ont été altérées.");
+        }
+        Expect(false, false);
+        Click();
+        Expect(true, false);
+        source.IsVisible = true;
+        Wait(Task.Delay(50));
+        Expect(true, true);
+        Click();
+        Expect(false, false);
+        source.IsVisible = false;
+        Wait(Task.Delay(50));
+        Expect(false, false);
+        Click();
+        Expect(true, false);
+        Click();
+        source.IsVisible = true;
+        Wait(Task.Delay(50));
+        Expect(false, false);
+        Click();
+        Expect(true, true);
+        if (((WrapPanel)form.Child!).Children.Count != 3 || ((WrapPanel)form.Child!).Children.Any(c => !c.IsVisible))
+            throw new InvalidOperationException("Les champs obligatoires d'une évaluation ont été repliés.");
+        Console.WriteLine("OK : filtres conditionnels et formulaire de saisie intacts après plusieurs ouvertures.");
+    }
+    finally { fixture.Close(); }
+}
+
 // Visite de tous les écrans : chaque page qui s'ouvre avec le seul shell est capturée (ordinateur ou téléphone).
 // SCOLIA_MOBILE=0 dotnet run -- <sortie> <serveur> <mot_de_passe> visite
 if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
@@ -2508,6 +2596,7 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
     window.Width = int.Parse(taille[0]);
     window.Height = int.Parse(taille[1]);
     var strict = args[3] == "visite-fluent";
+    if (strict && Preferences.MobileLayout) VerifyConditionalFilters();
     var failures = new List<string>();
     var visited = new List<string>();
     var suffix = Preferences.MobileLayout ? "mobile" : "bureau";
@@ -2904,6 +2993,17 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         Wait(teacher.LoadAsync());
         var cards = teacher.Courses.ToArray();
         CheckRole("Les cours de démonstration sont chargés", cards.Length == 4);
+        if (Preferences.MobileLayout)
+        {
+            var fold = window.GetVisualDescendants().OfType<Expander>().Single(e => e.Name == "TeacherCoursesExpander");
+            fold.IsExpanded = false;
+            Wait(Task.Delay(100));
+            CheckRole("Accueil enseignant : cours repliables", !fold.IsExpanded && teacher.Courses.SequenceEqual(cards));
+            fold.IsExpanded = true;
+            Wait(Task.Delay(100));
+            CheckRole("Accueil enseignant : cours restaurés sans rechargement", teacher.Courses.Zip(cards).All(pair => ReferenceEquals(pair.First, pair.Second)));
+        }
+
         var reset = false;
         System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, e) =>
             reset |= e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset;
@@ -2919,6 +3019,29 @@ if (args.Length > 3 && args[3] == "finitions-roles")
             var marks = new MarksPage(shell, course.PromotionId, course.CourseId);
             ShowRole(() => marks, "cotes");
             CheckRole("La feuille enseignant conserve l'anonymat", marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MarkListToggle");
+            var table = window.GetVisualDescendants().OfType<DataGrid>().Single(g => g.Name == "MarkTable");
+            CheckRole("La saisie par code reste prioritaire et la liste est fermée", !marks.MarkListExpanded && !table.IsEffectivelyVisible && toggle.IsEffectivelyVisible);
+            var courseBefore = marks.Course;
+            var originalRows = marks.Rows.ToArray();
+            var firstRow = originalRows.FirstOrDefault();
+            var originalValue = firstRow?.Value;
+            if (firstRow is not null) firstRow.Value = "7";
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Wait(Task.Delay(150));
+            CheckRole("La liste des cotes s'ouvre", marks.MarkListExpanded && table.IsEffectivelyVisible);
+            CheckRole("La liste anonyme exclut les colonnes d'identité", table.Columns.Where(c => Equals(c.Header, "Matricule") || Equals(c.Header, "Nom complet")).All(c => !GridPriority.GetAllowed(c)));
+            if (Preferences.MobileLayout)
+                CheckRole("Les cartes ne présentent pas les noms ou matricules", !table.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && (t.Text is "Anonyme" or "Nom complet" or "Matricule")));
+            RenderRole("cotes-liste-visible");
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Wait(Task.Delay(100));
+            CheckRole("Masquer conserve cours, feuille et modification locale", !marks.MarkListExpanded && !table.IsEffectivelyVisible &&
+                ReferenceEquals(courseBefore, marks.Course) && marks.Rows.Zip(originalRows).All(pair => ReferenceEquals(pair.First, pair.Second)) &&
+                marks.Rows.Count == originalRows.Length && (firstRow is null || firstRow.Value == "7"));
+            if (firstRow is not null) firstRow.Value = originalValue!;
+            RenderRole("cotes-liste-repliee");
+
             if (Preferences.MobileLayout)
             {
                 var picker = window.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.Name == "MobileCoursePicker");

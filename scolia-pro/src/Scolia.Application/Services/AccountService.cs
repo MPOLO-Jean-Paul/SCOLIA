@@ -40,7 +40,7 @@ public sealed class AccountService(IAppDbContext db, IClock clock)
         // Les modes Complets et Montant mensuel restent valables pour tous les mois,
         // même si les frais de la promotion changent après la création de la prise en charge.
         var sponsorships = await db.Sponsorships.AsNoTracking().Include(s => s.Lines)
-            .Where(s => s.IsActive && ids.Contains(s.EnrollmentId)).ToListAsync(ct);
+            .Where(s => ids.Contains(s.EnrollmentId) && (s.IsActive || s.Mode == SponsorshipMode.PartielleResteMensuel && s.Lines.Any())).ToListAsync(ct);
         var byEnrollment = sponsorships.GroupBy(s => s.EnrollmentId)
             .ToDictionary(g => g.Key, g => g.ToList());
 

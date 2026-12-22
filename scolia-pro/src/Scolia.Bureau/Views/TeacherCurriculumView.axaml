@@ -4,7 +4,7 @@
              xmlns:c="using:Scolia.Bureau.Controls"
              x:Class="Scolia.Bureau.Views.TeacherCurriculumView">
   <Grid RowDefinitions="Auto,Auto,Auto,*">
-    <Border Grid.Row="0" Classes="band" Margin="0,0,0,8">
+    <Border Grid.Row="0" Classes="band nofold" Margin="0,0,0,8">
       <WrapPanel>
         <StackPanel Classes="field">
           <TextBlock Text="Branche ou élément constitutif" Classes="fieldlabel" TextWrapping="Wrap" />
@@ -20,7 +20,7 @@
         </StackPanel>
       </WrapPanel>
     </Border>
-    <Border Grid.Row="1" Classes="band" Margin="0,0,0,8" IsVisible="{Binding IsSchoolElement}">
+    <Border Grid.Row="1" Classes="band nofold" Margin="0,0,0,8" IsVisible="{Binding IsSchoolElement}">
       <WrapPanel>
         <StackPanel Classes="field">
           <TextBlock Text="Code de l'évaluation" Classes="fieldlabel" TextWrapping="Wrap" />
@@ -36,7 +36,7 @@
         </StackPanel>
       </WrapPanel>
     </Border>
-    <Border Grid.Row="2" Classes="band" Margin="0,0,0,8" Padding="12,8" IsVisible="{Binding IsLocked}">
+    <Border Grid.Row="2" Classes="band nofold" Margin="0,0,0,8" Padding="12,8" IsVisible="{Binding IsLocked}">
       <TextBlock Text="{Binding LockReason}" TextWrapping="Wrap" Classes="muted" />
     </Border>
     <DataGrid Grid.Row="3" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" AutomationProperties.Name="Feuille d’évaluation">

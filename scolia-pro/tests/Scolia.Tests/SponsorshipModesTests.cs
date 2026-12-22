@@ -80,4 +80,49 @@ public sealed class SponsorshipModesTests
         // Les règles historiques de la prise en charge restent visibles dans les archives.
         Assert.Equal(20000m, SponsorshipCoverage.AmountFor(fee, ended));
     }
+
+    [Fact]
+    public void Forfait_reste_a_payer_est_recurrent_limite_aux_mensualites_apres_date_effet()
+    {
+        var start = new DateOnly(2026, 10, 1);
+        var partial = new Sponsorship { Mode = SponsorshipMode.PartielleResteMensuel, MonthlyAmount = 25000m, EffectiveFrom = start };
+        var old = Fee("Septembre", 55000m); old.DueDate = start.AddMonths(-1);
+        var october = Fee("Octobre", 55000m); october.DueDate = start;
+        var november = Fee("Novembre", 60000m); november.DueDate = start.AddMonths(1);
+        var reduced = Fee("Décembre", 20000m);
+        Assert.Equal(0m, SponsorshipCoverage.TotalFor(old, [partial], 0m));
+        Assert.Equal(30000m, SponsorshipCoverage.TotalFor(october, [partial], 0m));
+        Assert.Equal(35000m, SponsorshipCoverage.TotalFor(november, [partial], 0m));
+        Assert.Equal(0m, SponsorshipCoverage.TotalFor(reduced, [partial], 0m));
+        Assert.Equal(0m, SponsorshipCoverage.TotalFor(Fee("Inscription", 50000m, FeeKind.Inscription), [partial], 0m));
+        Assert.Equal(0m, SponsorshipCoverage.TotalFor(Fee("Examen", 50000m, FeeKind.Examen), [partial], 0m));
+    }
+
+    [Fact]
+    public void Forfait_ne_rend_pas_un_paiement_existant_negatif_et_preserve_un_mois_solde()
+    {
+        var fee = Fee("Décembre", 55000m);
+        var partial = new Sponsorship { Mode = SponsorshipMode.PartielleResteMensuel, MonthlyAmount = 25000m };
+        var covered = SponsorshipCoverage.TotalFor(fee, [partial], 40000m);
+        Assert.Equal(15000m, covered);
+        var account = StudentAccount.ComputeAmounts(
+            [new FeeLineInput(fee.Id, fee.Label, fee.Amount, fee.DueDate, 1)],
+            new Dictionary<Guid, decimal> { [fee.Id] = covered },
+            new Dictionary<Guid, decimal> { [fee.Id] = 40000m }, fee.DueDate);
+        Assert.Equal(40000m, account.TotalPaid);
+        Assert.Equal(0m, account.Balance);
+        Assert.Equal(LineStatus.Paye, account.Lines.Single().Status);
+        Assert.Equal(0m, SponsorshipCoverage.TotalFor(fee, [partial], 55000m));
+    }
+
+    [Fact]
+    public void Forfait_termine_seules_les_lignes_acquises_restent_couvertes()
+    {
+        var paidMonth = Fee("Décembre", 55000m);
+        var future = Fee("Janvier", 55000m);
+        var ended = new Sponsorship { Mode = SponsorshipMode.PartielleResteMensuel, MonthlyAmount = 25000m, IsActive = false };
+        ended.Lines.Add(new SponsorshipLine { FeeItemId = paidMonth.Id, Amount = 30000m });
+        Assert.Equal(30000m, SponsorshipCoverage.TotalFor(paidMonth, [ended], 25000m));
+        Assert.Equal(0m, SponsorshipCoverage.TotalFor(future, [ended], 0m));
+    }
 }

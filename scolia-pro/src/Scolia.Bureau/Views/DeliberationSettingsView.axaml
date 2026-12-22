@@ -8,7 +8,7 @@
     <Style Selector="Grid.prefrow"><Setter Property="Margin" Value="0,8" /><Setter Property="MinHeight" Value="40" /></Style>
     <Style Selector="Border.prefsep"><Setter Property="Height" Value="1" /><Setter Property="Background" Value="{DynamicResource LineBrush}" /></Style>
     <Style Selector="TextBlock.blocktitle"><Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
-    <Style Selector="TextBlock.rowtitle"><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="TextBlock.rowtitle"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
     <Style Selector="TextBox.authority"><Setter Property="MinWidth" Value="240" /><Setter Property="Margin" Value="0,0,12,10" /></Style>
   </UserControl.Styles>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -17,10 +17,10 @@
       <!-- Bloc 1 : encodage des cotes par les enseignants -->
       <Border Classes="card settingsblock">
         <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
             <mi:MaterialIcon Kind="Pen" Width="20" Height="20" VerticalAlignment="Center" />
-            <TextBlock Text="Encodage des cotes par les enseignants" Classes="blocktitle" VerticalAlignment="Center" />
-          </StackPanel>
+            <TextBlock Grid.Column="1" Text="Encodage des cotes par les enseignants" Classes="blocktitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
           <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,6"
                      Text="Ce que les enseignants peuvent faire dans « Mes cours ». Chaque ouverture ou fermeture de l'encodage leur est annoncée." />
           <Grid Classes="prefrow" ColumnDefinitions="*,Auto">
@@ -58,10 +58,10 @@
       <!-- Bloc 2 : règles de la délibération -->
       <Border Classes="card settingsblock">
         <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
             <mi:MaterialIcon Kind="ShieldCheckOutline" Width="20" Height="20" VerticalAlignment="Center" />
-            <TextBlock Text="Règles de la délibération" Classes="blocktitle" VerticalAlignment="Center" />
-          </StackPanel>
+            <TextBlock Grid.Column="1" Text="Règles de la délibération" Classes="blocktitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
           <Grid Classes="prefrow" ColumnDefinitions="*,Auto">
             <StackPanel><TextBlock Text="Seuil de réussite (%)" Classes="rowtitle" />
               <TextBlock Text="Pourcentage du total des maxima à atteindre, sans cote manquante (60 dans ITMCD)." Classes="muted" TextWrapping="Wrap" /></StackPanel>
@@ -76,10 +76,10 @@
       <!-- Bloc 3 : autorités de l'administration -->
       <Border Classes="card settingsblock">
         <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
             <mi:MaterialIcon Kind="OfficeBuilding" Width="20" Height="20" VerticalAlignment="Center" />
-            <TextBlock Text="Autorités — Administration" Classes="blocktitle" VerticalAlignment="Center" />
-          </StackPanel>
+            <TextBlock Grid.Column="1" Text="Autorités — Administration" Classes="blocktitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
           <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,10" Text="Préfet et proviseur de l'établissement : ils signent le bulletin de délibération." />
           <WrapPanel>
             <StackPanel><TextBlock Text="Préfet" Classes="fieldlabel" TextWrapping="Wrap" /><TextBox Classes="authority" Text="{Binding Prefect}" AutomationProperties.Name="Préfet" /></StackPanel>
@@ -91,10 +91,10 @@
       <!-- Bloc 4 : autorités du jury -->
       <Border Classes="card settingsblock">
         <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
             <mi:MaterialIcon Kind="Gavel" Width="20" Height="20" VerticalAlignment="Center" />
-            <TextBlock Text="Autorités — Jury" Classes="blocktitle" VerticalAlignment="Center" />
-          </StackPanel>
+            <TextBlock Grid.Column="1" Text="Autorités — Jury" Classes="blocktitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
           <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,10"
                      Text="Président, secrétaire et jusqu'à quatre membres : ils signent la grille et le procès-verbal ; la clôture reprend ce jury. Les enseignants qui encodent les épreuves reçoivent le privilège « Membre du jury » dans Utilisateurs." />
           <WrapPanel>
@@ -114,10 +114,10 @@
       <!-- Bloc 5 : épreuves du jury -->
       <Border Classes="card settingsblock">
         <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
             <mi:MaterialIcon Kind="FormatListChecks" Width="20" Height="20" VerticalAlignment="Center" />
-            <TextBlock Text="Épreuves du jury" Classes="blocktitle" VerticalAlignment="Center" />
-          </StackPanel>
+            <TextBlock Grid.Column="1" Text="Épreuves du jury" Classes="blocktitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
           <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,10"
                      Text="TOTAL 1 : stage, situation d'intégration, dossier d'évaluation, épreuve d'intégration. SOUS-TOTAL 2 : blocs prévention, diagnostic et gestion. Elles ne comptent qu'au jury annuel et sont cotées par le jury." />
           <WrapPanel>

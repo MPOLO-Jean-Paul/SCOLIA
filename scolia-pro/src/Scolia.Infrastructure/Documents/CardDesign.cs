@@ -57,6 +57,7 @@ public static class CardDesign
     public const float IdentityLineMm = 3.4f;
     public const float IdentityTracking = 0.06f;
     public static float IdentityWidthMm => StudentCardRules.CardWidthMm - IdentityLeftMm - 2.2f;
+    public static float IdentityWidthForLine(int index) => index == 2 ? BottomLogoLeftMm - IdentityLeftMm - 1.2f : IdentityWidthMm;
 
     // ---------- Pied : second logo et bande de filière ----------
     /// <summary>Bande de couleur en bas de la carte : une couleur par filière.</summary>
@@ -129,9 +130,9 @@ public static class CardDesign
     /// </summary>
     public static float IdentityPt(CardItem card)
     {
-        var widest = Identity(card).Max(line => Ems(line.Label + " : " + line.Value, IdentityTracking)) * 1.08f;
-        var fit = IdentityWidthMm / (widest * PtToMm);
-        return Math.Clamp(fit, IdentityMinPt, IdentityMaxPt);
+        var fit = Identity(card).Select((line, index) =>
+            IdentityWidthForLine(index) / (Ems(line.Label + " : " + line.Value, IdentityTracking) * 1.08f * PtToMm)).Min();
+        return Math.Min(fit, IdentityMaxPt);
     }
 
     /// <summary>Un point typographique en millimètres.</summary>
@@ -150,6 +151,80 @@ public static class CardDesign
         _ when char.IsDigit(c) => 0.64f,
         _ => 0.58f,
     };
+
+
+    public enum HeaderKind { Name, Department, Contact }
+
+    public sealed record HeaderPlan(IReadOnlyList<string> Name, IReadOnlyList<string> Department,
+        IReadOnlyList<string> Contacts, float NamePt, float DepartmentPt, float ContactPt)
+    {
+        public float NameStep => NamePt * 1.28f;
+        public float DepartmentStep => DepartmentPt * 1.28f;
+        public float ContactStep => ContactPt * 1.28f;
+        public float HeightPt => Name.Count * NameStep + Department.Count * DepartmentStep +
+            (Contacts.Count == 0 ? 0 : HeaderRuleGapPt + Contacts.Count * ContactStep);
+    }
+
+    public const float HeaderRuleGapPt = 0.9f / PtToMm;
+    // Marge interne à droite : le texte n'arrive jamais au QR ni au bord de la carte.
+    public static float HeaderUsableWidthPt => Math.Min(HeaderTextMm - 0.6f,
+        QrLeftMm - HeaderTextLeftMm - 1.2f) / PtToMm;
+    public static float HeaderUsableHeightPt => HeaderHeightMm / PtToMm - 0.8f;
+
+    /// <summary>En-tête sans perte de texte. Retour à la ligne à la largeur disponible, puis réduction
+    /// proportionnelle seulement si le bloc complet n'entre pas entre le bord et la session.
+    /// Le mobile fournit la mesure Skia précise ; Word et QuestPDF utilisent une marge conservatrice.</summary>
+    public static HeaderPlan FitHeader(SchoolCardHeader header, Func<HeaderKind, string, float, float, float>? measure = null)
+    {
+        measure ??= (_, text, size, tracking) => Ems(text, tracking) * size * 1.16f;
+        var name = SchoolName(header);
+        var department = Department(header);
+        var contacts = Contacts(header);
+        for (var scale = 1f; scale >= 0.12f; scale *= 0.94f)
+        {
+            var namePt = SchoolNamePt(name) * scale;
+            var departmentPt = DepartmentPt * scale;
+            var contactPt = ContactPt * scale;
+            var plan = new HeaderPlan(
+                WrapHeader(name, s => measure(HeaderKind.Name, s, namePt, 0.02f)),
+                department is null ? [] : WrapHeader(department, s => measure(HeaderKind.Department, s, departmentPt, 0.08f)),
+                contacts.SelectMany(c => WrapHeader(c, s => measure(HeaderKind.Contact, s, contactPt, 0))).ToList(),
+                namePt, departmentPt, contactPt);
+            if (plan.HeightPt <= HeaderUsableHeightPt) return plan;
+        }
+        throw new InvalidOperationException("Les mentions de l'établissement sont trop longues pour l'en-tête des cartes. Veuillez les raccourcir.");
+    }
+
+    private static IReadOnlyList<string> WrapHeader(string text, Func<string, float> width)
+    {
+        var lines = new List<string>();
+        var current = string.Empty;
+        foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = current.Length == 0 ? word : current + " " + word;
+            if (width(candidate) <= HeaderUsableWidthPt) { current = candidate; continue; }
+            if (current.Length > 0) lines.Add(current);
+            current = string.Empty;
+            // Adresses, liens et mots sans espace : coupure aux éléments Unicode, jamais au milieu d'un accent.
+            foreach (var element in TextElements(word))
+            {
+                if (current.Length > 0 && width(current + element) > HeaderUsableWidthPt)
+                {
+                    lines.Add(current);
+                    current = string.Empty;
+                }
+                current += element;
+            }
+        }
+        if (current.Length > 0) lines.Add(current);
+        return lines;
+    }
+
+    public static IEnumerable<string> TextElements(string text)
+    {
+        var elements = StringInfo.GetTextElementEnumerator(text);
+        while (elements.MoveNext()) yield return elements.GetTextElement();
+    }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

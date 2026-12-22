@@ -42,13 +42,15 @@ public sealed class NativePreHomePolishTests
     }
 
     [Fact]
-    public void Configuration_initiale_sans_carte_ni_couleur_de_bouton_figee()
+    public void Configuration_initiale_sections_sans_ombre_ni_couleur_figee()
     {
         var path = "Views/Phone/SetupView.axaml";
         var card = Style(path, "Border.card");
-        Assert.Equal("Transparent", Setter(card, "Background"));
-        Assert.Equal("0", Setter(card, "BorderThickness"));
-        Assert.Equal("0", Setter(card, "Padding"));
+        Assert.Equal("{DynamicResource PhoneSurfaceBrush}", Setter(card, "Background"));
+        Assert.Equal("{DynamicResource LineBrush}", Setter(card, "BorderBrush"));
+        Assert.Equal("1", Setter(card, "BorderThickness"));
+        Assert.Equal("12", Setter(card, "CornerRadius"));
+        Assert.Equal("14", Setter(card, "Padding"));
         Assert.Null(Setter(card, "BoxShadow"));
         Assert.Equal("{DynamicResource AccentBrush}",
             Setter(Style(path, "Button.iossetupprimary"), "Background"));

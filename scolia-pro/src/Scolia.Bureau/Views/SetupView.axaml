@@ -15,6 +15,8 @@
     <Style Selector="Border.setupband"><Setter Property="Width" Value="290" /></Style>
     <Style Selector="Grid.medium Border.setupband"><Setter Property="Width" Value="225" /></Style>
     <Style Selector="Grid.medium Grid.setupform"><Setter Property="Margin" Value="22,22,22,18" /></Style>
+    <Style Selector="Grid.narrow Border.setupband"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="Grid.narrow Grid.setupform"><Setter Property="Margin" Value="16,16,16,12" /></Style>
     <Style Selector="TextBlock.section">
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -41,7 +43,7 @@
     </Style>
     <Style Selector="Border.stepdot.on > TextBlock"><Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" /></Style>
     <!-- Champs et boutons arrondis du style iOS, comme la page de connexion. -->
-    <Style Selector="TextBox.w11"><Setter Property="MinHeight" Value="40" /><Setter Property="CornerRadius" Value="4" /></Style>
+    <Style Selector="TextBox.w11"><Setter Property="MinHeight" Value="40" /><Setter Property="CornerRadius" Value="8" /></Style>
     <Style Selector="ComboBox"><Setter Property="MinHeight" Value="40" /><Setter Property="CornerRadius" Value="4" /></Style>
     <Style Selector="Button.primary"><Setter Property="CornerRadius" Value="4" /></Style>
     <Style Selector="CheckBox TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
@@ -52,7 +54,7 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="4" />
       <Setter Property="Padding" Value="14,12" />
-      <Setter Property="MinHeight" Value="174" />
+      <Setter Property="MinHeight" Value="146" />
       <Setter Property="Margin" Value="5" />
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
       <Setter Property="Cursor" Value="Hand" />
@@ -87,7 +89,7 @@
 
   <!-- Première installation, style iOS clair comme la connexion : un bandeau doux à gauche, le formulaire à droite.
        Tout tient sur un écran de 1366 × 768 sans défiler ; une fenêtre plus petite garde le défilement. -->
-  <Grid x:Name="SetupRoot" Background="{DynamicResource SurfaceBrush}">
+  <Grid x:Name="SetupRoot" ClipToBounds="True" Background="{DynamicResource SurfaceBrush}">
     
     <!-- Accueil de première utilisation : langage visuel de l'espace de travail Power BI. -->
     <Grid IsVisible="{Binding IsChoosingInstitution}" Background="{DynamicResource SurfaceBrush}" ColumnDefinitions="Auto,*">
@@ -123,92 +125,85 @@
           </StackPanel>
         </ScrollViewer>
       </Border>
-      <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer x:Name="SetupTypeScroll" Grid.Column="1" ClipToBounds="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="22,24,22,24" Spacing="{DynamicResource ContentGap16}" MaxWidth="1060" HorizontalAlignment="Stretch">
-          <TextBlock Text="ACCUEIL / PREMIÈRE CONFIGURATION" Classes="muted" FontSize="11" FontWeight="SemiBold" />
-          <TextBlock Text="Bienvenue dans SCOLIA Pro" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock Text="Choisissez le type de votre établissement pour commencer. SCOLIA adapte ensuite les paramètres et le vocabulaire à votre activité." Classes="muted" TextWrapping="Wrap" />
-          <TextBlock Text="Créer un établissement" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock Text="Étape 1 sur 3 · Première configuration" Foreground="{DynamicResource AccentBrush}" FontSize="{DynamicResource FsSmall}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="Choisissez votre type d’établissement" Classes="title" TextWrapping="Wrap" />
+          <TextBlock Text="Sélectionnez le profil adapté à votre établissement. Les paramètres proposés en dépendent." Classes="muted" TextWrapping="Wrap" />
           <UniformGrid x:Name="SetupProfiles" Columns="3" infra:Adaptive.MinItemWidth="230">
             <Button Classes="profileChoice" Command="{Binding SelectInstitution}" CommandParameter="ItmIm" AutomationProperties.Name="ITM / IEM">
-              <Grid RowDefinitions="68,Auto,*" RowSpacing="7">
-                <Grid ClipToBounds="True">
-                  <Border Background="{DynamicResource ToneBlue}" Opacity="0.12" CornerRadius="2" />
-                  <Ellipse Fill="{DynamicResource ToneBlue}" Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  <PathIcon Data="{x:Static infra:AuthGlyphs.Shield}" Width="27" Height="27" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Grid RowDefinitions="46,Auto,*" RowSpacing="8">
+                <Grid ClipToBounds="True" Width="46" HorizontalAlignment="Left">
+                  <Border Background="{DynamicResource ToneBlue}" Opacity="0.14" CornerRadius="10" />
+                  <PathIcon Data="{x:Static infra:AuthGlyphs.Shield}" Width="27" Height="27" Foreground="{DynamicResource ToneBlue}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                  <TextBlock Text="ITM / IEM" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                  <TextBlock Text="ITM / IEM" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
                   <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock Grid.Row="2" Text="Instituts techniques médicaux et d'enseignement médical" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
               </Grid>
             </Button>
             <Button Classes="profileChoice" Command="{Binding SelectInstitution}" CommandParameter="Maternelle" AutomationProperties.Name="École maternelle">
-              <Grid RowDefinitions="68,Auto,*" RowSpacing="7">
-                <Grid ClipToBounds="True">
-                  <Border Background="{DynamicResource TonePurple}" Opacity="0.12" CornerRadius="2" />
-                  <Ellipse Fill="{DynamicResource TonePurple}" Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  <mi:MaterialIcon Kind="AccountSchool" Width="27" Height="27" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Grid RowDefinitions="46,Auto,*" RowSpacing="8">
+                <Grid ClipToBounds="True" Width="46" HorizontalAlignment="Left">
+                  <Border Background="{DynamicResource TonePurple}" Opacity="0.14" CornerRadius="10" />
+                  <mi:MaterialIcon Kind="AccountSchool" Width="27" Height="27" Foreground="{DynamicResource TonePurple}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                  <TextBlock Text="École maternelle" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                  <TextBlock Text="École maternelle" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
                   <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock Grid.Row="2" Text="Enseignement préscolaire" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
               </Grid>
             </Button>
             <Button Classes="profileChoice" Command="{Binding SelectInstitution}" CommandParameter="Primaire" AutomationProperties.Name="École primaire">
-              <Grid RowDefinitions="68,Auto,*" RowSpacing="7">
-                <Grid ClipToBounds="True">
-                  <Border Background="{DynamicResource ToneGreen}" Opacity="0.12" CornerRadius="2" />
-                  <Ellipse Fill="{DynamicResource ToneGreen}" Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  <mi:MaterialIcon Kind="BookOpenVariant" Width="27" Height="27" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Grid RowDefinitions="46,Auto,*" RowSpacing="8">
+                <Grid ClipToBounds="True" Width="46" HorizontalAlignment="Left">
+                  <Border Background="{DynamicResource ToneGreen}" Opacity="0.14" CornerRadius="10" />
+                  <mi:MaterialIcon Kind="BookOpenVariant" Width="27" Height="27" Foreground="{DynamicResource ToneGreen}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                  <TextBlock Text="École primaire" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                  <TextBlock Text="École primaire" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
                   <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock Grid.Row="2" Text="Classes et suivi des élèves" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
               </Grid>
             </Button>
             <Button Classes="profileChoice" Command="{Binding SelectInstitution}" CommandParameter="Secondaire" AutomationProperties.Name="École secondaire / technique">
-              <Grid RowDefinitions="68,Auto,*" RowSpacing="7">
-                <Grid ClipToBounds="True">
-                  <Border Background="{DynamicResource ToneOrange}" Opacity="0.12" CornerRadius="2" />
-                  <Ellipse Fill="{DynamicResource ToneOrange}" Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  <mi:MaterialIcon Kind="Pen" Width="27" Height="27" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Grid RowDefinitions="46,Auto,*" RowSpacing="8">
+                <Grid ClipToBounds="True" Width="46" HorizontalAlignment="Left">
+                  <Border Background="{DynamicResource ToneOrange}" Opacity="0.14" CornerRadius="10" />
+                  <mi:MaterialIcon Kind="Pen" Width="27" Height="27" Foreground="{DynamicResource ToneOrange}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                  <TextBlock Text="École secondaire / technique" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                  <TextBlock Text="École secondaire / technique" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
                   <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock Grid.Row="2" Text="Humanités, options et filières techniques" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
               </Grid>
             </Button>
             <Button Classes="profileChoice" Command="{Binding SelectInstitution}" CommandParameter="ComplexeScolaire" AutomationProperties.Name="Complexe scolaire">
-              <Grid RowDefinitions="68,Auto,*" RowSpacing="7">
-                <Grid ClipToBounds="True">
-                  <Border Background="{DynamicResource ToneTeal}" Opacity="0.12" CornerRadius="2" />
-                  <Ellipse Fill="{DynamicResource ToneTeal}" Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  <mi:MaterialIcon Kind="AccountMultiplePlusOutline" Width="27" Height="27" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Grid RowDefinitions="46,Auto,*" RowSpacing="8">
+                <Grid ClipToBounds="True" Width="46" HorizontalAlignment="Left">
+                  <Border Background="{DynamicResource ToneTeal}" Opacity="0.14" CornerRadius="10" />
+                  <mi:MaterialIcon Kind="AccountMultiplePlusOutline" Width="27" Height="27" Foreground="{DynamicResource ToneTeal}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                  <TextBlock Text="Complexe scolaire" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                  <TextBlock Text="Complexe scolaire" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
                   <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock Grid.Row="2" Text="Plusieurs cycles dans un même établissement" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
               </Grid>
             </Button>
             <Button Classes="profileChoice" Command="{Binding SelectInstitution}" CommandParameter="SuperieurLmd" AutomationProperties.Name="Université / institut supérieur">
-              <Grid RowDefinitions="68,Auto,*" RowSpacing="7">
-                <Grid ClipToBounds="True">
-                  <Border Background="{DynamicResource ToneIndigo}" Opacity="0.12" CornerRadius="2" />
-                  <Ellipse Fill="{DynamicResource ToneIndigo}" Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  <PathIcon Data="{x:Static infra:HomeGlyphs.School}" Width="27" Height="27" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Grid RowDefinitions="46,Auto,*" RowSpacing="8">
+                <Grid ClipToBounds="True" Width="46" HorizontalAlignment="Left">
+                  <Border Background="{DynamicResource ToneIndigo}" Opacity="0.14" CornerRadius="10" />
+                  <PathIcon Data="{x:Static infra:HomeGlyphs.School}" Width="27" Height="27" Foreground="{DynamicResource ToneIndigo}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                  <TextBlock Text="Université / institut supérieur" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                  <TextBlock Text="Université / institut supérieur" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
                   <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock Grid.Row="2" Text="Enseignement supérieur et système LMD" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
@@ -293,7 +288,7 @@
               <ProgressBar AutomationProperties.Name="{Binding StepLabel}" Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="4" MinHeight="4" />
             </StackPanel>
 
-            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Margin="0,12,0,0">
+            <ScrollViewer x:Name="SetupBodyScroll" Grid.Row="1" ClipToBounds="True" HorizontalScrollBarVisibility="Disabled" Margin="0,12,0,0">
               <Panel>
             <!-- Étape 1 : établissement, année, promotions -->
             <StackPanel IsVisible="{Binding IsStepOne}" Spacing="{DynamicResource ContentGap12}" Margin="0,0,12,8">
@@ -315,7 +310,7 @@
                   <Button infra:Icons.Lead="ImageOff" Classes="ghost small" Content="Retirer le logo" Command="{Binding ClearLogo}" IsVisible="{Binding HasLogo}" HorizontalAlignment="Center" />
                 </StackPanel>
 
-                <Grid Grid.Column="1" ColumnDefinitions="2*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="{DynamicResource ContentGap10}">
+                <Grid Grid.Column="1" ColumnDefinitions="2*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="{DynamicResource ContentGap10}" infra:Adaptive.StackBelow="480">
                   <StackPanel Classes="field" Grid.ColumnSpan="2">
                     <TextBlock Text="Nom de l'établissement" />
                     <TextBox Classes="w11" Text="{Binding SchoolName}" PlaceholderText="Nom officiel" AutomationProperties.Name="Nom officiel de l’établissement" />
@@ -486,12 +481,12 @@
                 <StackPanel Spacing="{DynamicResource ContentGap10}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="CashRegister" /></Border>
-                    <TextBlock Grid.Column="1" Text="Comptabilité" Classes="section" VerticalAlignment="Center" Margin="10,0,8,0" />
-                    <ToggleSwitch Grid.Column="2" IsChecked="{Binding UseComptabilite}" OnContent="" OffContent="" ToolTip.Tip="Créer le compte comptabilité" />
+                    <TextBlock Grid.Column="1" Text="Comptabilité (facultatif)" Classes="section" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,8,0" />
+                    <ToggleSwitch Grid.Column="2" IsChecked="{Binding UseComptabilite}" OnContent="" OffContent="" AutomationProperties.Name="Créer le compte comptabilité" ToolTip.Tip="Créer le compte comptabilité" />
                   </Grid>
                   <TextBlock Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap"
                              Text="Facultatif. Encaisse, tient la caisse, enregistre les dépenses, consulte le journal et les rapports. Ne touche pas au paramétrage." />
-                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{DynamicResource ContentGap10}" IsEnabled="{Binding UseComptabilite}" infra:Adaptive.StackBelow="300">
+                  <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="{DynamicResource ContentGap10}" IsVisible="{Binding UseComptabilite}" infra:Adaptive.StackBelow="300">
                     <StackPanel Classes="field"><TextBlock Text="Identifiant" /><TextBox Classes="w11" Text="{Binding ComptabiliteUserName}" AutomationProperties.Name="Identifiant de la comptabilité" /></StackPanel>
                     <StackPanel Classes="field" Grid.Column="1"><TextBlock Text="Nom de la personne" /><TextBox Classes="w11" Text="{Binding ComptabiliteDisplayName}" AutomationProperties.Name="Nom du responsable de la comptabilité" /></StackPanel>
                     <StackPanel Classes="field" Grid.Row="1"><TextBlock Text="Mot de passe" /><TextBox Classes="w11" Text="{Binding ComptabilitePassword}" PasswordChar="•" AutomationProperties.Name="Mot de passe de la comptabilité" TextInputOptions.ContentType="Password" TextInputOptions.IsSensitive="True" /></StackPanel>
@@ -538,13 +533,13 @@
                     <TextBlock Text="Rejoindre un SCOLIA existant sur le réseau" VerticalAlignment="Center" TextWrapping="Wrap" />
                   </DockPanel>
                 </Button>
-                <Button x:Name="SetupNextButton" Grid.Column="1" Classes="primary" Command="{Binding Next}" IsVisible="{Binding IsStepOne}" MinWidth="140" Height="38">
+                <Button x:Name="SetupNextButton" Grid.Column="1" Classes="primary" Command="{Binding Next}" IsVisible="{Binding IsStepOne}" IsEnabled="{Binding !Busy}" MinWidth="140" MinHeight="44">
                   <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                     <TextBlock Text="Suivant" />
                     <mi:MaterialIcon Kind="ArrowRight" Width="18" Height="18" Foreground="{DynamicResource OnAccentBrush}" />
                   </StackPanel>
                 </Button>
-                <Button x:Name="SetupFinishButton" AutomationProperties.Name="Terminer la configuration" Grid.Column="1" Classes="primary" Command="{Binding Finish}" IsVisible="{Binding IsStepTwo}" IsEnabled="{Binding !Busy}" Height="38">
+                <Button x:Name="SetupFinishButton" AutomationProperties.Name="Terminer la configuration" Grid.Column="1" Classes="primary" Command="{Binding Finish}" IsVisible="{Binding IsStepTwo}" IsEnabled="{Binding !Busy}" MinHeight="44">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <PathIcon Data="{x:Static infra:AuthGlyphs.Check}" Width="18" Height="18" Foreground="{DynamicResource OnAccentBrush}" />
                     <Panel>
