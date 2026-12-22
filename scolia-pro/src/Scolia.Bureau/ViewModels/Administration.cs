@@ -1886,12 +1886,152 @@ public sealed class UsersPage : PageViewModel
         Raise(nameof(Subtitle));
     }
 
-    /// <summary>Fiches des enseignants en activité, pour relier un compte enseignant à ses cours attribués.</summary>
-    private static async Task<IReadOnlyList<ChoiceItem>> TeacherChoicesAsync(ShellViewModel shell) =>
-        (await shell.Api.GetAsync<List<TeacherDto>>("api/enseignants")).Select(t => new ChoiceItem(t.Id.ToString(), $"{t.Nom} · {t.Function}")).ToList();
+    /// <summary>Les comptes utilisent les fiches actives du personnel, pas le filtre des attributions de l'année scolaire.
+    /// La même règle que UserService empêche de proposer une fiche déjà liée à un autre compte (même désactivé).</summary>
+    internal static IReadOnlyList<ChoiceItem> EligibleTeacherChoices(IEnumerable<StaffDto> staff, IEnumerable<UserDto> users,
+        Guid? editingId = null, Guid? currentLink = null, bool keepInactive = false)
+    {
+        var occupied = users.Where(u => u.Id != editingId && u.StaffMemberId.HasValue)
+            .Select(u => u.StaffMemberId!.Value).ToHashSet();
+        return staff.Where(t => t.Id != Guid.Empty && (t.IsActive || (keepInactive && t.Id == currentLink)) && !occupied.Contains(t.Id))
+            .OrderBy(t => t.LastName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(t => t.FirstName, StringComparer.CurrentCultureIgnoreCase)
+            .Select(t => new ChoiceItem(t.Id.ToString(), $"{Format.FullName(t.LastName, t.MiddleName, t.FirstName)} · {t.Function} · {t.Number}"
+                + (t.IsActive ? "" : " (fiche inactive)"))).ToList();
+    }
+
+    private static async Task<IReadOnlyList<ChoiceItem>> TeacherChoicesAsync(ShellViewModel shell, UserDto? current, bool keepInactive)
+    {
+        // Lire les deux listes auprès du serveur : un cache hors ligne ne permet pas de confirmer la disponibilité d'un compte.
+        var roster = shell.Api.GetFreshAsync<List<StaffDto>>("api/personnel");
+        var accounts = shell.Api.GetFreshAsync<List<UserDto>>("api/utilisateurs");
+        await Task.WhenAll(roster, accounts);
+        return EligibleTeacherChoices(await roster, await accounts, current?.Id, current?.StaffMemberId, keepInactive);
+    }
 
     private static Guid? TeacherLink(FormViewModel f) =>
-        f.ChoiceValue("role") == "Enseignant" && f.ChoiceValue("enseignant") is { Length: > 0 } id ? Guid.Parse(id) : null;
+        f.ChoiceValue("role") == "Enseignant" && Guid.TryParse(f.ChoiceValue("enseignant"), out var id) ? id : null;
+
+    private static readonly IReadOnlyList<ChoiceItem> AccountRoles = Labels.Roles.Select(r => new ChoiceItem(r.Value, r.Value switch
+    {
+        "Secretariat" => "Secrétariat",
+        "Comptabilite" => "Comptabilité",
+        "Promoteur" => "Promoteur / Responsable",
+        "Enseignant" => "Enseignant",
+        _ => r.Label,
+    })).ToList();
+
+    /// <summary>Dans le même formulaire, charger/actualiser la fiche ou la créer explicitement sans perdre les saisies.</summary>
+    private static void ConfigureTeacherFields(ShellViewModel shell, FormViewModel form, UserDto? current = null)
+    {
+        var role = form.Find("role");
+        var teacher = form.Find("enseignant");
+        var jury = form.Find("jury");
+        var isItm = shell.Session?.InstitutionType is not { } type ||
+            (!InstitutionProfiles.UsesSchoolCycles(type) && type != InstitutionProfiles.SuperieurLmd);
+
+        bool IsTeacher() => role.Choice?.Value == "Enseignant";
+        bool KeepInactive() => current is not null && !form.Flag("actif");
+        string? preferred = current?.StaffMemberId?.ToString();
+        var refreshGeneration = 0;
+
+        async Task RefreshAsync(string? select = null)
+        {
+            if (!IsTeacher() || form.Busy || form.Completion.IsCompleted) return;
+            var generation = ++refreshGeneration;
+            var desired = select ?? teacher.Choice?.Value ?? preferred;
+            preferred = desired;
+            teacher.ChoiceLoading = true;
+            teacher.ChoiceLookupSucceeded = false;
+            teacher.Choice = null;
+            teacher.Options = [];
+            teacher.Hint = "Chargement des fiches du personnel…";
+            try
+            {
+                var choices = await TeacherChoicesAsync(shell, current, KeepInactive());
+                if (generation != refreshGeneration || !IsTeacher() || form.Completion.IsCompleted) return;
+                teacher.Options = choices;
+                teacher.Choice = choices.FirstOrDefault(c => c.Value == desired);
+                teacher.ChoiceLookupSucceeded = true;
+                teacher.ChoiceLoading = false;
+                teacher.Hint = choices.Count == 0
+                    ? "Aucune fiche active disponible. Créez une fiche enseignant ou vérifiez les comptes existants dans Comptes enseignants."
+                    : "Choisissez la fiche correspondant à cette personne. Les fiches déjà liées à un autre compte sont exclues. Réactivez un compte désactivé plutôt que de le dupliquer.";
+            }
+            catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                if (generation != refreshGeneration || !IsTeacher() || form.Completion.IsCompleted) return;
+                teacher.Options = [];
+                teacher.Choice = null;
+                teacher.ChoiceLoading = false;
+                teacher.Hint = "Impossible de charger les fiches. Vérifiez la connexion au serveur, puis actualisez.";
+            }
+        }
+
+        teacher.ChoiceRefresh = new AsyncCommand(() => RefreshAsync());
+        if (shell.Can(Perm.StaffManage))
+        {
+            teacher.ChoiceCreate = new AsyncCommand(async () =>
+            {
+                if (!IsTeacher() || form.Busy || form.Completion.IsCompleted || !teacher.CanCreateChoice) return;
+                NewTeacherResult? created = null;
+                var child = new FormViewModel("Créer une fiche enseignant", "Vérifiez d'abord que la personne n'existe pas déjà dans le personnel.", async f =>
+                {
+                    // Créer seulement la fiche, jamais un deuxième compte : le formulaire parent crée ensuite l'identifiant demandé.
+                    created = await shell.Api.SendAsync<NewTeacherResult>(HttpMethod.Post, "api/comptes-enseignants/nouvel-enseignant", new
+                    {
+                        lastName = f.Text("nom"), middleName = f.Text("postnom"), firstName = f.Text("prenom"),
+                        gender = f.ChoiceValue("sexe"), phone = f.Text("telephone"), email = f.Text("email"),
+                        function = "Enseignant", createAccount = false, juryAccess = false,
+                    });
+                    return true;
+                });
+                child.Add("nom", "Nom", required: true);
+                child.Add("postnom", "Post-nom");
+                child.Add("prenom", "Prénom", required: true);
+                child.AddChoice("sexe", "Sexe", Labels.Genders, required: true);
+                child.Add("telephone", "Téléphone", FieldKind.Phone);
+                child.Add("email", "E-mail");
+                if (await shell.AskChild(form, child) && created is { StaffMemberId: var id } && id != Guid.Empty)
+                {
+                    await RefreshAsync(id.ToString());
+                    if (teacher.Choice?.Value == id.ToString())
+                    {
+                        if (string.IsNullOrWhiteSpace(form.Text("nom"))) form.Find("nom").Text = created.FullName;
+                        teacher.Hint = "Fiche enregistrée et sélectionnée. Terminez la création du compte.";
+                    }
+                }
+            });
+        }
+
+        void UpdateRole()
+        {
+            var enabled = IsTeacher();
+            teacher.Visible = enabled;
+            teacher.Required = enabled && !KeepInactive();
+            jury.Visible = enabled && isItm;
+            role.Hint = role.Choice?.Value switch
+            {
+                "Secretariat" => "Administration de l'établissement.",
+                "Comptabilite" => "Encaissements et caisse.",
+                "Promoteur" => "Consultation d'indicateurs agrégés, sans modification.",
+                "Enseignant" => "Encodage des cotes de ses seuls cours, par code anonyme.",
+                _ => null,
+            };
+            if (enabled) _ = RefreshAsync();
+            else
+            {
+                ++refreshGeneration;
+                teacher.ChoiceLoading = false;
+                teacher.ChoiceLookupSucceeded = false;
+            }
+        }
+        form.Changed = field =>
+        {
+            if (field.Key is "role" or "actif") UpdateRole();
+        };
+        UpdateRole();
+    }
 
     /// <summary>Formulaire de création d'un compte nominatif.</summary>
     public static async Task NewUserAsync(ShellViewModel shell)
@@ -1900,11 +2040,10 @@ public sealed class UsersPage : PageViewModel
         if (await shell.Ask(form) && shell.Current is UsersPage page) await page.RefreshAsync();
     }
 
-    internal static async Task<FormViewModel> CreateUserFormAsync(ShellViewModel shell)
+    internal static Task<FormViewModel> CreateUserFormAsync(ShellViewModel shell)
     {
         if (!shell.Can(Perm.UsersManage)) throw new UnauthorizedAccessException("Gestion des comptes non autorisée.");
-        var teachers = await TeacherChoicesAsync(shell);
-        var form = new FormViewModel("Nouvel utilisateur", "Secrétariat : administration. Comptabilité : encaissements et caisse. Promoteur : consultation d'indicateurs agrégés, sans modification. Enseignant : encodage et remise des cotes de ses seuls cours, par code anonyme. Le mot de passe provisoire devra être changé à la première connexion.", async f =>
+        var form = new FormViewModel("Nouvel utilisateur", "Renseignez les informations du compte.", async f =>
         {
             await shell.Api.SendAsync(HttpMethod.Post, "api/utilisateurs", new
             {
@@ -1913,19 +2052,20 @@ public sealed class UsersPage : PageViewModel
                 role = f.ChoiceValue("role"),
                 password = f.Text("motDePasse"),
                 staffMemberId = TeacherLink(f),
-                juryAccess = f.ChoiceValue("role") == "Enseignant" && f.Flag("jury"),
+                juryAccess = f.ChoiceValue("role") == "Enseignant" && f.Find("jury").Visible && f.Flag("jury"),
             });
             shell.Notify("Compte créé.");
             return true;
         });
         form.Add("identifiant", "Identifiant", required: true);
         form.Add("nom", "Nom complet", required: true);
-        form.AddChoice("role", "Rôle", Labels.Roles, "Secretariat", required: true);
-        form.AddChoice("enseignant", "Fiche enseignant (rôle Enseignant seulement)", teachers);
-        form.AddFlag("jury", "Membre du jury : encode aussi les épreuves du jury (rôle Enseignant)", false);
+        form.AddChoice("role", "Rôle", AccountRoles, "Secretariat", required: true);
+        form.AddChoice("enseignant", "Fiche enseignant", []);
+        form.AddFlag("jury", "Membre du jury (épreuves du jury)", false);
         form.Add("motDePasse", "Code provisoire", FieldKind.Secret, required: true,
-            hint: AccessCode.Hint + " La personne choisira le sien à sa première connexion.");
-        return form;
+            hint: AccessCode.Hint + " À changer à la première connexion.");
+        ConfigureTeacherFields(shell, form);
+        return Task.FromResult(form);
     }
 
     private async Task EditAsync()
@@ -1939,7 +2079,7 @@ public sealed class UsersPage : PageViewModel
         if (await Shell.Ask(form)) await RefreshAsync();
     }
 
-    internal async Task<FormViewModel> EditUserFormAsync(UserDto u)
+    internal Task<FormViewModel> EditUserFormAsync(UserDto u)
     {
         if (!Shell.Can(Perm.UsersManage)) throw new UnauthorizedAccessException("Gestion des comptes non autorisée.");
         var form = new FormViewModel("Modifier le compte", $"Identifiant {u.UserName}", async f =>
@@ -1950,19 +2090,18 @@ public sealed class UsersPage : PageViewModel
                 role = f.ChoiceValue("role"),
                 isActive = f.Flag("actif"),
                 staffMemberId = TeacherLink(f),
-                juryAccess = f.ChoiceValue("role") == "Enseignant" && f.Flag("jury"),
+                juryAccess = f.ChoiceValue("role") == "Enseignant" && f.Find("jury").Visible && f.Flag("jury"),
             });
             Shell.Notify("Compte enregistré.");
             return true;
         });
-        var teachers = await TeacherChoicesAsync(Shell);
         form.Add("nom", "Nom complet", value: u.DisplayName, required: true);
-        form.AddChoice("role", "Rôle", Labels.Roles, u.Role, required: true);
-        form.AddChoice("enseignant", "Fiche enseignant (rôle Enseignant seulement)", teachers, u.StaffMemberId?.ToString());
-        // Privilège, pas un compte : le retirer laisse en place les cotes du jury déjà encodées.
-        form.AddFlag("jury", "Membre du jury : encode aussi les épreuves du jury (rôle Enseignant)", u.JuryAccess);
+        form.AddChoice("role", "Rôle", AccountRoles, u.Role, required: true);
+        form.AddChoice("enseignant", "Fiche enseignant", []);
+        form.AddFlag("jury", "Membre du jury (épreuves du jury)", u.JuryAccess);
         form.AddFlag("actif", "Compte actif", u.IsActive);
-        return form;
+        ConfigureTeacherFields(Shell, form, u);
+        return Task.FromResult(form);
     }
 
     /// <summary>

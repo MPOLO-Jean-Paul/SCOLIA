@@ -150,6 +150,12 @@ public sealed class TeacherAccountsPage : PageViewModel
         form.AddFlag("compte", "Ouvrir son compte maintenant (identifiant et code provisoire)", true);
         form.Add("identifiant", "Identifiant (facultatif)", hint: "Laissez vide : « prénom.nom » est proposé, sans accents, rendu unique si besoin.");
         if (IsItm) form.AddFlag("jury", "Membre du jury : encode aussi les épreuves du jury", false);
+        form.Changed = field =>
+        {
+            if (field.Key != "compte") return;
+            form.Find("identifiant").Visible = field.Flag;
+            if (form.Has("jury")) form.Find("jury").Visible = field.Flag;
+        };
         if (!await Shell.Ask(form) || result is not { } created) return;
         if (created.Account is { } account) Show(account, "Compte créé");
         Shell.Notify(created.Account is null ? $"{created.FullName} est enregistré ({created.Number})." : $"Compte de {created.FullName} créé : remettez-lui ses identifiants.");

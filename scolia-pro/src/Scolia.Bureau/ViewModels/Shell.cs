@@ -1632,6 +1632,19 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         finally { Dialog = null; }
     }
 
+    /// <summary>Une fiche explicite est créée dans un sous-formulaire sans effacer le compte en cours de saisie.</summary>
+    internal async Task<bool> AskChild(FormViewModel parent, FormViewModel child)
+    {
+        if (!ReferenceEquals(Dialog, parent) || parent.Completion.IsCompleted) return false;
+        Dialog = child;
+        try { return await child.Completion; }
+        finally
+        {
+            // Ne pas rouvrir le parent si le compte a changé, si le poste a été verrouillé ou si un autre écran a pris la place.
+            if (ReferenceEquals(Dialog, child)) Dialog = parent.Completion.IsCompleted ? null : parent;
+        }
+    }
+
     /// <summary>Demande une confirmation avant une action irréversible ou sensible.</summary>
     public Task<bool> Confirm(string title, string message, string okText = "Confirmer", bool danger = false) =>
         Ask(new FormViewModel(title, string.Empty, _ => Task.FromResult(true)) { Message = message, SubmitText = okText, Danger = danger, PlaysSound = false });

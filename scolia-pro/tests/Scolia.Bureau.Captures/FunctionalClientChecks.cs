@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Avalonia.Automation;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
 using Scolia.Bureau.Ribbon;
@@ -499,6 +501,73 @@ internal static class FunctionalClientChecks
         Pump();
         Check("Recherche : une ancienne réponse et les reçus non autorisés restent hors des résultats",
             finder.Results.Count == 1 && finder.Results[0].Title == "Résultat actuel");
+        Role("Secretariat", Perm.UsersManage, Perm.StaffManage);
+        server.StatusCode = 200;
+        var staffRows = new List<StaffDto>();
+        var newStaffId = Guid.NewGuid();
+        server.Reply = request =>
+        {
+            object result = request.Url!.AbsolutePath switch
+            {
+                "/api/personnel" => staffRows.ToArray(),
+                "/api/utilisateurs" when request.HttpMethod == "GET" => Array.Empty<UserDto>(),
+                "/api/comptes-enseignants/nouvel-enseignant" => AddTeacher(),
+                _ => new { },
+            };
+            return Task.FromResult(result);
+        };
+        NewTeacherResult AddTeacher()
+        {
+            staffRows.Add(new StaffDto(newStaffId, "ENS-TEST", "TEST", "", "Alice", "F", "Enseignant",
+                null, null, new DateOnly(2040, 1, 1), null, 0m, true));
+            return new NewTeacherResult(newStaffId, "ENS-TEST", "TEST Alice", null);
+        }
+        var openingUser = UsersPage.NewUserAsync(shell);
+        Until(() => shell.Dialog is FormViewModel { Title: "Nouvel utilisateur" });
+        var userForm = (FormViewModel)shell.Dialog!;
+        var staffField = userForm.Find("enseignant");
+        Check("Compte : fiche enseignant et jury absents pour le secrétariat",
+            !staffField.Visible && !userForm.Find("jury").Visible);
+        userForm.Find("nom").Text = "Alice Test";
+        userForm.Find("identifiant").Text = "alice.test";
+        userForm.Find("motDePasse").Text = "Exemple2026!";
+        userForm.Find("role").Choice = userForm.Find("role").Options.Single(x => x.Value == "Enseignant");
+        Until(() => staffField.Hint?.StartsWith("Aucune fiche", StringComparison.Ordinal) == true);
+        Check("Compte enseignant : liste vide expliquée, sélection obligatoire et création de fiche disponible",
+            staffField.Visible && staffField.Required && !staffField.HasOptions && staffField.CanCreateChoice && !userForm.Validate());
+        var creatingStaff = staffField.ChoiceCreate!.ExecuteAsync();
+        Until(() => shell.Dialog is FormViewModel { Title: "Créer une fiche enseignant" });
+        var childForm = (FormViewModel)shell.Dialog!;
+        childForm.Find("nom").Text = "TEST";
+        childForm.Find("prenom").Text = "Alice";
+        childForm.Find("sexe").Choice = childForm.Find("sexe").Options.First();
+        Wait(childForm.Submit.ExecuteAsync());
+        Wait(creatingStaff);
+        Check("Compte enseignant : la fiche créée est sélectionnée sans perdre l'identifiant ni le code",
+            ReferenceEquals(shell.Dialog, userForm) && staffField.Choice?.Value == newStaffId.ToString()
+            && userForm.Text("identifiant") == "alice.test" && userForm.Text("motDePasse") == "Exemple2026!");
+        // Matérialiser le vrai contrôle Avalonia sur un petit écran : le champ n'est ni vide ni désactivé.
+        var userView = new FormView { DataContext = userForm };
+        var userWindow = new Window { Width = 360, Height = 740, Content = userView };
+        try
+        {
+            userWindow.Show();
+            Pump();
+            var selector = userView.GetVisualDescendants().OfType<ComboBox>()
+                .FirstOrDefault(x => AutomationProperties.GetName(x) == staffField.Caption);
+            Check("Compte enseignant : le vrai sélecteur natif contient la fiche et reste interactif",
+                selector is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && selector.ItemCount == 1 && selector.SelectedItem is ChoiceItem selectedTeacher
+                && selectedTeacher.Value == newStaffId.ToString());
+        }
+        finally { userWindow.Close(); }
+        Wait(userForm.Submit.ExecuteAsync());
+        Wait(openingUser);
+        var userWrite = server.Writes.Last(w => w.Path == "/api/utilisateurs");
+        using var userPayload = JsonDocument.Parse(userWrite.Body);
+        Check("Compte enseignant : seul l'identifiant réel de la fiche est transmis au serveur",
+            userPayload.RootElement.GetProperty("staffMemberId").GetGuid() == newStaffId
+            && !userPayload.RootElement.GetProperty("juryAccess").GetBoolean());
         CheckMobileResume(server, Check);
         File.WriteAllLines(Path.Combine(output, "fonctionnement-verifie.txt"), report);
         Console.WriteLine(string.Join(Environment.NewLine, report));
