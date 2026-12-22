@@ -1348,10 +1348,15 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         var year = await YearContext.CurrentAsync(db, ct);
         var computation = await ComputeAsync(year, promotionId, DeliberationText.Period(periodText), closing: false, ct);
         var ids = computation.Board.Rows.Select(r => r.EnrollmentId).ToList();
-        var enrollments = await db.Enrollments.AsNoTracking().Include(e => e.Student)
-            .Where(e => ids.Contains(e.Id)).ToListAsync(ct);
-        var students = enrollments.Where(e => e.Student is not null)
-            .ToDictionary(e => e.Id, e => e.Student!);
+        // Les données personnelles supplémentaires du dossier ne sont
+        // accessibles qu'aux comptes habilités à lire les dossiers apprenants.
+        var students = new Dictionary<Guid, Student>();
+        if (user.HasPermission(Permissions.StudentsRead))
+        {
+            var enrollments = await db.Enrollments.AsNoTracking().Include(e => e.Student)
+                .Where(e => ids.Contains(e.Id)).ToListAsync(ct);
+            students = enrollments.Where(e => e.Student is not null).ToDictionary(e => e.Id, e => e.Student!);
+        }
         return (computation, await YearContext.SchoolAsync(db, ct), Authorities(await SettingsOfAsync(year.Id, ct)), students);
     }
 

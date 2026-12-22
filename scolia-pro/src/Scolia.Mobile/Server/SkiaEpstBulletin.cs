@@ -230,7 +230,7 @@ public sealed partial class SkiaAcademicDocuments
             }
             if (l.Warning is { } warning)
                 ly += f.DrawText(warning, B(7, true), x + 5, ly + 1, w - 10) + 1;
-            var signatures = Math.Max(ly + 2, footerBottom - 58);
+            var signatures = Math.Max(ly + 2, footerBottom - 64);
             CellText(f, "Signature de l'élève", B(7.2f, true), x + 4, signatures + 12, w / 3, 13);
             CellText(f, "Sceau de l'école", B(7), x + w / 3, signatures + 12, w / 3, 13);
             CellText(f, l.PlaceAndDate, B(7), x + w * 2 / 3, signatures, w / 3, 11);
