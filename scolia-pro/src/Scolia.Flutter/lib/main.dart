@@ -1164,7 +1164,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         FilledButton.icon(onPressed: busy ? null : () => execute(Operation.cashierStudent, {'student': p.id}),
           icon: const Icon(Icons.payments_outlined), label: const Text('Encaisser')),
       OutlinedButton.icon(onPressed: busy ? null : () => execute(Operation.studentActions, {'student': p.id}),
-        icon: const Icon(Icons.more_horiz), label: const Text('Actions du dossier')),
+        icon: const Icon(Icons.more_horiz), label: Text(p.sections.any((section) => section.title == 'Code anonyme annuel')
+          ? 'Actions du dossier · code anonyme' : 'Actions du dossier')),
     ]),
     const SizedBox(height: 16),
     for (final section in p.sections)

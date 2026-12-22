@@ -9,6 +9,99 @@ using Scolia.Bureau.Ribbon;
 
 namespace Scolia.Bureau.ViewModels;
 
+/// <summary>Une seule procédure d'attribution annuelle pour la fiche mobile, le registre et le bureau.
+/// </summary>
+internal static class AnonymousCodeActions
+{
+    internal static async Task<bool> ManageAsync(ShellViewModel shell, Guid enrollmentId, Guid? promotionId, bool manual = false)
+    {
+        if (!shell.Can(Perm.DeliberationManage)) return false;
+        if (!shell.Api.IsOnline)
+        {
+            shell.Notify("Connectez-vous au serveur scolaire pour attribuer ou régénérer un code anonyme.");
+            return false;
+        }
+        var owner = shell.Session;
+        var rows = await shell.Api.GetFreshAsync<List<AnonymousCodeRowDto>>("api/deliberation/codes" + ScoliaClient.Query(("promotionId", promotionId)));
+        if (!ReferenceEquals(owner, shell.Session) || !shell.Can(Perm.DeliberationManage)) return false;
+        var row = rows.SingleOrDefault(r => r.EnrollmentId == enrollmentId);
+        if (row is null)
+        {
+            shell.Notify("Cette inscription n'appartient plus à l'année scolaire courante.");
+            return false;
+        }
+        var hasCode = !string.IsNullOrWhiteSpace(row.Code);
+        // Une absence de compteur sur un ancien serveur n'autorise jamais une régénération.
+        if (hasCode && row.AssignmentCount == 0)
+        {
+            shell.Notify("Mettez à jour le serveur scolaire avant toute régénération de code.");
+            return false;
+        }
+        if (row.AssignmentCount >= 2 || (!hasCode && row.AssignmentCount != 0))
+        {
+            shell.Notify("L'historique annuel ne permet plus de régénérer ce code. Aucun troisième code n'est attribué.");
+            return false;
+        }
+        if (manual && hasCode)
+        {
+            shell.Notify("Ce code officiel est déjà attribué pour l'année. En cas de fraude, utilisez uniquement la régénération protégée.");
+            return false;
+        }
+        var label = Format.Line(row.FullName, row.PromotionCode);
+        var form = new FormViewModel(hasCode ? "Régénérer le code (fraude)" : manual ? "Code officiel annuel" : "Attribuer le code annuel",
+            label, async f =>
+        {
+            if (!ReferenceEquals(owner, shell.Session) || !shell.Can(Perm.DeliberationManage))
+                throw new InvalidOperationException("La session a changé. Rouvrez le dossier.");
+            if (!shell.Api.IsOnline)
+            {
+                if (hasCode) f.Find("motdepasse").Text = string.Empty;
+                f.Fail("Le serveur scolaire doit être disponible pour cette action.");
+                return false;
+            }
+            if (hasCode && !f.Flag("fraude"))
+            {
+                f.Fail("Confirmez qu'une fraude justifie la régénération exceptionnelle.");
+                return false;
+            }
+            try
+            {
+                var result = await shell.Api.SendAsync<AnonymousCodeRowDto>(HttpMethod.Put, $"api/deliberation/codes/{row.EnrollmentId}", new
+                {
+                    code = manual ? f.Text("code") : null,
+                    reason = hasCode ? f.Text("motif") : null,
+                    password = hasCode ? f.Find("motdepasse").Text : null,
+                    confirmFraud = hasCode,
+                    expectedCode = hasCode ? row.Code : null,
+                });
+                if (ReferenceEquals(owner, shell.Session))
+                    shell.Notify($"Code anonyme enregistré : {result.Code}.");
+                return true;
+            }
+            finally
+            {
+                if (hasCode) f.Find("motdepasse").Text = string.Empty;
+            }
+        })
+        {
+            Message = hasCode
+                ? $"Code actuel : {row.Code}. En cas de fraude constatée, il peut être remplacé une seule fois cette année. L'ancien code restera invalide. Les cotes restent liées à l'inscription."
+                : "Le code attribué est conservé pour l'année scolaire. Une attribution globale ultérieure ne le modifie pas.",
+            SubmitText = hasCode ? "Régénérer" : "Attribuer",
+            Danger = hasCode,
+        };
+        if (manual) form.Add("code", "Code officiel", required: true);
+        if (hasCode)
+        {
+            form.AddFlag("fraude", "Fraude constatée : je confirme le remplacement exceptionnel", false);
+            form.Add("motif", "Motif de la fraude (5 caractères au moins)", FieldKind.Multiline, required: true);
+            form.Add("motdepasse", "Votre mot de passe du secrétariat", FieldKind.Secret, required: true);
+        }
+        try { return await shell.Ask(form); }
+        finally { if (hasCode) form.Find("motdepasse").Text = string.Empty; }
+    }
+}
+
 /// <summary>Apprenant inscrit et son code anonyme officiel.</summary>
 public sealed record AnonymousCodeRowVm(Guid EnrollmentId, string Promotion, string Matricule, string FullName, string Code, string Origin, bool HasCode);
 
@@ -29,7 +122,7 @@ public sealed class AnonymousCodesPage : PageViewModel
         Action("Reprendre des codes officiels (fichier)", MaterialIconKind.Upload, ImportFileAsync);
         Action("Reprendre des codes officiels (coller)", MaterialIconKind.FormatListChecks, ImportPasteAsync);
         Action("Saisir un code officiel", MaterialIconKind.Pencil, () => ChangeAsync(manual: true), row: true, open: true);
-        Action("Tirer un nouveau code", MaterialIconKind.Dice5, () => ChangeAsync(manual: false), row: true);
+        Action("Attribuer / régénérer (fraude)", MaterialIconKind.Dice5, () => ChangeAsync(manual: false), row: true);
         Action("Liste des codes (PDF)", MaterialIconKind.FilePdfBox, () => ExportAsync("pdf"));
         Action("Liste des codes (Excel)", MaterialIconKind.FileExcel, () => ExportAsync("xlsx"));
         ActionRefresh();
@@ -94,19 +187,7 @@ public sealed class AnonymousCodesPage : PageViewModel
     private async Task ChangeAsync(bool manual)
     {
         if (Selected is not { } row) return;
-        var form = new FormViewModel(manual ? "Code officiel" : "Nouveau code", $"{Infrastructure.Format.NameAndCode(row.FullName, row.Matricule)}. Un code remplacé n'est plus jamais attribué cette année.", async f =>
-        {
-            await Shell.Api.SendAsync(HttpMethod.Put, $"api/deliberation/codes/{row.EnrollmentId}", new
-            {
-                code = manual ? f.Text("code") : null,
-                reason = row.HasCode ? f.OptionalText("motif") : null,
-            });
-            Shell.Notify("Code anonyme enregistré.");
-            return true;
-        });
-        if (manual) form.Add("code", "Code officiel", value: row.HasCode ? row.Code : null, required: true, hint: "Par exemple le code ITMCD de l'apprenant : P13W5R ou ITM-26-AB12.");
-        if (row.HasCode) form.Add("motif", "Motif du remplacement", required: true);
-        if (await Shell.Ask(form)) await RefreshAsync();
+        if (await AnonymousCodeActions.ManageAsync(Shell, row.EnrollmentId, PromotionId, manual)) await RefreshAsync();
     }
 
     /// <summary>Codes déjà portés par les apprenants (export d'ITMCD, CSV) : aperçu, puis attribution des lignes reconnues.</summary>

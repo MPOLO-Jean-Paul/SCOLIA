@@ -571,6 +571,7 @@ public sealed class StudentDetailPage : PageViewModel
         if (CanOpenItmBulletin)
             Action("Cotes et bulletin", MaterialIconKind.Certificate, OpenItmBulletinAsync, primary: !Shell.Can(Perm.PaymentsCreate));
         OpenItmBulletinCommand = new AsyncCommand(() => Shell.Run(OpenItmBulletinAsync));
+        ManageAnonymousCodeCommand = new AsyncCommand(() => Shell.Run(ManageAnonymousCodeAsync));
         if (Shell.Can(Perm.StudentsWrite)) Action("Changer le statut", MaterialIconKind.AccountSwitch, ChangeStatusAsync);
         if (Shell.Can(Perm.StudentsWrite)) Action("Changer de promotion", MaterialIconKind.SwapHorizontal, ChangePromotionAsync);
         if (Shell.Can(Perm.SponsorshipManage)) Action("Prise en charge", MaterialIconKind.ShieldAccount, NewSponsorshipAsync);
@@ -581,6 +582,17 @@ public sealed class StudentDetailPage : PageViewModel
 
     public bool CanOpenItmBulletin { get; }
     public AsyncCommand OpenItmBulletinCommand { get; }
+    public AsyncCommand ManageAnonymousCodeCommand { get; }
+    private EnrollmentDto? AnonymousEnrollment => student?.Enrollments.FirstOrDefault(e => e.AcademicYear == Shell.Session?.CurrentYear && (e.Status is "Actif" or "Suspendu"));
+    public bool CanManageAnonymousCode => Shell.Can(Perm.DeliberationManage) && AnonymousEnrollment is not null;
+    public string AnnualAnonymousCode => string.IsNullOrWhiteSpace(student?.Matricule) ? "Non attribué" : student!.Matricule;
+    public string AnonymousCodeActionLabel => string.IsNullOrWhiteSpace(student?.Matricule) ? "Attribuer le code annuel" : "Gérer le code annuel";
+
+    private async Task ManageAnonymousCodeAsync()
+    {
+        if (!CanManageAnonymousCode || AnonymousEnrollment is not { } current) return;
+        if (await AnonymousCodeActions.ManageAsync(Shell, current.Id, current.PromotionId)) await RefreshAsync();
+    }
 
     private async Task OpenItmBulletinAsync()
     {
@@ -648,6 +660,9 @@ public sealed class StudentDetailPage : PageViewModel
     {
         student = await Shell.Api.GetAsync<StudentDto>($"api/apprenants/{studentId}");
         enrollment = student.Enrollments.FirstOrDefault(e => e.Status == "Actif") ?? (student.Enrollments.Count > 0 ? student.Enrollments[0] : null);
+        Raise(nameof(CanManageAnonymousCode));
+        Raise(nameof(AnnualAnonymousCode));
+        Raise(nameof(AnonymousCodeActionLabel));
         var nextTitle = Format.FullName(student.LastName, student.MiddleName, student.FirstName);
         var nextSubtitle = Format.Line(Format.CodeLabel(student.Matricule), enrollment?.PromotionCode ?? "sans promotion", Labels.Status(enrollment?.Status ?? ""));
         if (title != nextTitle)
