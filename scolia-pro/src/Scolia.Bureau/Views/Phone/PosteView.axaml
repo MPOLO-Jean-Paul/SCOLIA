@@ -19,6 +19,20 @@
         </StackPanel>
       </Grid>
     </Border>
+    <!-- Code QR : le téléphone serveur le montre, le téléphone relié le scanne -->
+    <Button x:Name="ShowCodeButton" Classes="primary" Command="{Binding ShowCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneServer}">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+        <mi:MaterialIcon Kind="QrcodeScan" Width="18" Height="18" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="Relier un autre appareil" TextWrapping="Wrap" />
+      </Grid>
+    </Button>
+    <Button Classes="primary" Command="{Binding ScanCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneClient}">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+        <mi:MaterialIcon Kind="QrcodeScan" Width="18" Height="18" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding ScanLabel}" TextWrapping="Wrap" />
+      </Grid>
+    </Button>
+
     <!-- Téléphone serveur : actif écran éteint, ou freiné par les économies de batterie d'Android -->
     <Border Classes="card" IsVisible="{Binding ShowBackground}">
       <StackPanel Spacing="{DynamicResource ContentGap10}">
@@ -35,7 +49,9 @@
         <TextBlock Text="{Binding BackgroundDiagnostic}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
         <Button Classes="primary" Command="{Binding VerifyBackgroundServer}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48"
-                Content="Vérifier et relancer le serveur local" />
+                AutomationProperties.Name="Vérifier et relancer le serveur local">
+          <TextBlock Text="Vérifier et relancer le serveur local" TextWrapping="Wrap" TextAlignment="Center" />
+        </Button>
         <Button Classes="primary" Command="{Binding AllowBackground}" IsVisible="{Binding BackgroundBlocked}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" Content="Autoriser l'arrière-plan" />
         <TextBlock Text="{Binding BackgroundHint}" IsVisible="{Binding HasBackgroundHint}" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
@@ -73,7 +89,7 @@
     <!-- Téléphone serveur : appareils autorisés à ouvrir le compte, avec retrait de l'accès -->
     <Border Classes="card" IsVisible="{Binding CanManageDevices}">
       <StackPanel Spacing="{DynamicResource ContentGap6}">
-        <TextBlock Text="Appareils autorisés" FontWeight="SemiBold" />
+        <TextBlock Text="Appareils autorisés" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock Text="{Binding DevicesLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
         <ItemsControl ItemsSource="{Binding Devices}">
           <ItemsControl.ItemTemplate>
@@ -92,10 +108,12 @@
 
     <Border Classes="card" IsVisible="{Binding CanCheckMobileUpdates}">
       <StackPanel Spacing="{DynamicResource ContentGap8}">
-        <TextBlock Text="Mises à jour de SCOLIA Pro" FontWeight="SemiBold" />
+        <TextBlock Text="Mises à jour de SCOLIA Pro" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock Text="Une nouvelle version est recherchée automatiquement à l'ouverture. Vous pouvez aussi vérifier maintenant, sans attendre le contrôle périodique." Classes="muted" TextWrapping="Wrap" />
         <TextBlock Text="{Binding MobileUpdateStatus}" Classes="muted" TextWrapping="Wrap" />
-        <Button infra:Icons.Lead="Update" Classes="primary" Command="{Binding CheckMobileUpdates}" Content="Vérifier les mises à jour" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
+        <Button infra:Icons.Lead="Update" Classes="primary" Command="{Binding CheckMobileUpdates}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" AutomationProperties.Name="Vérifier les mises à jour">
+          <TextBlock Text="Vérifier les mises à jour" TextWrapping="Wrap" TextAlignment="Center" />
+        </Button>
       </StackPanel>
     </Border>
 
@@ -106,8 +124,10 @@
       </Grid>
     </Border>
 
-    <Button infra:Icons.Lead="Magnify" Content="Rechercher SCOLIA sur le réseau" Command="{Binding Search}" IsEnabled="{Binding NotSearching}"
-            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
+    <Button infra:Icons.Lead="Magnify" Command="{Binding Search}" IsEnabled="{Binding NotSearching}"
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" AutomationProperties.Name="Rechercher SCOLIA sur le réseau">
+          <TextBlock Text="Rechercher SCOLIA sur le réseau" TextWrapping="Wrap" TextAlignment="Center" />
+        </Button>
     <ProgressBar AutomationProperties.Name="Recherche des serveurs" IsIndeterminate="True" IsVisible="{Binding Searching}" Height="2" MinHeight="2" />
     <TextBlock Text="{Binding SearchLine}" IsVisible="{Binding HasSearchLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
 
@@ -115,32 +135,19 @@
       <ItemsControl ItemsSource="{Binding Servers}">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,10">
+            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="14,10" RowSpacing="8">
               <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" Margin="0,0,12,0"><mi:MaterialIcon Kind="{Binding Icon}" /></Border>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource ContentGap2}">
                 <TextBlock Text="{Binding School}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
               </StackPanel>
-              <Button infra:Icons.Lead="LoginVariant" Grid.Column="2" Classes="primary" Content="Rejoindre" Command="{Binding Join}" VerticalAlignment="Center" Margin="8,0,0,0" />
+              <Button infra:Icons.Lead="LoginVariant" Grid.Row="1" Grid.ColumnSpan="2" Classes="primary" Content="Rejoindre" Command="{Binding Join}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44" />
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </Border>
 
-    <!-- Code QR : le téléphone serveur le montre, le téléphone relié le scanne -->
-    <Button x:Name="ShowCodeButton" Classes="primary" Command="{Binding ShowCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneServer}">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <mi:MaterialIcon Kind="QrcodeScan" Width="18" Height="18" />
-        <TextBlock Text="Relier un autre appareil : code QR" TextWrapping="Wrap" />
-      </StackPanel>
-    </Button>
-    <Button Classes="primary" Command="{Binding ScanCode}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneClient}">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <mi:MaterialIcon Kind="QrcodeScan" Width="18" Height="18" />
-        <TextBlock Text="{Binding ScanLabel}" TextWrapping="Wrap" />
-      </StackPanel>
-    </Button>
     <Button infra:Icons.Lead="ImageSearchOutline" Classes="ghost" Command="{Binding ImportQrImage}" Content="Lire un QR depuis une photo" MinHeight="48"
             IsVisible="{Binding IsPhoneClient}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
     <Button Classes="ghost" Command="{Binding ChangeServer}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" IsVisible="{Binding IsPhoneClient}">

@@ -24,14 +24,15 @@
                téléchargement des seuls dossiers et comptes permis au rôle. -->
           <Border Classes="phonegroup" IsVisible="{Binding IsLinked}">
             <StackPanel Margin="14,12" Spacing="{DynamicResource ContentGap8}">
-              <TextBlock Text="Données accessibles hors ligne" FontWeight="SemiBold" />
+              <TextBlock Text="Données accessibles hors ligne" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding Sync.PreparationText}" Classes="muted" TextWrapping="Wrap"
                          FontSize="{DynamicResource FsSmall}" />
               <Button Classes="primary" Command="{Binding Sync.PrepareOffline}"
                       IsEnabled="{Binding !Sync.Preparing}"
-                      Content="{Binding PrepareLabel}"
-                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                      MinHeight="42" />
+                      AutomationProperties.Name="{Binding PrepareLabel}"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44">
+                <TextBlock Text="{Binding PrepareLabel}" TextWrapping="Wrap" TextAlignment="Center" />
+              </Button>
               <TextBlock Text="La préparation se fait lorsque le serveur est disponible. Elle récupère les dossiers et comptes autorisés, et conserve les écritures locales jusqu'à leur confirmation."
                          Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
             </StackPanel>
@@ -44,7 +45,7 @@
                 <mi:MaterialIcon Kind="ShareVariantOutline" />
               </Border>
               <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap6}">
-                <TextBlock Text="Partage de ce serveur" FontWeight="SemiBold" />
+                <TextBlock Text="Partage de ce serveur" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="Wi-Fi de l'établissement, accès par Internet et appareils autorisés se règlent au même endroit."
                            Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                 <Button Command="{Binding OpenSharing}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
@@ -59,7 +60,7 @@
             <StackPanel Margin="14,12" Spacing="{DynamicResource ContentGap10}">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="340">
                 <StackPanel Spacing="{DynamicResource ContentGap3}">
-                  <TextBlock Text="Appareils autorisés" FontWeight="SemiBold" />
+                  <TextBlock Text="Appareils autorisés" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Remote.DeviceStatus}" Classes="muted"
                              FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                 </StackPanel>

@@ -16,6 +16,32 @@ public sealed class AndroidPairingVisualTests
         return XDocument.Load(Path.Combine(root, "src", "Scolia.Bureau", "Views", view));
     }
 
+
+    [Fact]
+    public void Invitation_qr_respecte_son_cadre_et_garde_les_actions_hors_du_defilement()
+    {
+        var view = View("PairingView.axaml");
+        XElement Named(string name) => Assert.Single(view.Descendants(), e =>
+            e.Attributes().Any(a => a.Name.LocalName == "Name" && a.Value == name));
+        var frame = Named("PairingQrFrame");
+        var scale = Named("PairingQrScale");
+        var image = Named("CodeImage");
+        var body = Named("PairingBody");
+        Assert.Contains(frame.Descendants(), e => e == scale);
+        Assert.Contains(scale.Descendants(), e => e == image);
+        Assert.Equal("Uniform", (string?)scale.Attribute("Stretch"));
+        Assert.Equal("DownOnly", (string?)scale.Attribute("StretchDirection"));
+        Assert.Equal((string?)image.Attribute("Width"), (string?)image.Attribute("Height"));
+        Assert.Equal("Disabled", (string?)body.Attribute("HorizontalScrollBarVisibility"));
+        Assert.Equal("False", (string?)Named("PairingRouteDetails").Attribute("IsExpanded"));
+        foreach (var name in new[] { "PairingRenew", "PairingCopy", "PairingDone" })
+        {
+            var button = Named(name);
+            Assert.DoesNotContain(button.Ancestors(), e => e == body);
+            Assert.Equal("44", (string?)button.Attribute("MinHeight"));
+        }
+    }
+
     [Fact]
     public void Le_parcours_qr_emploie_un_ecran_de_verification_isole()
     {

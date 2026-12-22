@@ -2627,6 +2627,75 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             failures.Add(failure);
         }
     }
+    // Les pages principales n'incluent pas les dialogues : reproduire ici le QR du serveur
+    // sur les six formats, exclusivement avec le serveur de démonstration temporaire.
+    if (strict && (onlyPages is null || onlyPages.Length == 0))
+    {
+        var settings = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+        var previousSettings = File.Exists(settings) ? File.ReadAllText(settings) : null;
+        try
+        {
+            File.WriteAllText(settings, "{\"Scolia\":{\"Reseau\":{\"AccesReseauLocal\":true}}}");
+            shell.CloseDialog();
+            Wait(shell.Open(() => new NetworkHubPage(shell)));
+            shell.ShowPairing();
+            var pairing = shell.Dialog as PairingViewModel ?? throw new InvalidOperationException("Dialogue QR absent.");
+            for (var i = 0; i < 100 && !pairing.Ready; i++) Wait(Task.Delay(80));
+            if (!pairing.Ready) throw new InvalidOperationException("Invitation de démonstration indisponible.");
+            Save(window, $"dialogue-jumelage-{suffix}.png");
+            var view = window.GetVisualDescendants().OfType<PairingView>().Single(v => v.IsEffectivelyVisible);
+            var surface = view.FindControl<Border>("PairingSurface")!;
+            var frame = view.FindControl<Border>("PairingQrFrame")!;
+            var code = view.FindControl<Image>("CodeImage")!;
+            var body = view.FindControl<ScrollViewer>("PairingBody")!;
+            var done = view.FindControl<Button>("PairingDone")!;
+            var renew = view.FindControl<Button>("PairingRenew")!;
+            var copy = view.FindControl<Button>("PairingCopy")!;
+            Rect ScreenBounds(Control control) => control.TransformToVisual(window) is { } m
+                ? new Rect(control.Bounds.Size).TransformToAABB(m)
+                : throw new InvalidOperationException("Contrôle du dialogue hors de l'arbre visuel.");
+            bool Inside(Rect child, Rect parent) => child.X >= parent.X - 1 && child.Y >= parent.Y - 1
+                && child.Right <= parent.Right + 1 && child.Bottom <= parent.Bottom + 1;
+            if (!Inside(ScreenBounds(surface), new Rect(window.Bounds.Size)))
+                throw new InvalidOperationException("Dialogue QR hors écran.");
+            var qr = ScreenBounds(code);
+            if (qr.Width < 150 || Math.Abs(qr.Width - qr.Height) > 1 || !Inside(qr, ScreenBounds(frame)))
+                throw new InvalidOperationException("Le QR doit conserver un carré entier et sa zone blanche à l’intérieur du cadre.");
+            var detail = view.FindControl<Expander>("PairingRouteDetails")!;
+            if (detail.IsExpanded) throw new InvalidOperationException("Détails techniques affichés par défaut.");
+            if (!renew.IsEnabled || !copy.IsEnabled || !Inside(ScreenBounds(done), ScreenBounds(surface))
+                || !Inside(ScreenBounds(copy), ScreenBounds(surface)) || !Inside(ScreenBounds(renew), ScreenBounds(surface)))
+                throw new InvalidOperationException("Actions du QR non accessibles.");
+            detail.IsExpanded = true;
+            Wait(Task.Delay(200));
+            body.Offset = new Vector(0, Math.Max(0, body.Extent.Height - body.Viewport.Height));
+            Save(window, $"dialogue-jumelage-details-{suffix}.png");
+            if (!Inside(ScreenBounds(done), ScreenBounds(surface)) || !Inside(ScreenBounds(renew), ScreenBounds(surface)))
+                throw new InvalidOperationException("Actions masquées après ouverture des détails.");
+            detail.IsExpanded = false;
+            body.Offset = default;
+            var previousCode = pairing.CodeText;
+            Wait(pairing.Renew.ExecuteAsync());
+            Wait(Task.Delay(200));
+            if (!pairing.Ready || string.Equals(previousCode, pairing.CodeText, StringComparison.Ordinal))
+                throw new InvalidOperationException("Le renouvellement n'a pas créé une invitation distincte.");
+            done.Command!.Execute(null);
+            if (shell.HasDialog) throw new InvalidOperationException("Le bouton Terminé doit fermer le dialogue.");
+            Console.WriteLine("OK QR de démonstration : carré contenu, détails repliables, actions fixes, renouvellement et fermeture.");
+            visited.Add("PairingDialog");
+        }
+        catch (Exception ex)
+        {
+            var failure = $"VISITE PairingDialog : {ex.GetBaseException().Message}";
+            Console.WriteLine(failure);
+            failures.Add(failure);
+        }
+        finally
+        {
+            shell.CloseDialog();
+            if (previousSettings is null) File.Delete(settings); else File.WriteAllText(settings, previousSettings);
+        }
+    }
     File.WriteAllLines(Path.Combine(output, "interfaces-verifiees.txt"),
         [$"{visited.Count} interfaces rendues, {failures.Count} échec(s).", .. visited, .. failures]);
     shell.Sync.Stop();
