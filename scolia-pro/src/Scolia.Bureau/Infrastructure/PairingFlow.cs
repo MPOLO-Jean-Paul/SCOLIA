@@ -83,7 +83,7 @@ public static class PairingFlow
             progress?.Invoke("Serveur local reconnu : vérification de l'invitation…");
             using var probe = clientFactory(local.Address);
             return await ActivateAsync(shell, code, local.School, probe,
-                () => shell.JoinAsync(new DiscoveredServer(local.Address.Host, local.School,
+                _ => shell.JoinAsync(new DiscoveredServer(local.Address.Host, local.School,
                     Machine(code, local.Address), string.Empty, local.Address)), progress);
         }
 
@@ -109,7 +109,7 @@ public static class PairingFlow
             // jusqu'à une minute d'essais, en disant ce qui se passe.
             if (!await ReachInternetAsync(probe, progress)) return null;
             return await ActivateAsync(shell, code, code.School, probe,
-                () => shell.JoinInternetAsync(link), progress);
+                linked => shell.JoinInternetAsync(link, linked.SchoolName), progress);
         }
         catch (FormatException ex) { return ex.Message; }
         catch (Exception ex) when (ex is HttpRequestException or Api.ApiException or TaskCanceledException or IOException)
@@ -146,7 +146,7 @@ public static class PairingFlow
     }
 
     private static async Task<string> ActivateAsync(ShellViewModel shell, PairingCode code, string school,
-        Api.ScoliaClient probe, Func<Task> switchConnection, Action<string>? progress)
+        Api.ScoliaClient probe, Func<Api.ScoliaClient.PairedDevice, Task> switchConnection, Action<string>? progress)
     {
         if (string.IsNullOrWhiteSpace(code.AccessTicket))
             return "Ce code ne contient aucune autorisation. Demandez au serveur un nouveau QR.";
@@ -161,7 +161,7 @@ public static class PairingFlow
                     if (school != "Établissement" &&
                         !string.Equals(school.Trim(), linked.SchoolName.Trim(), StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("L'établissement confirmé ne correspond pas au QR.");
-                    await switchConnection();
+                    await switchConnection(linked);
                     return shell.CompleteDeviceInvitation(linked);
                 });
             // Seul le QR émis par le serveur contient la route WSS et le ticket
