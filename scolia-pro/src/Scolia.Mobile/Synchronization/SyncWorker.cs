@@ -213,7 +213,9 @@ public sealed class SyncWorker : Worker
         // Une boîte aux lettres chiffrée existe indépendamment du serveur principal.
         // Garder la même copie de travail et le même magasin, y compris hors connexion.
         api.Offline = store;
-        if (store.SavedCredential is { SessionCookie.Length: > 0 } credential)
+        var credential = store.SavedCredential;
+        var savedAccount = credential?.UserName;
+        if (credential is { SessionCookie.Length: > 0 })
             api.RestoreSessionCookie(credential.SessionCookie);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
@@ -227,7 +229,9 @@ public sealed class SyncWorker : Worker
             if (IsStopped || timeout.IsCancellationRequested) return Result.InvokeRetry();
             var mailboxNeedsRetry = await api.DepositDelegatedAccountsAsync(timeout.Token);
             await api.ReconcileDelegatedAccountsAsync(timeout.Token);
-            var legacyPending = store.User.Length != 0 && store.OutboxFor(store.User).Count > 0;
+            // Le magasin du Worker n'a pas encore de User actif pendant
+            // la panne : tester le compte sauvegardé, pas la chaîne vide.
+            var legacyPending = !string.IsNullOrWhiteSpace(savedAccount) && store.OutboxFor(savedAccount).Count > 0;
             return central.Enabled && !central.NeedsRetry && !mailboxNeedsRetry && !legacyPending
                 ? Result.InvokeSuccess() : Result.InvokeRetry();
         }
@@ -237,8 +241,17 @@ public sealed class SyncWorker : Worker
         if (!await api.VerifyLinkedDeviceAsync(timeout.Token))
             return central.NeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
         var active = await api.CurrentSessionAsync(timeout.Token);
-        if (active is null)
-            return central.NeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
+        if (active is null || string.IsNullOrWhiteSpace(savedAccount) ||
+            !string.Equals(active.UserName, savedAccount, StringComparison.OrdinalIgnoreCase))
+        {
+            // Une session expirée ou un compte différent ne permet pas
+            // d'envoyer sous cette identité. La délégation cloud indépendante
+            // peut encore déposer les opérations autorisées sans réutiliser
+            // le mot de passe ni le cookie expiré.
+            var retryMailbox = await api.DepositDelegatedAccountsAsync(timeout.Token);
+            await api.ReconcileDelegatedAccountsAsync(timeout.Token);
+            return central.NeedsRetry || retryMailbox ? Result.InvokeRetry() : Result.InvokeSuccess();
+        }
         store.User = active.UserName;
         // Une opération que le serveur a déjà appliquée depuis la boîte cloud
         // doit disparaître de l'outbox avant la reprise directe. Aucun paiement
