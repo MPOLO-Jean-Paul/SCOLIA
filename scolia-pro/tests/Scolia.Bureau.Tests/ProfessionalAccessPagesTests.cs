@@ -150,7 +150,16 @@ public sealed class ProfessionalAccessPagesTests
             foreach (var profile in profiles)
             {
                 Assert.Equal("{Binding SelectInstitution}", Attr(profile, "Command"));
-                Assert.Contains(profile.Descendants(), e => e.Name.LocalName == "Ellipse");
+                // Une vignette colorée, un pictogramme et un chevron ; pas de pastilles imbriquées.
+                Assert.Single(profile.Descendants(), e => e.Name.LocalName == "Border" &&
+                    Attr(e, "Background")?.StartsWith("{DynamicResource Tone", StringComparison.Ordinal) == true);
+                Assert.Single(profile.Descendants(), e => e.Name.LocalName is "PathIcon" or "MaterialIcon" &&
+                    Attr(e, "Foreground")?.StartsWith("{DynamicResource Tone", StringComparison.Ordinal) == true);
+                Assert.Single(profile.Descendants(), e => Attr(e, "Data") == "{x:Static infra:HomeGlyphs.Chevron}");
+                Assert.DoesNotContain(profile.Descendants(), e => e.Name.LocalName == "Ellipse");
+                Assert.False(string.IsNullOrWhiteSpace(Attr(profile, "AutomationProperties.Name")));
+                Assert.All(profile.Descendants().Where(e => e.Name.LocalName == "TextBlock"),
+                    e => Assert.Equal("Wrap", Attr(e, "TextWrapping")));
             }
             foreach (var command in new[] { "JoinExisting", "Back", "Next", "Finish" })
                 Assert.Contains(nodes, e => Attr(e, "Command") == "{Binding " + command + "}");
@@ -412,9 +421,14 @@ public sealed class ProfessionalAccessPagesTests
     {
         var setup = Elements("Views/Phone/SetupView.axaml");
         Assert.Equal("{DynamicResource PhoneBgBrush}", Attr(Named(setup, "SetupRoot"), "Background"));
-        Assert.Equal("20", Setting(StyleOf(setup, "Button.profileChoice"), "CornerRadius"));
-        Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupprimary"), "CornerRadius"));
-        Assert.Equal("26", Setting(StyleOf(setup, "Button.iossetupsecondary"), "CornerRadius"));
+        foreach (var (selector, minimum) in new[] { ("Button.profileChoice", 68), ("Button.iossetupprimary", 52), ("Button.iossetupsecondary", 52) })
+        {
+            var style = StyleOf(setup, selector);
+            Assert.Equal("12", Setting(style, "CornerRadius"));
+            Assert.True(int.Parse(Setting(style, "MinHeight")!) >= minimum);
+        }
+        Assert.Equal("True", Attr(Named(setup, "SetupBodyScroll"), "ClipToBounds"));
+        Assert.Equal("Disabled", Attr(Named(setup, "SetupBodyScroll"), "HorizontalScrollBarVisibility"));
         var styles = Elements("Themes/PhonePremium.axaml");
         Assert.Equal("16,16,0,0", Setting(StyleOf(styles, "LayoutTransformControl.phone Border.phonesheet"), "CornerRadius"));
         Assert.Equal("48", Setting(StyleOf(styles, "LayoutTransformControl.phone Button.stickyaction"), "MinHeight"));
