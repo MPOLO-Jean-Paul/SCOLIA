@@ -91,7 +91,6 @@
         </Border>
         <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}" VerticalAlignment="Center">
           <TextBlock Text="{Binding Title}" Classes="formheading" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasSubtitle}" />
         </StackPanel>
         <Button Grid.Column="2" Classes="closex" AutomationProperties.Name="Fermer le formulaire" Command="{Binding Cancel}" IsEnabled="{Binding !Busy}" Margin="12,0,0,0"><PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" /></Button>
       </Grid>
@@ -99,11 +98,12 @@
       <!-- Le message et les champs defilent ensemble, le bouton Importer reste fixe sur mobile. -->
       <ScrollViewer Classes="formscroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,12,10,8">
         <StackPanel>
+        <TextBlock Classes="formintro muted" Text="{Binding Subtitle}" TextWrapping="Wrap" IsVisible="{Binding HasDialogSubtitle}" />
         <TextBlock Classes="formintro" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding HasMessage}" />
       <ItemsControl Classes="formfields" ItemsSource="{Binding Fields}">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <StackPanel Classes="formentry" Spacing="{DynamicResource ContentGap4}" Margin="0,0,0,8">
+            <StackPanel Classes="formentry" IsVisible="{Binding Visible}" Spacing="{DynamicResource ContentGap4}" Margin="0,0,0,8">
               <StackPanel Classes="formgrouphead" IsVisible="{Binding IsHeader}" Spacing="{DynamicResource ContentGap2}" Margin="0,10,0,2">
                 <TextBlock Text="{Binding Label}" Classes="heading" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Hint}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding Hint, Converter={x:Static ObjectConverters.IsNotNull}}" />
@@ -144,7 +144,21 @@
                 </Panel>
                 <TextBox Classes="w11" Classes.invalid="{Binding HasError}" AutomationProperties.Name="{Binding Caption}" IsVisible="{Binding IsMultiline}" Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" MinHeight="84" />
                 <CalendarDatePicker Classes="w11" Classes.invalid="{Binding HasError}" AutomationProperties.Name="{Binding Caption}" PlaceholderText="jj/mm/aaaa" SelectedDateFormat="Short" IsVisible="{Binding IsDay}" SelectedDate="{Binding Day}" HorizontalAlignment="Stretch" />
-                <ComboBox Classes="w11" Classes.invalid="{Binding HasError}" AutomationProperties.Name="{Binding Caption}" IsVisible="{Binding IsChoice}" ItemsSource="{Binding Options}" SelectedItem="{Binding Choice}" HorizontalAlignment="Stretch" />
+                <ComboBox Classes="w11" Classes.invalid="{Binding HasError}" AutomationProperties.Name="{Binding Caption}"
+                          IsVisible="{Binding IsChoice}" IsEnabled="{Binding HasOptions}" PlaceholderText="{Binding ChoicePlaceholder}" PlaceholderForeground="{DynamicResource MutedBrush}"
+                          ItemsSource="{Binding Options}" SelectedItem="{Binding Choice}" HorizontalAlignment="Stretch" MaxDropDownHeight="280">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Classes="formaction" IsVisible="{Binding CanRefreshChoices}" IsEnabled="{Binding !ChoiceLoading}" Command="{Binding ChoiceRefresh}" HorizontalAlignment="Stretch"
+                        AutomationProperties.Name="Actualiser la liste des fiches">
+                  <TextBlock Text="Actualiser les fiches" TextWrapping="Wrap" TextAlignment="Center" />
+                </Button>
+                <Button Classes="formaction" IsVisible="{Binding CanCreateChoice}" Command="{Binding ChoiceCreate}" HorizontalAlignment="Stretch"
+                        AutomationProperties.Name="Créer une fiche enseignant">
+                  <TextBlock Text="Créer une fiche enseignant" TextWrapping="Wrap" TextAlignment="Center" />
+                </Button>
                 <TextBlock Text="{Binding Hint}" Classes="muted" FontSize="{DynamicResource FsSmall}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Error}" Classes="error" IsVisible="{Binding HasError}" TextWrapping="Wrap" />
               </StackPanel>
@@ -156,7 +170,9 @@
       </ScrollViewer>
 
       <Border Classes="formerror" Grid.Row="2" Background="{DynamicResource RedSoftBrush}" CornerRadius="{DynamicResource RadiusSmall}" Padding="12,8" Margin="24,4,24,8" IsVisible="{Binding HasError}">
-        <TextBlock Text="{Binding Error}" Classes="error" TextWrapping="Wrap" />
+        <ScrollViewer MaxHeight="112" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <TextBlock Text="{Binding Error}" Classes="error" TextWrapping="Wrap" />
+        </ScrollViewer>
       </Border>
 
       <!-- Actions : Annuler puis le bouton principal, alignés à droite -->

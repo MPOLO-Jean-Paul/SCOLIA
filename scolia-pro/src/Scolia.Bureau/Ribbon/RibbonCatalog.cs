@@ -164,7 +164,7 @@ public static class RibbonCatalog
                     Small(shell, "Codes anonymes", FeatureVisuals.ForPage<AnonymousCodesPage>(), $"Importe les {shell.StudentTerms.Plural} inscrits et leur attribue un code officiel.", () => shell.Open(() => new AnonymousCodesPage(shell)), Neutral, perm: Perm.DeliberationManage)),
                 Group("Encodage",
                     Large(shell, "Encodage des cotes", FeatureVisuals.ForPage<MarksPage>(), "Cotes du S1, du S2 et moyennes d'appui, par feuille ou par code anonyme.", () => shell.Open(() => new MarksPage(shell)), Purple, perm: Perm.AcademicsRead),
-                    Small(shell, "Suivi de l'encodage", FeatureVisuals.ForPage<EncodingProgressPage>(), "Avancement par cours et par enseignant, feuilles remises et à relancer.", () => shell.Open(() => new EncodingProgressPage(shell)), Neutral, perm: Perm.AcademicsRead)),
+                    Small(shell, "Réception des cotes", FeatureVisuals.ForPage<EncodingProgressPage>(), "Vérifier les cotes enregistrées et officiellement remises ; ouvrir une feuille exacte.", () => shell.Open(() => new EncodingProgressPage(shell)), Neutral, perm: Perm.AcademicsRead)),
                 Group("Jury",
                     Large(shell, "Délibération", FeatureVisuals.ForPage<DeliberationPage>(), "Résultats par semestre et jury annuel, décisions motivées, clôture et procès-verbal.", () => shell.Open(() => new DeliberationPage(shell)), Red, perm: Perm.AcademicsRead)),
             ])

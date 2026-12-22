@@ -18,13 +18,15 @@ public sealed class FormField : Observable
     private bool flag;
     private string? error;
     private IReadOnlyList<ChoiceItem> options = [];
+    private bool visible = true;
+    private bool required;
 
     public FormField(string key, string label, FieldKind kind, bool required, string? hint)
     {
         Key = key;
         Label = Vocabulary.Adapt(label);
         Kind = kind;
-        Required = required;
+        this.required = required;
         this.hint = hint is null ? null : Vocabulary.Adapt(hint);
     }
 
@@ -35,7 +37,9 @@ public sealed class FormField : Observable
     public string Key { get; }
     public string Label { get; }
     public FieldKind Kind { get; }
-    public bool Required { get; }
+    public bool Required { get => required; set { if (Set(ref required, value)) Raise(nameof(Caption)); } }
+    /// <summary>Les champs contextuels disparaissent et ne bloquent pas la validation des autres rôles.</summary>
+    public bool Visible { get => visible; set { if (Set(ref visible, value) && !value) Error = null; } }
     /// <summary>Aide sous le champ ; elle peut suivre la saisie (exemple de retard, période calculée).</summary>
     public string? Hint { get => hint; set { if (Set(ref hint, value)) Raise(nameof(HasHint)); } }
 
@@ -66,7 +70,36 @@ public sealed class FormField : Observable
     public string Text { get => text; set { if (Set(ref text, Kind == FieldKind.Phone ? PhoneInput.Clean(value) : value)) Error = null; } }
     public DateTime? Day { get => day; set { if (Set(ref day, value)) Error = null; } }
     public ChoiceItem? Choice { get => choice; set { if (Set(ref choice, value)) Error = null; } }
-    public IReadOnlyList<ChoiceItem> Options { get => options; set => Set(ref options, value); }
+    public IReadOnlyList<ChoiceItem> Options
+    {
+        get => options;
+        set
+        {
+            if (Set(ref options, value))
+            {
+                Raise(nameof(HasOptions));
+                Raise(nameof(ChoicePlaceholder));
+            }
+        }
+    }
+    public bool HasOptions => Options.Count > 0;
+    private bool choiceLoading;
+    private bool choiceLookupSucceeded;
+    public bool ChoiceLoading
+    {
+        get => choiceLoading;
+        set { if (Set(ref choiceLoading, value)) { Raise(nameof(ChoicePlaceholder)); Raise(nameof(CanCreateChoice)); } }
+    }
+    public bool ChoiceLookupSucceeded
+    {
+        get => choiceLookupSucceeded;
+        set { if (Set(ref choiceLookupSucceeded, value)) Raise(nameof(CanCreateChoice)); }
+    }
+    public string ChoicePlaceholder => ChoiceLoading ? "Chargement…" : HasOptions ? "Sélectionner…" : "Aucun choix disponible";
+    public AsyncCommand? ChoiceRefresh { get; set; }
+    public AsyncCommand? ChoiceCreate { get; set; }
+    public bool CanRefreshChoices => ChoiceRefresh is not null;
+    public bool CanCreateChoice => ChoiceCreate is not null && ChoiceLookupSucceeded && !ChoiceLoading;
     public bool Flag { get => flag; set => Set(ref flag, value); }
     public string? Error { get => error; set { if (Set(ref error, value)) Raise(nameof(HasError)); } }
     public bool HasError => !string.IsNullOrEmpty(error);
@@ -217,6 +250,7 @@ public sealed class FormViewModel : Observable
         return danger ? (MaterialIconKind.AlertCircle, "ToneRed") : (MaterialIconKind.Information, "ToneNeutral");
     }
     public bool HasSubtitle => !string.IsNullOrEmpty(Subtitle);
+    public bool HasDialogSubtitle => HasSubtitle && !Embedded;
     /// <summary>Texte libre affiché sous le titre, par exemple le détail d'une confirmation.</summary>
     private string message = string.Empty;
     public string Message
@@ -309,9 +343,12 @@ public sealed class FormViewModel : Observable
         foreach (var field in Fields)
         {
             field.Error = null;
+            if (!field.Visible) continue;
             if (field.Required && field.IsEmpty)
             {
-                field.Error = "Champ obligatoire.";
+                field.Error = field.IsChoice && !field.HasOptions
+                    ? "Aucun choix disponible. Vérifiez la liste ou actualisez-la."
+                    : "Champ obligatoire.";
                 valid = false;
             }
             else if (field.Kind == FieldKind.Amount && !string.IsNullOrWhiteSpace(field.Text) && !Format.TryAmount(field.Text, out _))

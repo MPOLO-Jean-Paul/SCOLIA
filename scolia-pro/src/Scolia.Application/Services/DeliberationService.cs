@@ -443,6 +443,14 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         v.ThrowIfInvalid("Certaines cotes sont incorrectes.");
         var ids = input.Select(i => i.EnrollmentId).ToList();
         var existing = await db.CourseMarks.Where(m => m.CourseId == courseId && m.Kind == kind && ids.Contains(m.EnrollmentId)).ToDictionaryAsync(m => m.EnrollmentId, ct);
+        // Les identifiants techniques de la feuille ne remplacent pas l'anonymat : un enseignant
+        // ne peut modifier que les copies ayant un code actif. Les lignes vides inchangées restent acceptées.
+        if (TeacherOnly)
+        {
+            var activeCodes = await ActiveCodesAsync(year.Id, ct);
+            if (input.Any(i => existing.GetValueOrDefault(i.EnrollmentId)?.Value != i.Value && !activeCodes.ContainsKey(i.EnrollmentId)))
+                throw new DomainException("code", "Une copie à modifier n'a pas de code anonyme actif. Demandez au secrétariat de l'attribuer.");
+        }
         if (input.Any(i => existing.TryGetValue(i.EnrollmentId, out var m) && m.Value != i.Value)) await EnsureTeacherMayReplaceAsync(year.Id, ct);
         var changes = new List<object>();
         foreach (var i in input)
@@ -451,8 +459,8 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             if (mark?.Value == i.Value || (mark is null && i.Value is null)) continue;
             changes.Add(new { inscription = i.EnrollmentId, avant = mark?.Value, apres = i.Value });
             if (i.Value is null) db.CourseMarks.Remove(mark!);
-            else if (mark is null) db.CourseMarks.Add(new CourseMark { EnrollmentId = i.EnrollmentId, CourseId = courseId, Kind = kind, Value = i.Value.Value });
-            else { mark.Value = i.Value.Value; mark.EnteredAnonymously = false; }
+            else if (mark is null) db.CourseMarks.Add(new CourseMark { EnrollmentId = i.EnrollmentId, CourseId = courseId, Kind = kind, Value = i.Value.Value, EnteredAnonymously = TeacherOnly });
+            else { mark.Value = i.Value.Value; mark.EnteredAnonymously = TeacherOnly; }
         }
         if (changes.Count == 0) return 0;
         audit.Record("deliberation.cotes.saisies", "Cours", courseId.ToString(),
@@ -615,6 +623,12 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         var ids = (await EnrolledAsync(year.Id, course.PromotionId, ct)).Select(s => s.EnrollmentId).ToList();
         if (ids.Count == 0) throw new DomainException("remise", "Aucun apprenant inscrit dans la promotion de ce cours : il n'y a rien à remettre.");
         var graded = await db.CourseMarks.CountAsync(m => m.CourseId == courseId && m.Kind == kind && ids.Contains(m.EnrollmentId), ct);
+        if (TeacherOnly && kind != MarkKind.Appui)
+        {
+            var activeCodes = await ActiveCodesAsync(year.Id, ct);
+            if (ids.Any(id => !activeCodes.ContainsKey(id)))
+                throw new DomainException("code", "La feuille contient un apprenant sans code anonyme actif. Demandez une attribution au secrétariat avant de remettre les cotes.");
+        }
         if (kind != MarkKind.Appui && graded < ids.Count)
             throw new DomainException("remise", $"Feuille incomplète : {ids.Count - graded} cote(s) manquante(s) sur {ids.Count}. Encodez toutes les cotes avant de les remettre.");
         var name = user.Name.Length > 120 ? user.Name[..120] : user.Name;
@@ -690,7 +704,11 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
                 var submission = submissions.GetValueOrDefault((course.Id, kind));
                 var locked = closed.Any(x => x.PromotionId == promotion.Id && DeliberationEngine.Locks(x.Period, kind, course.Semester));
                 var graded = results.Count;
-                var status = locked ? "Figé" : submission is not null ? "Remis" : students.Count > 0 && graded == students.Count ? "Complet" : graded == 0 ? "À encoder" : "En cours";
+                // Une nouvelle inscription ou une correction du jury après remise peut rendre la feuille incomplète.
+                // La remise reste au journal, mais l'administration doit voir le manque et pouvoir renvoyer la feuille.
+                var complete = students.Count > 0 && graded == students.Count;
+                var status = locked ? "Figé" : submission is not null ? (complete ? "Remis" : "Remis · incomplet")
+                    : complete ? "Complet" : graded == 0 ? "À encoder" : "En cours";
                 rows.Add(new EncodingProgressRowDto(course.Id, promotion.Id, $"{promotion.Code} — {promotion.Name}", course.Number, course.Name,
                     DeliberationText.Semester(course.Semester), DeliberationText.Kind(kind), teachers.GetValueOrDefault(course.Id), students.Count, graded,
                     students.Count == 0 ? 0 : Math.Round(graded * 100m / students.Count, 1, MidpointRounding.AwayFromZero), results.Count(r => r.Failed),

@@ -1,3 +1,4 @@
+using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
 using Scolia.Bureau.ViewModels;
 
@@ -84,5 +85,56 @@ public sealed class NativeFormUsabilityTests
         release.TrySetResult();
         Assert.True(await form.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal(1, count);
+    }
+
+    [Fact]
+    public void Les_champs_conditionnels_ne_bloquent_pas_un_autre_role_et_les_listes_vides_sont_explicites()
+    {
+        var form = new FormViewModel("Compte");
+        var field = form.AddChoice("enseignant", "Fiche enseignant", [], required: true);
+        Assert.False(field.HasOptions);
+        Assert.Equal("Aucun choix disponible", field.ChoicePlaceholder);
+        Assert.False(form.Validate());
+        Assert.Contains("Aucun choix", field.Error);
+        field.Visible = false;
+        Assert.True(form.Validate());
+        Assert.Null(field.Error);
+        field.Visible = true;
+        field.Options = [new ChoiceItem("id", "Enseignant de test")];
+        Assert.True(field.HasOptions);
+        Assert.Equal("Sélectionner…", field.ChoicePlaceholder);
+        Assert.False(form.Validate());
+        field.Choice = field.Options.Single();
+        Assert.True(form.Validate());
+    }
+
+    [Fact]
+    public void Fiches_de_compte_independantes_de_l_annee_et_sans_doublon_de_compte()
+    {
+        StaffDto Staff(Guid id, bool active, string nom) => new(id, "TEST", nom, "", "Anne", "F", "Enseignant",
+            null, null, new DateOnly(2040, 1, 1), null, 0m, active);
+        var libre = Staff(Guid.NewGuid(), true, "LIBRE");
+        var dejaLie = Staff(Guid.NewGuid(), true, "OCCUPE");
+        var ancien = Staff(Guid.NewGuid(), false, "INACTIF");
+        var uid = Guid.NewGuid();
+        var user = new UserDto(uid, "test", "Test", "Enseignant", "Enseignant", false, false, null, false, dejaLie.Id);
+        var choices = UsersPage.EligibleTeacherChoices([libre, dejaLie, ancien], [user]);
+        Assert.Equal(libre.Id.ToString(), Assert.Single(choices).Value);
+        Assert.Contains(UsersPage.EligibleTeacherChoices([libre, dejaLie, ancien], [user], uid), c => c.Value == dejaLie.Id.ToString());
+        Assert.Contains(UsersPage.EligibleTeacherChoices([ancien], [], uid, ancien.Id, true), c => c.Value == ancien.Id.ToString());
+    }
+
+    [Fact]
+    public void Recherche_de_fiche_ignore_les_accents_et_combine_les_termes()
+    {
+        var choices = new[]
+        {
+            new ChoiceItem("1", "KABONGO Jérôme · Enseignant · ENS-101"),
+            new ChoiceItem("2", "MULUMBA Angèle · Professeur · ENS-102"),
+        };
+        Assert.Equal("1", Assert.Single(UsersPage.FilterTeacherChoices(choices, "jerome ens-101")).Value);
+        Assert.Equal("2", Assert.Single(UsersPage.FilterTeacherChoices(choices, "ANGELE professeur")).Value);
+        Assert.Empty(UsersPage.FilterTeacherChoices(choices, "jerome 102"));
+        Assert.True(choices.SequenceEqual(UsersPage.FilterTeacherChoices(choices, " ")));
     }
 }

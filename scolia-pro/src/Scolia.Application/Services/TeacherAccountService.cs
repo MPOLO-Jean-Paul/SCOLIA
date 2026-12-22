@@ -67,7 +67,9 @@ public sealed class TeacherAccountService(IAppDbContext db, IWriteGate gate, IAu
         var members = await db.Staff.AsNoTracking().OrderBy(s => s.LastName).ThenBy(s => s.FirstName).ToListAsync(ct);
         var now = clock.UtcNow;
         return members
-            .Where(m => TeachingRules.IsAvailableDuring(m, year) || linked.Contains(m.Id) || courses.ContainsKey(m.Id))
+            // La création ou la réactivation d'un compte dépend de la fiche active,
+            // indépendamment des dates d'attribution des cours de cette année scolaire.
+            .Where(m => m.IsActive || linked.Contains(m.Id) || courses.ContainsKey(m.Id))
             .Select(m =>
             {
                 // Le compte actif prime ; sinon le dernier compte désactivé, que l'on peut réactiver.

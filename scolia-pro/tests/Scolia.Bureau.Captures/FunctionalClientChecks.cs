@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Avalonia.Automation;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
 using Scolia.Bureau.Ribbon;
@@ -174,6 +176,54 @@ internal static class FunctionalClientChecks
         Check("Import : un fichier choisi pour une ancienne feuille n'est pas envoyé au nouveau cours", server.Writes.Count == priorWrites);
         shell.PickFileHandler = null;
         Until(() => nextTeacher.Rows.Count == 1);
+
+        // Le secrétariat ouvre précisément la feuille S2 reçue et retrouve les deux apprenants distincts.
+        Role("Secretariat", Perm.DeliberationManage, Perm.AcademicsRead);
+        var receivedPromotion = Guid.NewGuid();
+        var receivedCourse = Guid.NewGuid();
+        var firstLearner = Guid.NewGuid();
+        var secondLearner = Guid.NewGuid();
+        var receivedAt = DateTime.UtcNow;
+        var receivedSource = new DeliberationCourseDto(receivedCourse, 2, "Soins", "Annuel", 20, "Professeur test", 2,
+            1, 2, 0, false, false, false, true);
+        server.Reply = request =>
+        {
+            object response = request.Url!.AbsolutePath switch
+            {
+                "/api/etablissement/promotions" => new[] { new PromotionDto(receivedPromotion, Guid.NewGuid(), "INF1", "Infirmière 1", null, null, 1, null, true, null, 0, 0, 2, []) },
+                "/api/deliberation/reglages" => new DeliberationSettingsDto(true, true, true, 60, true, true),
+                "/api/deliberation/cours" => new[] { receivedSource },
+                "/api/deliberation/suivi" => new EncodingProgressDto("2026-2027", "Toute l’année", 2, 1, 2, 0, 4, 3, 75,
+                    [new(receivedCourse, receivedPromotion, "INF1", 2, "Soins", "Annuel", "S1", "Professeur test", 2, 1, 50, 0, 10, receivedAt, "enseignant.test", false, "Remis · incomplet"),
+                     new(receivedCourse, receivedPromotion, "INF1", 2, "Soins", "Annuel", "S2", "Professeur test", 2, 2, 100, 1, 9, receivedAt, "enseignant.test", false, "Remis")]),
+                "/api/deliberation/feuille" => new MarkSheetDto(receivedCourse, "Soins", "Annuel", 20, request.QueryString["nature"] ?? "S1", false, false, true,
+                    [new(firstLearner, "ANON-A", "FICTIF1", "Premier apprenant test", 15, null, 15, false),
+                     new(secondLearner, "ANON-B", "FICTIF2", "Deuxième apprenant test", 3, null, 3, true)], receivedAt, "enseignant.test", 1, 9),
+                _ => new { },
+            };
+            return Task.FromResult(response);
+        };
+        var progressPage = new EncodingProgressPage(shell);
+        Wait(progressPage.LoadAsync());
+        progressPage.ReceiptFilter = progressPage.ReceiptFilters.Single(f => f.Value == "late");
+        Check("Réception : une feuille remise mais incomplète reste à revoir", progressPage.Items.Count == 1
+            && progressPage.Items[0].KindValue == "S1" && progressPage.Items[0].Received);
+        progressPage.ReceiptFilter = progressPage.ReceiptFilters.Single(f => f.Value == "received");
+        Check("Réception : les accusés des deux semestres sont visibles", progressPage.Items.Count == 2
+            && progressPage.Items.All(r => r.Receipt.Contains("enseignant.test", StringComparison.Ordinal)));
+        progressPage.Selected = progressPage.Items.Single(r => r.KindValue == "S2");
+        Wait(((AsyncCommand)progressPage.OpenSelected).ExecuteAsync());
+        Check("Réception : ouvrir S2 conserve la promotion, le cours et le semestre exacts", shell.Current is MarksPage opened
+            && opened.Promotion?.Value == receivedPromotion.ToString() && opened.Course?.Id == receivedCourse && opened.Kind?.Value == "S2");
+        var adminMarks = (MarksPage)shell.Current!;
+        Check("Réception : codes, identités et cotes correspondent aux mêmes apprenants",
+            adminMarks.Rows.Single(r => r.EnrollmentId == firstLearner).FullName == "Premier apprenant test"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == firstLearner).Code == "ANON-A"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == firstLearner).Value == "15"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == secondLearner).FullName == "Deuxième apprenant test"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == secondLearner).Code == "ANON-B"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == secondLearner).Value == "3"
+            && adminMarks.ReceiptStatus.Contains("Remise reçue", StringComparison.Ordinal));
 
         Role("Secretariat");
         var promotion = Guid.NewGuid();
@@ -499,6 +549,99 @@ internal static class FunctionalClientChecks
         Pump();
         Check("Recherche : une ancienne réponse et les reçus non autorisés restent hors des résultats",
             finder.Results.Count == 1 && finder.Results[0].Title == "Résultat actuel");
+        Role("Secretariat", Perm.UsersManage, Perm.StaffManage);
+        server.StatusCode = 200;
+        var staffRows = new List<StaffDto>();
+        var newStaffId = Guid.NewGuid();
+        server.Reply = request =>
+        {
+            object result = request.Url!.AbsolutePath switch
+            {
+                "/api/personnel" => staffRows.ToArray(),
+                "/api/utilisateurs" when request.HttpMethod == "GET" => Array.Empty<UserDto>(),
+                "/api/comptes-enseignants/nouvel-enseignant" => AddTeacher(),
+                _ => new { },
+            };
+            return Task.FromResult(result);
+        };
+        NewTeacherResult AddTeacher()
+        {
+            staffRows.Add(new StaffDto(newStaffId, "ENS-TEST", "TEST", "", "Alice", "F", "Enseignant",
+                null, null, new DateOnly(2040, 1, 1), null, 0m, true));
+            return new NewTeacherResult(newStaffId, "ENS-TEST", "TEST Alice", null);
+        }
+        var openingUser = UsersPage.NewUserAsync(shell);
+        Until(() => shell.Dialog is FormViewModel { Title: "Nouvel utilisateur" });
+        var userForm = (FormViewModel)shell.Dialog!;
+        var staffField = userForm.Find("enseignant");
+        Check("Compte : fiche enseignant et jury absents pour le secrétariat",
+            !staffField.Visible && !userForm.Find("jury").Visible);
+        userForm.Find("nom").Text = "Alice Test";
+        userForm.Find("identifiant").Text = "alice.test";
+        userForm.Find("motDePasse").Text = "Exemple2026!";
+        userForm.Find("role").Choice = userForm.Find("role").Options.Single(x => x.Value == "Enseignant");
+        Until(() => staffField.Hint?.StartsWith("Aucune fiche", StringComparison.Ordinal) == true);
+        Check("Compte enseignant : liste vide expliquée, sélection obligatoire et création de fiche disponible",
+            staffField.Visible && staffField.Required && !staffField.HasOptions && staffField.CanCreateChoice && !userForm.Validate());
+        var creatingStaff = staffField.ChoiceCreate!.ExecuteAsync();
+        Until(() => shell.Dialog is FormViewModel { Title: "Créer une fiche enseignant" });
+        var childForm = (FormViewModel)shell.Dialog!;
+        childForm.Find("nom").Text = "TEST";
+        childForm.Find("prenom").Text = "Alice";
+        childForm.Find("sexe").Choice = childForm.Find("sexe").Options.First();
+        Wait(childForm.Submit.ExecuteAsync());
+        Wait(creatingStaff);
+        Check("Compte enseignant : la fiche créée est sélectionnée sans perdre l'identifiant ni le code",
+            ReferenceEquals(shell.Dialog, userForm) && staffField.Choice?.Value == newStaffId.ToString()
+            && userForm.Text("identifiant") == "alice.test" && userForm.Text("motDePasse") == "Exemple2026!");
+        // Matérialiser le vrai contrôle Avalonia sur un petit écran : le champ n'est ni vide ni désactivé.
+        var userView = new FormView { DataContext = userForm };
+        var userWindow = new Window { Width = 360, Height = 740, Content = userView };
+        try
+        {
+            userWindow.Show();
+            Pump();
+            var selector = userView.GetVisualDescendants().OfType<ComboBox>()
+                .FirstOrDefault(x => AutomationProperties.GetName(x) == staffField.Caption);
+            Check("Compte enseignant : le vrai sélecteur natif contient la fiche et reste interactif",
+                selector is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && selector.ItemCount == 1 && selector.SelectedItem is ChoiceItem selectedTeacher
+                && selectedTeacher.Value == newStaffId.ToString());
+        }
+        finally { userWindow.Close(); }
+        Wait(userForm.Submit.ExecuteAsync());
+        Wait(openingUser);
+        var userWrite = server.Writes.Last(w => w.Path == "/api/utilisateurs");
+        using var userPayload = JsonDocument.Parse(userWrite.Body);
+        Check("Compte enseignant : seul l'identifiant réel de la fiche est transmis au serveur",
+            userPayload.RootElement.GetProperty("staffMemberId").GetGuid() == newStaffId
+            && !userPayload.RootElement.GetProperty("juryAccess").GetBoolean());
+        // Une longue liste est filtrée localement ; une sélection masquée ne doit pas produire d'association.
+        for (var i = 1; i <= 7; i++)
+            staffRows.Add(new StaffDto(Guid.NewGuid(), $"ENS-{i}", "RECETTE", "", $"Personne {i}", "F", "Enseignant",
+                null, null, new DateOnly(2025, 1, 1), null, 0m, true));
+        var openingSearchAccount = UsersPage.NewUserAsync(shell);
+        Until(() => shell.Dialog is FormViewModel { Title: "Nouvel utilisateur" });
+        var searchAccount = (FormViewModel)shell.Dialog!;
+        searchAccount.Find("role").Choice = searchAccount.Find("role").Options.Single(x => x.Value == "Enseignant");
+        var searchTeacher = searchAccount.Find("rechercheEnseignant");
+        var searchSelector = searchAccount.Find("enseignant");
+        Until(() => searchTeacher.Visible && searchSelector.Options.Count == 8);
+        searchAccount.Find("nom").Text = "Test recherche";
+        searchAccount.Find("identifiant").Text = "test.recherche";
+        searchAccount.Find("motDePasse").Text = "Exemple2026!";
+        var priorReads = server.Reads.Count(path => path is "/api/personnel" or "/api/utilisateurs");
+        searchTeacher.Text = "ens-3";
+        Check("Compte enseignant : le filtre local trouve la fiche par numéro sans nouvelle lecture",
+            searchSelector.Options.Count == 1 && server.Reads.Count(path => path is "/api/personnel" or "/api/utilisateurs") == priorReads);
+        searchSelector.Choice = searchSelector.Options.Single();
+        searchTeacher.Text = "aucun résultat";
+        Check("Compte enseignant : une ancienne sélection masquée ne peut pas être enregistrée",
+            !searchSelector.HasOptions && searchSelector.Choice is null && !searchAccount.Validate());
+        searchTeacher.Text = "";
+        Check("Compte enseignant : effacer le filtre rétablit la liste", searchSelector.Options.Count == 8);
+        searchAccount.Cancel.Execute(null);
+        Wait(openingSearchAccount);
         CheckMobileResume(server, Check);
         File.WriteAllLines(Path.Combine(output, "fonctionnement-verifie.txt"), report);
         Console.WriteLine(string.Join(Environment.NewLine, report));

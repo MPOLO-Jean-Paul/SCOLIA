@@ -14,6 +14,14 @@
   <ScrollViewer x:Name="DetailScroll" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="{DynamicResource ContentGap16}">
 
+      <Border Classes="card" IsVisible="{Binding CanOpenItmBulletin}">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
+          <TextBlock Text="Résultats scolaires" Classes="heading" TextWrapping="Wrap" />
+          <TextBlock Text="Consulter les cotes et télécharger le bulletin de cet apprenant pour la période choisie." Classes="muted" TextWrapping="Wrap" />
+          <Button Content="Cotes et bulletin" Command="{Binding OpenItmBulletinCommand}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Border>
+
       <!-- Indicateurs du compte -->
       <ItemsControl ItemsSource="{Binding Totals}" ItemTemplate="{StaticResource KpiTile}" Margin="0,0,-12,0">
         <ItemsControl.ItemsPanel>

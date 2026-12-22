@@ -81,7 +81,7 @@
                 </StackPanel>
                 <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
               </Grid>
-              <TextBlock Text="{Binding Details}" Classes="mobiledetail" />
+              <TextBlock Text="{Binding Details}" Classes="mobiledetail" TextWrapping="Wrap" />
               <Border Background="{DynamicResource NeutralSoftBrush}" CornerRadius="8" Padding="9,4" HorizontalAlignment="Left">
                 <TextBlock Text="{Binding State}" Foreground="{Binding StateBrush}" FontSize="{DynamicResource FsSmall}" FontWeight="Medium" TextWrapping="Wrap" />
               </Border>

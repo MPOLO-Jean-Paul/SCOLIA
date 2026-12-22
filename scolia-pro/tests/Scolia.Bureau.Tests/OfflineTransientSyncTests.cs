@@ -365,6 +365,53 @@ public sealed class OfflineTransientSyncTests
         finally { temp.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task Serveur_silencieux_ne_bloque_pas_l_encodage_et_la_meme_cle_est_rejouee()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+        var temp = Directory.CreateTempSubdirectory("scolia-encodage-reprise-");
+        try
+        {
+            var store = new OfflineStore(server, temp.FullName) { User = "enseignant" };
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var first = listener.AcceptTcpClientAsync(limit.Token).AsTask();
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            var writing = api.SendAsync(HttpMethod.Post, "api/deliberation/cotes-par-code",
+                new { code = "A01B2C", courseId = Guid.NewGuid(), kind = "S1", value = 15m }, limit.Token);
+            using (var silent = await first)
+            {
+                await Assert.ThrowsAsync<OfflineQueuedException>(() => writing);
+                Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(10));
+                Assert.False(api.IsOnline);
+            }
+            var queued = Assert.Single(store.Outbox());
+            Assert.Empty(store.Conflicts());
+
+            // Relance du client : le journal conserve la clé et la note.
+            var reopened = new OfflineStore(server, temp.FullName) { User = "enseignant" };
+            using var resumed = new ScoliaClient(server) { Offline = reopened };
+            Assert.Equal(queued.Key, Assert.Single(reopened.Outbox()).Key);
+            var replay = resumed.FlushAsync(limit.Token);
+            using (var recovered = await listener.AcceptTcpClientAsync(limit.Token))
+            {
+                using var stream = recovered.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+                var headers = new List<string>();
+                while (await reader.ReadLineAsync(limit.Token) is { Length: > 0 } line)
+                    headers.Add(line);
+                Assert.Contains(headers, line => line.Equals($"Idempotency-Key: {queued.Key}", StringComparison.OrdinalIgnoreCase));
+                await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), limit.Token);
+            }
+            Assert.Equal((1, 0), await replay);
+            Assert.Empty(reopened.Outbox());
+            Assert.Empty(reopened.Conflicts());
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
     private static Task RespondOnceAsync(TcpListener listener, int status, CancellationToken cancellationToken) =>
         RespondOnceAsync(listener, status, false, cancellationToken);
 

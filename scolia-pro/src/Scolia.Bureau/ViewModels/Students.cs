@@ -561,18 +561,35 @@ public sealed class StudentDetailPage : PageViewModel
         // L'action n'apparaît que pour les nouveaux profils scolaires APRÈS
         // leur activation officielle ; elle n'écrit aucune note.
         var profile = Shell.Session?.InstitutionType;
-        if (InstitutionProfiles.IsEnabled(profile) &&
+        var schoolCycles = InstitutionProfiles.IsEnabled(profile) &&
             profile is (InstitutionProfiles.Maternelle or InstitutionProfiles.Primaire
-                or InstitutionProfiles.Secondaire or InstitutionProfiles.ComplexeScolaire) &&
-            Shell.Can(Perm.AcademicsRead))
+                or InstitutionProfiles.Secondaire or InstitutionProfiles.ComplexeScolaire);
+        if (schoolCycles && Shell.Can(Perm.AcademicsRead))
             Action("Carnet / bulletin provisoire", MaterialIconKind.FileDocumentOutline,
                 OpenSchoolBulletinAsync);
+        CanOpenItmBulletin = !schoolCycles && profile != InstitutionProfiles.SuperieurLmd && Shell.Can(Perm.AcademicsRead);
+        if (CanOpenItmBulletin)
+            Action("Cotes et bulletin", MaterialIconKind.Certificate, OpenItmBulletinAsync, primary: !Shell.Can(Perm.PaymentsCreate));
+        OpenItmBulletinCommand = new AsyncCommand(() => Shell.Run(OpenItmBulletinAsync));
         if (Shell.Can(Perm.StudentsWrite)) Action("Changer le statut", MaterialIconKind.AccountSwitch, ChangeStatusAsync);
         if (Shell.Can(Perm.StudentsWrite)) Action("Changer de promotion", MaterialIconKind.SwapHorizontal, ChangePromotionAsync);
         if (Shell.Can(Perm.SponsorshipManage)) Action("Prise en charge", MaterialIconKind.ShieldAccount, NewSponsorshipAsync);
         if (Shell.Can(Perm.PaymentsRead)) Action("Relancer par WhatsApp", MaterialIconKind.Whatsapp, RemindAsync);
         if (StudentsPage.CanDelete(Shell)) Action("Supprimer le dossier", MaterialIconKind.Delete, DeleteAsync, danger: true);
         ActionRefresh();
+    }
+
+    public bool CanOpenItmBulletin { get; }
+    public AsyncCommand OpenItmBulletinCommand { get; }
+
+    private async Task OpenItmBulletinAsync()
+    {
+        if (enrollment is not { } current)
+        {
+            Shell.Notify("Aucune inscription disponible pour afficher les cotes.");
+            return;
+        }
+        await Shell.Open(() => new DeliberationPage(Shell, current.PromotionId, current.Id));
     }
 
     private async Task OpenSchoolBulletinAsync()

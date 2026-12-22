@@ -670,7 +670,15 @@ public sealed class SyncCenter : Observable, IDisposable
                     : "L'ordinateur principal ne répond toujours pas. Vérifiez qu'il est allumé et que la liaison Wi-Fi ou Internet est disponible.");
                 return;
             }
-            if (await api.CurrentSessionAsync() is null)
+            var current = await api.CurrentSessionAsync();
+            var expectedAccount = api.Offline?.User;
+            if (current is not null && !string.IsNullOrWhiteSpace(expectedAccount) &&
+                !string.Equals(current.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase))
+            {
+                if (manual) shell.Notify("Compte serveur différent : synchronisation suspendue pour protéger vos données.");
+                return;
+            }
+            if (current is null)
             {
                 if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrEmpty(password))
                 {
@@ -745,7 +753,16 @@ public sealed class SyncCenter : Observable, IDisposable
         {
             try { await Task.Delay(ProbeInterval, ct); }
             catch (OperationCanceledException) { return; }
-            if (!Offline) continue;
+            if (!shell.IsLoggedIn || flushing) continue;
+            if (!Offline)
+            {
+                // HTTP 202/429 ou incident transitoire : la machine peut rester
+                // accessible sans transition hors ligne → en ligne. Rejouer
+                // également les écritures encore en attente dans ce cas.
+                if (Pending > 0 && !api.LicenseReadOnly)
+                    await SyncAsync(manual: false);
+                continue;
+            }
             // Sur un nouveau Wi-Fi, l'ancien serveur peut avoir une autre IP.
             // Ne suivre que le serveur prouvant le secret d'un jumelage antérieur.
             if (DateTime.UtcNow - lastLanDiscoveryUtc >= TimeSpan.FromSeconds(25))

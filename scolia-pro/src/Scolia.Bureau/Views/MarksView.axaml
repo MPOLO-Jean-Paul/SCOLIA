@@ -24,8 +24,12 @@
         <ComboBox Classes="w11" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" HorizontalAlignment="Stretch" AutomationProperties.Name="Promotion" />
         <TextBlock Text="Cote à encoder" Classes="fieldlabel" TextWrapping="Wrap" />
         <ComboBox Classes="w11" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" AutomationProperties.Name="Cote à encoder" />
-        <TextBlock Text="{Binding EncodingRules}" Classes="muted" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding Notice}" IsVisible="{Binding HasNotice}" Classes="muted" TextWrapping="Wrap" />
+        <Expander Header="Règles et annonces d’encodage" IsExpanded="False">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding EncodingRules}" Classes="muted" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Notice}" IsVisible="{Binding HasNotice}" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
+        </Expander>
         <CheckBox Content="Feuille anonyme (codes seulement)" IsChecked="{Binding Anonymous}" IsVisible="{Binding CanChooseAnonymous}" MinHeight="48" />
       </StackPanel>
       </Grid>
@@ -45,7 +49,7 @@
           </DataGrid.Columns>
         </DataGrid>
         <StackPanel Grid.Row="1" IsVisible="{Binding Phone}" Margin="16,8,16,16" Spacing="8">
-          <ComboBox x:Name="MobileCoursePicker" Classes="w11" ItemsSource="{Binding Courses}" SelectedItem="{Binding Course}" HorizontalAlignment="Stretch" AutomationProperties.Name="Cours disponibles">
+          <ComboBox x:Name="MobileCoursePicker" Classes="w11" PlaceholderText="Sélectionner un cours" MaxDropDownHeight="280" ItemsSource="{Binding Courses}" SelectedItem="{Binding Course}" HorizontalAlignment="Stretch" AutomationProperties.Name="Cours disponibles">
             <ComboBox.ItemTemplate>
               <DataTemplate><TextBlock Text="{Binding Name}" TextWrapping="Wrap" /></DataTemplate>
             </ComboBox.ItemTemplate>
@@ -53,17 +57,39 @@
           <TextBlock Text="{Binding Course.Progress}" Classes="mobiledetail" TextWrapping="Wrap" />
         </StackPanel>
         <c:EmptyState Grid.Row="1" Icon="BookOpenVariant" Title="Aucun cours"
-                      Hint="Créez les cours de la promotion dans « Cours et notes », avec leur maxima et leur organisation (S1, S2 ou annuel)." IsVisible="{Binding Courses.Count, Converter={StaticResource IsEmpty}}" />
+                      Hint="Aucun cours disponible pour cette promotion. Le secrétariat peut vérifier les cours et les attributions." IsVisible="{Binding Courses.Count, Converter={StaticResource IsEmpty}}" />
       </Grid>
     </Border>
 
     <Border Grid.Row="1" Grid.Column="1" Classes="card" Padding="0">
-      <Grid RowDefinitions="Auto,Auto,Auto,*">
+      <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
         <TextBlock Text="{Binding SheetTitle}" Classes="heading" Margin="16,12,16,0" TextWrapping="Wrap" />
         <TextBlock Grid.Row="1" Text="{Binding SheetHint}" Classes="muted" TextWrapping="Wrap" Margin="16,2,16,6" />
+        <Border Grid.Row="2" IsVisible="{Binding HasSheet}" Background="{DynamicResource Surface2Brush}" CornerRadius="{DynamicResource RadiusSmall}" Margin="10,4,10,6" Padding="12">
+          <StackPanel Spacing="7">
+            <TextBlock Text="{Binding SheetProgress}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ReceiptStatus}" TextWrapping="Wrap" />
+            <WrapPanel>
+              <Button IsVisible="{Binding HasDirtyGrid}" IsEnabled="{Binding CanSaveGrid}" Command="{Binding SaveSheet}" MinHeight="44" Margin="0,0,6,6">
+                <TextBlock Text="Enregistrer les cotes" TextWrapping="Wrap" />
+              </Button>
+              <Button Classes="primary" IsVisible="{Binding CanEditSheet}" IsEnabled="{Binding CanSubmitSheet}" Command="{Binding SubmitSheet}" MinHeight="44" Margin="0,0,6,6">
+                <TextBlock Text="Remettre la feuille" TextWrapping="Wrap" />
+              </Button>
+              <Button IsVisible="{Binding HasUnsavedEdits}" Command="{Binding DiscardSheetEdits}" MinHeight="44" Margin="0,0,6,6">
+                <TextBlock Text="Annuler la saisie" TextWrapping="Wrap" />
+              </Button>
+              <Button IsVisible="{Binding CanReturnSheet}" Command="{Binding ReturnSheet}" MinHeight="44" Margin="0,0,6,6">
+                <TextBlock Text="Renvoyer au professeur" TextWrapping="Wrap" />
+              </Button>
+              <Button IsVisible="{Binding CanDownloadSheet}" Command="{Binding DownloadSheetPdf}" Content="PDF" AutomationProperties.Name="Télécharger le relevé PDF" MinHeight="44" Margin="0,0,6,6" />
+              <Button IsVisible="{Binding CanDownloadSheet}" Command="{Binding DownloadSheetExcel}" Content="Excel" AutomationProperties.Name="Télécharger le relevé Excel" MinHeight="44" Margin="0,0,6,6" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
         <!-- Encodage enseignant natif : promotion et cours en amont, recherche
              instantanée dans les codes ANONYMES de la feuille autorisée. -->
-        <Border Grid.Row="2" IsVisible="{Binding ShowCodeEntry}" Background="{DynamicResource Surface2Brush}"
+        <Border Grid.Row="3" IsVisible="{Binding ShowCodeEntry}" Background="{DynamicResource Surface2Brush}"
                 CornerRadius="16" Padding="12" Margin="10,7,10,9">
           <StackPanel Spacing="{DynamicResource ContentGap7}">
             <TextBlock Text="Code anonyme de l'apprenant" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -88,15 +114,15 @@
             <TextBlock Text="{Binding CodeFeedback}" Classes="muted" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
-        <c:EmptyState Grid.Row="3" Icon="Pen" Title="2. Encodez les cotes"
+        <c:EmptyState Grid.Row="4" Icon="Pen" Title="2. Encodez les cotes"
                       Hint="Choisissez un cours : ses apprenants s'affichent ici. « Saisie par code anonyme » encode copie par copie." IsVisible="{Binding NoCourse}" />
-        <DataGrid Grid.Row="3" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="False" BorderThickness="0" CornerRadius="0" IsVisible="{Binding !NoCourse}" AutomationProperties.Name="Feuille d’encodage">
+        <DataGrid x:Name="MarkTable" Grid.Row="4" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" infra:GridPriority.Adaptive="True" IsReadOnly="{Binding !CanEditSheet}" BorderThickness="0" CornerRadius="0" IsVisible="{Binding !NoCourse}" AutomationProperties.Name="Feuille d’encodage">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="Code" Binding="{Binding Code}" IsReadOnly="True" Width="Auto" MinWidth="110" />
+            <DataGridTextColumn Header="Code" Binding="{Binding Code}" IsReadOnly="True" Width="Auto" MinWidth="100" />
             <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" IsReadOnly="True" Width="Auto" MinWidth="110" infra:GridPriority.Level="2" />
-            <DataGridTextColumn Header="Nom complet" Binding="{Binding FullName}" IsReadOnly="True" Width="*" MinWidth="140" />
+            <DataGridTextColumn Header="Nom complet" Binding="{Binding FullName}" IsReadOnly="True" Width="*" MinWidth="120" />
             <DataGridTextColumn Header="Cote" Binding="{Binding Value}" Width="Auto" MinWidth="90" />
-            <DataGridTemplateColumn Header="Retenue" Width="Auto" MinWidth="100">
+            <DataGridTemplateColumn Header="Retenue" Width="Auto" MinWidth="90" infra:GridPriority.Level="2">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding Retained}" Foreground="{Binding RetainedBrush}" VerticalAlignment="Center" Margin="12,0" />

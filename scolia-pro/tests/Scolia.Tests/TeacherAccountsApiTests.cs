@@ -84,6 +84,29 @@ public sealed class TeacherAccountsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Active_staff_is_available_for_a_teacher_account_without_an_assignment_in_the_current_year()
+    {
+        var admin = await app.InstalledAdmin();
+        var staff = await admin.Post("/api/personnel", new
+        {
+            lastName = "RECETTE", middleName = "", firstName = "Horizon", gender = "M", function = "Enseignant",
+            phone = "", email = "", hireDate = new DateOnly(2040, 1, 1), exitDate = (DateOnly?)null,
+            baseSalary = 0m, isActive = true,
+        }).Ok();
+        var staffId = staff.GetProperty("id").GetString();
+        // Une date hors année rend l'attribution impossible, sans faire disparaître une fiche active de l'administration des comptes.
+        var assignments = await admin.GetAsync("/api/enseignants").Ok();
+        Assert.DoesNotContain(assignments.EnumerateArray(), x => x.GetProperty("id").GetString() == staffId);
+        var accounts = await admin.GetAsync(T).Ok();
+        var candidate = Assert.Single(accounts.EnumerateArray(), x => x.GetProperty("staffMemberId").GetString() == staffId);
+        Assert.True(candidate.GetProperty("staffActive").GetBoolean());
+        Assert.False(candidate.GetProperty("hasAccount").GetBoolean());
+        var issued = await admin.Post(T, new { staffMemberId = staffId }).Ok();
+        Assert.Equal(staffId, issued.GetProperty("staffMemberId").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.Post(T, new { staffMemberId = staffId }).Fail()).Item1);
+    }
+
+    [Fact]
     public async Task Teacher_account_sees_nothing_outside_its_own_courses()
     {
         var admin = await app.InstalledAdmin();
