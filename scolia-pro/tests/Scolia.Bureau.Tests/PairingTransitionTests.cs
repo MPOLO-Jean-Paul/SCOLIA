@@ -79,6 +79,34 @@ public sealed class PairingTransitionTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+
+    [Fact]
+    public async Task Une_liaison_internet_non_memorisable_ne_ferme_pas_la_session()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "scolia-internet-flow-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var blockedPath = Path.Combine(directory, "connexion.json");
+        Directory.CreateDirectory(blockedPath);
+        using var scope = ConnectionStore.UseIsolatedFile(blockedPath);
+        try
+        {
+            var current = new Uri("http://192.168.10.10:5080/");
+            using var api = new ScoliaClient(current);
+            var shell = new ShellViewModel(api, new Preferences());
+            var session = new SessionDto(Guid.NewGuid(), "test", "Compte de test", "Secretariat", "Secrétariat",
+                [], false, "École actuelle", "TEST", "2026-2027", "FC", "243");
+            var field = typeof(ShellViewModel).GetField("session", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            field.SetValue(shell, session);
+            var link = Scolia.Transport.RemoteLink.Parse(Scolia.Transport.RemoteLink.Create("wss://relay.example/").Invitation());
+
+            await Assert.ThrowsAsync<IOException>(() => shell.JoinInternetAsync(link, "École cible"));
+            Assert.Same(session, field.GetValue(shell));
+            Assert.Equal(current, api.Server);
+            Assert.True(Directory.Exists(blockedPath));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
     private sealed class PairingHandler(HttpStatusCode refusal, Action attempted) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
