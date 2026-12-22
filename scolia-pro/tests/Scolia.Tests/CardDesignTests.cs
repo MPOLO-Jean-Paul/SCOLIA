@@ -27,8 +27,11 @@ public class CardDesignTests
     public void La_carte_Word_reprend_le_modele_Session_et_les_trois_champs_d_identite()
     {
         var xml = WordXml(Sample());
-        foreach (var label in new[] { "Session 2026", "MATRICULE : INF101", "NOMS : MUKENDI KABEYA Grâce", "PROMOTION : INF1", "ÉCOLE DE DÉMONSTRATION" })
+        foreach (var label in new[] { "Session 2026", "MATRICULE : INF101", "NOMS : MUKENDI KABEYA Grâce", "PROMOTION : INF1" })
             Assert.Contains(Esc(label), xml, StringComparison.Ordinal);
+        // Le nom de l’établissement peut se répartir sur plusieurs lignes, mais reste intégral.
+        var text = string.Join(" ", System.Xml.Linq.XDocument.Parse(xml).Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value));
+        Assert.Contains("ÉCOLE DE DÉMONSTRATION", text, StringComparison.Ordinal);
         // Session soulignée ; par carte : logo en haut, QR, second logo et bande de filière. Aucun cachet imprimé.
         Assert.Contains("<w:u w:val=\"single\"", xml, StringComparison.Ordinal);
         Assert.Equal(4 * Sample().Cards.Count, System.Text.RegularExpressions.Regex.Count(xml, "<w:drawing>"));

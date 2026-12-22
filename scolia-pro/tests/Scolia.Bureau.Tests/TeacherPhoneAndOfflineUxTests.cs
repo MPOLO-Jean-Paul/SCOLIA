@@ -29,7 +29,9 @@ public sealed class TeacherPhoneAndOfflineUxTests
         var doc = View("TeacherHomeView.axaml");
         var actions = doc.Descendants().Where(x =>
             x.Name.LocalName == "Button" && Attr(x, "Classes", "heroaction")).ToArray();
-        Assert.Equal(2, actions.Length);
+        Assert.Equal(3, actions.Length);
+        Assert.Contains(actions, x => Attr(x, "Content", "Exporter mes cotes") &&
+            Attr(x, "Command", "{Binding ExportAllMarks}"));
         Assert.Contains(actions, x => Attr(x, "Content", "Encoder mes cotes") &&
             Attr(x, "Command", "{Binding EncodeByCode}"));
         Assert.Contains(actions, x => Attr(x, "Content", "Mon code d'accès") &&
