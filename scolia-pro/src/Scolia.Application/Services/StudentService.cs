@@ -342,6 +342,15 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
             throw new DomainException("reason", "Précisez le motif du changement de statut.");
         if (input.Date is { } changeDate && changeDate > clock.Today)
             throw new DomainException("date", "La date du changement de statut ne peut pas être dans le futur.");
+        if (input.Date is { } statusDate && statusDate < enrollment.EnrolledOn)
+            throw new DomainException("date", "La date du changement de statut ne peut pas précéder l'inscription.");
+        if (status == EnrollmentStatus.Actif && enrollment.Status != EnrollmentStatus.Actif)
+        {
+            var promotion = await db.Promotions.FirstAsync(p => p.Id == enrollment.PromotionId, ct);
+            if (!promotion.IsActive)
+                throw new DomainException("promotionId", "Cette promotion est désactivée.");
+            await EnsureCapacityAsync(promotion, ct);
+        }
         var old = enrollment.Status;
         enrollment.Status = status;
         enrollment.ExitDate = status is EnrollmentStatus.Actif or EnrollmentStatus.Suspendu ? null : input.Date ?? clock.Today;
@@ -365,6 +374,20 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
         if (target.AcademicYearId != enrollment.AcademicYearId) throw new DomainException("promotionId", "La nouvelle promotion doit appartenir à la même année scolaire.");
         if (!target.IsActive) throw new DomainException("promotionId", "La promotion de destination est désactivée.");
         await EnsureCapacityAsync(target, ct);
+        // Les cotes et décisions sont rattachées aux cours de la promotion originale.
+        // Un simple changement administratif de promotion ne doit jamais les masquer.
+        if (await db.Grades.AnyAsync(g => g.EnrollmentId == enrollmentId, ct)
+            || await db.CourseMarks.AnyAsync(m => m.EnrollmentId == enrollmentId, ct)
+            || await db.JuryDecisions.AnyAsync(d => d.EnrollmentId == enrollmentId, ct)
+            || await db.DeliberationResults.AnyAsync(d => d.EnrollmentId == enrollmentId, ct)
+            || await db.SchoolCycleAssessments.AnyAsync(a => a.EnrollmentId == enrollmentId, ct)
+            || await db.EpstConductMarks.AnyAsync(a => a.EnrollmentId == enrollmentId, ct)
+            || await db.EpstDecisions.AnyAsync(a => a.EnrollmentId == enrollmentId, ct)
+            || await db.EpstRepechageMarks.AnyAsync(a => a.EnrollmentId == enrollmentId, ct)
+            || await db.NationalExamResults.AnyAsync(a => a.EnrollmentId == enrollmentId, ct)
+            || await db.LmdMarks.AnyAsync(a => a.EnrollmentId == enrollmentId, ct)
+            || await db.LmdDecisions.AnyAsync(a => a.EnrollmentId == enrollmentId, ct))
+            throw new DomainException("promotionId", "Ce dossier contient des cotes ou résultats. Un transfert pédagogique explicite est nécessaire pour conserver son historique.");
         var source = await db.Promotions.AsNoTracking().Include(p => p.Fees).FirstAsync(p => p.Id == enrollment.PromotionId, ct);
         if (await db.Sponsorships.AnyAsync(s => s.EnrollmentId == enrollmentId && s.IsActive, ct))
             throw new DomainException("promotionId", "Une prise en charge active existe : terminez-la avant de changer de promotion.");

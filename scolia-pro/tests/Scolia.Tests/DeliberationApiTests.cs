@@ -50,6 +50,34 @@ public sealed class DeliberationApiTests : IDisposable
     private static JsonElement Row(JsonElement board, string enrollmentId) =>
         board.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("enrollmentId").GetString() == enrollmentId);
 
+
+    [Fact]
+    public async Task Graded_student_cannot_silently_change_promotion()
+    {
+        var admin = await app.InstalledAdmin();
+        var setup = await SetupAsync(admin, "MUKENDI", "KASONGO");
+        var target = await admin.Post("/api/etablissement/promotions", new
+        {
+            code = "INF2", name = "Deuxième année", level = 2, isActive = true,
+            monthlyFee = 55000m, oneTimeFees = Array.Empty<object>()
+        }).Ok();
+        var targetId = target.GetProperty("id").GetString();
+        await admin.Post($"{D}/codes/attribution", new { promotionId = setup.PromotionId }).Ok();
+        var codes = await CodesAsync(admin, setup.PromotionId);
+        var graded = setup.Enrollments[0];
+        await admin.Post($"{D}/cotes-par-code", new { code = codes[graded], courseId = setup.S1Course, kind = "S1", value = 75m }).Ok();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Put($"/api/inscriptions/{graded}/promotion", new { promotionId = targetId }).Fail()).Status);
+        await admin.Put($"/api/inscriptions/{graded}/statut", new { status = "Sorti", reason = "Tentative de transfert" }).Ok();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Put($"/api/inscriptions/{graded}/promotion", new { promotionId = targetId }).Fail()).Status);
+        await admin.Put($"/api/inscriptions/{graded}/statut", new { status = "Actif" }).Ok();
+        // Un autre dossier, sans cote, peut toujours corriger sa promotion.
+        await admin.Put($"/api/inscriptions/{setup.Enrollments[1]}/promotion", new { promotionId = targetId }).Ok();
+        var sheet = await admin.GetAsync($"{D}/feuille?coursId={setup.S1Course}&nature=S1").Ok();
+        var row = Assert.Single(sheet.GetProperty("rows").EnumerateArray());
+        Assert.Equal(graded, row.GetProperty("enrollmentId").GetString());
+        Assert.Equal(75m, row.GetProperty("value").GetDecimal());
+    }
+
     [Fact]
     public async Task Grille_excel_ajoute_toutes_les_promotions_configurees_avec_leurs_codes_et_cotes()
     {
