@@ -66,15 +66,24 @@ public sealed class DevicePairingRegistry
             if (!invitations.TryGetValue(key, out var invitation) || invitation.ExpiresUtc <= DateTime.UtcNow)
                 return null;
             // Une invitation ne peut donner lieu qu'à une seule liaison, y compris lors de requêtes simultanées.
-            invitations.Remove(key);
             var id = Guid.NewGuid();
             var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             var expires = DateTime.MaxValue;
+            // Le ticket reste disponible si le stockage du registre échoue ; aucune
+            // autorisation partiellement écrite ne doit apparaître ni chasser l'ancienne.
+            var previous = grants.ToArray();
             grants.RemoveAll(x => x.DeviceId == deviceId);
             grants.Add(new DeviceGrant(id, invitation.Owner, invitation.Stamp, deviceId,
                 string.IsNullOrWhiteSpace(name) ? "Appareil SCOLIA" : name.Trim()[..Math.Min(name.Trim().Length, 80)],
                 Hash(secret), expires));
-            Save();
+            try { Save(); }
+            catch
+            {
+                grants.Clear();
+                grants.AddRange(previous);
+                throw;
+            }
+            invitations.Remove(key);
             return (invitation.Owner, invitation.Stamp, id, secret, expires);
         }
     }
@@ -190,7 +199,7 @@ public sealed class DevicePairingRegistry
             if (remoteNonces.ContainsKey(replayKey)) return false;
             if (remoteNonces.Count >= 4096)
             {
-                foreach (var expired in remoteNonces.Where(x => x.Value < seconds - 120)
+                foreach (var expired in remoteNonces.Where(x => x.Value < nowSeconds - 120)
                     .Select(x => x.Key).ToArray())
                     remoteNonces.Remove(expired);
                 if (remoteNonces.Count >= 8192) return false;

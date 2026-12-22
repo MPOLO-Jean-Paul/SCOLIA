@@ -944,6 +944,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             return "Ce poste héberge déjà SCOLIA ; il n'a pas besoin d'être invité.";
 
         var linked = await api.AcceptDeviceInvitationAsync(invitationToken);
+        return CompleteDeviceInvitation(linked);
+    }
+
+    public string CompleteDeviceInvitation(ScoliaClient.PairedDevice linked)
+    {
         if (IsLoggedIn) CloseLocalSession();
 
         // Le nom vient du serveur vérifié et non du QR, qui reste une simple invitation.
