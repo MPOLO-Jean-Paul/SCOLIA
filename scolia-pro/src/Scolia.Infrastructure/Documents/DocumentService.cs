@@ -305,12 +305,16 @@ public sealed class DocumentService : IDocumentService
     /// Rapport à plusieurs parties : les chiffres clés en tuiles de quatre par ligne, puis chaque partie avec son titre
     /// et son tableau ; une partie vide dit simplement qu'il n'y a rien ce jour-là.
     /// </summary>
-    public byte[] Report(ReportDocument d) => Document.Create(doc => doc.Page(page => ComposeReport(page, d))).GeneratePdf();
+    public byte[] Report(ReportDocument d) => d.Bulletin is not null
+        ? EpstBulletinPdf.BuildLayouts([EpstBulletinLayout.ForItm(d)])
+        : Document.Create(doc => doc.Page(page => ComposeReport(page, d))).GeneratePdf();
 
-    public byte[] Reports(IReadOnlyList<ReportDocument> documents) => Document.Create(doc =>
-    {
-        foreach (var d in documents) doc.Page(page => ComposeReport(page, d));
-    }).GeneratePdf();
+    public byte[] Reports(IReadOnlyList<ReportDocument> documents) => documents.Count > 0 && documents.All(d => d.Bulletin is not null)
+        ? EpstBulletinPdf.BuildLayouts(documents.Select(d => EpstBulletinLayout.ForItm(d)))
+        : Document.Create(doc =>
+        {
+            foreach (var d in documents) doc.Page(page => ComposeReport(page, d));
+        }).GeneratePdf();
 
     private void ComposeReport(PageDescriptor page, ReportDocument d)
     {
@@ -401,7 +405,9 @@ public sealed class DocumentService : IDocumentService
 
     private static IContainer Align(IContainer cell, bool right) => right ? cell.PaddingRight(8).AlignRight() : cell;
 
-    public byte[] ReportCard(ReportCardDocument d) => Document.Create(doc => doc.Page(page =>
+    public byte[] ReportCard(ReportCardDocument d) => d.Bulletin is not null
+        ? EpstBulletinPdf.BuildLayouts([EpstBulletinLayout.ForItm(d)])
+        : Document.Create(doc => doc.Page(page =>
     {
         page.Size(PageSizes.A4);
         page.Margin(36);

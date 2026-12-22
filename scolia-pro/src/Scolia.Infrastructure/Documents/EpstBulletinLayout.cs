@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Scolia.Application.Dtos;
+using Scolia.Application.Abstractions;
 
 namespace Scolia.Infrastructure.Documents;
 
@@ -11,13 +12,13 @@ public sealed record BulletinHeadCell(string Text, int Row, int Column, int RowS
 /// Aspect d'une case : <c>Blocked</c> est la case noircie du modèle officiel (sans objet),
 /// <c>Total</c> une colonne de totaux, <c>Alert</c> une branche en échec.
 /// </summary>
-public enum BulletinTone { Normal, Total, Blocked, Alert }
+public enum BulletinTone { Normal, Total, Blocked, Alert, Diagonal }
 
 public sealed record BulletinCell(string Text, BulletinTone Tone = BulletinTone.Normal, bool Bold = false);
 
 public enum BulletinRowKind { Maxima, Subject, Summary }
 
-public sealed record BulletinRow(BulletinRowKind Kind, string Label, IReadOnlyList<BulletinCell> Cells);
+public sealed record BulletinRow(BulletinRowKind Kind, string Label, IReadOnlyList<BulletinCell> Cells, string? MergedValue = null);
 
 /// <summary>Mention de décision ; les mentions écartées par la délibération sont biffées.</summary>
 public sealed record BulletinMention(string Text, bool Struck);
@@ -35,6 +36,13 @@ public sealed class EpstBulletinLayout
     public const string DefaultMinistry = "Ministère de l'Éducation nationale et de la Nouvelle citoyenneté";
     public const int CodeBoxes = 10;
     public const int PermanentBoxes = 14;
+    public const int IdentifierBoxes = 32;
+    public string SchoolIdentifier { get; init; } = string.Empty;
+    public bool IsItm { get; init; }
+    public string? ContextNote { get; init; }
+    public string? VerificationUrl { get; init; }
+    public string? AdditionalNote { get; init; }
+    public bool HasRepechage => Head.Any(h => h.Text == "EXAMEN DE REPÊCHAGE");
 
     public required string Ministry { get; init; }
     public string? Division { get; init; }
@@ -129,13 +137,26 @@ public sealed class EpstBulletinLayout
             head.Add(new("", 0, columns.Count + 1, RowSpan: 3, Black: true));
             columns.Add(new(ColumnKind.Black, 0));
             weights.Add(0.35f);
-            head.Add(new("EXAMEN DE REPÊCHAGE", 0, columns.Count + 1, ColumnSpan: 2));
-            head.Add(new("%", 1, columns.Count + 1, RowSpan: 2));
+            head.Add(new("EXAMEN DE REPÊCHAGE", 0, columns.Count + 1, RowSpan: 2, ColumnSpan: 2));
+            head.Add(new("%", 2, columns.Count + 1));
             columns.Add(new(ColumnKind.RepechagePercent, 0));
             weights.Add(0.95f);
-            head.Add(new("SIGN. PROF.", 1, columns.Count + 1, RowSpan: 2));
+            head.Add(new("SIGN. PROF.", 2, columns.Count + 1));
             columns.Add(new(ColumnKind.RepechageSign, 0));
             weights.Add(1.15f);
+        }
+
+        // Les proportions du formulaire fourni : branches 28 %, cotes 50 %,
+        // bande de séparation 3 %, repêchage 19 %. Nombre de périodes dynamique.
+        var numericCount = weights.Count - 1 - (withRepechage ? 3 : 0);
+        var numericWeight = weights.Skip(1).Take(numericCount).Sum();
+        weights[0] = 28f;
+        for (var i = 1; i <= numericCount; i++) weights[i] *= (withRepechage ? 50f : 72f) / numericWeight;
+        if (withRepechage)
+        {
+            weights[^3] = 3f;
+            weights[^2] = 5f;
+            weights[^1] = 14f;
         }
 
         // ---------------------------------------------------------------- lignes
@@ -147,24 +168,33 @@ public sealed class EpstBulletinLayout
         var maxOf = c.Subjects.ToDictionary(s => s.Id, s => s.PeriodMax);
         var groups = pupil.Subjects
             .Select((line, order) => (line, order))
-            .GroupBy(x => maxOf.TryGetValue(x.line.SubjectId, out var m) ? m : 0m)
-            .OrderBy(g => g.Key);
+            .GroupBy(x => new
+            {
+                PeriodMax = maxOf.GetValueOrDefault(x.line.SubjectId),
+                Pattern = string.Join("|", x.line.Periods.Select(period => period.Max.ToString(CultureInfo.InvariantCulture))
+                    .Concat(x.line.Terms.Select(term => term.Max.ToString(CultureInfo.InvariantCulture)))
+                    .Append(x.line.Max.ToString(CultureInfo.InvariantCulture)))
+            })
+            .OrderBy(g => g.Key.PeriodMax).ThenBy(g => g.Key.Pattern, StringComparer.Ordinal);
         var repechage = info?.RepechageScores.ToDictionary(x => x.SubjectId, x => x.Percent) ?? [];
+        static BulletinCell MaxCell(EpstCellDto cell) => cell.Max == 0 ? Blocked() : new(N(cell.Max), BulletinTone.Total, true);
+        static BulletinCell ScoreCell(EpstCellDto cell, bool total = false) => cell.Max == 0 ? Blocked() :
+            new(N(cell.Points), total ? BulletinTone.Total : BulletinTone.Normal, total);
         foreach (var group in groups)
         {
             var model = group.First().line;
             rows.Add(Row(BulletinRowKind.Maxima, "MAXIMA", col => col.Kind switch
             {
-                ColumnKind.Work or ColumnKind.Exam => new(N(model.Periods[col.Index].Max), BulletinTone.Total, true),
-                ColumnKind.TermTotal => new(N(model.Terms[col.Index].Max), BulletinTone.Total, true),
+                ColumnKind.Work or ColumnKind.Exam => MaxCell(model.Periods[col.Index]),
+                ColumnKind.TermTotal => MaxCell(model.Terms[col.Index]),
                 ColumnKind.Grand => new(N(model.Max), BulletinTone.Total, true),
                 _ => Blocked(),
             }));
             foreach (var (line, _) in group.OrderBy(x => x.order))
-                rows.Add(Row(BulletinRowKind.Subject, line.Name, col => col.Kind switch
+                rows.Add(Row(BulletinRowKind.Subject, line.Name.ToUpper(Fr), col => col.Kind switch
                 {
-                    ColumnKind.Work or ColumnKind.Exam => new(N(line.Periods[col.Index].Points)),
-                    ColumnKind.TermTotal => new(N(line.Terms[col.Index].Points), BulletinTone.Total, true),
+                    ColumnKind.Work or ColumnKind.Exam => ScoreCell(line.Periods[col.Index]),
+                    ColumnKind.TermTotal => ScoreCell(line.Terms[col.Index], total: true),
                     ColumnKind.Grand => new(N(line.Total), line.Failed ? BulletinTone.Alert : BulletinTone.Total, true),
                     ColumnKind.RepechagePercent => new(repechage.TryGetValue(line.SubjectId, out var r) ? N(r) : ""),
                     _ => new(""),
@@ -193,9 +223,9 @@ public sealed class EpstBulletinLayout
             _ => Blocked(),
         }));
         if (c.ShowRank)
-            rows.Add(Row(BulletinRowKind.Summary, "PLACE / NBRE D'ÉLÈVES", col => col.Kind switch
+            rows.Add(Row(BulletinRowKind.Summary, "PLACE / NOMBRE D'ÉLÈVES", col => col.Kind switch
             {
-                ColumnKind.Work or ColumnKind.Exam => new(""),
+                ColumnKind.Work or ColumnKind.Exam => new("", BulletinTone.Diagonal),
                 ColumnKind.TermTotal => new(pupil.TermRanks[col.Index] is { } r ? $"{r}/{c.Headcount}" : "", BulletinTone.Total, true),
                 ColumnKind.Grand => new(pupil.Rank is { } rank ? $"{rank}/{c.Headcount}" : "", BulletinTone.Total, true),
                 _ => Blocked(),
@@ -207,7 +237,7 @@ public sealed class EpstBulletinLayout
                 : Blocked();
         rows.Add(Row(BulletinRowKind.Summary, "APPLICATION", col => Mark(col, m => m.Application)));
         rows.Add(Row(BulletinRowKind.Summary, "CONDUITE", col => Mark(col, m => m.Conduct)));
-        rows.Add(Row(BulletinRowKind.Summary, "SIGNAT. DU RESPONSABLE", col => col.Kind switch
+        rows.Add(Row(BulletinRowKind.Summary, "SIGNATURE DU RESPONSABLE", col => col.Kind switch
         {
             ColumnKind.Work or ColumnKind.TermTotal => new(""),
             _ => Blocked(),
@@ -220,8 +250,8 @@ public sealed class EpstBulletinLayout
         {
             ("PROVINCE", Or(d.Province)),
             ("VILLE", Or(d.SchoolCity)),
-            ("COMMUNE / TER.", Or(d.Commune)),
-            ("ÉCOLE", d.SchoolName),
+            ("COMM./TERRITOIRE", Or(d.Commune)),
+            ("ECOLE", d.SchoolName),
         };
         var pupilFields = new List<(string, string)>
         {
@@ -267,8 +297,9 @@ public sealed class EpstBulletinLayout
             SchoolCode = (d.SchoolCode ?? string.Empty).Trim(),
             PupilFields = pupilFields,
             PermanentNumber = (info?.PermanentNumber ?? string.Empty).Trim(),
-            Title = $"BULLETIN DE L'ÉLÈVE — {c.CycleName.ToUpper(Fr)}",
-            Subtitle = $"CLASSE : {c.ClassName.ToUpper(Fr)}    ANNÉE SCOLAIRE {c.YearLabel}",
+            SchoolIdentifier = (info?.SchoolIdentifier ?? string.Empty).Trim(),
+            Title = $"BULLETIN DE LA {c.ClassName.ToUpper(Fr)}",
+            Subtitle = $"ANNÉE SCOLAIRE {c.YearLabel}",
             Columns = weights,
             Head = head,
             Rows = rows,
@@ -279,8 +310,118 @@ public sealed class EpstBulletinLayout
                 ? $"Résultats incomplets : {pupil.MissingCells} évaluation(s) non saisie(s)."
                 : null,
             SystemNote = $"Établi avec SCOLIA selon le {rule}. Case vide : aucune évaluation saisie. " +
-                         "Application et conduite : E, TB, B, AB, M, MA.",
+                         "N° ID interne : référence du registre scolaire, distincte du N° permanent. Application et conduite : E, TB, B, AB, M, MA.",
         };
+    }
+
+    /// <summary>Adaptation du formulaire aux bulletins ITM : les colonnes,
+    /// points retenus, appuis, coefficients et décisions restent ceux du calcul ITM.
+    /// On ne crée pas de travaux journaliers ou d'examens EPST fictifs.</summary>
+    public static EpstBulletinLayout ForItm(ReportDocument d)
+    {
+        var id = d.Bulletin ?? throw new ArgumentException("Identité du bulletin requise.", nameof(d));
+        var section = d.Sections.Single();
+        var isJury = section.Columns.Count == 7 && section.Columns[0] == "N°";
+        var labelColumn = isJury ? 1 : 0;
+        var indices = Enumerable.Range(0, section.Columns.Count).Where(i => i != labelColumn).ToArray();
+        var columns = new List<float> { 37f };
+        var head = new List<BulletinHeadCell> { new("COURS", 0, 0, RowSpan: 3) };
+        for (var i = 0; i < indices.Length; i++)
+        {
+            columns.Add(63f / indices.Length);
+            head.Add(new(section.Columns[indices[i]].ToUpper(Fr), 0, i + 1, RowSpan: 3));
+        }
+        var rows = new List<BulletinRow>();
+        var maxIndex = section.Columns.ToList().FindIndex(x => x == "Maxima");
+        if (maxIndex < 0) maxIndex = section.Columns.Count - 1;
+        foreach (var group in section.Rows.GroupBy(row => row[maxIndex]))
+        {
+            // L'intitulé et le vrai maximum du groupe restent visibles ; aucune note
+            // n'est remplacée par le maximum d'un autre cours.
+            rows.Add(new(BulletinRowKind.Maxima, "MAXIMA", indices.Select(i =>
+                new BulletinCell(i == maxIndex ? group.Key : "", BulletinTone.Total, true)).ToList()));
+            foreach (var row in group)
+                rows.Add(new(BulletinRowKind.Subject, row[labelColumn].ToUpper(Fr),
+                    indices.Select(i => new BulletinCell(row[i])).ToList()));
+        }
+        if (section.Totals is { } totals)
+            rows.Add(new(BulletinRowKind.Summary, "TOTAUX", indices.Select(i => new BulletinCell(totals[i], BulletinTone.Total, true)).ToList()));
+        foreach (var (label, value) in d.Figures)
+            rows.Add(new(BulletinRowKind.Summary, label.ToUpper(Fr), indices.Select(_ => new BulletinCell("")).ToList(), value));
+        if (rows.Count == 0)
+            rows.Add(new(BulletinRowKind.Summary, "AUCUN COURS", indices.Select(_ => new BulletinCell("")).ToList()));
+        string Or(string? value) => string.IsNullOrWhiteSpace(value) ? "………………" : value.Trim();
+        return new EpstBulletinLayout
+        {
+            IsItm = true,
+            Ministry = string.IsNullOrWhiteSpace(id.Ministry) ? "INSTITUT TECHNIQUE MÉDICAL" : id.Ministry,
+            Division = id.Division,
+            SchoolFields = [("PROVINCE", Or(id.Province)), ("VILLE", Or(id.City)),
+                ("COMM./TERRITOIRE", Or(id.Commune)), ("ECOLE", d.School.Name)],
+            SchoolCode = id.SchoolCode ?? "",
+            SchoolIdentifier = id.SchoolIdentifier ?? "",
+            PupilFields = [("ÉLÈVE", id.StudentName), ("SEXE", Or(id.Sex)), ("NÉ(E) À", Or(id.BirthPlace)),
+                ("LE", id.BirthDate is { } born ? born.ToString("dd/MM/yyyy", Fr) : Or(null)), ("CLASSE", id.Promotion)],
+            PermanentNumber = id.PermanentNumber ?? "",
+            Title = d.Title.ToUpper(Fr),
+            Subtitle = $"ANNÉE SCOLAIRE {id.AcademicYear}",
+            ContextNote = $"{id.Period ?? "Année entière"} · Code anonyme : {Or(id.AnonymousCode)}{(id.Provisional ? " · PROVISOIRE" : "")}",
+            Columns = columns,
+            Head = head,
+            Rows = rows,
+            Mentions = [],
+            Decision = d.Figures.FirstOrDefault(x => x.Label == "Décision").Value,
+            PlaceAndDate = $"Fait à {Or(id.City)}, le ……/……/………",
+            AdditionalNote = d.Note,
+            VerificationUrl = d.VerificationUrl,
+            SystemNote = "N° ID interne : référence du registre scolaire, distincte du N° permanent. Cotes et décisions issues du règlement de l'établissement."
+        };
+    }
+
+    public static EpstBulletinLayout ForItm(ReportCardDocument d)
+    {
+        var id = d.Bulletin ?? throw new ArgumentException("Identité du bulletin requise.", nameof(d));
+        var rows = d.Lines.Select(line => (IReadOnlyList<string>)[line.Course, line.Coefficient.ToString("0.##", Fr),
+            line.Average?.ToString("0.00", Fr) ?? "", line.Average is { } a ? (a * line.Coefficient).ToString("0.00", Fr) : "",
+            (line.Max * line.Coefficient).ToString("0.##", Fr)]).ToList();
+        return ForItm(new ReportDocument(d.School, "BULLETIN DE NOTES", null,
+            [("Moyenne générale", d.Average is { } average ? $"{average:0.00} / 20" : ""),
+             ("Rang", d.Rank is { } rank ? $"{rank} / {d.ClassSize}" : ""), ("Décision", d.Decision)],
+            [new ReportSection("Cours", ["Cours", "Coefficient", "Moyenne / 20", "Points pondérés", "Maxima"], rows)],
+            Bulletin: id));
+    }
+
+    /// <summary>Le modèle normal tient sur une page ; les classes exceptionnellement
+    /// longues continuent sur une page de même structure, sans masquer des branches.
+    /// Les maxima sont répétés si un groupe est coupé et la synthèse reste entière.</summary>
+    public IReadOnlyList<IReadOnlyList<BulletinRow>> PageRows()
+    {
+        var capacity = IsItm ? 34 : 38;
+        if (Rows.Count <= capacity) return [Rows];
+        var pages = new List<IReadOnlyList<BulletinRow>>();
+        var page = new List<BulletinRow>();
+        BulletinRow? maxima = null;
+        var summary = Rows.Where(r => r.Kind == BulletinRowKind.Summary).ToList();
+        foreach (var row in Rows.Where(r => r.Kind != BulletinRowKind.Summary))
+        {
+            // Ne jamais finir une page avec une ligne maxima isolée.
+            if (page.Count >= capacity || (row.Kind == BulletinRowKind.Maxima && page.Count >= capacity - 1))
+            {
+                pages.Add(page);
+                page = [];
+                if (row.Kind == BulletinRowKind.Subject && maxima is not null) page.Add(maxima);
+            }
+            if (row.Kind == BulletinRowKind.Maxima) maxima = row;
+            page.Add(row);
+        }
+        if (page.Count + summary.Count > capacity)
+        {
+            pages.Add(page);
+            page = [];
+        }
+        page.AddRange(summary);
+        if (page.Count > 0) pages.Add(page);
+        return pages;
     }
 
     /// <summary>Découpe une valeur en cases (code de l'école, N° permanent) ; cases vides à remplir à la main.</summary>

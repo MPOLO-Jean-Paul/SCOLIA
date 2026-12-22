@@ -194,6 +194,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Bulletins RDC - comparaison des deux moteurs et géométrie PDF
+        env:
+          SCOLIA_PDF_DIR: ${{ runner.temp }}/scolia-bulletins-rdc
+        run: |
+          dotnet test tests/Scolia.Mobile.Tests -c Release --no-build --filter "FullyQualifiedName~Modele_rdc_branches_nombreuses|FullyQualifiedName~Bulletins_itm_gardent"
+          python3 scripts/verifier-bulletins-rdc.py "$SCOLIA_PDF_DIR"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Bulletins_RDC
+          path: ${{ runner.temp }}/scolia-bulletins-rdc/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Catalogue Fluent et visite de toutes les interfaces natives
         run: python3 scripts/verifier-interfaces-fluent.py
 

@@ -6,100 +6,130 @@ using Scolia.Application.Dtos;
 
 namespace Scolia.Infrastructure.Documents;
 
-/// <summary>
-/// Bulletin du primaire et du secondaire sur le modèle des bulletins officiels de la RDC,
-/// une page A4 portrait par élève. La mise en page vient de <see cref="EpstBulletinLayout"/>,
-/// partagée avec le téléphone serveur. Une case vide signifie « aucune évaluation saisie ».
-/// </summary>
+/// <summary>Formulaire RDC imprimable, A4 portrait, structure commune au serveur téléphone.
+/// Le document reprend les données validées, jamais une note ou un numéro officiel inventés.</summary>
 public static class EpstBulletinPdf
 {
-    private const string Ink = "#111111";
-    private const string Muted = "#4B5563";
-    private const string Rule = "#222222";
-    private const string Shade = "#E5E7EB";
-    private const string Black = "#1F1F1F";
-    private const string Fail = "#B3261E";
+    private const string Ink = "#000000";
+    private const string Rule = "#111111";
+    private const string Shade = "#D9D9D9";
+    private const float BodyHeight = 11.5f;
 
     public static byte[] Build(EpstBulletinPrintDto document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        return BuildLayouts(document.Pupils.Select(pupil => EpstBulletinLayout.For(document, pupil)));
+    }
+
+    public static byte[] BuildLayouts(IEnumerable<EpstBulletinLayout> layouts)
+    {
         DocumentService.Initialize();
         return Document.Create(doc =>
         {
-            foreach (var pupil in document.Pupils)
-                doc.Page(page => Page(page, document, EpstBulletinLayout.For(document, pupil)));
+            foreach (var layout in layouts)
+            {
+                var sheets = layout.PageRows();
+                for (var i = 0; i < sheets.Count; i++)
+                {
+                    var rows = sheets[i];
+                    var last = i == sheets.Count - 1;
+                    var number = i + 1;
+                    doc.Page(page => Page(page, layout, rows, last, number, sheets.Count));
+                }
+            }
         }).GeneratePdf();
     }
 
     private static void BoxRow(RowDescriptor row, string value, int minimum)
     {
         foreach (var ch in EpstBulletinLayout.Boxes(value, minimum))
-            row.ConstantItem(11).Height(12).Border(0.6f).BorderColor(Rule).AlignCenter().AlignMiddle()
-                .Text(ch).FontSize(7.5f).Bold();
+            row.RelativeItem().Height(12).Border(0.55f).BorderColor(Rule).AlignCenter().AlignMiddle()
+                .ScaleToFit().Text(ch).FontSize(7.5f).Bold();
     }
 
-    private static void Field(ColumnDescriptor column, string label, string value)
+    private static void Fields(ColumnDescriptor column, IReadOnlyList<(string Label, string Value)> fields)
     {
-        column.Item().PaddingVertical(1).Text(t =>
-        {
-            t.Span(label + " : ").FontSize(7.5f).FontColor(Muted);
-            t.Span(value).FontSize(8.5f).Bold();
-        });
+        foreach (var (label, value) in fields)
+            column.Item().Height(11.5f).Row(row =>
+            {
+                row.ConstantItem(76).AlignMiddle().Text(label).FontSize(6.9f);
+                row.ConstantItem(7).AlignMiddle().Text(":").FontSize(7);
+                row.RelativeItem().BorderBottom(0.35f).BorderColor(Rule).AlignMiddle()
+                    .ScaleToFit().Text(value).FontSize(7.5f);
+            });
     }
 
-    private static void Page(PageDescriptor page, EpstBulletinPrintDto d, EpstBulletinLayout l)
+    private static void Page(PageDescriptor page, EpstBulletinLayout l, IReadOnlyList<BulletinRow> rows,
+        bool last, int number, int count)
     {
         page.Size(PageSizes.A4);
-        page.Margin(18);
+        page.Margin(28);
         page.DefaultTextStyle(style => style.FontFamily("Roboto").FontSize(7.5f).FontColor(Ink));
 
-        page.Header().Column(header =>
+        page.Header().Border(0.9f).BorderColor(Rule).Column(header =>
         {
-            header.Item().Border(0.8f).BorderColor(Rule).Padding(5).Row(row =>
+            header.Item().Height(64).BorderBottom(1).BorderColor(Rule).Padding(5).Row(row =>
             {
-                row.ConstantItem(52).Height(39).Svg(DrcFlag.Svg);
+                row.ConstantItem(83).AlignMiddle().Image(RdcBulletinEmblems.Flag).FitArea();
                 row.RelativeItem().AlignCenter().AlignMiddle().Column(mid =>
                 {
-                    mid.Item().AlignCenter().Text("RÉPUBLIQUE DÉMOCRATIQUE DU CONGO").Bold().FontSize(10.5f);
-                    mid.Item().AlignCenter().Text(l.Ministry.ToUpper(CultureInfo.GetCultureInfo("fr-FR"))).Bold().FontSize(8);
+                    mid.Item().AlignCenter().Text("REPUBLIQUE DEMOCRATIQUE DU CONGO").Bold().FontSize(10);
+                    mid.Item().PaddingTop(3).AlignCenter().Text(l.Ministry.ToUpper(CultureInfo.GetCultureInfo("fr-FR"))).FontSize(8.3f);
                     if (l.Division is { } division)
-                        mid.Item().AlignCenter().Text(division).FontSize(7.5f).FontColor(Muted);
+                        mid.Item().AlignCenter().Text(division).FontSize(7);
                 });
-                if (d.SchoolLogo is { Length: > 0 } logo)
-                    row.ConstantItem(52).Height(39).Image(logo).FitArea();
-                else
-                    row.ConstantItem(52);
+                row.ConstantItem(75).AlignMiddle().Image(RdcBulletinEmblems.Arms).FitArea();
             });
-            header.Item().BorderLeft(0.8f).BorderRight(0.8f).BorderBottom(0.8f).BorderColor(Rule).Row(row =>
+            // N° ID est la référence interne persistée par l'établissement,
+            // jamais le N° permanent ministériel ni un code anonyme de copie.
+            header.Item().BorderBottom(0.8f).BorderColor(Rule).Row(row =>
             {
-                row.RelativeItem().BorderRight(0.8f).BorderColor(Rule).Padding(5).Column(left =>
+                row.ConstantItem(55).AlignMiddle().Text("N° ID interne").FontSize(7.1f).Bold();
+                BoxRow(row, l.SchoolIdentifier, EpstBulletinLayout.IdentifierBoxes);
+            });
+            header.Item().BorderBottom(0.8f).BorderColor(Rule).Padding(5).Row(row =>
+            {
+                row.RelativeItem().PaddingRight(8).Column(left =>
                 {
-                    foreach (var (label, value) in l.SchoolFields) Field(left, label, value);
+                    Fields(left, l.SchoolFields);
                     left.Item().PaddingTop(2).Row(code =>
                     {
-                        code.ConstantItem(42).AlignMiddle().Text("CODE :").FontSize(7.5f).FontColor(Muted);
+                        code.ConstantItem(42).AlignMiddle().Text("CODE :").FontSize(7);
                         BoxRow(code, l.SchoolCode, EpstBulletinLayout.CodeBoxes);
                     });
                 });
-                row.RelativeItem().Padding(5).Column(right =>
+                row.RelativeItem().PaddingLeft(8).Column(right =>
                 {
-                    foreach (var (label, value) in l.PupilFields) Field(right, label, value);
+                    // Dans le modèle, sexe et lieu/date sont sur les mêmes lignes.
+                    var fields = l.PupilFields.ToDictionary(f => f.Label, f => f.Value);
+                    right.Item().Height(11.5f).Row(r =>
+                    {
+                        r.RelativeItem(2).ScaleToFit().Text("ELEVE : " + fields["ÉLÈVE"]).FontSize(7.5f);
+                        r.RelativeItem().ScaleToFit().Text("SEXE : " + fields["SEXE"]).FontSize(7.5f);
+                    });
+                    right.Item().Height(11.5f).Row(r =>
+                    {
+                        r.RelativeItem(2).ScaleToFit().Text("NE(E) A : " + fields["NÉ(E) À"]).FontSize(7.5f);
+                        r.RelativeItem().ScaleToFit().Text("LE : " + fields["LE"]).FontSize(7.5f);
+                    });
+                    right.Item().Height(11.5f).ScaleToFit().Text("CLASSE : " + fields["CLASSE"]).FontSize(7.5f);
                     right.Item().PaddingTop(2).Row(perm =>
                     {
-                        perm.ConstantItem(42).AlignMiddle().Text("N° PERM. :").FontSize(7.5f).FontColor(Muted);
+                        perm.ConstantItem(48).AlignMiddle().Text("N° PERM. :").FontSize(7);
                         BoxRow(perm, l.PermanentNumber, EpstBulletinLayout.PermanentBoxes);
                     });
                 });
             });
-            header.Item().BorderLeft(0.8f).BorderRight(0.8f).BorderBottom(0.8f).BorderColor(Rule)
-                .Background(Shade).PaddingVertical(3).Column(title =>
-                {
-                    title.Item().AlignCenter().Text(l.Title).Bold().FontSize(10);
-                    title.Item().AlignCenter().Text(l.Subtitle).Bold().FontSize(8.5f);
-                });
+            if (l.ContextNote is { } context)
+                header.Item().Height(13).BorderBottom(0.8f).BorderColor(Rule).AlignCenter().AlignMiddle().ScaleToFit().Text(context).FontSize(7.5f);
+            header.Item().Height(15).BorderBottom(0.8f).BorderColor(Rule).Row(row =>
+            {
+                row.RelativeItem(1.3f).AlignCenter().AlignMiddle().ScaleToFit().Text(l.Title).Bold().FontSize(9);
+                row.RelativeItem().AlignCenter().AlignMiddle().ScaleToFit().Text(l.Subtitle).Bold().FontSize(9);
+            });
         });
 
-        page.Content().PaddingTop(4).Column(content =>
+        page.Content().Column(content =>
         {
             content.Item().Table(table =>
             {
@@ -111,90 +141,111 @@ public static class EpstBulletinPdf
                 {
                     var cell = table.Cell().Row((uint)h.Row + 1).Column((uint)h.Column + 1)
                         .RowSpan((uint)h.RowSpan).ColumnSpan((uint)h.ColumnSpan)
-                        .Border(0.6f).BorderColor(Rule).Background(h.Black ? Black : Shade)
-                        .PaddingVertical(2).PaddingHorizontal(1).AlignCenter().AlignMiddle();
-                    cell.Text(h.Text).Bold().FontSize(h.Column == 0 ? 8.5f : 6.5f);
+                        .Height(12 * h.RowSpan).Border(0.6f).BorderColor(Rule).Background(h.Black ? Shade : Colors.White)
+                        .PaddingHorizontal(1).AlignCenter().AlignMiddle().ScaleToFit();
+                    cell.Text(h.Text).Bold().FontSize(h.Column == 0 ? 9f : 7f);
                 }
                 var rowNumber = 4u;
-                foreach (var r in l.Rows)
+                var summaryCount = rows.Count(r => r.Kind == BulletinRowKind.Summary);
+                var panelDrawn = false;
+                foreach (var r in rows)
                 {
-                    var label = table.Cell().Row(rowNumber).Column(1).Border(0.5f).BorderColor(Rule)
-                        .Background(r.Kind == BulletinRowKind.Subject ? Colors.White : Shade)
-                        .PaddingVertical(1.6f).PaddingHorizontal(3).AlignMiddle();
-                    var text = label.Text(r.Label).FontSize(r.Kind == BulletinRowKind.Subject ? 7.5f : 7f);
+                    var label = table.Cell().Row(rowNumber).Column(1).Height(BodyHeight).Border(0.5f).BorderColor(Rule)
+                        .PaddingHorizontal(3).AlignMiddle().ScaleToFit();
+                    var text = label.Text(r.Label).FontSize(r.Kind == BulletinRowKind.Subject ? 7.5f : 7.4f);
                     if (r.Kind != BulletinRowKind.Subject) text.Bold();
+                    if (r.MergedValue is { } merged)
+                    {
+                        table.Cell().Row(rowNumber).Column(2).ColumnSpan((uint)r.Cells.Count).Height(BodyHeight)
+                            .Border(0.5f).BorderColor(Rule).PaddingHorizontal(3).AlignMiddle().ScaleToFit().Text(merged).FontSize(7.5f).Bold();
+                        rowNumber++;
+                        continue;
+                    }
                     for (var i = 0; i < r.Cells.Count; i++)
                     {
-                        var c = r.Cells[i];
-                        var box = table.Cell().Row(rowNumber).Column((uint)i + 2).Border(0.5f).BorderColor(Rule)
-                            .Background(c.Tone switch
+                        if (l.HasRepechage && r.Kind == BulletinRowKind.Summary && i >= r.Cells.Count - 2)
+                        {
+                            if (!panelDrawn)
                             {
-                                BulletinTone.Blocked => Black,
-                                BulletinTone.Total or BulletinTone.Alert => "#F3F4F6",
-                                _ => r.Kind == BulletinRowKind.Maxima ? Shade : Colors.White,
-                            })
-                            .PaddingVertical(1.6f).PaddingHorizontal(1).AlignCenter().AlignMiddle();
-                        var value = box.Text(c.Text).FontSize(7.3f).FontColor(c.Tone == BulletinTone.Alert ? Fail : Ink);
-                        if (c.Bold) value.Bold();
+                                panelDrawn = true;
+                                table.Cell().Row(rowNumber).Column((uint)i + 2).ColumnSpan(2).RowSpan((uint)summaryCount)
+                                    .Height(summaryCount * BodyHeight).Border(0.5f).BorderColor(Rule).Padding(3)
+                                    .ScaleToFit().Column(col =>
+                                    {
+                                        foreach (var (decisionLabel, selected) in new[]
+                                        {
+                                            ("Passe (1)", l.Decision is "PASSE" or "PASSE APRÈS REPÊCHAGE"),
+                                            ("Double (1)", l.Decision == "DOUBLE"),
+                                            ("A échoué (1)", l.Decision?.StartsWith("A ÉCHOUÉ", StringComparison.Ordinal) == true),
+                                        })
+                                        {
+                                            var mention = col.Item().Text(decisionLabel).FontSize(7.5f);
+                                            if (l.Decision is not null and not "REPÊCHAGE" && !selected) mention.Strikethrough();
+                                            if (selected) mention.Bold();
+                                        }
+                                        col.Item().PaddingTop(1).Text("Le ……/……/………").FontSize(6.5f);
+                                        col.Item().PaddingTop(4).AlignCenter().Text("Le Chef d'Établissement").Bold().FontSize(7);
+                                        col.Item().PaddingTop(5).AlignCenter().Text("Sceau de l'école").FontSize(6);
+                                    });
+                            }
+                            continue;
+                        }
+                        var cell = r.Cells[i];
+                        var box = table.Cell().Row(rowNumber).Column((uint)i + 2).Height(BodyHeight).Border(0.5f).BorderColor(Rule)
+                            .Background(cell.Tone == BulletinTone.Blocked ? Shade : Colors.White);
+                        if (cell.Tone == BulletinTone.Diagonal)
+                            box.Svg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12' preserveAspectRatio='none'><path d='M0 12 L30 0' stroke='#000' stroke-width='.6'/></svg>");
+                        else
+                        {
+                            var value = box.PaddingHorizontal(1).AlignCenter().AlignMiddle().ScaleToFit().Text(cell.Text).FontSize(7.3f);
+                            if (cell.Bold) value.Bold();
+                        }
                     }
                     rowNumber++;
                 }
             });
-
-            content.Item().PaddingTop(5).Row(row =>
-            {
-                row.RelativeItem(1.45f).PaddingRight(8).Column(left =>
-                {
-                    foreach (var m in l.Mentions)
-                    {
-                        var text = left.Item().PaddingBottom(2).Text("– " + m.Text).FontSize(7.8f);
-                        if (m.Struck) text.Strikethrough().FontColor(Muted);
-                        else text.Bold();
-                    }
-                    if (l.Decision is { } decision)
-                        left.Item().PaddingTop(2).Text(t =>
-                        {
-                            t.Span("DÉCISION : ").FontSize(8).FontColor(Muted);
-                            t.Span(decision).FontSize(9.5f).Bold();
-                        });
-                    if (l.Warning is { } warning)
-                        left.Item().PaddingTop(2).Text(warning).FontSize(7.5f).FontColor(Fail).Bold();
-                    left.Item().PaddingTop(12).Text("Signature de l'élève").FontSize(7.5f).FontColor(Muted);
-                });
-                row.RelativeItem().Column(right =>
-                {
-                    right.Item().AlignCenter().Text(l.PlaceAndDate).FontSize(8);
-                    right.Item().PaddingTop(4).Row(sign =>
-                    {
-                        sign.RelativeItem().Column(seal =>
-                        {
-                            seal.Item().Height(52).Border(0.6f).BorderColor(Muted).AlignCenter().AlignMiddle()
-                                .Text("Sceau de l'école").FontSize(7).FontColor(Muted);
-                        });
-                        sign.ConstantItem(8);
-                        sign.RelativeItem(1.3f).Column(chief =>
-                        {
-                            chief.Item().AlignCenter().Text("Le Chef d'Établissement").FontSize(8).Bold();
-                            chief.Item().PaddingTop(30).AlignCenter().Text("Noms et signature").FontSize(7).FontColor(Muted);
-                        });
-                    });
-                });
-            });
+            if (count > 1)
+                content.Item().AlignRight().Text($"Feuillet {number} / {count}").FontSize(7);
+            if (last && l.Warning is { } warning)
+                content.Item().Text(warning).FontSize(7).Bold();
         });
 
-        page.Footer().Column(footer =>
+        page.Footer().Border(0.8f).BorderColor(Rule).Padding(5).Column(footer =>
         {
-            footer.Item().Text(EpstBulletinLayout.Footnote).FontSize(7);
-            footer.Item().Text(EpstBulletinLayout.Notice).FontSize(7).Italic();
-            footer.Item().PaddingTop(2).Row(row =>
+            if (last)
             {
-                row.RelativeItem().Text(l.SystemNote).FontSize(6).FontColor(Muted);
-                row.ConstantItem(50).AlignRight().Text(t =>
+                if (l.IsItm && l.AdditionalNote is { } note)
+                    footer.Item().Height(30).ScaleToFit().Text(note).FontSize(7.3f);
+                if (l.IsItm && l.VerificationUrl is { } url)
+                    footer.Item().Row(row =>
+                    {
+                        row.ConstantItem(40).Height(40).Image(DocumentService.QrPng(url)).FitArea();
+                        row.RelativeItem().PaddingLeft(5).AlignMiddle().Text("Vérifier ce bulletin : " + url).FontSize(7);
+                    });
+                // Ordre du formulaire : repêchage, passage, doublement, orientation.
+                var ordered = l.HasRepechage ? l.Mentions.Skip(3).Concat(l.Mentions.Take(3)).ToList() : l.Mentions.ToList();
+                for (var i = 0; i < ordered.Count; i++)
                 {
-                    t.DefaultTextStyle(s => s.FontSize(6).FontColor(Muted));
-                    t.CurrentPageNumber(); t.Span(" / "); t.TotalPages();
+                    var mention = ordered[i];
+                    var text = footer.Item().Text($"({i + 1}) {mention.Text}").FontSize(7.3f);
+                    if (mention.Struck) text.Strikethrough();
+                }
+                footer.Item().Row(row =>
+                {
+                    row.RelativeItem().PaddingTop(12).Text("Signature de l'élève").FontSize(7.2f).Bold();
+                    row.RelativeItem().PaddingTop(9).AlignCenter().Text("Sceau de l'école").FontSize(7);
+                    row.RelativeItem(1.3f).AlignCenter().Column(chief =>
+                    {
+                        chief.Item().AlignCenter().Text(l.PlaceAndDate).FontSize(7);
+                        chief.Item().PaddingTop(7).AlignCenter().Text("Le Chef d'Établissement").FontSize(9).Bold();
+                        chief.Item().PaddingTop(9).AlignCenter().Text("Noms et Signature").FontSize(7);
+                    });
                 });
-            });
+                footer.Item().PaddingTop(2).Text(EpstBulletinLayout.Footnote).FontSize(7);
+                footer.Item().Text(EpstBulletinLayout.Notice).FontSize(7).Bold();
+            }
+            else footer.Item().Text("Suite des branches et synthèse sur le feuillet suivant.").FontSize(7);
+            footer.Item().Text(l.SystemNote).FontSize(6);
         });
     }
 }

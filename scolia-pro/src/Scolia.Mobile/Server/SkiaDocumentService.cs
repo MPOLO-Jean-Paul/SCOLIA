@@ -240,6 +240,8 @@ public sealed class SkiaDocumentService : IDocumentService
     public byte[] Reports(IReadOnlyList<ReportDocument> documents)
     {
         if (documents.Count == 0) throw new ArgumentException("Aucun rapport à produire.", nameof(documents));
+        if (documents.All(d => d.Bulletin is not null))
+            return SkiaAcademicDocuments.BuildBulletins(documents.Select(d => EpstBulletinLayout.ForItm(d)));
         var first = documents[0];
         var sections = new List<ReportSection>();
         foreach (var d in documents)
@@ -253,7 +255,9 @@ public sealed class SkiaDocumentService : IDocumentService
         return Report(new ReportDocument(first.School, first.Title, $"{documents.Count} document(s)", [], sections));
     }
 
-    public byte[] Report(ReportDocument d) => PdfFlow.Create(PdfFlow.A4Width, PdfFlow.A4Height, 28, f =>
+    public byte[] Report(ReportDocument d) => d.Bulletin is not null
+        ? SkiaAcademicDocuments.BuildBulletins([EpstBulletinLayout.ForItm(d)])
+        : PdfFlow.Create(PdfFlow.A4Width, PdfFlow.A4Height, 28, f =>
     {
         f.Y += 10;
         const float gap = 8, tile = 40;
@@ -316,7 +320,9 @@ public sealed class SkiaDocumentService : IDocumentService
 
     // ---------- Bulletin ----------
 
-    public byte[] ReportCard(ReportCardDocument d) => PdfFlow.Create(PdfFlow.A4Width, PdfFlow.A4Height, 36, f =>
+    public byte[] ReportCard(ReportCardDocument d) => d.Bulletin is not null
+        ? SkiaAcademicDocuments.BuildBulletins([EpstBulletinLayout.ForItm(d)])
+        : PdfFlow.Create(PdfFlow.A4Width, PdfFlow.A4Height, 36, f =>
     {
         f.Y += 12;
         var line = $"Matricule {d.Matricule} · {d.Promotion}";

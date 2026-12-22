@@ -44,7 +44,7 @@ public sealed record EpstRepechageScoreDto(Guid SubjectId, decimal? Percent);
 /// </summary>
 public sealed record EpstBulletinPupilInfoDto(
     Guid EnrollmentId, string Sex, string? BirthPlace, DateOnly? BirthDate, string? PermanentNumber,
-    string? Outcome, IReadOnlyList<string> RepechageSubjects, IReadOnlyList<EpstRepechageScoreDto> RepechageScores);
+    string? Outcome, IReadOnlyList<string> RepechageSubjects, IReadOnlyList<EpstRepechageScoreDto> RepechageScores, string? SchoolIdentifier = null);
 
 /// <summary>Bulletins officiels de l'établissement, établis selon son règlement validé.</summary>
 public sealed record EpstBulletinPrintDto(

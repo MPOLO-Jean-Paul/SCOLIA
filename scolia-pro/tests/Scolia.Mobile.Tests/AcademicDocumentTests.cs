@@ -1,5 +1,6 @@
 using System.Text;
 using Scolia.Application.Dtos;
+using Scolia.Application.Abstractions;
 using Scolia.Infrastructure.Documents;
 using Scolia.Mobile.Server;
 
@@ -28,7 +29,7 @@ public sealed class AcademicDocumentTests
     }
 
     /// <summary>Classe du primaire (trois trimestres) ou du secondaire (deux semestres, repêchage).</summary>
-    private static EpstBulletinPrintDto Bulletins(bool secondary = false)
+    private static EpstBulletinPrintDto Bulletins(bool secondary = false, int? subjectCount = null)
     {
         var periods = new List<EpstPeriodColumnDto>();
         var terms = new List<EpstTermColumnDto>();
@@ -47,6 +48,9 @@ public sealed class AcademicDocumentTests
                 new EpstSubjectColumnDto(Guid.NewGuid(), "FR", "Français", 40), new EpstSubjectColumnDto(Guid.NewGuid(), "MATH", "Mathématiques", 50),
             }
             : new[] { new EpstSubjectColumnDto(Guid.NewGuid(), "FR", "Français", 20), new EpstSubjectColumnDto(Guid.NewGuid(), "CALC", "Calcul", 10) };
+        if (subjectCount is { } size)
+            subjects = Enumerable.Range(1, size).Select(i => new EpstSubjectColumnDto(Guid.NewGuid(), $"B{i:00}",
+                $"Branche {i:00} — intitulé pédagogique de démonstration", new decimal[] { 10, 20, 40, 50, 100 }[(i - 1) % 5])).ToArray();
         EpstPupilResultDto Pupil(string name, decimal fraction, int rank)
         {
             var lines = subjects.Select(s =>
@@ -68,10 +72,10 @@ public sealed class AcademicDocumentTests
             terms, periods, subjects, pupils, "Secrétariat", DateTime.UtcNow, "Cloturee");
         var details = new[]
         {
-            new EpstBulletinPupilInfoDto(pupils[0].EnrollmentId, "F", "Kinshasa", new DateOnly(2014, 3, 12), "0123456789", "Passe", [], []),
+            new EpstBulletinPupilInfoDto(pupils[0].EnrollmentId, "F", "Kinshasa", new DateOnly(2014, 3, 12), "0123456789", "Passe", [], [], "INF001"),
             secondary
                 ? new EpstBulletinPupilInfoDto(pupils[1].EnrollmentId, "M", "Matadi", new DateOnly(2009, 7, 2), null, "Repechage",
-                    ["Mathématiques"], [new EpstRepechageScoreDto(subjects[^1].Id, 62.5m)])
+                    ["Mathématiques"], [new EpstRepechageScoreDto(subjects[^1].Id, 62.5m)], "INF002")
                 : new EpstBulletinPupilInfoDto(pupils[1].EnrollmentId, "M", "Matadi", new DateOnly(2014, 7, 2), null, "Redouble", [], []),
         };
         return new EpstBulletinPrintDto(secondary ? "Institut Les Flamboyants" : "EP Les Flamboyants", "Avenue de la Paix 12", "Kinshasa",
@@ -87,9 +91,9 @@ public sealed class AcademicDocumentTests
 
         // Branches regroupées par maxima croissants, chaque groupe précédé de sa ligne MAXIMA.
         var labels = passed.Rows.Select(r => r.Label).ToList();
-        Assert.Equal(["MAXIMA", "Religion", "Éducation civique et morale", "MAXIMA", "Anglais", "Histoire",
-            "MAXIMA", "Français", "MAXIMA", "Mathématiques", "MAXIMA GÉNÉRAUX", "TOTAUX", "POURCENTAGE",
-            "PLACE / NBRE D'ÉLÈVES", "APPLICATION", "CONDUITE", "SIGNAT. DU RESPONSABLE"], labels);
+        Assert.Equal(["MAXIMA", "RELIGION", "ÉDUCATION CIVIQUE ET MORALE", "MAXIMA", "ANGLAIS", "HISTOIRE",
+            "MAXIMA", "FRANÇAIS", "MAXIMA", "MATHÉMATIQUES", "MAXIMA GÉNÉRAUX", "TOTAUX", "POURCENTAGE",
+            "PLACE / NOMBRE D'ÉLÈVES", "APPLICATION", "CONDUITE", "SIGNATURE DU RESPONSABLE"], labels);
         Assert.Contains(passed.Head, h => h.Text == "PREMIER SEMESTRE");
         Assert.Contains(passed.Head, h => h.Text == "SECOND SEMESTRE");
         Assert.Contains(passed.Head, h => h.Text == "EXAMEN DE REPÊCHAGE");
@@ -103,8 +107,13 @@ public sealed class AcademicDocumentTests
         Assert.All(passed.Mentions.Skip(1), m => Assert.True(m.Struck));
         Assert.Equal("PASSE", passed.Decision);
         Assert.Contains(repechage.Mentions, m => !m.Struck && m.Text.Contains("repêchage en : Mathématiques"));
-        Assert.Equal("62,5", repechage.Rows.First(r => r.Label == "Mathématiques").Cells[^2].Text);
+        Assert.Equal("62,5", repechage.Rows.First(r => r.Label == "MATHÉMATIQUES").Cells[^2].Text);
         Assert.Equal("1012345", passed.SchoolCode);
+        Assert.Equal("INF001", passed.SchoolIdentifier);
+        Assert.Equal("", repechage.PermanentNumber);
+        Assert.Equal("INF002", repechage.SchoolIdentifier);
+        Assert.Equal(100f, passed.Columns.Sum(), 2);
+        Assert.Contains(passed.Rows.Single(row => row.Label == "PLACE / NOMBRE D'ÉLÈVES").Cells, cell => cell.Tone == BulletinTone.Diagonal);
         Assert.Contains(("N° PERM.", "0123456789"), passed.PupilFields.Select(f => (f.Label, f.Value)).Append(("N° PERM.", passed.PermanentNumber)));
 
         // Primaire : trois trimestres, pas de colonne de repêchage.
@@ -150,6 +159,63 @@ public sealed class AcademicDocumentTests
     {
         var d = Bulletins(secondary: true);
         Check("epst-bulletins-secondaire", phone.EpstBulletins(d), 2, () => desktop.EpstBulletins(d));
+    }
+
+    [Theory]
+    [InlineData(23)]
+    [InlineData(60)]
+    public void Modele_rdc_branches_nombreuses_sans_perte_sur_les_deux_moteurs(int count)
+    {
+        var d = Bulletins(secondary: true, subjectCount: count);
+        var layout = EpstBulletinLayout.For(d, d.Pupils[0]);
+        var sheets = layout.PageRows();
+        Assert.Equal(count, sheets.SelectMany(sheet => sheet).Count(row => row.Kind == BulletinRowKind.Subject));
+        Assert.Single(sheets.Where(sheet => sheet.Any(row => row.Kind == BulletinRowKind.Summary)));
+        Assert.All(sheets, sheet => Assert.InRange(sheet.Count, 1, 38));
+        if (count == 23) Assert.Single(sheets);
+        else Assert.True(sheets.Count >= 2);
+        var computerPdf = desktop.EpstBulletins(d);
+        var phonePdf = phone.EpstBulletins(d);
+        Assert.Equal(sheets.Count * d.Pupils.Count, Pages(computerPdf));
+        Check($"bulletin-rdc-{count}-branches", phonePdf, sheets.Count * d.Pupils.Count, () => computerPdf);
+        Assert.True(RdcBulletinEmblems.Flag.Length > 1000);
+        Assert.True(RdcBulletinEmblems.Arms.Length > 1000);
+    }
+
+    [Fact]
+    public void Bulletins_itm_gardent_les_cotes_et_verification_un_eleve_par_page()
+    {
+        var school = new SchoolHeader("Institut démonstration", null, null, null, null, null, "FC", null);
+        var identity = new BulletinIdentification("MINISTÈRE CONFIGURÉ", null, "Haut-Katanga", "Lubumbashi", "Kampemba",
+            "TEST-001", "INF001", "ÉLÈVE DE DÉMONSTRATION", "F", "Lubumbashi", new DateOnly(2008, 1, 1),
+            null, "A12B3C", "INF1", "2026-2027", "Semestre 1", false);
+        var report = new ReportDocument(school, "Bulletin de délibération", null, [("Pourcentage", "75 %"), ("Décision", "Passe")],
+            [new ReportSection("Cours", ["N°", "Cours", "Maxima", "Cote", "Appui", "Points retenus", "Observation"],
+                [["1", "Anatomie", "100", "70", "+5", "75", "Réussi"]], ["", "Total", "100", "", "", "75", ""])],
+            "Total 75/100. Code de vérification : TEST-DEMO", OnePage: true,
+            VerificationUrl: "https://demonstration.example/verifier/TEST-DEMO", Bulletin: identity);
+        var layout = EpstBulletinLayout.ForItm(report);
+        Assert.True(layout.IsItm);
+        Assert.False(layout.HasRepechage);
+        Assert.Equal("A12B3C", identity.AnonymousCode);
+        Assert.Equal("", layout.PermanentNumber);
+        Assert.Contains(layout.Rows.Single(r => r.Kind == BulletinRowKind.Subject).Cells, cell => cell.Text == "+5");
+        Assert.Contains(layout.Rows.Single(r => r.Kind == BulletinRowKind.Subject).Cells, cell => cell.Text == "75");
+        Assert.Equal(report.VerificationUrl, layout.VerificationUrl);
+        var other = report with { Bulletin = identity with { SchoolIdentifier = "INF002", StudentName = "AUTRE ÉLÈVE DE DÉMONSTRATION" } };
+        var reports = new[] { report, other };
+        var computer = new DocumentService().Reports(reports);
+        var mobile = new SkiaDocumentService().Reports(reports);
+        Assert.Equal(2, Pages(computer));
+        Check("bulletins-itm-deliberation", mobile, 2, () => computer);
+        var card = new ReportCardDocument(school, identity.StudentName, identity.AnonymousCode, identity.Promotion,
+            identity.AcademicYear, [("Anatomie", 2m, 14m, 20m)], 14m, 1, 2, "Passe", identity with { Provisional = true });
+        var plain = EpstBulletinLayout.ForItm(card);
+        Assert.Contains(plain.Rows.Single(row => row.Kind == BulletinRowKind.Subject).Cells, cell => cell.Text == "28,00");
+        Assert.Contains("PROVISOIRE", plain.ContextNote);
+        var cardPdf = new DocumentService().ReportCard(card);
+        Assert.Equal(1, Pages(cardPdf));
+        Check("bulletin-itm-notes", new SkiaDocumentService().ReportCard(card), 1, () => cardPdf);
     }
 
     [Fact]

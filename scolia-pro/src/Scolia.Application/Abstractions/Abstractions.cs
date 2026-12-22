@@ -175,9 +175,24 @@ public sealed record ReportSection(string Title, IReadOnlyList<string> Columns, 
 /// <summary>Rapport à plusieurs parties : en-tête de l'établissement, chiffres clés en tuiles, puis les parties.</summary>
 /// <summary><c>OnePage</c> : le contenu est réduit pour tenir sur une seule page (bulletin), jamais coupé sur deux.</summary>
 public sealed record ReportDocument(SchoolHeader School, string Title, string? Subtitle, IReadOnlyList<(string Label, string Value)> Figures,
-    IReadOnlyList<ReportSection> Sections, string? Note = null, bool OnePage = false, string? VerificationUrl = null);
+    IReadOnlyList<ReportSection> Sections, string? Note = null, bool OnePage = false, string? VerificationUrl = null, BulletinIdentification? Bulletin = null);
+
+/// <summary>Identité structurée du bulletin. Les codes ministériels sont repris du dossier,
+/// jamais générés à partir du matricule interne ou de l'anonymat de l'élève.</summary>
+public sealed record BulletinIdentification(string? Ministry, string? Division, string? Province, string? City,
+    string? Commune, string? SchoolCode, string? SchoolIdentifier, string StudentName, string? Sex,
+    string? BirthPlace, DateOnly? BirthDate, string? PermanentNumber, string AnonymousCode,
+    string Promotion, string AcademicYear, string? Period, bool Provisional)
+{
+    public static BulletinIdentification From(SchoolProfile school, Student? student, string studentName,
+        string anonymousCode, string promotion, string academicYear, string? period, bool provisional) => new(
+            school.CardMinistry, school.CardDivision, school.Province, school.City, school.Commune, school.OfficialCode,
+            student?.Matricule, studentName, student?.Gender switch { Gender.M => "M", Gender.F => "F", _ => null },
+            student?.BirthPlace, student?.BirthDate, student?.PermanentNumber, anonymousCode,
+            promotion, academicYear, period, provisional);
+}
 
 public sealed record TableDocument(SchoolHeader School, string Title, string? Subtitle, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<string>? Totals = null, bool Landscape = false);
 
 public sealed record ReportCardDocument(SchoolHeader School, string StudentName, string Matricule, string Promotion, string AcademicYear,
-    IReadOnlyList<(string Course, decimal Coefficient, decimal? Average, decimal Max)> Lines, decimal? Average, int? Rank, int ClassSize, string Decision);
+    IReadOnlyList<(string Course, decimal Coefficient, decimal? Average, decimal Max)> Lines, decimal? Average, int? Rank, int ClassSize, string Decision, BulletinIdentification? Bulletin = null);

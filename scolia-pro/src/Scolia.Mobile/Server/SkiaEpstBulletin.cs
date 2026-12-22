@@ -1,218 +1,247 @@
 using System.Globalization;
 using Scolia.Application.Dtos;
 using Scolia.Infrastructure.Documents;
-using SkiaSharp;
 
 namespace Scolia.Mobile.Server;
 
-/// <summary>
-/// Bulletin EPST du téléphone serveur : même modèle officiel que l'ordinateur
-/// (<see cref="EpstBulletinLayout"/>), dessiné case par case avec SkiaSharp.
-/// </summary>
+/// <summary>Même formulaire et même découpage en feuillets que sur Windows.</summary>
 public sealed partial class SkiaAcademicDocuments
 {
-    private const string BRule = "#222222";
-    private const string BShade = "#E5E7EB";
-    private const string BTotal = "#F3F4F6";
-    private const string BBlack = "#1F1F1F";
-    private const string BMuted = "#4B5563";
-    private const string BInk = "#111111";
+    private const string BRule = "#111111";
+    private const string BShade = "#D9D9D9";
+    private const string BInk = "#000000";
+    private const float BRow = 11.5f;
 
     public byte[] EpstBulletins(EpstBulletinPrintDto d) =>
-        PdfFlow.Create(PdfFlow.A4Width, PdfFlow.A4Height, 18, f =>
+        BuildBulletins(d.Pupils.Select(pupil => EpstBulletinLayout.For(d, pupil)));
+
+    public static byte[] BuildBulletins(IEnumerable<EpstBulletinLayout> layouts) =>
+        PdfFlow.Create(PdfFlow.A4Width, PdfFlow.A4Height, 28, f =>
         {
             var first = true;
-            foreach (var pupil in d.Pupils)
+            foreach (var layout in layouts)
             {
-                if (!first) NewPage(f);
-                first = false;
-                Bulletin(f, d, EpstBulletinLayout.For(d, pupil));
+                var sheets = layout.PageRows();
+                for (var i = 0; i < sheets.Count; i++)
+                {
+                    if (!first) NewPage(f);
+                    first = false;
+                    Bulletin(f, layout, sheets[i], i == sheets.Count - 1, i + 1, sheets.Count);
+                }
             }
         });
 
     private static PdfStyle B(float size, bool bold = false, string color = BInk) => new(size, bold, false, color);
 
-    /// <summary>Texte d'une ligne centré verticalement dans une case ; réduit s'il déborde.</summary>
+    /// <summary>Réduire uniquement lorsque la largeur ou la hauteur de la case l'exige.</summary>
     private static void CellText(PdfFlow f, string text, PdfStyle style, float x, float y, float w, float h, PdfAlign align = PdfAlign.Center)
     {
         if (text.Length == 0) return;
         var size = style.Size;
-        while (size > 4.5f && PdfFlow.Measure(text, style with { Size = size }) > w - 2) size -= 0.25f;
+        var available = Math.Max(1, w - 2);
+        while (size > 2.75f && PdfFlow.TextHeight(text, style with { Size = size }, available) > h - 1)
+            size -= 0.25f;
         var s = style with { Size = size };
-        var lines = PdfFlow.Wrap(text, s, w - 2);
-        var lh = PdfFlow.LineHeight(s);
-        var top = y + (h - lines.Count * lh) / 2;
-        f.DrawText(text, s, x + 1, top, w - 2, align);
+        var height = PdfFlow.TextHeight(text, s, available);
+        f.DrawText(text, s, x + 1, y + Math.Max(0, (h - height) / 2), available, align);
     }
 
-    private static void Flag(PdfFlow f, float x, float y, float w, float h)
+    private static void BoxRow(PdfFlow f, string label, string value, int minimum, float x, float y, float w, float labelW)
     {
-        var canvas = f.Canvas;
-        canvas.Save();
-        canvas.ClipRect(SKRect.Create(x, y, w, h));
-        canvas.Translate(x, y);
-        canvas.Scale(w / 800f, h / 600f);
-        using (var sky = PdfFlow.Paint(DrcFlag.Sky)) canvas.DrawRect(0, 0, 800, 600, sky);
-        foreach (var (color, width) in new[] { (DrcFlag.Yellow, 200f), (DrcFlag.Red, 140f) })
+        CellText(f, label, B(7, true), x, y, labelW, 12, PdfAlign.Left);
+        var chars = EpstBulletinLayout.Boxes(value, minimum);
+        var cw = (w - labelW) / chars.Count;
+        for (var i = 0; i < chars.Count; i++)
         {
-            using var stripe = PdfFlow.Paint(color);
-            stripe.StrokeWidth = width;
-            canvas.DrawLine(-40, 630, 840, -30, stripe);
-        }
-        using (var path = new SKPath())
-        {
-            var star = DrcFlag.Star();
-            path.MoveTo(star[0].X, star[0].Y);
-            foreach (var (px, py) in star.Skip(1)) path.LineTo(px, py);
-            path.Close();
-            using var yellow = PdfFlow.Paint(DrcFlag.Yellow);
-            canvas.DrawPath(path, yellow);
-        }
-        canvas.Restore();
-    }
-
-    private static void BoxRow(PdfFlow f, string label, string value, int minimum, float x, float y)
-    {
-        f.DrawText(label, B(7.5f, false, BMuted), x, y + 1, 44);
-        var bx = x + 44;
-        foreach (var ch in EpstBulletinLayout.Boxes(value, minimum))
-        {
-            f.Stroke(bx, y, 11, 12, BRule, 0.6f);
-            CellText(f, ch, B(7.5f, true), bx, y, 11, 12);
-            bx += 11;
+            var bx = x + labelW + i * cw;
+            f.Stroke(bx, y, cw, 12, BRule, 0.55f);
+            CellText(f, chars[i], B(7.5f, true), bx, y, cw, 12);
         }
     }
 
-    private static float Fields(PdfFlow f, IReadOnlyList<(string Label, string Value)> fields, float x, float y, float w)
+    private static void Bulletin(PdfFlow f, EpstBulletinLayout l, IReadOnlyList<BulletinRow> rows,
+        bool last, int number, int count)
     {
-        var top = y;
-        foreach (var (label, value) in fields)
-            y += f.DrawSpans([(label + " : ", B(7.5f, false, BMuted)), (value, B(8.5f, true))], x, y, w) + 1;
-        return y - top;
-    }
-
-    private static void Bulletin(PdfFlow f, EpstBulletinPrintDto d, EpstBulletinLayout l)
-    {
-        var x0 = f.Left;
+        var x = f.Left;
         var w = f.ContentWidth;
         var y = f.Y;
+        var startY = y;
         var fr = CultureInfo.GetCultureInfo("fr-FR");
 
-        // En-tête : drapeau, République et ministère, logo de l'école.
-        const float bandH = 49;
-        f.Stroke(x0, y, w, bandH, BRule, 0.8f);
-        Flag(f, x0 + 5, y + 5, 52, 39);
-        if (d.SchoolLogo is { Length: > 0 } logo) f.Image(logo, x0 + w - 57, y + 5, 52, 39);
-        var ty = y + 7;
-        ty += f.DrawText("RÉPUBLIQUE DÉMOCRATIQUE DU CONGO", B(10.5f, true), x0 + 60, ty, w - 120, PdfAlign.Center);
-        ty += f.DrawText(l.Ministry.ToUpper(fr), B(8, true), x0 + 60, ty, w - 120, PdfAlign.Center);
-        if (l.Division is { } division) f.DrawText(division, B(7.5f, false, BMuted), x0 + 60, ty, w - 120, PdfAlign.Center);
-        y += bandH;
+        const float header = 64;
+        f.Image(RdcBulletinEmblems.Flag, x + 5, y + 5, 83, 54);
+        f.Image(RdcBulletinEmblems.Arms, x + w - 80, y + 5, 75, 54);
+        CellText(f, "REPUBLIQUE DEMOCRATIQUE DU CONGO", B(10, true), x + 90, y + 7, w - 175, 16);
+        CellText(f, l.Ministry.ToUpper(fr), B(8.3f), x + 90, y + 24, w - 175, 23);
+        if (l.Division is { } division)
+            CellText(f, division, B(7), x + 90, y + 47, w - 175, 12);
+        f.Stroke(x, y, w, header, BRule, 0.9f);
+        y += header;
+        f.Stroke(x, y, w, 12, BRule, 0.8f);
+        BoxRow(f, "N° ID interne", l.SchoolIdentifier, EpstBulletinLayout.IdentifierBoxes, x + 1, y, w - 2, 55);
+        y += 12;
 
-        // Identification de l'école et de l'élève.
         var half = w / 2;
-        var leftH = Fields(f, l.SchoolFields, x0 + 5, y + 5, half - 10);
-        BoxRow(f, "CODE :", l.SchoolCode, EpstBulletinLayout.CodeBoxes, x0 + 5, y + 7 + leftH);
-        var rightH = Fields(f, l.PupilFields, x0 + half + 5, y + 5, half - 10);
-        BoxRow(f, "N° PERM. :", l.PermanentNumber, EpstBulletinLayout.PermanentBoxes, x0 + half + 5, y + 7 + rightH);
-        var idH = Math.Max(leftH, rightH) + 26;
-        f.Stroke(x0, y, w, idH, BRule, 0.8f);
-        f.Line(x0 + half, y, x0 + half, y + idH, BRule, 0.8f);
-        y += idH;
+        const float identification = 70;
+        f.Stroke(x, y, w, identification, BRule, 0.8f);
+        var fy = y + 4;
+        foreach (var (label, value) in l.SchoolFields)
+        {
+            CellText(f, label, B(6.9f), x + 4, fy, 76, 11.5f, PdfAlign.Left);
+            CellText(f, ":", B(7), x + 80, fy, 7, 11.5f);
+            f.Line(x + 87, fy + 11, x + half - 8, fy + 11, BRule, 0.35f);
+            CellText(f, value, B(7.5f), x + 87, fy, half - 95, 11.5f, PdfAlign.Left);
+            fy += 11.5f;
+        }
+        BoxRow(f, "CODE :", l.SchoolCode, EpstBulletinLayout.CodeBoxes, x + 4, fy + 2, half - 12, 42);
+        var fields = l.PupilFields.ToDictionary(v => v.Label, v => v.Value);
+        var px = x + half + 6;
+        var pw = half - 12;
+        CellText(f, "ELEVE : " + fields["ÉLÈVE"], B(7.5f), px, y + 4, pw * 2 / 3, 11.5f, PdfAlign.Left);
+        CellText(f, "SEXE : " + fields["SEXE"], B(7.5f), px + pw * 2 / 3, y + 4, pw / 3, 11.5f, PdfAlign.Left);
+        CellText(f, "NE(E) A : " + fields["NÉ(E) À"], B(7.5f), px, y + 15.5f, pw * 2 / 3, 11.5f, PdfAlign.Left);
+        CellText(f, "LE : " + fields["LE"], B(7.5f), px + pw * 2 / 3, y + 15.5f, pw / 3, 11.5f, PdfAlign.Left);
+        CellText(f, "CLASSE : " + fields["CLASSE"], B(7.5f), px, y + 27, pw, 11.5f, PdfAlign.Left);
+        BoxRow(f, "N° PERM. :", l.PermanentNumber, EpstBulletinLayout.PermanentBoxes, px, y + 40, pw, 48);
+        y += identification;
 
-        // Titre.
-        const float titleH = 27;
-        f.Fill(x0, y, w, titleH, BShade);
-        f.Stroke(x0, y, w, titleH, BRule, 0.8f);
-        f.DrawText(l.Title, B(10, true), x0, y + 2, w, PdfAlign.Center);
-        f.DrawText(l.Subtitle, B(8.5f, true), x0, y + 15, w, PdfAlign.Center);
-        y += titleH + 4;
+        if (l.ContextNote is { } context)
+        {
+            f.Stroke(x, y, w, 13, BRule, 0.8f);
+            CellText(f, context, B(7.5f), x, y, w, 13);
+            y += 13;
+        }
+        const float titleHeight = 15;
+        f.Stroke(x, y, w, titleHeight, BRule, 0.8f);
+        CellText(f, l.Title, B(9, true), x, y, w * 1.3f / 2.3f, titleHeight);
+        CellText(f, l.Subtitle, B(9, true), x + w * 1.3f / 2.3f, y, w / 2.3f, titleHeight);
+        y += titleHeight;
 
-        // Tableau des branches.
         var total = l.Columns.Sum();
         var widths = l.Columns.Select(c => c / total * w).ToArray();
         var xs = new float[widths.Length + 1];
-        xs[0] = x0;
+        xs[0] = x;
         for (var i = 0; i < widths.Length; i++) xs[i + 1] = xs[i] + widths[i];
-        const float headRowH = 11;
         foreach (var h in l.Head)
         {
             var cx = xs[h.Column];
             var cw = xs[h.Column + h.ColumnSpan] - cx;
-            var cy = y + h.Row * headRowH;
-            var ch = h.RowSpan * headRowH;
-            f.Fill(cx, cy, cw, ch, h.Black ? BBlack : BShade);
+            var cy = y + h.Row * 12;
+            var ch = h.RowSpan * 12;
+            if (h.Black) f.Fill(cx, cy, cw, ch, BShade);
             f.Stroke(cx, cy, cw, ch, BRule, 0.6f);
-            CellText(f, h.Text, B(h.Column == 0 ? 8.5f : 6.5f, true), cx, cy, cw, ch);
+            CellText(f, h.Text, B(h.Column == 0 ? 9f : 7f, true), cx, cy, cw, ch);
         }
-        y += 3 * headRowH;
-        foreach (var r in l.Rows)
+        y += 36;
+        var summaryCount = rows.Count(r => r.Kind == BulletinRowKind.Summary);
+        var panelDrawn = false;
+        foreach (var row in rows)
         {
-            var labelStyle = B(r.Kind == BulletinRowKind.Subject ? 7.5f : 7f, r.Kind != BulletinRowKind.Subject);
-            var rh = Math.Max(11.5f, PdfFlow.TextHeight(r.Label, labelStyle, widths[0] - 6) + 2);
-            f.Fill(xs[0], y, widths[0], rh, r.Kind == BulletinRowKind.Subject ? "#FFFFFF" : BShade);
-            f.Stroke(xs[0], y, widths[0], rh, BRule, 0.5f);
-            f.DrawText(r.Label, labelStyle, xs[0] + 3, y + (rh - PdfFlow.TextHeight(r.Label, labelStyle, widths[0] - 6)) / 2, widths[0] - 6);
-            for (var i = 0; i < r.Cells.Count; i++)
+            f.Stroke(xs[0], y, widths[0], BRow, BRule, 0.5f);
+            CellText(f, row.Label, B(row.Kind == BulletinRowKind.Subject ? 7.5f : 7.4f, row.Kind != BulletinRowKind.Subject),
+                xs[0] + 2, y, widths[0] - 4, BRow, PdfAlign.Left);
+            if (row.MergedValue is { } merged)
             {
-                var c = r.Cells[i];
-                var cx = xs[i + 1];
-                var background = c.Tone switch
-                {
-                    BulletinTone.Blocked => BBlack,
-                    BulletinTone.Total or BulletinTone.Alert => BTotal,
-                    _ => r.Kind == BulletinRowKind.Maxima ? BShade : "#FFFFFF",
-                };
-                f.Fill(cx, y, widths[i + 1], rh, background);
-                f.Stroke(cx, y, widths[i + 1], rh, BRule, 0.5f);
-                CellText(f, c.Text, B(7.3f, c.Bold, c.Tone == BulletinTone.Alert ? "#B3261E" : BInk), cx, y, widths[i + 1], rh);
+                f.Stroke(xs[1], y, w - widths[0], BRow, BRule, 0.5f);
+                CellText(f, merged, B(7.5f, true), xs[1] + 2, y, w - widths[0] - 4, BRow, PdfAlign.Left);
+                y += BRow;
+                continue;
             }
-            y += rh;
-        }
-        y += 6;
-
-        // Décision, lieu et date, sceau et signature du chef d'établissement.
-        var leftW = w * 0.59f - 8;
-        var rightX = x0 + w * 0.59f;
-        var rightW = w - w * 0.59f;
-        var ly = y;
-        foreach (var m in l.Mentions)
-        {
-            var style = B(7.8f, !m.Struck, m.Struck ? BMuted : BInk);
-            var text = "– " + m.Text;
-            var lines = PdfFlow.Wrap(text, style, leftW);
-            var lh = PdfFlow.LineHeight(style);
-            f.DrawText(text, style, x0, ly, leftW);
-            if (m.Struck)
-                for (var i = 0; i < lines.Count; i++)
+            for (var i = 0; i < row.Cells.Count; i++)
+            {
+                if (l.HasRepechage && row.Kind == BulletinRowKind.Summary && i >= row.Cells.Count - 2)
                 {
-                    var mid = ly + i * lh + lh * 0.55f;
-                    f.Line(x0, mid, x0 + Math.Min(leftW, PdfFlow.Measure(lines[i], style)), mid, BMuted, 0.6f);
+                    if (!panelDrawn)
+                    {
+                        panelDrawn = true;
+                        var panelX = xs[i + 1];
+                        var panelW = widths[i + 1] + widths[i + 2];
+                        var panelH = BRow * summaryCount;
+                        f.Stroke(panelX, y, panelW, panelH, BRule, 0.5f);
+                        var dy = y + 1;
+                        foreach (var (label, selected) in new[]
+                        {
+                            ("Passe (1)", l.Decision is "PASSE" or "PASSE APRÈS REPÊCHAGE"),
+                            ("Double (1)", l.Decision == "DOUBLE"),
+                            ("A échoué (1)", l.Decision?.StartsWith("A ÉCHOUÉ", StringComparison.Ordinal) == true),
+                        })
+                        {
+                            var style = B(7.5f, selected);
+                            CellText(f, label, style, panelX + 2, dy, panelW - 4, 10, PdfAlign.Left);
+                            if (l.Decision is not null and not "REPÊCHAGE" && !selected)
+                                f.Line(panelX + 3, dy + 5, panelX + 3 + PdfFlow.Measure(label, style), dy + 5, BRule, 0.6f);
+                            dy += 10;
+                        }
+                        CellText(f, "Le ……/……/………", B(6.5f), panelX, dy, panelW, 10);
+                        CellText(f, "Le Chef d'Établissement", B(7, true), panelX, dy + 13, panelW, 11);
+                        CellText(f, "Sceau de l'école", B(6), panelX, y + panelH - 11, panelW, 10);
+                    }
+                    continue;
                 }
-            ly += lines.Count * lh + 2;
+                var cell = row.Cells[i];
+                var cx = xs[i + 1];
+                var cw = widths[i + 1];
+                if (cell.Tone == BulletinTone.Blocked) f.Fill(cx, y, cw, BRow, BShade);
+                f.Stroke(cx, y, cw, BRow, BRule, 0.5f);
+                if (cell.Tone == BulletinTone.Diagonal)
+                    f.Line(cx, y + BRow, cx + cw, y, BRule, 0.6f);
+                else CellText(f, cell.Text, B(7.3f, cell.Bold), cx, y, cw, BRow);
+            }
+            y += BRow;
         }
-        if (l.Decision is { } decision)
-            ly += f.DrawSpans([("DÉCISION : ", B(8, false, BMuted)), (decision, B(9.5f, true))], x0, ly + 2, leftW) + 2;
-        if (l.Warning is { } warning)
-            ly += f.DrawText(warning, B(7.5f, true, "#B3261E"), x0, ly + 2, leftW) + 2;
-        f.DrawText("Signature de l'élève", B(7.5f, false, BMuted), x0, ly + 12, leftW);
-        ly += 24;
+        if (count > 1)
+        {
+            CellText(f, $"Feuillet {number} / {count}", B(7), x, y, w, 10, PdfAlign.Right);
+            y += 10;
+        }
 
-        var ry = y + f.DrawText(l.PlaceAndDate, B(8), rightX, y, rightW, PdfAlign.Center) + 4;
-        var sealW = (rightW - 8) / 2.3f;
-        f.Stroke(rightX, ry, sealW, 52, BMuted, 0.6f);
-        CellText(f, "Sceau de l'école", B(7, false, BMuted), rightX, ry, sealW, 52);
-        var chiefX = rightX + sealW + 8;
-        var chiefW = rightW - sealW - 8;
-        f.DrawText("Le Chef d'Établissement", B(8, true), chiefX, ry, chiefW, PdfAlign.Center);
-        f.DrawText("Noms et signature", B(7, false, BMuted), chiefX, ry + 40, chiefW, PdfAlign.Center);
-        ry += 56;
-
-        // Pied du modèle officiel.
-        var fy = Math.Max(Math.Max(ly, ry) + 6, f.Height - 18 - 34);
-        fy += f.DrawText(EpstBulletinLayout.Footnote, B(7), x0, fy, w);
-        fy += f.DrawText(EpstBulletinLayout.Notice, new PdfStyle(7, false, true, BInk), x0, fy, w);
-        f.DrawText(l.SystemNote, B(6, false, BMuted), x0, fy + 2, w);
-        f.Y = f.Height - 18;
+        var footerTop = Math.Max(y + 4, f.Height - 28 - 136);
+        var footerBottom = f.Height - 28;
+        f.Stroke(x, y, w, footerBottom - y, BRule, 0.8f);
+        if (last)
+        {
+            var ordered = l.HasRepechage ? l.Mentions.Skip(3).Concat(l.Mentions.Take(3)).ToList() : l.Mentions.ToList();
+            var ly = footerTop;
+            if (l.IsItm && l.AdditionalNote is { } note)
+            {
+                CellText(f, note, B(7.3f), x + 5, ly, w - 10, 30, PdfAlign.Left);
+                ly += 30;
+            }
+            if (l.IsItm && l.VerificationUrl is { } url)
+            {
+                f.Image(DocumentService.QrPng(url), x + 5, ly, 40, 40, sharp: true);
+                CellText(f, "Vérifier ce bulletin : " + url, B(7), x + 50, ly, w - 55, 40, PdfAlign.Left);
+                ly += 40;
+            }
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var m = ordered[i];
+                var caption = $"({i + 1}) {m.Text}";
+                var st = B(7.3f);
+                var lines = PdfFlow.Wrap(caption, st, w - 10);
+                f.DrawText(caption, st, x + 5, ly, w - 10);
+                if (m.Struck)
+                {
+                    var lh = PdfFlow.LineHeight(st);
+                    for (var j = 0; j < lines.Count; j++)
+                        f.Line(x + 5, ly + (j + 0.55f) * lh, x + 5 + PdfFlow.Measure(lines[j], st), ly + (j + 0.55f) * lh, BRule, 0.6f);
+                }
+                ly += lines.Count * PdfFlow.LineHeight(st);
+            }
+            if (l.Warning is { } warning)
+                ly += f.DrawText(warning, B(7, true), x + 5, ly + 1, w - 10) + 1;
+            var signatures = Math.Max(ly + 2, footerBottom - 58);
+            CellText(f, "Signature de l'élève", B(7.2f, true), x + 4, signatures + 12, w / 3, 13);
+            CellText(f, "Sceau de l'école", B(7), x + w / 3, signatures + 12, w / 3, 13);
+            CellText(f, l.PlaceAndDate, B(7), x + w * 2 / 3, signatures, w / 3, 11);
+            CellText(f, "Le Chef d'Établissement", B(9, true), x + w * 2 / 3, signatures + 12, w / 3, 12);
+            CellText(f, "Noms et Signature", B(7), x + w * 2 / 3, signatures + 24, w / 3, 10);
+            CellText(f, EpstBulletinLayout.Footnote, B(7), x + 5, footerBottom - 29, w - 10, 10, PdfAlign.Left);
+            CellText(f, EpstBulletinLayout.Notice, B(7, true), x + 5, footerBottom - 19, w - 10, 10, PdfAlign.Left);
+        }
+        else CellText(f, "Suite des branches et synthèse sur le feuillet suivant.", B(7), x + 5, footerTop, w - 10, 15, PdfAlign.Left);
+        CellText(f, l.SystemNote, B(6), x + 5, footerBottom - 9, w - 10, 9, PdfAlign.Left);
+        f.Stroke(x, startY, w, footerBottom - startY, BRule, 0.9f);
+        f.Y = footerBottom;
     }
 }
