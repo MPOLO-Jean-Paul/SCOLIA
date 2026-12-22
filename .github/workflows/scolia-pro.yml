@@ -124,6 +124,8 @@ jobs:
         run: |
           SCOLIA_MOBILE=0 SCOLIA_TAILLE=1280x820 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/windows http://127.0.0.1:5293/ Scolia2026! premiere-configuration
           SCOLIA_MOBILE=1 SCOLIA_TAILLE=390x740 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/android http://127.0.0.1:5293/ Scolia2026! premiere-configuration
+          SCOLIA_MOBILE=1 SCOLIA_TAILLE=320x600 SCOLIA_CAPTURE_DARK=1 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/android-compact-sombre http://127.0.0.1:5293/ Scolia2026! premiere-configuration
+          SCOLIA_MOBILE=0 SCOLIA_TAILLE=740x600 SCOLIA_CAPTURE_DARK=1 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/premiere-configuration/windows-compact-sombre http://127.0.0.1:5293/ Scolia2026! premiere-configuration
 
       - uses: actions/upload-artifact@v4
         if: always()

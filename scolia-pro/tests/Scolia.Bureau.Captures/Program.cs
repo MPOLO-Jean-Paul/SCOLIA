@@ -507,31 +507,55 @@ if (args.Length > 3 && args[3] == "premiere-configuration")
     if (!Preferences.MobileLayout && choices.Any(b => Math.Abs(b.Bounds.Width - choices[0].Bounds.Width) > 2 ||
         Math.Abs(b.Bounds.Height - choices[0].Bounds.Height) > 2))
         throw new InvalidOperationException("Première configuration : les six cartes doivent avoir le même gabarit.");
+    var typeScroll = SetupScroller(Preferences.MobileLayout ? "SetupBodyScroll" : "SetupTypeScroll");
+    VerifySetupScroll(typeScroll, "choix du type");
+    if (Preferences.MobileLayout) VerifySetupFooter("SetupJoinButton");
+    typeScroll.Offset = new Vector(0, Math.Max(0, typeScroll.Extent.Height - typeScroll.Viewport.Height));
     shell.Setup.SelectInstitution.Execute("ComplexeScolaire");
     shell.Setup.IncludeMaternelle = true;
     shell.Setup.IncludePrimaire = true;
     shell.Setup.SchoolName = "Complexe scolaire de démonstration";
     shell.Setup.ShortName = "CSD";
     Save(window, "02-configuration-complexe.png");
+    var body = SetupScroller("SetupBodyScroll");
+    VerifySetupScroll(body, "établissement");
     VerifySetupFooter("SetupNextButton");
+    if (Preferences.MobileLayout) VerifySetupFooter("SetupBackButton");
     if (!shell.Setup.IsStepOne || shell.Setup.ValidateStepOne() is not null)
         throw new InvalidOperationException("Le complexe choisi ne peut pas être configuré.");
+    body.Offset = new Vector(0, Math.Max(0, body.Extent.Height - body.Viewport.Height));
     shell.Setup.Step = 2;
     Save(window, "03-comptes-securite.png");
+    VerifySetupScroll(body, "comptes et sécurité");
     VerifySetupFooter("SetupFinishButton");
+    if (Preferences.MobileLayout) VerifySetupFooter("SetupBackButton");
     shell.Setup.Back.Execute(null);
     shell.Setup.Back.Execute(null);
     Save(window, "04-retour-accueil.png");
     if (!shell.Setup.IsChoosingInstitution)
         throw new InvalidOperationException("Le retour au choix du type a échoué.");
+    VerifySetupScroll(SetupScroller(Preferences.MobileLayout ? "SetupBodyScroll" : "SetupTypeScroll"), "retour au choix du type");
+    ScrollViewer SetupScroller(string name) => window.GetVisualDescendants().OfType<ScrollViewer>()
+        .Single(v => v.Name == name && v.IsEffectivelyVisible);
+    void VerifySetupScroll(ScrollViewer scroll, string step)
+    {
+        if (!scroll.ClipToBounds || scroll.Extent.Width > scroll.Viewport.Width + 1)
+            throw new InvalidOperationException($"Configuration : débordement du contenu à l'étape {step}.");
+        if (Math.Abs(scroll.Offset.Y) > 1)
+            throw new InvalidOperationException($"Configuration : l'étape {step} a conservé le défilement précédent.");
+        if (scroll.Viewport.Height <= 0)
+            throw new InvalidOperationException($"Configuration : aucune zone de lecture à l'étape {step}.");
+        Console.WriteLine($"OK : {step}, contenu borné, début visible, zone utile {scroll.Viewport.Width:0} × {scroll.Viewport.Height:0}.");
+    }
     void VerifySetupFooter(string name)
     {
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name && b.IsEffectivelyVisible);
         if (button.TransformToVisual(window) is not { } matrix)
             throw new InvalidOperationException($"Commande de configuration non visible : {name}.");
         var bounds = new Rect(button.Bounds.Size).TransformToAABB(matrix);
-        if (bounds.Width <= 0 || bounds.Height <= 0 || bounds.Top < 0 || bounds.Bottom > window.Bounds.Height + 1)
-            throw new InvalidOperationException($"Commande de configuration hors fenêtre : {name}.");
+        if (bounds.Width <= 0 || bounds.Height < 44 || bounds.Left < -1 || bounds.Right > window.Bounds.Width + 1 ||
+            bounds.Top < 0 || bounds.Bottom > window.Bounds.Height + 1)
+            throw new InvalidOperationException($"Commande de configuration inaccessible ou trop petite : {name}.");
     }
     window.Close();
     return;
