@@ -96,7 +96,8 @@ public sealed class TeacherAccountsPage : PageViewModel
 
     private static TeacherAccountRowVm Row(TeacherAccountDto t)
     {
-        var (state, tone) = !t.HasAccount ? ("Pas de compte", "ToneNeutral")
+        var (state, tone) = !t.StaffActive ? ("Fiche inactive", "ToneRed")
+            : !t.HasAccount ? ("Pas de compte", "ToneNeutral")
             : !t.AccountActive ? ("Désactivé", "ToneNeutral")
             : t.IsLocked ? ("Verrouillé", "ToneRed")
             : t.MustChangePassword ? ("Code provisoire", "ToneOrange")
@@ -167,6 +168,11 @@ public sealed class TeacherAccountsPage : PageViewModel
     private async Task IssueAsync()
     {
         if (Selected?.Source is not { } t) return;
+        if (!t.StaffActive)
+        {
+            Shell.Notify($"{t.FullName} n'est plus en fonction. Réactivez d'abord sa fiche dans Personnel.");
+            return;
+        }
         if (t.HasAccount && t.AccountActive)
         {
             Shell.Notify($"{t.FullName} a déjà le compte « {t.UserName} ». S'il a oublié son code : « Nouveau code provisoire ».");

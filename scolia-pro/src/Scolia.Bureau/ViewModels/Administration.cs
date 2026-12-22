@@ -1887,7 +1887,7 @@ public sealed class UsersPage : PageViewModel
     }
 
     /// <summary>Les comptes utilisent les fiches actives du personnel, pas le filtre des attributions de l'année scolaire.
-    /// La même règle que UserService empêche de proposer une fiche déjà liée à un autre compte (même désactivé).</summary>
+    /// Une fiche déjà liée à un autre compte n'est pas proposée : un compte désactivé se réactive plutôt que de se dupliquer.</summary>
     internal static IReadOnlyList<ChoiceItem> EligibleTeacherChoices(IEnumerable<StaffDto> staff, IEnumerable<UserDto> users,
         Guid? editingId = null, Guid? currentLink = null, bool keepInactive = false)
     {
@@ -1898,6 +1898,16 @@ public sealed class UsersPage : PageViewModel
             .ThenBy(t => t.FirstName, StringComparer.CurrentCultureIgnoreCase)
             .Select(t => new ChoiceItem(t.Id.ToString(), $"{Format.FullName(t.LastName, t.MiddleName, t.FirstName)} · {t.Function} · {t.Number}"
                 + (t.IsActive ? "" : " (fiche inactive)"))).ToList();
+    }
+
+    /// <summary>Recherche locale multicritère, par nom, fonction ou numéro, sans appel serveur à chaque frappe.</summary>
+    internal static IReadOnlyList<ChoiceItem> FilterTeacherChoices(IReadOnlyList<ChoiceItem> choices, string query)
+    {
+        var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (terms.Length == 0) return choices;
+        var compare = CultureInfo.CurrentCulture.CompareInfo;
+        return choices.Where(c => terms.All(term => compare.IndexOf(c.Label, term,
+            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0)).ToList();
     }
 
     private static async Task<IReadOnlyList<ChoiceItem>> TeacherChoicesAsync(ShellViewModel shell, UserDto? current, bool keepInactive)
@@ -1926,6 +1936,7 @@ public sealed class UsersPage : PageViewModel
     {
         var role = form.Find("role");
         var teacher = form.Find("enseignant");
+        var search = form.Find("rechercheEnseignant");
         var jury = form.Find("jury");
         var isItm = shell.Session?.InstitutionType is not { } type ||
             (!InstitutionProfiles.UsesSchoolCycles(type) && type != InstitutionProfiles.SuperieurLmd);
@@ -1934,6 +1945,23 @@ public sealed class UsersPage : PageViewModel
         bool KeepInactive() => current is not null && !form.Flag("actif");
         string? preferred = current?.StaffMemberId?.ToString();
         var refreshGeneration = 0;
+        IReadOnlyList<ChoiceItem> allChoices = [];
+
+        void ApplySearch(string? desired = null)
+        {
+            var selected = desired ?? teacher.Choice?.Value;
+            search.Visible = IsTeacher() && allChoices.Count >= 6;
+            var choices = search.Visible ? FilterTeacherChoices(allChoices, search.Text) : allChoices;
+            teacher.Options = choices;
+            // Un filtre qui exclut la sélection l'efface explicitement : ne jamais enregistrer une fiche devenue invisible.
+            teacher.Choice = choices.FirstOrDefault(c => c.Value == selected);
+            preferred = teacher.Choice?.Value;
+            teacher.Hint = allChoices.Count == 0
+                ? "Aucune fiche active disponible. Créez une fiche enseignant ou vérifiez les comptes existants dans Comptes enseignants."
+                : choices.Count == 0
+                    ? "Aucune fiche ne correspond à cette recherche. Modifiez le nom ou le numéro saisi."
+                    : "Choisissez la fiche correspondante. Les comptes existants sont exclus ; réactivez un compte désactivé plutôt que de le dupliquer.";
+        }
 
         async Task RefreshAsync(string? select = null)
         {
@@ -1943,6 +1971,8 @@ public sealed class UsersPage : PageViewModel
             preferred = desired;
             teacher.ChoiceLoading = true;
             teacher.ChoiceLookupSucceeded = false;
+            search.Visible = false;
+            allChoices = [];
             teacher.Choice = null;
             teacher.Options = [];
             teacher.Hint = "Chargement des fiches du personnel…";
@@ -1950,13 +1980,11 @@ public sealed class UsersPage : PageViewModel
             {
                 var choices = await TeacherChoicesAsync(shell, current, KeepInactive());
                 if (generation != refreshGeneration || !IsTeacher() || form.Completion.IsCompleted) return;
-                teacher.Options = choices;
-                teacher.Choice = choices.FirstOrDefault(c => c.Value == desired);
+                allChoices = choices;
+                if (select is not null) search.Text = string.Empty;
+                ApplySearch(desired);
                 teacher.ChoiceLookupSucceeded = true;
                 teacher.ChoiceLoading = false;
-                teacher.Hint = choices.Count == 0
-                    ? "Aucune fiche active disponible. Créez une fiche enseignant ou vérifiez les comptes existants dans Comptes enseignants."
-                    : "Choisissez la fiche correspondant à cette personne. Les fiches déjà liées à un autre compte sont exclues. Réactivez un compte désactivé plutôt que de le dupliquer.";
             }
             catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
             {
@@ -2008,6 +2036,7 @@ public sealed class UsersPage : PageViewModel
         {
             var enabled = IsTeacher();
             teacher.Visible = enabled;
+            search.Visible = enabled && allChoices.Count >= 6 && !teacher.ChoiceLoading;
             teacher.Required = enabled && !KeepInactive();
             jury.Visible = enabled && isItm;
             role.Hint = role.Choice?.Value switch
@@ -2029,6 +2058,8 @@ public sealed class UsersPage : PageViewModel
         form.Changed = field =>
         {
             if (field.Key is "role" or "actif") UpdateRole();
+            else if (field.Key == "rechercheEnseignant" && IsTeacher() && !teacher.ChoiceLoading) ApplySearch();
+            else if (field.Key == "enseignant" && !teacher.ChoiceLoading) preferred = teacher.Choice?.Value;
         };
         UpdateRole();
     }
@@ -2060,6 +2091,7 @@ public sealed class UsersPage : PageViewModel
         form.Add("identifiant", "Identifiant", required: true);
         form.Add("nom", "Nom complet", required: true);
         form.AddChoice("role", "Rôle", AccountRoles, "Secretariat", required: true);
+        form.Add("rechercheEnseignant", "Rechercher une fiche", hint: "Nom, fonction ou numéro.").Visible = false;
         form.AddChoice("enseignant", "Fiche enseignant", []);
         form.AddFlag("jury", "Membre du jury (épreuves du jury)", false);
         form.Add("motDePasse", "Code provisoire", FieldKind.Secret, required: true,
@@ -2097,6 +2129,7 @@ public sealed class UsersPage : PageViewModel
         });
         form.Add("nom", "Nom complet", value: u.DisplayName, required: true);
         form.AddChoice("role", "Rôle", AccountRoles, u.Role, required: true);
+        form.Add("rechercheEnseignant", "Rechercher une fiche", hint: "Nom, fonction ou numéro.").Visible = false;
         form.AddChoice("enseignant", "Fiche enseignant", []);
         form.AddFlag("jury", "Membre du jury (épreuves du jury)", u.JuryAccess);
         form.AddFlag("actif", "Compte actif", u.IsActive);

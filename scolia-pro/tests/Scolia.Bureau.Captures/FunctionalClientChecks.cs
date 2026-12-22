@@ -568,6 +568,32 @@ internal static class FunctionalClientChecks
         Check("Compte enseignant : seul l'identifiant réel de la fiche est transmis au serveur",
             userPayload.RootElement.GetProperty("staffMemberId").GetGuid() == newStaffId
             && !userPayload.RootElement.GetProperty("juryAccess").GetBoolean());
+        // Une longue liste est filtrée localement ; une sélection masquée ne doit pas produire d'association.
+        for (var i = 1; i <= 7; i++)
+            staffRows.Add(new StaffDto(Guid.NewGuid(), $"ENS-{i}", "RECETTE", "", $"Personne {i}", "F", "Enseignant",
+                null, null, new DateOnly(2025, 1, 1), null, 0m, true));
+        var openingSearchAccount = UsersPage.NewUserAsync(shell);
+        Until(() => shell.Dialog is FormViewModel { Title: "Nouvel utilisateur" });
+        var searchAccount = (FormViewModel)shell.Dialog!;
+        searchAccount.Find("role").Choice = searchAccount.Find("role").Options.Single(x => x.Value == "Enseignant");
+        var searchTeacher = searchAccount.Find("rechercheEnseignant");
+        var searchSelector = searchAccount.Find("enseignant");
+        Until(() => searchTeacher.Visible && searchSelector.Options.Count == 8);
+        searchAccount.Find("nom").Text = "Test recherche";
+        searchAccount.Find("identifiant").Text = "test.recherche";
+        searchAccount.Find("motDePasse").Text = "Exemple2026!";
+        var priorReads = server.Reads.Count(path => path is "/api/personnel" or "/api/utilisateurs");
+        searchTeacher.Text = "ens-3";
+        Check("Compte enseignant : le filtre local trouve la fiche par numéro sans nouvelle lecture",
+            searchSelector.Options.Count == 1 && server.Reads.Count(path => path is "/api/personnel" or "/api/utilisateurs") == priorReads);
+        searchSelector.Choice = searchSelector.Options.Single();
+        searchTeacher.Text = "aucun résultat";
+        Check("Compte enseignant : une ancienne sélection masquée ne peut pas être enregistrée",
+            !searchSelector.HasOptions && searchSelector.Choice is null && !searchAccount.Validate());
+        searchTeacher.Text = "";
+        Check("Compte enseignant : effacer le filtre rétablit la liste", searchSelector.Options.Count == 8);
+        searchAccount.Cancel.Execute(null);
+        Wait(openingSearchAccount);
         CheckMobileResume(server, Check);
         File.WriteAllLines(Path.Combine(output, "fonctionnement-verifie.txt"), report);
         Console.WriteLine(string.Join(Environment.NewLine, report));

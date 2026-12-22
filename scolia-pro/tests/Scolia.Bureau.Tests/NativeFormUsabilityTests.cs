@@ -123,4 +123,18 @@ public sealed class NativeFormUsabilityTests
         Assert.Contains(UsersPage.EligibleTeacherChoices([libre, dejaLie, ancien], [user], uid), c => c.Value == dejaLie.Id.ToString());
         Assert.Contains(UsersPage.EligibleTeacherChoices([ancien], [], uid, ancien.Id, true), c => c.Value == ancien.Id.ToString());
     }
+
+    [Fact]
+    public void Recherche_de_fiche_ignore_les_accents_et_combine_les_termes()
+    {
+        var choices = new[]
+        {
+            new ChoiceItem("1", "KABONGO Jérôme · Enseignant · ENS-101"),
+            new ChoiceItem("2", "MULUMBA Angèle · Professeur · ENS-102"),
+        };
+        Assert.Equal("1", Assert.Single(UsersPage.FilterTeacherChoices(choices, "jerome ens-101")).Value);
+        Assert.Equal("2", Assert.Single(UsersPage.FilterTeacherChoices(choices, "ANGELE professeur")).Value);
+        Assert.Empty(UsersPage.FilterTeacherChoices(choices, "jerome 102"));
+        Assert.True(choices.SequenceEqual(UsersPage.FilterTeacherChoices(choices, " ")));
+    }
 }
