@@ -35,10 +35,16 @@
       <TextBlock Text="{Binding SourceStatus}" Classes="muted" TextWrapping="Wrap" />
       <TextBlock Text="Les moyennes d’appui (facultatives) se consultent dans la feuille du cours." Classes="muted" TextWrapping="Wrap" />
     </StackPanel>
-    <Button Grid.Row="2" Classes="primary" Command="{Binding OpenSelected}" IsEnabled="{Binding HasSelection}"
+    <StackPanel Grid.Row="2" Spacing="6" Margin="0,0,0,8">
+      <Button Classes="primary" Command="{Binding ImportTransfer}" IsVisible="{Binding CanImportTransfer}" MinHeight="48"
+              HorizontalAlignment="Stretch" AutomationProperties.Name="Importer le classeur Excel d’un enseignant">
+        <TextBlock Text="Importer le classeur de cotes (Excel)" TextWrapping="Wrap" TextAlignment="Center" />
+      </Button>
+      <Button Command="{Binding OpenSelected}" IsEnabled="{Binding HasSelection}"
             HorizontalAlignment="Stretch" Margin="0,0,0,8" MinHeight="44" AutomationProperties.Name="Ouvrir la feuille sélectionnée">
       <TextBlock Text="Ouvrir la feuille et vérifier les cotes reçues" TextWrapping="Wrap" TextAlignment="Center" />
-    </Button>
+      </Button>
+    </StackPanel>
     <DataGrid Grid.Row="3" IsVisible="{Binding NotPhone}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False"
               infra:GridPriority.Adaptive="True" IsReadOnly="True" AutomationProperties.Name="Progression de l’encodage">
       <DataGrid.Columns>

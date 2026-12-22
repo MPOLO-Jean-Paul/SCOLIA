@@ -307,7 +307,15 @@ public sealed class MarksPage : PageViewModel
         Action("Relevé du cours (Excel)", MaterialIconKind.FileExcel, () => ExportSheetAsync(failedOnly: false, "xlsx"));
         DownloadSheetExcel = Actions[^1].Command;
         Action("Liste des échecs (PDF)", MaterialIconKind.AlertCircleOutline, () => ExportSheetAsync(failedOnly: true, "pdf"));
-        if (teacher) Action("Mon espace", MaterialIconKind.AccountSchool, () => Shell.Open(() => new TeacherHomePage(Shell)));
+        if (teacher)
+        {
+            Action("Exporter toutes mes cotes (Excel)", MaterialIconKind.FileExcel, async () =>
+            {
+                if (HasUnsavedEdits) { Shell.Notify("Enregistrez d'abord les cotes en cours de saisie."); return; }
+                await MarkTransferWorkflow.ExportAsync(Shell);
+            });
+            Action("Mon espace", MaterialIconKind.AccountSchool, () => Shell.Open(() => new TeacherHomePage(Shell)));
+        }
         if (!teacher)
         {
             Action("Réception des cotes", MaterialIconKind.ProgressClock, () => Shell.Open(() => new EncodingProgressPage(Shell)));
@@ -1577,6 +1585,11 @@ public sealed class EncodingProgressPage : PageViewModel
     {
         Action("Ouvrir la feuille", MaterialIconKind.FileDocumentOutline, OpenSelectedAsync, open: true);
         OpenSelected = Actions[^1].Command;
+        if (CanImportTransfer)
+        {
+            Action("Importer un classeur de cotes", MaterialIconKind.FileExcel, ImportTransferAsync, primary: true);
+            ImportTransfer = Actions[^1].Command;
+        }
         Action("Suivi (PDF)", MaterialIconKind.FilePdfBox, () => ExportAsync("pdf"));
         Action("Suivi (Excel)", MaterialIconKind.FileExcel, () => ExportAsync("xlsx"));
         ActionRefresh();
@@ -1595,6 +1608,12 @@ public sealed class EncodingProgressPage : PageViewModel
     public EncodingProgressRowVm? Selected { get => selected; set { if (Set(ref selected, value)) Raise(nameof(HasSelection)); } }
     public bool HasSelection => Selected is not null && Items.Contains(Selected);
     public System.Windows.Input.ICommand OpenSelected { get; }
+    public System.Windows.Input.ICommand? ImportTransfer { get; }
+    public bool CanImportTransfer => Shell.Can(Perm.DeliberationManage) && Shell.Can(Perm.AcademicsWrite);
+    private async Task ImportTransferAsync()
+    {
+        if (await MarkTransferWorkflow.ImportAsync(Shell)) await RefreshAsync();
+    }
 
     public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) ChangeFilter(); } }
     public ChoiceItem? Period { get => period; set { if (Set(ref period, value) && ready) ChangeFilter(); } }

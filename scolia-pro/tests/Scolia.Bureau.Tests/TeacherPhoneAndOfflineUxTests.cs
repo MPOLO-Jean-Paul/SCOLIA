@@ -98,10 +98,14 @@ public sealed class TeacherPhoneAndOfflineUxTests
         Assert.Contains(doc.Descendants(), x =>
             x.Name.LocalName == "ProgressBar" && Attr(x, "Value", "{Binding Percent, Mode=OneWay}"));
         var rule = Assert.Single(doc.Descendants(), x =>
-            x.Name.LocalName == "Expander");
+            x.Name.LocalName == "Expander" && x.Descendants().Any(t => Attr(t, "Text", "{Binding Rules}")));
         Assert.True(Attr(rule, "IsExpanded", "False"));
         Assert.Contains(rule.Descendants(), x =>
             x.Name.LocalName == "TextBlock" && Attr(x, "Text", "{Binding Rules}"));
+        var courses = Assert.Single(doc.Descendants(), x => x.Name.LocalName == "Expander" && Attr(x, "Name", "TeacherCoursesExpander"));
+        Assert.True(Attr(courses, "IsExpanded", "True"));
+        Assert.Contains(courses.Descendants(), x => Attr(x, "ItemsSource", "{Binding Courses}"));
+        Assert.Contains(doc.Descendants(), x => Attr(x, "Command", "{Binding ExportAllMarks}"));
     }
 
     [Fact]

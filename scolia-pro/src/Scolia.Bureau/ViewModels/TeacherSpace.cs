@@ -281,6 +281,8 @@ public sealed class TeacherHomePage : PageViewModel
     public TeacherHomePage(ShellViewModel shell) : base(shell)
     {
         Action("Encoder mes cotes", MaterialIconKind.Pen, () => Shell.Open(() => new MarksPage(Shell)), primary: true);
+        Action("Exporter mes cotes (Excel)", MaterialIconKind.FileExcel, () => MarkTransferWorkflow.ExportAsync(Shell));
+        ExportAllMarks = Actions[^1].Command;
         Action("Pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
         Pointage = Actions[^1].Command;
         Action("Choisir mon code d'accès", MaterialIconKind.ShieldLockOutline, () => { Shell.AskForOwnCode(); return Task.CompletedTask; });
@@ -307,6 +309,7 @@ public sealed class TeacherHomePage : PageViewModel
     public bool NoCourses => !IsBlocked && Courses.Count == 0;
     public bool HasNotices => Notices.Count > 0;
     public System.Windows.Input.ICommand Pointage { get; }
+    public System.Windows.Input.ICommand ExportAllMarks { get; }
     public AsyncCommand ChooseCode => new(() => { Shell.AskForOwnCode(); return Task.CompletedTask; });
     public AsyncCommand EncodeByCode => new(() => Shell.Run(() => Shell.Open(() => new MarksPage(Shell))));
 

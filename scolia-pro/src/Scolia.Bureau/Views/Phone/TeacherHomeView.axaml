@@ -30,6 +30,17 @@
           </Grid>
         </Button>
         <Border Height="1" Background="{DynamicResource PhoneDividerBrush}" Margin="66,0,12,0" />
+        <Button Classes="mobileactionrow" Command="{Binding ExportAllMarks}" IsVisible="{Binding !IsBlocked}" AutomationProperties.Name="Exporter toutes mes cotes en Excel">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="MicrosoftExcel" /></Border>
+            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="Exporter mes cotes" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="Classeur Excel à transmettre au secrétariat, même hors ligne." Classes="mobiledetail" TextWrapping="Wrap" />
+            </StackPanel>
+            <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+          </Grid>
+        </Button>
+        <Border Height="1" Background="{DynamicResource PhoneDividerBrush}" Margin="66,0,12,0" />
         <Button Classes="mobileactionrow" Command="{Binding ChooseCode}" AutomationProperties.Name="Mon code d'accès">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="ShieldLockOutline" /></Border>

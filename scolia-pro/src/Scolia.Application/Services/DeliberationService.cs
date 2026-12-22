@@ -551,6 +551,133 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         return new MarkImportResult(input.Apply, input.Apply ? ready.Count : 0, ready.Count, unchanged, lines.Count - ready.Count - unchanged, lines);
     }
 
+    /// <summary>Le transfert est un import administratif de nouvelles cotes, jamais un remplacement.
+    /// L'aperçu est informatif ; l'application revalide toute la liste sous le verrou transactionnel.
+    /// Un classeur modifiable ne constitue pas une signature de l'enseignant.</summary>
+    public Task<MarkTransferResult> TransferMarksAsync(MarkTransferRequest input, CancellationToken ct = default) =>
+        input.Apply ? gate.RunAsync(() => TransferMarksCoreAsync(input, ct), ct) : TransferMarksCoreAsync(input, ct);
+
+    private async Task<MarkTransferResult> TransferMarksCoreAsync(MarkTransferRequest input, CancellationToken ct)
+    {
+        await EffectivePermissions.RequireAsync(db, user, Permissions.DeliberationManage, ct);
+        await EffectivePermissions.RequireAsync(db, user, Permissions.AcademicsWrite, ct);
+        var year = await OpenYearAsync(ct);
+        if (input.SchemaVersion != 1) throw new DomainException("transfert", "Version de classeur de transfert inconnue.");
+        if (!string.Equals(input.AcademicYear, year.Label, StringComparison.Ordinal))
+            throw new DomainException("annee", $"Ce classeur ne concerne pas l'année scolaire courante ({year.Label}).");
+        if (input.Rows is null || input.Rows.Count is < 1 or > 30_000)
+            throw new DomainException("transfert", "Le transfert doit contenir de 1 à 30 000 cotes.");
+        if (input.Rows.Any(r => r is null))
+            throw new DomainException("transfert", "Une ligne du transfert est absente.");
+        var teacher = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == input.TeacherId && u.IsActive && u.Role == Role.Enseignant, ct);
+        if (teacher is null || teacher.MustChangePassword || teacher.StaffMemberId is not { } staffId ||
+            !await db.Staff.AsNoTracking().AnyAsync(s => s.Id == staffId && s.IsActive, ct))
+            throw new DomainException("enseignant", "Le compte enseignant du classeur n'est pas actif, confirmé et relié à une fiche du personnel active.");
+        var teacherRights = Permissions.For(teacher);
+
+        // Chargements groupés : une requête par collection, jamais par ligne. Les libellés du fichier
+        // ne déterminent aucune identité ; seule la correspondance des identifiants et du code actif fait foi.
+        var courseIds = input.Rows.Select(r => r.CourseId).Distinct().ToList();
+        var enrollmentIds = input.Rows.Select(r => r.EnrollmentId).Distinct().ToList();
+        var promotionIds = input.Rows.Select(r => r.PromotionId).Distinct().ToList();
+        var courses = await db.Courses.AsNoTracking().Where(c => c.AcademicYearId == year.Id && courseIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, ct);
+        var promotions = (await db.Promotions.AsNoTracking().Where(p => p.AcademicYearId == year.Id && promotionIds.Contains(p.Id))
+            .Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+        var enrollments = await db.Enrollments.AsNoTracking().Where(e => e.AcademicYearId == year.Id && enrollmentIds.Contains(e.Id)
+            && (e.Status == EnrollmentStatus.Actif || e.Status == EnrollmentStatus.Suspendu))
+            .Select(e => new { e.Id, e.PromotionId }).ToDictionaryAsync(e => e.Id, e => e.PromotionId, ct);
+        var codes = await db.AnonymousCodes.AsNoTracking().Where(c => c.AcademicYearId == year.Id && c.IsActive && enrollmentIds.Contains(c.EnrollmentId))
+            .ToDictionaryAsync(c => c.EnrollmentId, c => c.Code, ct);
+        var assigned = (await db.CourseAssignments.AsNoTracking().Where(a => a.TeacherId == staffId && a.EndedOn == null && courseIds.Contains(a.CourseId))
+            .Select(a => a.CourseId).ToListAsync(ct)).ToHashSet();
+        var existing = (await db.CourseMarks.AsNoTracking().Where(m => courseIds.Contains(m.CourseId) && enrollmentIds.Contains(m.EnrollmentId))
+            .Select(m => new { m.CourseId, m.EnrollmentId, m.Kind, m.Value }).ToListAsync(ct))
+            .ToDictionary(m => (m.CourseId, m.EnrollmentId, m.Kind), m => m.Value);
+        var locked = (await db.DeliberationSessions.AsNoTracking().Where(s => s.AcademicYearId == year.Id && promotionIds.Contains(s.PromotionId)
+            && s.Status == SessionStatus.Cloturee).Select(s => new { s.PromotionId, s.Period }).ToListAsync(ct))
+            .ToLookup(s => s.PromotionId, s => s.Period);
+        var submitted = (await db.MarkSubmissions.AsNoTracking().Where(s => s.AcademicYearId == year.Id && courseIds.Contains(s.CourseId))
+            .Select(s => new { s.CourseId, s.Kind }).ToListAsync(ct)).Select(s => (s.CourseId, s.Kind)).ToHashSet();
+        var settings = await SettingsOfAsync(year.Id, ct);
+        var duplicates = input.Rows.GroupBy(r => (r.CourseId, r.EnrollmentId, r.Kind))
+            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+
+        var lines = new List<MarkTransferLineResult>(input.Rows.Count);
+        var ready = new List<(Guid CourseId, Guid EnrollmentId, MarkKind Kind, decimal Value)>();
+        var unchanged = 0;
+        for (var i = 0; i < input.Rows.Count; i++)
+        {
+            var row = input.Rows[i];
+            decimal? previous = null;
+            void Result(string status, string? message = null) =>
+                lines.Add(new MarkTransferLineResult(i + 2, row.Code ?? "", row.CourseId, row.Kind ?? "", row.Value, status, previous, message));
+            if (duplicates.Contains((row.CourseId, row.EnrollmentId, row.Kind)))
+            { Result("Doublon", "La même cote apparaît plusieurs fois dans le classeur."); continue; }
+            if (!courses.TryGetValue(row.CourseId, out var course) || !course.IsActive)
+            { Result("Cours indisponible", "Le cours est absent ou archivé dans l'année courante."); continue; }
+            if (!promotions.Contains(row.PromotionId) || course.PromotionId != row.PromotionId ||
+                !enrollments.TryGetValue(row.EnrollmentId, out var actualPromotion) || actualPromotion != row.PromotionId)
+            { Result("Hors promotion", "La promotion, le cours et l'inscription ne correspondent pas."); continue; }
+            if (string.IsNullOrEmpty(row.Code) || !codes.TryGetValue(row.EnrollmentId, out var activeCode)
+                || !string.Equals(activeCode, row.Code, StringComparison.Ordinal))
+            { Result("Code anonyme invalide", "Le code officiel ne correspond plus à cette inscription ou a été régénéré."); continue; }
+            var jury = DeliberationEngine.IsJury(course.Semester);
+            if (jury ? !teacherRights.Contains(Permissions.JuryEncode) :
+                !teacherRights.Contains(Permissions.MarksEncode) || !assigned.Contains(course.Id))
+            { Result("Cours non autorisé", "L'enseignant du classeur n'a pas actuellement le droit d'encoder ce cours."); continue; }
+            MarkKind kind;
+            switch (row.Kind)
+            {
+                case "S1": kind = MarkKind.CoteS1; break;
+                case "S2": kind = MarkKind.CoteS2; break;
+                case "Appui": kind = MarkKind.Appui; break;
+                case "Jury": kind = MarkKind.Jury; break;
+                default: Result("Nature invalide", "La nature attendue est S1, S2, Appui ou Jury."); continue;
+            }
+            var maximum = kind == MarkKind.Appui ? DeliberationEngine.SupportScale : course.MaxScore;
+            if (row.MaxScore != maximum || maximum <= 0)
+            { Result("Barème différent", "Le maximum du classeur ne correspond pas au barème actuel."); continue; }
+            try { DeliberationEngine.ValidateMark(kind, course.Semester, row.Value, course.MaxScore); }
+            catch (DomainException ex) { Result("Cote invalide", ex.Message); continue; }
+
+            if (existing.TryGetValue((course.Id, row.EnrollmentId, kind), out var old))
+            {
+                previous = old;
+                if (old == row.Value) { unchanged++; Result("Inchangée"); }
+                else Result("Conflit de cote", "Une cote différente existe déjà. Le transfert ne la remplace jamais.");
+                continue;
+            }
+            // Les lignes déjà identiques sont un vrai no-op, même si leur feuille a été remise.
+            // Toute nouvelle cote exige une feuille encore éditable pour l'enseignant.
+            if (!EncodingOpen(settings, kind))
+            { Result("Encodage fermé", "La nature de cote n'est plus ouverte dans les réglages."); continue; }
+            if (locked[course.PromotionId].Any(p => DeliberationEngine.Locks(p, kind, course.Semester)))
+            { Result("Délibération clôturée", "La période concernée est figée."); continue; }
+            if (submitted.Contains((course.Id, kind)))
+            { Result("Feuille remise", "La feuille a déjà été remise. Le transfert ne contourne pas ce verrou."); continue; }
+
+            ready.Add((course.Id, row.EnrollmentId, kind, row.Value));
+            Result("À enregistrer");
+        }
+        var problems = lines.Count - unchanged - ready.Count;
+        var applied = input.Apply && problems == 0;
+        if (applied && ready.Count > 0)
+        {
+            foreach (var entry in ready)
+                db.CourseMarks.Add(new CourseMark { EnrollmentId = entry.EnrollmentId, CourseId = entry.CourseId,
+                    Kind = entry.Kind, Value = entry.Value, EnteredAnonymously = true });
+            // L'acteur du journal est le secrétariat connecté, pas l'enseignant déclaré dans le fichier.
+            foreach (var group in ready.GroupBy(r => (r.CourseId, r.Kind)))
+                audit.Record("deliberation.cotes.transfert", "Cours", group.Key.CourseId.ToString(),
+                    $"{group.Count()} cote(s) {DeliberationText.Kind(group.Key.Kind)} importée(s) sans remplacement pour l'enseignant déclaré.",
+                    new { teacherId = teacher.Id, schemaVersion = input.SchemaVersion, year = year.Label,
+                        nature = DeliberationText.Kind(group.Key.Kind), changes = group.Select(r => new { inscription = r.EnrollmentId, apres = r.Value }).ToList() });
+            await db.SaveChangesAsync(ct);
+        }
+        return new MarkTransferResult(applied, applied ? ready.Count : 0, ready.Count, unchanged, problems, lines);
+    }
+
     /// <summary>Encodage anonyme : la copie porte le code, l'encodeur tape le code et la cote sans connaître le nom.</summary>
     public Task<MarkByCodeResult> SaveByCodeAsync(MarkByCodeRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {

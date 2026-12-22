@@ -141,3 +141,12 @@ public sealed record TeacherCredentialsDto(Guid StaffMemberId, Guid UserId, stri
 public sealed record NewTeacherResult(Guid StaffMemberId, string Number, string FullName, TeacherCredentialsDto? Account);
 
 public sealed record TeacherAccountUpdate(bool IsActive, bool JuryAccess);
+
+
+/// <summary>Transfert tabulaire sans noms : le secrétariat soumet au serveur les identifiants d'une feuille d'enseignant.
+/// </summary>
+public sealed record MarkTransferRequest(int SchemaVersion, string AcademicYear, Guid TeacherId, IReadOnlyList<MarkTransferRow> Rows, bool Apply = false);
+public sealed record MarkTransferRow(Guid PromotionId, Guid CourseId, Guid EnrollmentId, string Code, string Kind,
+    [property: System.Text.Json.Serialization.JsonRequired] decimal Value, decimal MaxScore, string Promotion, string Course);
+public sealed record MarkTransferResult(bool Applied, int Saved, int Ready, int Unchanged, int Problems, IReadOnlyList<MarkTransferLineResult> Lines);
+public sealed record MarkTransferLineResult(int Line, string Code, Guid CourseId, string Kind, decimal Value, string Status, decimal? Previous, string? Message = null);

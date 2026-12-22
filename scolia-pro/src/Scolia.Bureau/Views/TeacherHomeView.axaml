@@ -57,6 +57,8 @@
               <Button Classes="heroaction" infra:Icons.Lead="Pen"
                       Content="Encoder mes cotes" Command="{Binding EncodeByCode}"
                       Margin="0,0,8,6" MinHeight="46" Padding="11,8" />
+              <Button Classes="heroaction" infra:Icons.Lead="MicrosoftExcel" Content="Exporter mes cotes" Command="{Binding ExportAllMarks}"
+                      IsVisible="{Binding !IsBlocked}" Margin="0,0,8,6" MinHeight="46" Padding="11,8" />
               <Button Classes="heroaction" infra:Icons.Lead="ShieldLockOutline"
                       Content="Mon code d'accès" Command="{Binding ChooseCode}"
                       Margin="0,0,0,6" MinHeight="46" Padding="11,8" />
