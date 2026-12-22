@@ -336,12 +336,18 @@ public sealed partial class ScoliaClient : IDisposable
         // contrôle la reprise indépendamment, toutes les 5 secondes.
         if (requireFresh && !IsOnline)
             throw new OfflineException("La préparation reprendra au retour du serveur.");
-        if (!IsOnline && CanUseOfflineCache)
+        if (!IsOnline && sourceStore is not null && sourceUser.Length > 0)
         {
-            // Lire la dernière copie plus les écritures en attente, sans attendre
-            // le serveur. Les nouvelles inscriptions portent un ID provisoire.
-            var saved = canCache ? Offline!.ReadPage(path)?.Json : null;
-            var local = Infrastructure.OfflineReplica.Project(path, saved, Offline!);
+            // Chiffrement, lecture SQLite et projection des modifications locales
+            // restent hors du thread graphique, même pour une grande promotion.
+            var local = await Task.Run(() =>
+            {
+                var saved = canCache ? sourceStore.ReadPage(path)?.Json : null;
+                return Infrastructure.OfflineReplica.Project(path, saved, sourceStore);
+            }, ct);
+            if (!ReferenceEquals(Offline, sourceStore) || sourceStore.User != sourceUser ||
+                sourceStore.ReadGeneration != sourceGeneration)
+                throw new OfflineException("Le compte ou ses autorisations ont changé pendant la lecture.");
             if (local is not null) return JsonSerializer.Deserialize<T>(local, Json.Options)!;
             throw new OfflineException("Cette rubrique n'a pas encore de données sur cet appareil. Reconnectez-vous à l'ordinateur principal pour la consulter.");
         }
@@ -498,7 +504,12 @@ public sealed partial class ScoliaClient : IDisposable
         }
         try
         {
-            var response = await SendRawAsync(method, path, body, ct, key);
+            // Une écriture durable n'attend pas 60 secondes devant un serveur
+            // silencieux. La reprise de fond conserve exactement la même clé.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (durable is not null)
+                deadline.CancelAfter(IsLongDistance ? TimeSpan.FromSeconds(8) : TimeSpan.FromSeconds(3));
+            var response = await SendRawAsync(method, path, body, deadline.Token, key);
             // HTTP 202 signifie « accepté pour traitement » et non « appliqué ».
             // Ne pas confirmer un paiement, une inscription ou une note si le
             // serveur a seulement placé la demande en attente.
