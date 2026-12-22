@@ -17,6 +17,9 @@ public sealed record StudentRow(Guid Id, string Matricule, string Name, string G
 {
     public bool HasEnrollmentDate => EnrollmentDate is not null;
     public bool HasPaymentForMonth => PaymentForMonth is not null;
+    public bool ShowMissingCode { get; init; }
+    public bool HasCodeCaption => ShowMissingCode || !string.IsNullOrWhiteSpace(Matricule);
+    public string CodeCaption => string.IsNullOrWhiteSpace(Matricule) ? "Code anonyme : non attribué" : $"Code anonyme : {Matricule}";
 }
 
 /// <summary>Liste des apprenants : recherche, filtres par promotion et statut, pagination.</summary>
@@ -444,7 +447,10 @@ public sealed class StudentsPage : PageViewModel
                 Labels.Status(s.Status ?? string.Empty), ThemeBrush.Get(Labels.Tone(s.Status ?? string.Empty) switch { "green" => "ToneGreen", "red" => "ToneRed", "orange" => "ToneOrange", _ => "ToneNeutral" }),
                 s.GuardianPhone ?? "—", Money(s.Balance), situation, ThemeBrush.Get(sponsored ? "TonePurple" : late ? "ToneRed" : "ToneGreen"),
                 (!Phone || enrolledMonth is not null) && s.EnrolledOn is { } date ? Format.Date(date) : null,
-                s.MonthlyPayment is { } monthly ? $"Échéance · Versé {Money(monthly.Paid)} · Reste {Money(monthly.Remaining)}" : null);
+                s.MonthlyPayment is { } monthly ? $"Échéance · Versé {Money(monthly.Paid)} · Reste {Money(monthly.Remaining)}" : null)
+            {
+                ShowMissingCode = AnonymousCodeActions.CanAssign(Shell)
+            };
         }));
 
         subtitle = Format.Count(total, Shell.StudentTerms.Singular, Shell.StudentTerms.Plural) + (Promotion is { Value.Length: > 0 } ? $" · {Promotion.Label}" : string.Empty)
