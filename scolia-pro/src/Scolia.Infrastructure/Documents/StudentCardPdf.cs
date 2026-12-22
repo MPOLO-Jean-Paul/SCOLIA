@@ -15,8 +15,8 @@ namespace Scolia.Infrastructure.Documents;
 /// </summary>
 internal static class StudentCardPdf
 {
-    // Marqueur du code de mise en page réellement chargé par le serveur.
-    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V7";
+    // Source unique partagée avec CardWordWriter et le manifeste du serveur.
+    internal static readonly string LayoutId = CardGeneratorManifest.Id;
     private const string Guide = "#8A96A6";
 
     private static readonly float MmPt = 72f / 25.4f;

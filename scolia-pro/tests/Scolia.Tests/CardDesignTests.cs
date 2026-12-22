@@ -78,9 +78,11 @@ public class CardDesignTests
         Assert.Equal(85.6f, Scolia.Domain.Students.StudentCardRules.CardWidthMm);
         Assert.Equal(53.98f, Scolia.Domain.Students.StudentCardRules.CardHeightMm);
         Assert.True(Scolia.Domain.Students.StudentCardRules.FitsOnPage());
-        Assert.True(CardDesign.HeaderTextLeftMm + CardDesign.HeaderTextMm < CardDesign.QrLeftMm);
+        Assert.True(CardDesign.HeaderTextLeftMm + CardDesign.HeaderTextMm <= CardDesign.QrLeftMm - CardDesign.HeaderQrGapMm + 0.001f);
         Assert.True(CardDesign.HeaderTopMm + CardDesign.HeaderHeightMm < CardDesign.SessionTopMm);
-        Assert.True(CardDesign.IdentityLeftMm + CardDesign.IdentityWidthMm < CardDesign.BottomLogoLeftMm);
+        Assert.True(CardDesign.IdentityLeftMm + CardDesign.IdentityWidthMm <= CardDesign.BottomLogoLeftMm - 2f + 0.001f);
+        Assert.True(CardDesign.BottomLogoTopMm + CardDesign.BottomLogoMm < CardDesign.BandTopMm);
+        Assert.True(CardDesign.BottomLogoLeftMm + CardDesign.BottomLogoMm <= Scolia.Domain.Students.StudentCardRules.CardWidthMm);
         Assert.Equal("2026", Scolia.Domain.Students.StudentCardRules.SessionYear("NOVEMBRE 2026"));
         Assert.Equal("MUKENDI KABEYA GRÂCE",
             Scolia.Domain.Students.StudentCardRules.FullName("Mukendi", "Kabeya", "Grâce"));
@@ -91,6 +93,103 @@ public class CardDesignTests
         Assert.Contains("w:gridCol w:w=\"4853\"", xml, StringComparison.Ordinal);
         Assert.Contains("w:trHeight w:val=\"3060\"", xml, StringComparison.Ordinal);
         Assert.Contains("w:top=\"907\"", xml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Un_entete_long_est_reduit_dans_Word_pour_tenir_dans_la_hauteur_exacte()
+    {
+        var w = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+        var doc = Sample() with
+        {
+            Header = new SchoolCardHeader(
+                "République démocratique du Congo",
+                "Ministère de l'Enseignement public, Hygiène et Prévoyance sociale",
+                "Direction de l'Enseignement des Sciences de santé",
+                "Division provinciale du Haut-Katanga",
+                "Ville de Lubumbashi / Zone de santé de Lubumbashi",
+                "Institut supérieur de démonstration des métiers de la santé et du développement communautaire",
+                "Avenue des Écoles 123, bâtiment administratif C, deuxième entrée du campus, quartier de démonstration",
+                DocumentService.DefaultLogo(),
+                "+243 810 000 000",
+                "secretariat.administratif-et-academique@etablissement-de-demonstration.example",
+                "www.etablissement-de-demonstration.example")
+        };
+
+        var xdoc = System.Xml.Linq.XDocument.Parse(WordXml(doc));
+        var headerRow = xdoc.Descendants(w + "tr")
+            .First(tr => tr.Element(w + "trPr")?.Element(w + "trHeight")?.Attribute(w + "val")?.Value == "879");
+        var textCell = headerRow.Elements(w + "tc").ElementAt(1);
+        var paragraphs = textCell.Elements(w + "p").ToList();
+        Assert.Equal(7, paragraphs.Count);
+
+        var maxHeightTwip = (int)Math.Round(CardDesign.HeaderHeightMm * 1440 / 25.4f);
+        var estimatedHeight = 0;
+        var sizes = new List<int>();
+        foreach (var p in paragraphs)
+        {
+            var spacing = p.Element(w + "pPr")!.Element(w + "spacing")!;
+            var before = int.Parse(spacing.Attribute(w + "before")?.Value ?? "0");
+            var after = int.Parse(spacing.Attribute(w + "after")?.Value ?? "0");
+            var lineTwip = int.Parse(spacing.Attribute(w + "line")!.Value);
+            var hp = int.Parse(p.Element(w + "r")!.Element(w + "rPr")!.Element(w + "sz")!.Attribute(w + "val")!.Value);
+            sizes.Add(hp);
+            var text = p.Element(w + "r")!.Element(w + "t")!.Value;
+            var lines = EstimateWordLines(text, hp / 2f, CardDesign.HeaderTextMm);
+            estimatedHeight += before + after + lines * lineTwip;
+            if (p.Element(w + "pPr")?.Element(w + "pBdr") is not null) estimatedHeight += 15;
+        }
+
+        Assert.True(estimatedHeight <= maxHeightTwip, $"Hauteur Word estimée {estimatedHeight} twip > {maxHeightTwip} twip.");
+        // Vérifie que la mise à l'échelle s'est déclenchée (au lieu de rester à 8/7 demi-points).
+        Assert.True(sizes[1] < 8 && sizes[5] < 7, $"Tailles attendues réduites, obtenu : {string.Join(", ", sizes)}");
+    }
+
+    [Fact]
+    public void CardWordWriter_normalise_les_retours_ligne_et_caracteres_de_controle()
+    {
+        var w = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+        var doc = Sample() with
+        {
+            Header = Sample().Header with
+            {
+                Institute = "École A & B\r\nSection <Santé>\t\"Nord\"\u0000\u000B",
+                Address = "Av. 1\nQ. 2\u000C",
+            }
+        };
+        var xdoc = System.Xml.Linq.XDocument.Parse(WordXml(doc));
+        var texts = xdoc.Descendants(w + "t").Select(e => e.Value).ToList();
+        Assert.Contains("ÉCOLE A & B SECTION <SANTÉ> \"NORD\"", texts);
+        Assert.Contains("Av. 1 Q. 2", texts);
+    }
+
+    [Fact]
+    public void CardDesign_Ems_traite_une_paire_de_substitution_Unicode_comme_un_seul_caractere()
+    {
+        var single = CardDesign.Ems("🎓", tracking: 0.06f);
+        Assert.Equal(0.70f, single, 3);
+        Assert.True(CardDesign.Ems("A🎓B", tracking: 0.06f) < CardDesign.Ems("AABB", tracking: 0.06f));
+    }
+
+    private static int EstimateWordLines(string text, float fontPt, float maxWidthMm)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return 0;
+        var lines = 1;
+        var current = 0f;
+        var space = CardDesign.Ems(" ") * 1.05f * fontPt * CardDesign.PtToMm;
+        foreach (var word in words)
+        {
+            var wordWidth = CardDesign.Ems(word) * 1.05f * fontPt * CardDesign.PtToMm;
+            if (current == 0f || current + space + wordWidth > maxWidthMm)
+            {
+                if (current > 0f) lines++;
+                var wrapped = wordWidth > maxWidthMm ? (int)Math.Ceiling(wordWidth / maxWidthMm) : 1;
+                lines += wrapped - 1;
+                current = wordWidth - (wrapped - 1) * maxWidthMm;
+            }
+            else current += space + wordWidth;
+        }
+        return lines;
     }
 
     [Fact]

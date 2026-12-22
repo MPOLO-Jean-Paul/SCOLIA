@@ -8,14 +8,14 @@ namespace Scolia.Infrastructure.Documents;
 
 /// <summary>
 /// Cartes d'accès au format Word (.docx) : huit inserts ID-1 (85,60 × 53,98 mm) par A4, sur le dessin commun
-/// <see cref="CardDesign"/> : en-tête centré de l'établissement et son logo, « Session AAAA » souligné, identité,
+/// <see cref="CardDesign"/> : en-tête de l'établissement et son logo, « Session AAAA » souligné, identité,
 /// second logo en bas à droite, bande de couleur de la filière et QR de contrôle. Le cachet est apposé à la main.
 /// Le PDF reste conseillé pour une découpe à dimensions exactes.
 /// </summary>
 public static class CardWordWriter
 {
-    // A incrémenter ensemble avec le générateur PDF à chaque évolution du modèle.
-    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V7";
+    // Source unique partagée avec StudentCardPdf et le manifeste du serveur.
+    internal static readonly string LayoutId = CardGeneratorManifest.Id;
     private const int CardTwip = 4853;       // 85,60 mm
     private const int GapTwip = 340;         // 6 mm
     private const int RowGapTwip = 397;      // 7 mm
@@ -118,12 +118,23 @@ public static class CardWordWriter
             .Append(Picture(logoRid, CardDesign.LogoMm, CardDesign.LogoMm, ++drawing, "Logo de l'établissement", "left")).Append("</w:tc>");
         body.Append($"<w:tc><w:tcPr><w:tcW w:w=\"{textTwip}\" w:type=\"dxa\"/><w:vAlign w:val=\"center\"/></w:tcPr>");
         var name = CardDesign.SchoolName(header);
-        body.Append(Paragraph(name, SerifFont, HalfPoints(CardDesign.SchoolNamePt(name)), false, false, "left", CardDesign.HeaderInk, after: 10));
-        foreach (var line in CardDesign.AdministrativeLines(header))
-            body.Append(Paragraph(line, SerifFont, HalfPoints(CardDesign.AdministrationPt), false, false, "left", CardDesign.HeaderInk));
+        var adminLines = CardDesign.AdministrativeLines(header);
         var contacts = CardDesign.Contacts(header);
+        var headerScale = FitHeaderScale(name, adminLines, contacts);
+        var nameHp = HeaderHalfPoints(CardDesign.SchoolNamePt(name) * headerScale);
+        var adminHp = HeaderHalfPoints(CardDesign.AdministrationPt * headerScale);
+        var contactHp = HeaderHalfPoints(CardDesign.ContactPt * headerScale);
+        var nameAfter = headerScale >= 0.999f ? 10 : Math.Max(4, (int)Math.Round(10 * headerScale));
+        var contactBefore = headerScale >= 0.999f ? 30 : Math.Max(10, (int)Math.Round(30 * headerScale));
+
+        body.Append(Paragraph(name, SerifFont, nameHp, false, false, "left", CardDesign.HeaderInk,
+            lineTwip: HeaderLineTwip(nameHp, headerScale), after: nameAfter));
+        foreach (var line in adminLines)
+            body.Append(Paragraph(line, SerifFont, adminHp, false, false, "left", CardDesign.HeaderInk,
+                lineTwip: HeaderLineTwip(adminHp, headerScale)));
         for (var i = 0; i < contacts.Count; i++)
-            body.Append(Paragraph(contacts[i], SmallFont, HalfPoints(CardDesign.ContactPt), false, false, "left", CardDesign.HeaderMuted, rule: i == 0));
+            body.Append(Paragraph(contacts[i], SmallFont, contactHp, false, false, "left", CardDesign.HeaderMuted,
+                lineTwip: HeaderLineTwip(contactHp, headerScale), before: i == 0 ? contactBefore : 0, rule: i == 0));
         body.Append("</w:tc></w:tr></w:tbl>");
 
         // « Session 2026 » : grand, gras, souligné, centré.
@@ -143,6 +154,113 @@ public static class CardWordWriter
     }
 
     private static int HalfPoints(float points) => Math.Max(6, (int)Math.Round(points * 2));
+    private static int HeaderHalfPoints(float points) => Math.Max(4, (int)Math.Round(points * 2));
+
+    private static int HeaderLineTwip(int halfPoints, float scale) =>
+        scale >= 0.999f ? Math.Max(halfPoints * 11, 90) : Math.Max(44, (int)Math.Round(halfPoints * 11.5f));
+
+    private static float WordWidthMm(string text, float fontPt) =>
+        CardDesign.Ems(text) * 1.05f * fontPt * CardDesign.PtToMm;
+
+    private static int EstimateLineCount(string text, float fontPt, float maxWidthMm)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return 0;
+        var lines = 1;
+        var current = 0f;
+        var space = WordWidthMm(" ", fontPt);
+        foreach (var word in words)
+        {
+            var wordWidth = WordWidthMm(word, fontPt);
+            if (current == 0f)
+            {
+                if (wordWidth > maxWidthMm)
+                {
+                    var wrapped = (int)Math.Ceiling(wordWidth / maxWidthMm);
+                    lines += wrapped - 1;
+                    current = wordWidth - (wrapped - 1) * maxWidthMm;
+                }
+                else current = wordWidth;
+            }
+            else if (current + space + wordWidth <= maxWidthMm)
+            {
+                current += space + wordWidth;
+            }
+            else
+            {
+                lines++;
+                if (wordWidth > maxWidthMm)
+                {
+                    var wrapped = (int)Math.Ceiling(wordWidth / maxWidthMm);
+                    lines += wrapped - 1;
+                    current = wordWidth - (wrapped - 1) * maxWidthMm;
+                }
+                else current = wordWidth;
+            }
+        }
+        return lines;
+    }
+
+    private static int EstimateHeaderHeightTwip(string name, IReadOnlyList<string> adminLines, IReadOnlyList<string> contacts, float scale)
+    {
+        var maxWidthMm = CardDesign.HeaderTextMm;
+        var nameHp = HeaderHalfPoints(CardDesign.SchoolNamePt(name) * scale);
+        var adminHp = HeaderHalfPoints(CardDesign.AdministrationPt * scale);
+        var contactHp = HeaderHalfPoints(CardDesign.ContactPt * scale);
+        var nameAfter = scale >= 0.999f ? 10 : Math.Max(4, (int)Math.Round(10 * scale));
+        var contactBefore = scale >= 0.999f ? 30 : Math.Max(10, (int)Math.Round(30 * scale));
+        var ruleOverhead = contacts.Count > 0 ? 15 : 0;
+
+        var total = EstimateLineCount(name, nameHp / 2f, maxWidthMm) * HeaderLineTwip(nameHp, scale) + nameAfter;
+        foreach (var line in adminLines)
+            total += EstimateLineCount(line, adminHp / 2f, maxWidthMm) * HeaderLineTwip(adminHp, scale);
+        if (contacts.Count > 0)
+        {
+            total += contactBefore + ruleOverhead;
+            foreach (var line in contacts)
+                total += EstimateLineCount(line, contactHp / 2f, maxWidthMm) * HeaderLineTwip(contactHp, scale);
+        }
+        return total;
+    }
+
+    private static float MaxUnbreakableWordMm(string name, IReadOnlyList<string> adminLines, IReadOnlyList<string> contacts, float scale)
+    {
+        var max = 0f;
+        var sections = new (IEnumerable<string> Lines, float BasePt)[]
+        {
+            ([name], CardDesign.SchoolNamePt(name)),
+            (adminLines, CardDesign.AdministrationPt),
+            (contacts, CardDesign.ContactPt),
+        };
+        foreach (var (lines, basePt) in sections)
+        {
+            var pt = HeaderHalfPoints(basePt * scale) / 2f;
+            foreach (var line in lines)
+                foreach (var word in line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                    max = Math.Max(max, WordWidthMm(word, pt));
+        }
+        return max;
+    }
+
+    private static bool HeaderFits(string name, IReadOnlyList<string> adminLines, IReadOnlyList<string> contacts, float scale) =>
+        EstimateHeaderHeightTwip(name, adminLines, contacts, scale) <= Twip(CardDesign.HeaderHeightMm) &&
+        MaxUnbreakableWordMm(name, adminLines, contacts, scale) <= CardDesign.HeaderTextMm;
+
+    private static float FitHeaderScale(string name, IReadOnlyList<string> adminLines, IReadOnlyList<string> contacts)
+    {
+        if (HeaderFits(name, adminLines, contacts, 1f)) return 1f;
+        const float minScale = 0.45f;
+        if (!HeaderFits(name, adminLines, contacts, minScale)) return minScale;
+        var low = minScale;
+        var high = 1f;
+        for (var i = 0; i < 12; i++)
+        {
+            var mid = (low + high) / 2f;
+            if (HeaderFits(name, adminLines, contacts, mid)) low = mid;
+            else high = mid;
+        }
+        return low;
+    }
 
     private static string Spacer(float mm) =>
         $"<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{Math.Max(20, Twip(mm))}\" w:lineRule=\"exact\"/></w:pPr></w:p>";
@@ -186,14 +304,15 @@ public static class CardWordWriter
         on ? $"<w:{side} w:val=\"single\" w:sz=\"4\" w:color=\"AEB8C5\"/>" : $"<w:{side} w:val=\"nil\"/>";
 
     private static string Paragraph(string text, string font, int halfPoints, bool bold, bool underline, string align, string color,
-        int tracking = 0, int lineTwip = 0, int indentTwip = 0, int after = 0, bool rule = false, int rightIndentTwip = 0)
+        int tracking = 0, int lineTwip = 0, int indentTwip = 0, int after = 0, bool rule = false, int rightIndentTwip = 0, int before = -1)
     {
         var props = $"<w:rPr>{font}{(bold ? "<w:b/>" : string.Empty)}{(underline ? $"<w:u w:val=\"single\" w:color=\"{Hex(color)}\"/>" : string.Empty)}" +
             $"<w:color w:val=\"{Hex(color)}\"/>{(tracking > 0 ? $"<w:spacing w:val=\"{tracking}\"/>" : string.Empty)}<w:sz w:val=\"{halfPoints}\"/><w:szCs w:val=\"{halfPoints}\"/></w:rPr>";
         var line = lineTwip > 0 ? $"w:line=\"{lineTwip}\" w:lineRule=\"exact\"" : $"w:line=\"{Math.Max(halfPoints * 11, 90)}\" w:lineRule=\"exact\"";
         var border = rule ? $"<w:pBdr><w:top w:val=\"single\" w:sz=\"3\" w:space=\"1\" w:color=\"{Hex(CardDesign.HeaderMuted)}\"/></w:pBdr>" : string.Empty;
         var indent = indentTwip > 0 || rightIndentTwip > 0 ? $"<w:ind w:left=\"{indentTwip}\" w:right=\"{rightIndentTwip}\"/>" : string.Empty;
-        return $"<w:p><w:pPr>{border}<w:spacing w:before=\"{(rule ? 30 : 0)}\" w:after=\"{after}\" {line}/>{indent}<w:jc w:val=\"{align}\"/>{props}</w:pPr>" +
+        var beforeTwip = before >= 0 ? before : rule ? 30 : 0;
+        return $"<w:p><w:pPr>{border}<w:spacing w:before=\"{beforeTwip}\" w:after=\"{after}\" {line}/>{indent}<w:jc w:val=\"{align}\"/>{props}</w:pPr>" +
             $"<w:r>{props}<w:t xml:space=\"preserve\">{Esc(text)}</w:t></w:r></w:p>";
     }
 
@@ -324,5 +443,21 @@ public static class CardWordWriter
         writer.Write(content);
     }
 
-    private static string Esc(string? value) => SecurityElement.Escape(value ?? string.Empty) ?? string.Empty;
+    private static string Esc(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return string.Empty;
+        var sb = new StringBuilder(value.Length);
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (ch == '\r')
+            {
+                if (i + 1 < value.Length && value[i + 1] == '\n') i++;
+                sb.Append(' ');
+            }
+            else if (ch is '\n' or '\t') sb.Append(' ');
+            else if (ch >= 0x20 && ch != 0xFFFE && ch != 0xFFFF) sb.Append(ch);
+        }
+        return SecurityElement.Escape(sb.ToString()) ?? string.Empty;
+    }
 }

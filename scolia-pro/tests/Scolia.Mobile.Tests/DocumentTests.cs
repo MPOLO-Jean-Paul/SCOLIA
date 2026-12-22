@@ -158,6 +158,36 @@ public sealed class DocumentTests
         var desktop = new DocumentService().StudentCards(document);
         AssertPdf(pdf, 1);
         AssertPdf(desktop, 1);
+        var word = phone.StudentCardsWord(document);
+        using (var zip = new System.IO.Compression.ZipArchive(new MemoryStream(word)))
+        using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open(), Encoding.UTF8))
+        {
+            var w = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+            var texts = System.Xml.Linq.XDocument.Parse(reader.ReadToEnd()).Descendants(w + "t").Select(e => e.Value).ToList();
+            Assert.Equal(CardDesign.SchoolName(header), texts[0]);
+            Assert.Equal(CardHeaderDefaults.Country, texts[1]);
+        }
         Keep(longHeader ? "entete-long" : "entete-officiel", pdf, () => desktop);
+    }
+
+    [Fact]
+    public void Les_cartes_mobile_et_word_gerent_contacts_vides_retours_ligne_et_unicode()
+    {
+        var header = new SchoolCardHeader(CardHeaderDefaults.Country, " ", "Direction\r\nNord", "Division\tEst",
+            null, "Institut Démo\n🎓", null, DocumentService.DefaultLogo(), null, null, null);
+        var item = new CardItem("EXEMPLE", "DÉMO", "Camille 🎓", "L1 INFO", "#1D4ED8", "SCOLIA|UNI", "UNI001");
+        var document = new CardDocument(header, "DÉCEMBRE 2026", "2026-2027", [item]);
+        AssertPdf(phone.StudentCards(document), 1);
+        using (var zip = new System.IO.Compression.ZipArchive(new MemoryStream(phone.StudentCardsWord(document))))
+        using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open(), Encoding.UTF8))
+            Assert.NotNull(System.Xml.Linq.XDocument.Parse(reader.ReadToEnd()));
+
+        // QuestPDF embarque ses polices sans repli système (UseSystemFonts = false) : vérifier les accents et ligatures pris en charge.
+        var desktopDoc = document with
+        {
+            Header = header with { Institute = "Institut Cœur d'Été\r\nSection « Santé »" },
+            Cards = [item with { FirstName = "Camille Éloïse" }],
+        };
+        AssertPdf(new DocumentService().StudentCards(desktopDoc), 1);
     }
 }
