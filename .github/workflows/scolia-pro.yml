@@ -59,6 +59,23 @@ jobs:
           dotnet build Scolia.sln -c Release
           dotnet build tests/Scolia.Bureau.Captures -c Release
 
+      - name: Bulletins RDC - comparaison des deux moteurs et géométrie PDF
+        timeout-minutes: 6
+        env:
+          SCOLIA_PDF_DIR: ${{ runner.temp }}/scolia-bulletins-rdc
+        run: |
+          command -v pdftotext >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+          dotnet test tests/Scolia.Mobile.Tests -c Release --no-build --filter "FullyQualifiedName~AcademicDocumentTests" --logger "console;verbosity=detailed" --blame-hang-timeout 90s --blame-hang-dump-type none
+          python3 scripts/verifier-bulletins-rdc.py "$SCOLIA_PDF_DIR"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Bulletins_RDC
+          path: ${{ runner.temp }}/scolia-bulletins-rdc/
+          if-no-files-found: ignore
+          retention-days: 14
+
       # Captures natives de l'accueil Power BI : donnees fictives, sans serveur scolaire.
       - name: Lecture et espacement - curseurs, persistance et petits écrans
         env:
@@ -191,21 +208,6 @@ jobs:
         with:
           name: SCOLIA_Cartes_Entete_Long
           path: ${{ runner.temp }}/scolia-cartes-longues/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Bulletins RDC - comparaison des deux moteurs et géométrie PDF
-        env:
-          SCOLIA_PDF_DIR: ${{ runner.temp }}/scolia-bulletins-rdc
-        run: |
-          dotnet test tests/Scolia.Mobile.Tests -c Release --no-build --filter "FullyQualifiedName~Modele_rdc_branches_nombreuses|FullyQualifiedName~Bulletins_itm_gardent"
-          python3 scripts/verifier-bulletins-rdc.py "$SCOLIA_PDF_DIR"
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: SCOLIA_Bulletins_RDC
-          path: ${{ runner.temp }}/scolia-bulletins-rdc/
           if-no-files-found: ignore
           retention-days: 14
 
