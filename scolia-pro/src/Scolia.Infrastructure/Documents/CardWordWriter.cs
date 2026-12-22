@@ -15,7 +15,7 @@ namespace Scolia.Infrastructure.Documents;
 public static class CardWordWriter
 {
     // A incrémenter ensemble avec le générateur PDF à chaque évolution du modèle.
-    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V6";
+    internal static readonly string LayoutId = "SCOLIA-CARTES-ID1-2026-11-V7";
     private const int CardTwip = 4853;       // 85,60 mm
     private const int GapTwip = 340;         // 6 mm
     private const int RowGapTwip = 397;      // 7 mm
@@ -54,6 +54,7 @@ public static class CardWordWriter
         if (!IsSupportedImage(schoolLogo))
             throw new InvalidOperationException("Le logo des cartes doit être au format PNG ou JPEG.");
         var logoRid = images.Add("school-logo", () => schoolLogo);
+        var plan = CardDesign.FitHeader(d.Header);
         var body = new StringBuilder();
         var rowsPerPage = StudentCardRules.CardsPerPage / 2;
         var cardRows = (d.Cards.Count + 1) / 2;
@@ -70,9 +71,9 @@ public static class CardWordWriter
 
             // Chaque ligne de la grille porte deux cartes ID-1 complètes.
             body.Append($"<w:tr><w:trPr><w:trHeight w:val=\"{CardHeightTwip}\" w:hRule=\"atLeast\"/><w:cantSplit/></w:trPr>");
-            ContentCell(body, d, first, logoRid, images, ref drawing);
+            ContentCell(body, d, first, logoRid, images, plan, ref drawing);
             body.Append(GapCell());
-            ContentCell(body, d, second, logoRid, images, ref drawing);
+            ContentCell(body, d, second, logoRid, images, plan, ref drawing);
             body.Append("</w:tr>");
         }
         body.Append("</w:tbl>");
@@ -94,10 +95,9 @@ public static class CardWordWriter
         return stream.ToArray();
     }
 
-    private static void AppendCard(StringBuilder body, CardDocument d, CardItem card, string logoRid, Images images, ref int drawing)
+    private static void AppendCard(StringBuilder body, CardDocument d, CardItem card, string logoRid, Images images, CardDesign.HeaderPlan plan, ref int drawing)
     {
         var qrRid = images.Add("qr:" + card.QrText, () => DocumentService.QrPng(card.QrText));
-        var header = d.Header;
 
         // Ancrages : QR, second logo et bande de filière sont posés à leur place exacte dans la carte.
         var color = card.Color.TrimStart('#').ToUpperInvariant();
@@ -117,13 +117,15 @@ public static class CardWordWriter
         body.Append($"<w:tc><w:tcPr><w:tcW w:w=\"{logoTwip}\" w:type=\"dxa\"/><w:vAlign w:val=\"center\"/></w:tcPr>")
             .Append(Picture(logoRid, CardDesign.LogoMm, CardDesign.LogoMm, ++drawing, "Logo de l'établissement", "left")).Append("</w:tc>");
         body.Append($"<w:tc><w:tcPr><w:tcW w:w=\"{textTwip}\" w:type=\"dxa\"/><w:vAlign w:val=\"center\"/></w:tcPr>");
-        var name = CardDesign.SchoolName(header);
-        body.Append(Paragraph(name, SerifFont, HalfPoints(CardDesign.SchoolNamePt(name)), false, false, "left", CardDesign.HeaderInk, after: 20));
-        if (CardDesign.Department(header) is { } department)
-            body.Append(Paragraph(department, SerifFont, HalfPoints(CardDesign.DepartmentPt), false, false, "left", CardDesign.HeaderInk, tracking: 6, after: 20));
-        var contacts = CardDesign.Contacts(header);
-        for (var i = 0; i < contacts.Count; i++)
-            body.Append(Paragraph(contacts[i], SmallFont, HalfPoints(CardDesign.ContactPt), false, false, "left", CardDesign.HeaderMuted, rule: i == 0));
+        foreach (var line in plan.Name)
+            body.Append(Paragraph(line, SerifFont, HeaderHalfPoints(plan.NamePt), false, false, "left", CardDesign.HeaderInk,
+                lineTwip: (int)Math.Floor(plan.NameStep * 20)));
+        foreach (var line in plan.Department)
+            body.Append(Paragraph(line, SerifFont, HeaderHalfPoints(plan.DepartmentPt), false, false, "left", CardDesign.HeaderInk,
+                tracking: (int)Math.Floor(plan.DepartmentPt * 20 * 0.08f), lineTwip: (int)Math.Floor(plan.DepartmentStep * 20)));
+        for (var i = 0; i < plan.Contacts.Count; i++)
+            body.Append(Paragraph(plan.Contacts[i], SmallFont, HeaderHalfPoints(plan.ContactPt), false, false, "left", CardDesign.HeaderMuted,
+                lineTwip: (int)Math.Floor(plan.ContactStep * 20), rule: i == 0));
         body.Append("</w:tc></w:tr></w:tbl>");
 
         // « Session 2026 » : grand, gras, souligné, centré.
@@ -134,23 +136,30 @@ public static class CardWordWriter
         body.Append(Spacer(CardDesign.IdentityTopMm - CardDesign.SessionTopMm - sessionLineMm));
 
         // Identité : trois lignes de même corps, capitales espacées.
-        var size = HalfPoints(CardDesign.IdentityPt(card));
+        var size = HeaderHalfPoints(CardDesign.IdentityPt(card));
         var tracking = (int)Math.Round(CardDesign.IdentityTracking * size * 10);
-        foreach (var (label, value) in CardDesign.Identity(card))
+        var identity = CardDesign.Identity(card);
+        for (var i = 0; i < identity.Count; i++)
+        {
+            var (label, value) = identity[i];
             body.Append(Paragraph(label + " : " + value, SansFont, size, false, false, "left", CardDesign.IdentityInk,
-                tracking: tracking, lineTwip: Twip(CardDesign.IdentityStepMm), indentTwip: Twip(CardDesign.IdentityLeftMm)));
+                tracking: tracking, lineTwip: Twip(CardDesign.IdentityStepMm), indentTwip: Twip(CardDesign.IdentityLeftMm),
+                rightIndentTwip: Twip(StudentCardRules.CardWidthMm - CardDesign.IdentityLeftMm - CardDesign.IdentityWidthForLine(i))));
+        }
     }
+
+    private static int HeaderHalfPoints(float points) => Math.Max(1, (int)Math.Floor(points * 2));
 
     private static int HalfPoints(float points) => Math.Max(6, (int)Math.Round(points * 2));
 
     private static string Spacer(float mm) =>
         $"<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{Math.Max(20, Twip(mm))}\" w:lineRule=\"exact\"/></w:pPr></w:p>";
 
-    private static void ContentCell(StringBuilder body, CardDocument d, CardItem? card, string logoRid, Images images, ref int drawing)
+    private static void ContentCell(StringBuilder body, CardDocument d, CardItem? card, string logoRid, Images images, CardDesign.HeaderPlan plan, ref int drawing)
     {
         body.Append($"<w:tc><w:tcPr><w:tcW w:w=\"{CardTwip}\" w:type=\"dxa\"/>{Sides(card is not null, top: true, bottom: true)}</w:tcPr>");
         if (card is null) body.Append(TinyParagraph);
-        else AppendCard(body, d, card, logoRid, images, ref drawing);
+        else AppendCard(body, d, card, logoRid, images, plan, ref drawing);
         body.Append("</w:tc>");
     }
 
@@ -185,13 +194,13 @@ public static class CardWordWriter
         on ? $"<w:{side} w:val=\"single\" w:sz=\"4\" w:color=\"AEB8C5\"/>" : $"<w:{side} w:val=\"nil\"/>";
 
     private static string Paragraph(string text, string font, int halfPoints, bool bold, bool underline, string align, string color,
-        int tracking = 0, int lineTwip = 0, int indentTwip = 0, int after = 0, bool rule = false)
+        int tracking = 0, int lineTwip = 0, int indentTwip = 0, int after = 0, bool rule = false, int rightIndentTwip = 0)
     {
         var props = $"<w:rPr>{font}{(bold ? "<w:b/>" : string.Empty)}{(underline ? $"<w:u w:val=\"single\" w:color=\"{Hex(color)}\"/>" : string.Empty)}" +
             $"<w:color w:val=\"{Hex(color)}\"/>{(tracking > 0 ? $"<w:spacing w:val=\"{tracking}\"/>" : string.Empty)}<w:sz w:val=\"{halfPoints}\"/><w:szCs w:val=\"{halfPoints}\"/></w:rPr>";
         var line = lineTwip > 0 ? $"w:line=\"{lineTwip}\" w:lineRule=\"exact\"" : $"w:line=\"{Math.Max(halfPoints * 11, 90)}\" w:lineRule=\"exact\"";
         var border = rule ? $"<w:pBdr><w:top w:val=\"single\" w:sz=\"3\" w:space=\"1\" w:color=\"{Hex(CardDesign.HeaderMuted)}\"/></w:pBdr>" : string.Empty;
-        var indent = indentTwip > 0 ? $"<w:ind w:left=\"{indentTwip}\"/>" : string.Empty;
+        var indent = indentTwip > 0 || rightIndentTwip > 0 ? $"<w:ind w:left=\"{indentTwip}\" w:right=\"{rightIndentTwip}\"/>" : string.Empty;
         return $"<w:p><w:pPr>{border}<w:spacing w:before=\"{(rule ? 30 : 0)}\" w:after=\"{after}\" {line}/>{indent}<w:jc w:val=\"{align}\"/>{props}</w:pPr>" +
             $"<w:r>{props}<w:t xml:space=\"preserve\">{Esc(text)}</w:t></w:r></w:p>";
     }

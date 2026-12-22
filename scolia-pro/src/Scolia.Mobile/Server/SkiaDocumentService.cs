@@ -400,6 +400,7 @@ public sealed class SkiaDocumentService : IDocumentService
     {
         var logo = d.Header.Logo is { Length: > 0 } own ? own :
             throw new InvalidOperationException("Le logo de l'établissement est nécessaire pour créer ses cartes d'accès.");
+        var plan = MeasureCardHeader(d.Header);
         var pages = Enumerable.Range(0, StudentCardRules.PagesFor(d.Cards.Count))
             .Select(p => d.Cards.Skip(p * StudentCardRules.CardsPerPage).Take(StudentCardRules.CardsPerPage).ToList()).ToList();
         var page = 0;
@@ -414,14 +415,14 @@ public sealed class SkiaDocumentService : IDocumentService
                     var (row, col) = (i / 2, i % 2);
                     var x = Mm(StudentCardRules.MarginMm + col * (StudentCardRules.CardWidthMm + StudentCardRules.ColumnGapMm));
                     var y = Mm(StudentCardRules.MarginMm + row * (StudentCardRules.CardHeightMm + StudentCardRules.RowGapMm));
-                    Card(f, d, cards[i], logo, x, y);
+                    Card(f, d, cards[i], logo, plan, x, y);
                 }
                 CutLines(f);
             }
         });
     }
 
-    private static void Card(PdfFlow f, CardDocument d, CardItem card, byte[] logo, float x, float y)
+    private static void Card(PdfFlow f, CardDocument d, CardItem card, byte[] logo, CardDesign.HeaderPlan plan, float x, float y)
     {
         var canvas = f.Canvas;
         var w = Mm(StudentCardRules.CardWidthMm);
@@ -430,47 +431,41 @@ public sealed class SkiaDocumentService : IDocumentService
         f.Stroke(x, y, w, h, CardDesign.Frame, 0.4f);
 
         // En-tête centré : logo, nom, service, filet, contacts ; le bloc de texte est centré sur le logo.
-        var header = d.Header;
         f.Image(logo, x + Mm(CardDesign.HeaderLeftMm), y + Mm(CardDesign.HeaderTopMm + (CardDesign.HeaderHeightMm - CardDesign.LogoMm) / 2),
             Mm(CardDesign.LogoMm), Mm(CardDesign.LogoMm));
         var textX = x + Mm(CardDesign.HeaderTextLeftMm);
         var textW = Mm(CardDesign.HeaderTextMm);
-        var name = CardDesign.SchoolName(header);
-        using var nameFont = CardText("LiberationSerif-Regular.ttf", CardDesign.SchoolNamePt(name));
-        using var departmentFont = CardText("LiberationSerif-Regular.ttf", CardDesign.DepartmentPt);
-        using var contactFont = CardText("Roboto-Regular.ttf", CardDesign.ContactPt);
-        var nameLines = Wrap(name, nameFont, textW);
-        var department = CardDesign.Department(header);
-        var contacts = CardDesign.Contacts(header).SelectMany(l => Wrap(l, contactFont, textW)).ToList();
-        var nameStep = nameFont.Size * 1.05f;
-        var blockH = nameLines.Count * nameStep + (department is null ? 0 : departmentFont.Size * 1.25f)
-            + (contacts.Count == 0 ? 0 : Mm(0.9f) + contacts.Count * contactFont.Size * 1.12f);
-        var top = y + Mm(CardDesign.HeaderTopMm) + Math.Max(0, (Mm(CardDesign.HeaderHeightMm) - blockH) / 2);
+        using var nameFont = CardText("LiberationSerif-Regular.ttf", plan.NamePt);
+        using var departmentFont = CardText("LiberationSerif-Regular.ttf", plan.DepartmentPt);
+        using var contactFont = CardText("Roboto-Regular.ttf", plan.ContactPt);
+        var top = y + Mm(CardDesign.HeaderTopMm) + (Mm(CardDesign.HeaderHeightMm) - plan.HeightPt) / 2;
         var ink = PdfFlow.Color(CardDesign.HeaderInk);
         var muted = PdfFlow.Color(CardDesign.HeaderMuted);
         var line = top;
-        foreach (var text in nameLines)
+        // Ce clip est une protection supplémentaire ; les mesures du plan tiennent déjà dans cette zone.
+        canvas.Save();
+        try
         {
-            line += nameStep;
-            Draw(canvas, text, textX, line - nameFont.Size * 0.2f, nameFont, ink, 0.02f);
-        }
-        if (department is not null)
-        {
-            line += departmentFont.Size * 1.25f;
-            Draw(canvas, department, textX, line - departmentFont.Size * 0.25f, departmentFont, ink, 0.08f);
-        }
-        if (contacts.Count > 0)
-        {
-            line += Mm(0.35f);
-            using (var rule = new SkiaSharp.SKPaint { Color = muted, StrokeWidth = 0.45f, IsAntialias = true })
-                canvas.DrawLine(textX, line, textX + textW, line, rule);
-            line += Mm(0.55f);
-            foreach (var text in contacts)
+            canvas.ClipRect(new SkiaSharp.SKRect(textX, y + Mm(CardDesign.HeaderTopMm),
+                textX + textW, y + Mm(CardDesign.HeaderTopMm + CardDesign.HeaderHeightMm)));
+            void HeaderLine(string value, SkiaSharp.SKFont font, float step, SkiaSharp.SKColor color, float tracking)
             {
-                line += contactFont.Size * 1.12f;
-                Draw(canvas, text, textX, line - contactFont.Size * 0.22f, contactFont, muted, 0);
+                var metrics = font.Metrics;
+                var baseline = line + (step - (metrics.Descent - metrics.Ascent)) / 2 - metrics.Ascent;
+                Draw(canvas, value, textX, baseline, font, color, tracking);
+                line += step;
+            }
+            foreach (var value in plan.Name) HeaderLine(value, nameFont, plan.NameStep, ink, 0.02f);
+            foreach (var value in plan.Department) HeaderLine(value, departmentFont, plan.DepartmentStep, ink, 0.08f);
+            if (plan.Contacts.Count > 0)
+            {
+                using var rule = new SkiaSharp.SKPaint { Color = muted, StrokeWidth = 0.45f, IsAntialias = true };
+                canvas.DrawLine(textX, line + CardDesign.HeaderRuleGapPt * 0.4f, textX + textW, line + CardDesign.HeaderRuleGapPt * 0.4f, rule);
+                line += CardDesign.HeaderRuleGapPt;
+                foreach (var value in plan.Contacts) HeaderLine(value, contactFont, plan.ContactStep, muted, 0);
             }
         }
+        finally { canvas.Restore(); }
 
         // QR de contrôle, discret dans le coin libre.
         f.Image(DocumentService.QrPng(card.QrText), x + Mm(CardDesign.QrLeftMm), y + Mm(CardDesign.QrMarginMm), Mm(CardDesign.QrMm), Mm(CardDesign.QrMm), sharp: true);
@@ -494,8 +489,9 @@ public sealed class SkiaDocumentService : IDocumentService
         using (var probe = CardText("Montserrat-Medium.ttf", identityPt))
         {
             // Mesure réelle : la ligne la plus longue tient dans la largeur, sans renvoi à la ligne.
-            var widest = lines.Max(l => probe.MeasureText(l.Label + " : " + l.Value) + (l.Label.Length + 3 + l.Value.Length) * CardDesign.IdentityTracking * identityPt);
-            if (widest > Mm(CardDesign.IdentityWidthMm)) identityPt *= Mm(CardDesign.IdentityWidthMm) / widest;
+            var ratio = lines.Select((l, i) => Mm(CardDesign.IdentityWidthForLine(i)) /
+                TrackedWidth(l.Label + " : " + l.Value, probe, CardDesign.IdentityTracking)).Min();
+            if (ratio < 1) identityPt *= ratio;
         }
         using (var identityFont = CardText("Montserrat-Medium.ttf", identityPt))
         {
@@ -522,27 +518,25 @@ public sealed class SkiaDocumentService : IDocumentService
             return;
         }
         var extra = tracking * font.Size;
-        foreach (var c in text)
+        foreach (var glyph in CardDesign.TextElements(text))
         {
-            var glyph = c.ToString();
             canvas.DrawText(glyph, x, baseline, SkiaSharp.SKTextAlign.Left, font, paint);
             x += font.MeasureText(glyph) + extra;
         }
     }
 
-    private static List<string> Wrap(string text, SkiaSharp.SKFont font, float width)
+    internal static CardDesign.HeaderPlan MeasureCardHeader(SchoolCardHeader header) =>
+        CardDesign.FitHeader(header, MeasureHeaderLine);
+
+    internal static float MeasureHeaderLine(CardDesign.HeaderKind kind, string value, float size, float tracking)
     {
-        var lines = new List<string>();
-        var current = string.Empty;
-        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var candidate = current.Length == 0 ? word : current + " " + word;
-            if (current.Length > 0 && font.MeasureText(candidate) > width) { lines.Add(current); current = word; }
-            else current = candidate;
-        }
-        if (current.Length > 0) lines.Add(current);
-        return lines;
+        using var font = CardText(kind == CardDesign.HeaderKind.Contact ? "Roboto-Regular.ttf" : "LiberationSerif-Regular.ttf", size);
+        return TrackedWidth(value, font, tracking);
     }
+
+    private static float TrackedWidth(string text, SkiaSharp.SKFont font, float tracking) =>
+        tracking <= 0 ? font.MeasureText(text) :
+            CardDesign.TextElements(text).Sum(g => font.MeasureText(g) + tracking * font.Size);
 
     /// <summary>Repères de découpe en pointillés, au milieu des interstices : la coupe passe entre deux cartes.</summary>
     private static void CutLines(PdfFlow f)

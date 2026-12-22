@@ -135,4 +135,49 @@ public sealed class DocumentTests
             File.WriteAllBytes(Path.Combine(dir, "cartes-ordinateur.docx"), new DocumentService().StudentCardsWord(doc));
         }
     }
+    [Fact]
+    public void Entete_long_des_cartes_ne_touche_ni_le_QR_ni_la_carte_voisine()
+    {
+        var header = new SchoolCardHeader("République démocratique du Congo", "Ministère de l'Enseignement",
+            "Direction de l'enseignement des sciences de santé", "Division provinciale du Haut-Katanga",
+            "Zone de santé de Lubumbashi", "Institut technique médical de démonstration de Lubumbashi",
+            "Avenue de la démonstration, quartier de l'établissement, commune Annexe",
+            DocumentService.DefaultLogo(), "+243 810 000 000",
+            "secretariat.tres.long.sans.espace.enseignement.sciences.sante@ecole-de-demonstration.example",
+            "www.institut-technique-medical-de-demonstration-de-lubumbashi.example", null);
+        var plan = SkiaDocumentService.MeasureCardHeader(header);
+        Assert.True(plan.Department.Count > 1);
+        Assert.True(plan.HeightPt <= CardDesign.HeaderUsableHeightPt);
+        Assert.True(CardDesign.HeaderTextLeftMm + CardDesign.HeaderUsableWidthPt * CardDesign.PtToMm < CardDesign.QrLeftMm);
+        static string Compact(string value) => string.Concat(value.Where(c => !char.IsWhiteSpace(c)));
+        Assert.Equal(Compact(CardDesign.SchoolName(header)), Compact(string.Concat(plan.Name)));
+        Assert.Equal(Compact(CardDesign.Department(header)!), Compact(string.Concat(plan.Department)));
+        Assert.Equal(Compact(string.Concat(CardDesign.Contacts(header))), Compact(string.Concat(plan.Contacts)));
+        foreach (var (kind, lines, size, tracking) in new[]
+        {
+            (CardDesign.HeaderKind.Name, plan.Name, plan.NamePt, 0.02f),
+            (CardDesign.HeaderKind.Department, plan.Department, plan.DepartmentPt, 0.08f),
+            (CardDesign.HeaderKind.Contact, plan.Contacts, plan.ContactPt, 0f)
+        })
+            Assert.All(lines, line => Assert.True(
+                SkiaDocumentService.MeasureHeaderLine(kind, line, size, tracking) <= CardDesign.HeaderUsableWidthPt + 0.02f,
+                $"Ligne hors en-tête : {line}"));
+
+        var cards = Enumerable.Range(1, 9).Select(i => new CardItem("KALOMBO WA NKONGOLO", "MUTOMBO KABEYA",
+            "Jean-Pierre Emmanuel", "PROMOTION DE DÉMONSTRATION LONGUE", "#DC2626", $"DEMO|{i}", $"DEMO{i:000}")).ToList();
+        var document = new CardDocument(header, "DÉCEMBRE 2026", "2026-2027", cards);
+        var mobilePdf = phone.StudentCards(document);
+        AssertPdf(mobilePdf, 2);
+        var desktopPdf = new DocumentService().StudentCards(document);
+        Assert.StartsWith("%PDF", Encoding.ASCII.GetString(desktopPdf, 0, 4));
+        Keep("cartes-entete-long", mobilePdf, () => desktopPdf);
+        var word = phone.StudentCardsWord(document);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(word));
+        using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+        var xml = System.Xml.Linq.XDocument.Parse(reader.ReadToEnd());
+        var allText = Compact(string.Concat(xml.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value)));
+        Assert.Contains(Compact(CardDesign.Department(header)!), allText, StringComparison.Ordinal);
+        Assert.Contains(Compact(string.Concat(CardDesign.Contacts(header))), allText, StringComparison.Ordinal);
+    }
+
 }

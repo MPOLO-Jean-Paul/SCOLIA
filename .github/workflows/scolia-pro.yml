@@ -178,6 +178,22 @@ jobs:
       - name: Tests du domaine et de l'API
         run: dotnet test Scolia.sln -c Release --no-build --logger "trx;LogFileName=resultats.trx"
 
+      - name: Cartes PDF longues - contrôle des coordonnées et de la zone QR
+        env:
+          SCOLIA_PDF_DIR: ${{ runner.temp }}/scolia-cartes-longues
+        run: |
+          command -v pdftotext >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+          dotnet test tests/Scolia.Mobile.Tests -c Release --no-build --filter FullyQualifiedName~Entete_long_des_cartes_ne_touche_ni_le_QR_ni_la_carte_voisine
+          python3 scripts/verifier-cartes-pdf.py "$SCOLIA_PDF_DIR/cartes-entete-long-telephone.pdf" "$SCOLIA_PDF_DIR/cartes-entete-long-ordinateur.pdf"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Cartes_Entete_Long
+          path: ${{ runner.temp }}/scolia-cartes-longues/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Catalogue Fluent et visite de toutes les interfaces natives
         run: python3 scripts/verifier-interfaces-fluent.py
 
