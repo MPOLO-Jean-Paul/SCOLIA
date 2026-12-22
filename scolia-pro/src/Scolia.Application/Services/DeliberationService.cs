@@ -187,8 +187,6 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
     public Task<CodeAssignmentResult> AssignCodesAsync(CodeAssignmentRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
         var year = await OpenYearAsync(ct);
-        if (input.ExpectedAcademicYearId is { } expected && expected != year.Id)
-            throw new ConflictException("L'année scolaire a changé. Rouvrez l'attribution des codes.");
         var students = await EnrolledAsync(year.Id, input.PromotionId, ct);
         var taken = (await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id).Select(c => c.Code).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         var coded = (await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id).Select(c => c.EnrollmentId).ToListAsync(ct)).ToHashSet();
