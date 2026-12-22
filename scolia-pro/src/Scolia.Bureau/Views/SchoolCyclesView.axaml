@@ -87,10 +87,11 @@
                      Classes="muted" TextWrapping="Wrap" />
         </Grid>
       </Border>
-      <Button Classes="primary" Content="Enregistrer la configuration des cycles"
+      <Button Classes="primary" AutomationProperties.Name="Enregistrer la configuration des cycles"
               Command="{Binding Save}" IsEnabled="{Binding CanConfigure}"
-              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-              MinHeight="44" />
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44">
+        <TextBlock Text="Enregistrer la configuration des cycles" TextWrapping="Wrap" TextAlignment="Center" />
+      </Button>
       <TextBlock Text="PÉRIODES PÉDAGOGIQUES DU CYCLE" Classes="groupcaps" />
       <Border Classes="phonegroup" Padding="12,10">
         <StackPanel Spacing="{DynamicResource ContentGap6}">

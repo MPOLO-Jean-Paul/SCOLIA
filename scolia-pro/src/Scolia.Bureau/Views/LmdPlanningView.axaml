@@ -32,8 +32,10 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <Button Content="Ajouter une faculté, filière ou structure" Command="{Binding AddStructure}"
-              HorizontalAlignment="Stretch" MinHeight="42" />
+      <Button Command="{Binding AddStructure}" AutomationProperties.Name="Ajouter une faculté, filière ou structure"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44">
+        <TextBlock Text="Ajouter une faculté, filière ou structure" TextWrapping="Wrap" TextAlignment="Center" />
+      </Button>
       <TextBlock Text="CALENDRIER ACADÉMIQUE" Classes="groupcaps" />
       <ItemsControl ItemsSource="{Binding Semesters}">
         <ItemsControl.ItemTemplate>
