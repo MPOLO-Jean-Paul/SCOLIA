@@ -21,6 +21,9 @@
     <StackPanel Grid.Row="1" Margin="2,0,2,8" Spacing="{DynamicResource ContentGap2}">
       <TextBlock Text="{Binding Summary}" Classes="heading" TextWrapping="Wrap" />
       <TextBlock Text="{Binding JuryLine}" Classes="muted" TextWrapping="Wrap" />
+      <Button Command="{Binding DocumentsCommand}" IsEnabled="{Binding CanExport}" HorizontalAlignment="Left"
+              Content="Bulletins et exports (PDF / Excel)" AutomationProperties.Name="Télécharger les bulletins et grilles de cotes" />
+      <TextBlock Text="{Binding DocumentsHint}" Classes="muted" TextWrapping="Wrap" />
     </StackPanel>
 
     <DataGrid Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" AutomationProperties.Name="Résultats de la délibération">

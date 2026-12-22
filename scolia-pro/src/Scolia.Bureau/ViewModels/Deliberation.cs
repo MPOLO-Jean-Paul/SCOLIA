@@ -41,7 +41,29 @@ public sealed class AnonymousCodesPage : PageViewModel
 
     public ObservableCollection<AnonymousCodeRowVm> Items { get; } = [];
     public IReadOnlyList<ChoiceItem> Promotions { get; private set; } = [];
-    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public ChoiceItem? Promotion
+    {
+        get => promotion;
+        set
+        {
+            if (Equals(promotion, value) || !MayChangeSelection(nameof(Promotion))) return;
+            if (!Set(ref promotion, value) || !ready) return;
+            ++listRequest;
+            ++sheetRequest;
+            course = null;
+            currentSheet = null;
+            loadedSheet = null;
+            sheetFresh = false;
+            pendingMarks = false;
+            ClearMarkRows();
+            Courses.Clear();
+            Raise(nameof(Course)); Raise(nameof(NoCourse));
+            ResetCodeEntry();
+            SheetTitle = "Choisissez un cours";
+            SheetHint = "Chargement de la promotion…";
+            _ = Shell.Run(RefreshAsync);
+        }
+    }
     public AnonymousCodeRowVm? Selected { get => selected; set => Set(ref selected, value); }
 
     private Guid? PromotionId => Promotion?.Value is { Length: > 0 } v ? Guid.Parse(v) : null;
@@ -192,33 +214,41 @@ public sealed class MarksPage : PageViewModel
     private string sheetHint = string.Empty;
 
     /// <summary>Ouvre l'encodage, au besoin directement sur un cours (depuis l'espace enseignant ou le suivi).</summary>
-    public MarksPage(ShellViewModel shell, Guid? promotionId = null, Guid? courseId = null) : base(shell)
+    public MarksPage(ShellViewModel shell, Guid? promotionId = null, Guid? courseId = null, string? markKind = null) : base(shell)
     {
         wantedPromotion = promotionId;
         wantedCourse = courseId;
+        wantedKind = markKind;
         teacher = Shell.TeacherOnly;
         // L'enseignant corrige des copies anonymes : sa feuille montre les codes, jamais les noms.
         anonymous = teacher;
         if (Shell.Can(Perm.AcademicsWrite) || teacher)
         {
             Action("Enregistrer les cotes", MaterialIconKind.ContentSave, SaveAsync, primary: true);
+            SaveSheet = Actions[^1].Command;
             if (!teacher) Action("Saisie par code anonyme", MaterialIconKind.Incognito, ByCodeAsync);
             Action("Remettre les cotes", MaterialIconKind.SendOutline, SubmitAsync);
+            SubmitSheet = Actions[^1].Command;
+            Action("Annuler les modifications", MaterialIconKind.CloseCircle, DiscardEditsAsync);
+            DiscardSheetEdits = Actions[^1].Command;
             Action("Reprendre des cotes (fichier)", MaterialIconKind.Upload, ImportMarksFileAsync);
             Action("Reprendre des cotes (coller)", MaterialIconKind.FormatListChecks, ImportMarksPasteAsync);
         }
         if (Shell.Can(Perm.DeliberationManage))
         {
             Action("Renvoyer à l'enseignant", MaterialIconKind.AccountArrowRight, ReturnAsync);
+            ReturnSheet = Actions[^1].Command;
             Action("Paramètres de délibération", MaterialIconKind.Tune, () => DeliberationPage.SettingsAsync(Shell));
         }
         Action("Relevé du cours (PDF)", MaterialIconKind.FileChart, () => ExportSheetAsync(failedOnly: false, "pdf"));
+        DownloadSheetPdf = Actions[^1].Command;
         Action("Relevé du cours (Excel)", MaterialIconKind.FileExcel, () => ExportSheetAsync(failedOnly: false, "xlsx"));
+        DownloadSheetExcel = Actions[^1].Command;
         Action("Liste des échecs (PDF)", MaterialIconKind.AlertCircleOutline, () => ExportSheetAsync(failedOnly: true, "pdf"));
         if (teacher) Action("Mon espace", MaterialIconKind.AccountSchool, () => Shell.Open(() => new TeacherHomePage(Shell)));
         if (!teacher)
         {
-            Action("Suivi de l'encodage", MaterialIconKind.ProgressClock, () => Shell.Open(() => new EncodingProgressPage(Shell)));
+            Action("Réception des cotes", MaterialIconKind.ProgressClock, () => Shell.Open(() => new EncodingProgressPage(Shell)));
             Action("Délibération", MaterialIconKind.Gavel, () => Shell.Open(() => new DeliberationPage(Shell)));
         }
         ActionRefresh();
@@ -227,8 +257,14 @@ public sealed class MarksPage : PageViewModel
     private readonly bool teacher;
     private readonly Guid? wantedPromotion;
     private Guid? wantedCourse;
+    private string? wantedKind;
     private List<TeacherCourseDto> mine = [];
-    private bool fresh;
+    private int listRequest;
+    private bool pendingMarks;
+    private bool sheetFresh;
+    private bool teacherUpdates;
+    private bool teacherDownloads = true;
+    private bool savingCodeInFlight;
 
     private string notice = string.Empty;
 
@@ -248,10 +284,109 @@ public sealed class MarksPage : PageViewModel
     private AsyncCommand? saveCodeCommand;
 
     public ObservableCollection<string> CodeSuggestions { get; } = [];
-    public bool ShowCodeEntry => teacher && Course is not null;
+    public bool ShowCodeEntry => teacher && Course is not null && CanEditSheet;
     public bool HasCodeSuggestions => CodeSuggestions.Count > 0 && validatedCode.Length == 0;
-    public bool ShowScoreInput => teacher && validatedCode.Length > 0;
-    public decimal ScoreMaximum => Kind?.Value == "Appui" ? 10m : Course?.Source.MaxScore ?? 0m;
+    public bool ShowScoreInput => teacher && validatedCode.Length > 0 && CanEditSheet;
+    public bool HasSheet => currentSheet is not null && loadedSheet == SheetContext;
+    public bool CanEditSheet => HasSheet && currentSheet is { EncodingOpen: true, Locked: false } sheet
+        && (teacher || Shell.Can(Perm.AcademicsWrite))
+        && (!teacher || sheet.SubmittedAtUtc is null);
+    public bool CanReturnSheet => Shell.Can(Perm.DeliberationManage) && HasSheet && currentSheet is { Locked: false, SubmittedAtUtc: not null };
+    public bool HasDirtyGrid => Rows.Any(r => r.Value.Trim() != r.Original.Trim());
+    public bool HasDirtyCode => validatedCode.Length > 0 && Rows.FirstOrDefault(r => r.Code == validatedCode) is { } row
+        && ScoreText.Trim() != row.Value.Trim();
+    public bool HasUnsavedEdits => HasDirtyGrid || HasDirtyCode;
+    public int SavedCount => Rows.Count(r => !string.IsNullOrWhiteSpace(r.Original));
+    public int MissingAnonymousCodes => teacher ? Rows.Count(r => r.Code == "—" || string.IsNullOrWhiteSpace(r.Code)) : 0;
+    public bool CanSubmitSheet => CanEditSheet && currentSheet is { SubmittedAtUtc: null } sheet && sheetFresh && Shell.Api.IsOnline
+        && !pendingMarks && !HasUnsavedEdits && Rows.Count > 0
+        && (sheet.Kind == "Appui" || (SavedCount == Rows.Count && MissingAnonymousCodes == 0));
+    public bool CanSaveGrid => CanEditSheet && HasDirtyGrid && !HasDirtyCode;
+    public bool CanDownloadSheet => HasSheet && (!teacher || teacherDownloads) && Shell.Api.IsOnline;
+    public string SheetProgress => HasSheet
+        ? $"{SavedCount}/{Rows.Count} cotes {(sheetFresh && !pendingMarks ? "confirmées par le serveur" : "visibles sur cet appareil")}"
+        : string.Empty;
+    public string ReceiptStatus
+    {
+        get
+        {
+            if (!HasSheet) return string.Empty;
+            var sheet = currentSheet!;
+            if (pendingMarks) return "Synchronisation en attente : ces cotes ne sont pas encore confirmées par le serveur.";
+            if (!sheetFresh || !Shell.Api.IsOnline) return "Dernière copie locale. La réception doit être confirmée après reconnexion.";
+            if (sheet.Locked) return "Délibération clôturée · feuille figée.";
+            if (sheet.SubmittedAtUtc is { } at)
+                return SavedCount < Rows.Count && sheet.Kind != "Appui"
+                    ? $"Remise du {at.ToLocalTime():dd/MM HH:mm} · feuille incomplète à revoir."
+                    : $"Remise reçue par l'administration le {at.ToLocalTime():dd/MM/yyyy à HH:mm}.";
+            if (!sheet.EncodingOpen) return "Encodage fermé par l'administration.";
+            if (HasUnsavedEdits) return "Modifications non enregistrées.";
+            if (MissingAnonymousCodes > 0) return $"{MissingAnonymousCodes} copie(s) sans code anonyme officiel. Demandez au secrétariat de compléter les codes.";
+            if (Rows.Count == 0) return "Aucune copie à encoder.";
+            return CanSubmitSheet ? "Feuille prête à remettre à l'administration." : "Enregistrez les cotes manquantes avant la remise officielle.";
+        }
+    }
+    public System.Windows.Input.ICommand? SaveSheet { get; }
+    public System.Windows.Input.ICommand? SubmitSheet { get; }
+    public System.Windows.Input.ICommand? ReturnSheet { get; }
+    public System.Windows.Input.ICommand? DiscardSheetEdits { get; }
+    public System.Windows.Input.ICommand DownloadSheetPdf { get; }
+    public System.Windows.Input.ICommand DownloadSheetExcel { get; }
+
+    private void NotifySheetState()
+    {
+        foreach (var property in new[] { nameof(HasSheet), nameof(CanEditSheet), nameof(CanReturnSheet), nameof(CanSubmitSheet),
+            nameof(HasDirtyGrid), nameof(HasDirtyCode), nameof(HasUnsavedEdits), nameof(CanSaveGrid), nameof(CanDownloadSheet),
+            nameof(SavedCount), nameof(MissingAnonymousCodes), nameof(SheetProgress), nameof(ReceiptStatus), nameof(ShowCodeEntry), nameof(ShowScoreInput) })
+            Raise(property);
+    }
+
+    private void MarkChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MarkEditRowVm.Value)) NotifySheetState();
+    }
+
+    private void ClearMarkRows()
+    {
+        foreach (var row in Rows) row.PropertyChanged -= MarkChanged;
+        Rows.Clear();
+    }
+
+    private bool PendingFor((Guid Course, string Kind, bool Anonymous) context)
+    {
+        var queue = Shell.Api.Offline?.Outbox();
+        if (queue is null) return false;
+        foreach (var operation in queue)
+        {
+            if (operation.Path != "api/deliberation/cotes-par-code") continue;
+            try
+            {
+                using var body = System.Text.Json.JsonDocument.Parse(operation.Body);
+                if (body.RootElement.TryGetProperty("courseId", out var courseId) && courseId.TryGetGuid(out var id) && id == context.Course
+                    && body.RootElement.TryGetProperty("kind", out var kindValue) && kindValue.GetString() == context.Kind) return true;
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { return true; } // Une opération non lisible ne confirme jamais une remise.
+        }
+        return false;
+    }
+
+    private bool MayChangeSelection(string property)
+    {
+        if (!HasUnsavedEdits) return true;
+        Raise(property);
+        Shell.Notify("Enregistrez les cotes ou annulez les modifications avant de changer de feuille.");
+        return false;
+    }
+
+    private async Task DiscardEditsAsync()
+    {
+        if (!HasUnsavedEdits) return;
+        if (!await Shell.Confirm("Annuler les modifications", "Seules les modifications non enregistrées seront perdues. Les cotes déjà enregistrées restent.", "Annuler les modifications")) return;
+        foreach (var row in Rows) row.Value = row.Original;
+        ResetCodeEntry();
+        NotifySheetState();
+    }
+    public decimal ScoreMaximum => Kind?.Value == "Appui" ? 10m : currentSheet?.MaxScore ?? Course?.Source.MaxScore ?? 0m;
     public string ScoreMaximumText => $"Note sur {ScoreMaximum:0.##}";
     public string CodeFeedback { get => codeFeedback; private set => Set(ref codeFeedback, value); }
     public string CodeQuery
@@ -259,6 +394,7 @@ public sealed class MarksPage : PageViewModel
         get => codeQuery;
         set
         {
+            if (value != codeQuery && HasDirtyCode && !savingCodeInFlight && !MayChangeSelection(nameof(CodeQuery))) return;
             if (!Set(ref codeQuery, value ?? string.Empty)) return;
             validatedCode = string.Empty;
             selectedSuggestion = null;
@@ -273,11 +409,12 @@ public sealed class MarksPage : PageViewModel
         get => selectedSuggestion;
         set
         {
+            if (value != selectedSuggestion && HasDirtyCode && !savingCodeInFlight && !MayChangeSelection(nameof(SelectedSuggestion))) return;
             if (!Set(ref selectedSuggestion, value) || string.IsNullOrEmpty(value)) return;
             AcceptCode(value);
         }
     }
-    public string ScoreText { get => scoreText; set => Set(ref scoreText, value ?? string.Empty); }
+    public string ScoreText { get => scoreText; set { if (Set(ref scoreText, value ?? string.Empty)) NotifySheetState(); } }
     public AsyncCommand CheckCode => checkCodeCommand ??= new AsyncCommand(() => Shell.Run(CheckCodeAsync));
     public AsyncCommand SaveCode => saveCodeCommand ??= new AsyncCommand(() => Shell.Run(SaveCodeAsync));
 
@@ -292,6 +429,7 @@ public sealed class MarksPage : PageViewModel
             nameof(ShowScoreInput), nameof(HasCodeSuggestions), nameof(ScoreMaximum),
             nameof(ScoreMaximumText), nameof(ShowCodeEntry) }) Raise(name);
         CodeFeedback = "Saisissez les premiers caractères du code figurant sur la copie.";
+        NotifySheetState();
     }
 
     private void UpdateSuggestions()
@@ -310,7 +448,7 @@ public sealed class MarksPage : PageViewModel
     {
         // La feuille a déjà été obtenue avec le cours et la promotion autorisés.
         var row = Rows.FirstOrDefault(r => string.Equals(r.Code, code, StringComparison.OrdinalIgnoreCase));
-        if (row is null) { CodeFeedback = "Code non trouvé dans la promotion sélectionnée."; return; }
+        if (row is null || row.Code == "—" || string.IsNullOrWhiteSpace(row.Code)) { CodeFeedback = "Code anonyme officiel non trouvé dans la promotion sélectionnée."; return; }
         validatedCode = row.Code;
         codeQuery = row.Code;
         selectedSuggestion = row.Code;
@@ -319,6 +457,7 @@ public sealed class MarksPage : PageViewModel
         foreach (var name in new[] { nameof(CodeQuery), nameof(SelectedSuggestion), nameof(ScoreText),
             nameof(ShowScoreInput), nameof(HasCodeSuggestions) }) Raise(name);
         CodeFeedback = $"Code {validatedCode} validé · {ScoreMaximumText}. Indiquez maintenant la note obtenue.";
+        NotifySheetState();
     }
 
     private async Task CheckCodeAsync()
@@ -328,7 +467,7 @@ public sealed class MarksPage : PageViewModel
         var request = sheetRequest;
         var code = codeQuery.Trim().ToUpperInvariant();
         if (loadedSheet != context || currentSheet is null) { CodeFeedback = "Attendez le chargement de la feuille."; return; }
-        if (code.Length == 0) { CodeFeedback = "Saisissez le code anonyme."; return; }
+        if (code.Length == 0 || code == "—") { CodeFeedback = "Saisissez le code anonyme officiel."; return; }
         if (Rows.Any(r => string.Equals(r.Code, code, StringComparison.OrdinalIgnoreCase)))
         {
             AcceptCode(code);
@@ -362,6 +501,7 @@ public sealed class MarksPage : PageViewModel
     private async Task SaveCodeAsync()
     {
         if (!ShowScoreInput || Course is null || Kind is null || validatedCode.Length == 0) return;
+        if (HasDirtyGrid) { CodeFeedback = "Enregistrez ou annulez d’abord les modifications de la feuille."; return; }
         if (SheetContext is not { } context || loadedSheet != context) { CodeFeedback = "Attendez le chargement de la feuille."; return; }
         if (currentSheet is not { EncodingOpen: true, Locked: false, SubmittedAtUtc: null })
         {
@@ -373,14 +513,34 @@ public sealed class MarksPage : PageViewModel
             CodeFeedback = $"Note invalide : saisissez une note comprise entre 0 et {ScoreMaximum:0.##}.";
             return;
         }
+        var existing = Rows.FirstOrDefault(r => r.Code == validatedCode);
+        if (teacher && !teacherUpdates && existing is not null && !string.IsNullOrWhiteSpace(existing.Original)
+            && Format.TryAmount(existing.Original, out var previousValue) && previousValue != value)
+        {
+            CodeFeedback = "Les corrections de cotes enregistrées sont réservées au secrétariat.";
+            return;
+        }
         var code = validatedCode;
         var entered = codeQuery;
         var score = ScoreText;
         var request = sheetRequest;
+        savingCodeInFlight = true;
         try
         {
             var result = await Shell.Api.SendAsync<MarkByCodeResult>(HttpMethod.Post, "api/deliberation/cotes-par-code",
                 new { code, courseId = context.Course, kind = context.Kind, value });
+            if (result is null || !string.Equals(result.Code, code, StringComparison.OrdinalIgnoreCase) || result.Kind != context.Kind || result.Value != value)
+            {
+                Shell.Notify("Réponse du serveur non confirmée : actualisez la feuille avant de recommencer.");
+                return;
+            }
+            if (request == sheetRequest && context == SheetContext && existing is not null)
+            {
+                var wasOriginal = existing.Value.Trim() == existing.Original.Trim();
+                existing.AcceptSavedValue(score.Trim());
+                if (wasOriginal) existing.Value = score.Trim();
+                NotifySheetState();
+            }
             if (request != sheetRequest || context != SheetContext || codeQuery != entered || ScoreText != score)
             {
                 Shell.Notify($"Note enregistrée pour {result.Code}.");
@@ -396,9 +556,19 @@ public sealed class MarksPage : PageViewModel
             // Le serveur vérifiera à la reprise l'attribution, la période et le maxima.
             // On conserve un accusé explicite : aucune note n'est annoncée comme validée.
             if (request != sheetRequest || context != SheetContext || codeQuery != entered || ScoreText != score) return;
+            pendingMarks = true;
+            sheetFresh = false;
+            // La note est projetée localement ; seule une réponse serveur ultérieure pourra confirmer sa réception.
+            if (existing is not null)
+            {
+                existing.AcceptSavedValue(score.Trim());
+                existing.Value = score.Trim();
+            }
             ResetCodeEntry();
             CodeFeedback = $"Note {value:0.##}/{ScoreMaximum:0.##} pour {code} en attente de synchronisation avec le serveur.";
+            NotifySheetState();
         }
+        finally { savingCodeInFlight = false; NotifySheetState(); }
     }
 
     // Sélection séquentielle pour Flutter : ne pas déclencher les chargements asynchrones des setters UI.
@@ -421,7 +591,7 @@ public sealed class MarksPage : PageViewModel
         await LoadSheetAsync();
     }
 
-    internal bool FlutterMayEncode => teacher && currentSheet is { EncodingOpen: true, Locked: false, SubmittedAtUtc: null };
+    internal bool FlutterMayEncode => teacher && CanEditSheet;
     internal string FlutterValidatedCode => validatedCode;
 
     internal async Task CheckForFlutterAsync(string code)
@@ -476,24 +646,27 @@ public sealed class MarksPage : PageViewModel
         get => course;
         set
         {
-            if (!Set(ref course, value)) return;
+            if (Equals(course, value) || !MayChangeSelection(nameof(Course)) || !Set(ref course, value)) return;
             Raise(nameof(NoCourse));
             ResetCodeEntry();
             Kinds = value is null ? AllKinds : AllKinds.Where(k => Accepts(value.Source.Semester, k.Value)).ToList();
             Raise(nameof(Kinds));
-            if (kind is null || !Kinds.Contains(kind)) { kind = Kinds[0]; Raise(nameof(Kind)); }
+            if (wantedKind is { } selectedKind && Kinds.FirstOrDefault(k => k.Value == selectedKind) is { } exact)
+            { kind = exact; Raise(nameof(Kind)); }
+            else if (kind is null || !Kinds.Contains(kind)) { kind = Kinds.FirstOrDefault(); Raise(nameof(Kind)); }
+            wantedKind = null;
             _ = Shell.Run(LoadSheetAsync);
         }
     }
 
-    public ChoiceItem? Kind { get => kind; set { if (Set(ref kind, value))
+    public ChoiceItem? Kind { get => kind; set { if (!Equals(kind, value) && MayChangeSelection(nameof(Kind)) && Set(ref kind, value))
         { ResetCodeEntry(); _ = Shell.Run(LoadSheetAsync); } } }
 
     /// <summary>Feuille anonyme : triée par code, sans nom ni matricule, comme pour la correction des copies.</summary>
     public bool Anonymous
     {
         get => anonymous;
-        set { if (Set(ref anonymous, value)) { Raise(nameof(ShowNames)); _ = Shell.Run(LoadSheetAsync); } }
+        set { if (teacher) value = true; if (value != anonymous && MayChangeSelection(nameof(Anonymous)) && Set(ref anonymous, value)) { Raise(nameof(ShowNames)); _ = Shell.Run(LoadSheetAsync); } }
     }
 
     private static bool Accepts(string semester, string kind) => kind switch
@@ -506,96 +679,143 @@ public sealed class MarksPage : PageViewModel
 
     public override async Task LoadAsync()
     {
-        if (!ready)
+        // Une synchronisation reçue pendant la saisie ne doit pas effacer les cotes non enregistrées.
+        if (HasUnsavedEdits)
+            throw new ApiException("Enregistrez ou annulez les modifications avant d'actualiser la feuille.");
+        var request = ++listRequest;
+        var keep = course?.Id ?? wantedCourse;
+        var previousKind = wantedKind ?? kind?.Value;
+        var priorPromotion = promotion?.Value;
+        if (teacher)
         {
-            if (teacher)
-            {
-                // Les promotions proposées sont celles des cours attribués à l'enseignant.
-                mine = await Shell.Api.GetAsync<List<TeacherCourseDto>>("api/deliberation/mes-cours");
-                fresh = true;
-                Promotions = mine.GroupBy(m => m.PromotionId).Select(g => new ChoiceItem(g.Key.ToString(), g.First().Promotion)).ToList();
-            }
-            else Promotions = await PromotionChoicesAsync(withAll: false);
-            promotion = Promotions.FirstOrDefault(p => wantedPromotion is { } wanted && p.Value == wanted.ToString())
-                ?? (Promotions.Count > 0 ? Promotions[0] : null);
-            kind = AllKinds[0];
-            Raise(nameof(Promotions));
-            Raise(nameof(Promotion));
-            Raise(nameof(Kind));
-            ready = true;
+            var latest = await Shell.Api.GetAsync<List<TeacherCourseDto>>("api/deliberation/mes-cours");
+            if (request != listRequest) return;
+            mine = latest;
+            Promotions = mine.GroupBy(m => m.PromotionId)
+                .Select(g => new ChoiceItem(g.Key.ToString(), g.First().Promotion)).ToList();
+            promotion = Promotions.FirstOrDefault(p => p.Value == (ready ? priorPromotion : wantedPromotion?.ToString()))
+                ?? Promotions.FirstOrDefault();
+            Raise(nameof(Promotions)); Raise(nameof(Promotion));
         }
+        else if (!ready)
+        {
+            Promotions = await PromotionChoicesAsync(withAll: false);
+            if (request != listRequest) return;
+            promotion = Promotions.FirstOrDefault(p => p.Value == wantedPromotion?.ToString()) ?? Promotions.FirstOrDefault();
+            Raise(nameof(Promotions)); Raise(nameof(Promotion));
+        }
+        ready = true;
+        var target = promotion;
         ++sheetRequest;
         loadedSheet = null;
         currentSheet = null;
-        var keep = course?.Id ?? wantedCourse;
-        wantedCourse = null;
+        sheetFresh = false;
+        pendingMarks = false;
+        ClearMarkRows();
         Courses.Clear();
-        Rows.Clear();
         ResetCodeEntry();
+        SheetTitle = "Choisissez un cours";
+        SheetHint = "Chargement des cotes…";
         var settings = await Shell.Api.GetAsync<DeliberationSettingsDto>("api/deliberation/reglages");
-        EncodingRules = "Règles de l'encodage : S1 " + (settings.EncodingS1Open ? "ouvert" : "fermé") + " · S2 " + (settings.EncodingS2Open ? "ouvert" : "fermé")
-            + " · moyennes d'appui " + (settings.SupportEnabled ? "actives" : "désactivées")
-            + " · mise à jour des cotes enregistrées " + (settings.TeacherUpdates ? "autorisée" : "fermée (le secrétariat corrige)")
-            + " · téléchargements " + (settings.TeacherDownloads ? "autorisés" : "fermés") + $" · seuil {settings.PassPercent:0.##} %.";
-        if (Promotion is null) { subtitle = teacher ? "Aucun cours ne vous est attribué cette année" : "Aucune promotion"; Raise(nameof(Subtitle)); return; }
-        List<DeliberationCourseDto> list;
-        if (teacher)
+        if (request != listRequest || Promotion?.Value != target?.Value) return;
+        teacherUpdates = settings.TeacherUpdates;
+        teacherDownloads = settings.TeacherDownloads;
+        EncodingRules = "S1 : " + (settings.EncodingS1Open ? "ouvert" : "fermé") + " · S2 : " + (settings.EncodingS2Open ? "ouvert" : "fermé")
+            + " · appuis " + (settings.SupportEnabled ? "actifs" : "désactivés")
+            + " · corrections " + (settings.TeacherUpdates ? "enseignant autorisé" : "secrétariat uniquement")
+            + " · relevés " + (settings.TeacherDownloads ? "téléchargeables" : "non autorisés") + $" · seuil {settings.PassPercent:0.##} %.";
+        List<DeliberationCourseDto> list = [];
+        if (target is not null)
         {
-            // Première ouverture : la liste vient d'être lue pour les promotions, inutile de la relire.
-            if (!fresh) mine = await Shell.Api.GetAsync<List<TeacherCourseDto>>("api/deliberation/mes-cours");
-            fresh = false;
-            list = mine.Where(m => m.PromotionId.ToString() == Promotion.Value).Select(m => m.Course).ToList();
-            var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
-            Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+            if (teacher)
+            {
+                list = mine.Where(m => m.PromotionId.ToString() == target.Value).Select(m => m.Course).ToList();
+                var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
+                if (request != listRequest || Promotion?.Value != target.Value) return;
+                Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+            }
+            else list = await Shell.Api.GetAsync<List<DeliberationCourseDto>>("api/deliberation/cours" + ScoliaClient.Query(("promotionId", Guid.Parse(target.Value))));
         }
-        else list = await Shell.Api.GetAsync<List<DeliberationCourseDto>>("api/deliberation/cours" + ScoliaClient.Query(("promotionId", Guid.Parse(Promotion.Value))));
+        if (request != listRequest || Promotion?.Value != target?.Value) return;
         foreach (var c in list)
         {
+            static string Progress(string label, int graded, int total, bool locked, bool submitted) =>
+                $"{label} {graded}/{total}" + (locked ? " · figé" : submitted ? (graded < total ? " · remis, à revoir" : " · remis") : "");
             var progress = c.Semester switch
             {
                 "JuryEpreuve" or "JuryBloc" => $"Jury {c.GradedJury}/{c.Students}",
-                "S1" => $"S1 {c.GradedS1}/{c.Students}",
-                "S2" => $"S2 {c.GradedS2}/{c.Students}",
-                _ => $"S1 {c.GradedS1}/{c.Students} · S2 {c.GradedS2}/{c.Students}",
-            } + (c.LockedS1 || c.LockedS2 ? " · figé" : c.SubmittedS1 || c.SubmittedS2 ? " · remis" : string.Empty);
+                "S1" => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1),
+                "S2" => Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+                _ => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1)
+                    + " | " + Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+            };
             Courses.Add(new DeliberationCourseRowVm(c.Id, c.Number.ToString(CultureInfo.InvariantCulture), c.Name, Labels.Semester(c.Semester), c.MaxScore.ToString("0.##"), progress, c));
         }
-        subtitle = $"{Format.Count(list.Count, "cours", "cours")} · {Promotion.Label}";
+        subtitle = target is null ? (teacher ? "Aucun cours ne vous est attribué cette année" : "Aucune promotion")
+            : $"{Format.Count(list.Count, "cours", "cours")} · {target.Label}";
         Raise(nameof(Subtitle));
-        course = null;
-        Raise(nameof(NoCourse));
-        Course = keep is { } id ? Courses.FirstOrDefault(c => c.Id == id) : null;
-        if (Course is null) { SheetTitle = "Choisissez un cours"; SheetHint = string.Empty; }
+        course = keep is { } id ? Courses.FirstOrDefault(c => c.Id == id) : null;
+        wantedCourse = null;
+        wantedKind = null;
+        Kinds = course is null ? AllKinds : AllKinds.Where(k => Accepts(course.Source.Semester, k.Value)).ToList();
+        kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? Kinds.FirstOrDefault();
+        Raise(nameof(Course)); Raise(nameof(NoCourse)); Raise(nameof(Kinds)); Raise(nameof(Kind));
+        await LoadSheetAsync();
     }
 
     private async Task LoadSheetAsync()
     {
         var request = ++sheetRequest;
         var context = SheetContext;
-        Rows.Clear();
+        ClearMarkRows();
         currentSheet = null;
         loadedSheet = null;
+        sheetFresh = false;
+        pendingMarks = false;
         ResetCodeEntry();
         if (context is not { } chosen) { SheetTitle = "Choisissez un cours"; SheetHint = string.Empty; return; }
-        var sheet = await Shell.Api.GetAsync<MarkSheetDto>("api/deliberation/feuille" + ScoliaClient.Query(
-            ("coursId", chosen.Course), ("nature", chosen.Kind), ("anonyme", chosen.Anonymous ? "true" : "false")));
+        SheetHint = "Chargement de la feuille…";
+        var path = "api/deliberation/feuille" + ScoliaClient.Query(
+            ("coursId", chosen.Course), ("nature", chosen.Kind), ("anonyme", chosen.Anonymous ? "true" : "false"));
+        MarkSheetDto sheet;
+        var fresh = Shell.Api.IsOnline;
+        try
+        {
+            sheet = fresh ? await Shell.Api.GetFreshAsync<MarkSheetDto>(path) : await Shell.Api.GetAsync<MarkSheetDto>(path);
+        }
+        catch (OfflineException) when (!Shell.Api.IsOnline)
+        {
+            fresh = false;
+            sheet = await Shell.Api.GetAsync<MarkSheetDto>(path);
+        }
         if (request != sheetRequest || context != SheetContext) return;
+        if (sheet is null || sheet.Rows is null || sheet.CourseId != chosen.Course || sheet.Kind != chosen.Kind
+            || (teacher && (!sheet.Anonymous || sheet.Rows.Any(r => !string.IsNullOrWhiteSpace(r.FullName) || !string.IsNullOrWhiteSpace(r.Matricule)))))
+        {
+            SheetHint = "La réponse ne correspond pas à la feuille autorisée. Actualisez les données.";
+            return;
+        }
         currentSheet = sheet;
         loadedSheet = context;
+        sheetFresh = fresh;
+        pendingMarks = PendingFor(chosen);
         Raise(nameof(ScoreMaximum));
         Raise(nameof(ScoreMaximumText));
         var scale = sheet.Kind == "Appui" ? "10" : sheet.MaxScore.ToString("0.##");
         SheetTitle = $"{sheet.Course} · {Kind?.Label ?? chosen.Kind} · sur {scale}";
-        var figures = $" {sheet.Failed} échec(s)" + (sheet.Average is { } avg ? $", moyenne {avg:0.##}." : ".");
-        SheetHint = (sheet.Locked ? "Délibération clôturée : ces cotes sont figées."
-            : !sheet.EncodingOpen ? "Encodage fermé dans les réglages de la délibération."
-            : sheet.SubmittedAtUtc is { } at
-                ? $"Cotes remises le {at.ToLocalTime():dd/MM/yyyy à HH:mm} par {sheet.SubmittedBy} : seul le jury peut encore les corriger ou renvoyer la feuille."
-            : "Tapez chaque cote, puis « Enregistrer les cotes ». Une case vidée efface la cote. Une fois complète, « Remettre les cotes ».") + figures;
+        var figures = $" · {sheet.Failed} échec(s)" + (sheet.Average is { } avg ? $", moyenne {avg:0.##}" : "");
+        SheetHint = (sheet.Locked || !sheet.EncodingOpen ? "Consultation uniquement."
+            : sheet.SubmittedAtUtc is not null ? "Les corrections et le renvoi relèvent désormais de l'administration."
+            : "Saisissez les cotes, enregistrez-les, puis remettez la feuille.") + figures;
         foreach (var r in sheet.Rows)
-            Rows.Add(new MarkEditRowVm(r.EnrollmentId, r.Code ?? "—", r.Matricule ?? string.Empty, r.FullName ?? "Anonyme",
-                r.Value?.ToString("0.##") ?? string.Empty, r.Retained?.ToString("0.##") ?? "—", r.Failed));
+        {
+            var row = new MarkEditRowVm(r.EnrollmentId, r.Code ?? "—", r.Matricule ?? string.Empty, r.FullName ?? "Anonyme",
+                r.Value?.ToString("0.##") ?? string.Empty, r.Retained?.ToString("0.##") ?? "—", r.Failed);
+            row.PropertyChanged += MarkChanged;
+            Rows.Add(row);
+        }
         UpdateSuggestions();
+        NotifySheetState();
     }
 
     private async Task SaveAsync()
@@ -610,6 +830,8 @@ public sealed class MarksPage : PageViewModel
             Shell.Notify("Attendez le chargement de la feuille avant d'enregistrer.");
             return;
         }
+        if (!CanEditSheet) { Shell.Notify("Cette feuille n'autorise pas d'encodage."); return; }
+        if (HasDirtyCode) { Shell.Notify("Enregistrez d'abord la note saisie par code anonyme."); return; }
         var request = sheetRequest;
         var snapshot = Rows.Select(r => (r.EnrollmentId, r.Value)).ToArray();
         var changes = new List<object>();
@@ -626,6 +848,10 @@ public sealed class MarksPage : PageViewModel
                 Shell.Notify($"Note hors limites pour {(Anonymous ? r.Code : r.FullName)} : maximum {ScoreMaximum:0.##}.");
                 return;
             }
+            if (teacher && r.Code == "—") { Shell.Notify("Un code anonyme officiel est requis pour cette copie."); return; }
+            if (teacher && !teacherUpdates && !string.IsNullOrWhiteSpace(r.Original)
+                && (!Format.TryAmount(r.Value, out var next) || !Format.TryAmount(r.Original, out var old) || next != old))
+            { Shell.Notify("Les corrections de cotes enregistrées sont réservées au secrétariat."); return; }
             changes.Add(new { enrollmentId = r.EnrollmentId, value = Format.TryAmount(r.Value, out var v) ? (decimal?)v : null });
             sent.Add((r, r.Value.Trim()));
         }
@@ -639,6 +865,7 @@ public sealed class MarksPage : PageViewModel
         if (request == sheetRequest && context == SheetContext)
         {
             foreach (var (row, saved) in sent) row.AcceptSavedValue(saved);
+            NotifySheetState();
             if (snapshot.SequenceEqual(Rows.Select(r => (r.EnrollmentId, r.Value)))) await LoadSheetAsync();
         }
     }
@@ -647,6 +874,7 @@ public sealed class MarksPage : PageViewModel
     private async Task ImportMarksFileAsync()
     {
         if (Course is null || Kind is null) { Shell.Notify("Choisissez d'abord le cours et la cote à reprendre."); return; }
+        if (!CanEditSheet || HasUnsavedEdits) { Shell.Notify("Enregistrez ou annulez les modifications et vérifiez que la feuille est ouverte."); return; }
         if (Shell.PickFileHandler is null) return;
         var context = SheetContext;
         var request = sheetRequest;
@@ -667,6 +895,7 @@ public sealed class MarksPage : PageViewModel
         if (Course is null || Kind is null) { Shell.Notify("Choisissez d'abord le cours et la cote à reprendre."); return; }
         var context = SheetContext;
         var request = sheetRequest;
+        if (!CanEditSheet || HasUnsavedEdits) { Shell.Notify("Enregistrez ou annulez les modifications et vérifiez que la feuille est ouverte."); return; }
         var text = string.Empty;
         var form = new FormViewModel("Reprendre des cotes", $"{Course.Number}. {Course.Name} · {Kind.Label}. Une ligne par copie : "
             + (teacher ? "code anonyme ; cote." : "code anonyme (ou matricule) ; cote.") + " Les colonnes copiées depuis Excel conviennent.",
@@ -720,32 +949,64 @@ public sealed class MarksPage : PageViewModel
     /// <summary>Remise officielle de la feuille : après elle, seul le jury corrige ou renvoie les cotes.</summary>
     private async Task SubmitAsync()
     {
-        if (Course is null || Kind is null)
+        if (Course is null || Kind is null || SheetContext is not { } context || !HasSheet)
         {
-            Shell.Notify("Choisissez d'abord le cours et la cote à remettre.");
+            Shell.Notify("Choisissez le cours et attendez le chargement de la feuille.");
             return;
         }
-        if (SheetContext is not { } context || loadedSheet != context || currentSheet is null)
+        if (HasUnsavedEdits) { Shell.Notify("Enregistrez d'abord les cotes modifiées."); return; }
+        pendingMarks = PendingFor(context);
+        NotifySheetState();
+        if (pendingMarks || !Shell.Api.IsOnline || !sheetFresh)
         {
-            Shell.Notify("Attendez le chargement de la feuille avant de remettre les cotes.");
+            Shell.Notify("Attendez la synchronisation et actualisez la feuille en ligne. Aucune remise n'est encore confirmée.");
+            return;
+        }
+        if (!CanSubmitSheet)
+        {
+            Shell.Notify(currentSheet?.SubmittedAtUtc is not null ? "Cette feuille a déjà été remise."
+                : !CanEditSheet ? "Cette feuille est fermée ou figée."
+                : "Complétez les cotes manquantes avant de remettre la feuille.");
             return;
         }
         var request = sheetRequest;
-        if (Rows.Any(r => r.Value.Trim() != r.Original))
+        if (!await Shell.Confirm("Remettre les cotes", $"{Course.Number}. {Course.Name} · {Kind.Label} · {SavedCount}/{Rows.Count} cotes enregistrées. L’administration recevra officiellement la feuille ; vous ne pourrez plus la modifier sans renvoi.", "Remettre"))
+            return;
+        if (request != sheetRequest || context != SheetContext || HasUnsavedEdits || PendingFor(context) || !Shell.Api.IsOnline)
         {
-            Shell.Notify("Enregistrez d'abord les cotes modifiées.");
+            Shell.Notify("La feuille ou la connexion a changé : vérifiez les cotes avant de confirmer leur remise.");
             return;
         }
-        if (!await Shell.Confirm("Remettre les cotes", $"{Course.Number}. {Course.Name} · {Kind.Label}. Après la remise, vous ne pourrez plus modifier ces cotes : seul le jury pourra les corriger ou vous renvoyer la feuille.", "Remettre"))
-            return;
-        if (request != sheetRequest || context != SheetContext || Rows.Any(r => r.Value.Trim() != r.Original))
+        // Le cache local peut projeter les notes en attente. Une lecture fraîche confirme les lignes réellement présentes au serveur.
+        var path = "api/deliberation/feuille" + ScoliaClient.Query(("coursId", context.Course), ("nature", context.Kind), ("anonyme", context.Anonymous ? "true" : "false"));
+        var checkedSheet = await Shell.Api.GetFreshAsync<MarkSheetDto>(path);
+        if (request != sheetRequest || context != SheetContext || HasUnsavedEdits || PendingFor(context)) return;
+        if (checkedSheet is null || checkedSheet.CourseId != context.Course || checkedSheet.Kind != context.Kind
+            || checkedSheet.Locked || !checkedSheet.EncodingOpen || checkedSheet.SubmittedAtUtc is not null
+            || checkedSheet.Rows is null || checkedSheet.Rows.Count == 0 || (context.Kind != "Appui" && checkedSheet.Rows.Any(r => r.Value is null || (teacher && string.IsNullOrWhiteSpace(r.Code)))))
         {
-            Shell.Notify("La feuille a changé : vérifiez les cotes avant de confirmer leur remise.");
+            Shell.Notify("Le serveur ne confirme plus cette feuille comme complète et ouverte. Actualisez-la avant la remise.");
+            return;
+        }
+        var confirmed = checkedSheet.Rows.Select(r => (r.EnrollmentId, Value: r.Value)).OrderBy(r => r.EnrollmentId);
+        if (!confirmed.SequenceEqual(Rows.Select(r => (r.EnrollmentId, Value: Format.TryAmount(r.Original, out var v) ? (decimal?)v : null)).OrderBy(r => r.EnrollmentId)))
+        {
+            Shell.Notify("Les cotes ont changé au serveur. Actualisez et vérifiez les valeurs avant de remettre la feuille.");
             return;
         }
         var result = await Shell.Api.SendAsync<MarkSubmissionDto>(HttpMethod.Post, "api/deliberation/remise" + ScoliaClient.Query(("coursId", context.Course), ("nature", context.Kind)), new { });
-        Shell.Notify($"Cotes remises : {result.Graded} sur {result.Students} apprenant(s).");
-        if (request == sheetRequest && context == SheetContext) await RefreshAsync();
+        if (result is null || result.CourseId != context.Course || result.Kind != context.Kind || result.SubmittedAtUtc == default)
+        {
+            Shell.Notify("Remise non confirmée par la réponse du serveur. Actualisez la feuille avant de réessayer.");
+            return;
+        }
+        Shell.Notify($"Remise reçue par l’administration : {result.Graded} sur {result.Students} apprenant(s).");
+        if (request == sheetRequest && context == SheetContext)
+        {
+            currentSheet = checkedSheet with { SubmittedAtUtc = result.SubmittedAtUtc, SubmittedBy = result.SubmittedBy };
+            NotifySheetState();
+            await RefreshAsync();
+        }
     }
 
     /// <summary>Le jury renvoie une feuille remise à l'enseignant, avec un motif : elle redevient modifiable.</summary>
@@ -756,6 +1017,7 @@ public sealed class MarksPage : PageViewModel
             Shell.Notify("Choisissez d'abord le cours et la cote.");
             return;
         }
+        if (!CanReturnSheet) { Shell.Notify("Sélectionnez une feuille remise non figée."); return; }
         var (courseId, kindValue) = (Course.Id, Kind.Value);
         var form = new FormViewModel("Renvoyer la feuille", $"{Course.Number}. {Course.Name} · {Kind.Label}. La feuille redevient modifiable par l'enseignant.", async f =>
         {
@@ -774,6 +1036,8 @@ public sealed class MarksPage : PageViewModel
             Shell.Notify("Choisissez d'abord un cours.");
             return Task.CompletedTask;
         }
+        if (!CanDownloadSheet) { Shell.Notify("Le téléchargement de cette feuille n’est pas autorisé ou le serveur est indisponible."); return Task.CompletedTask; }
+        if (HasUnsavedEdits || pendingMarks) { Shell.Notify("Enregistrez et synchronisez les cotes avant de télécharger le relevé."); return Task.CompletedTask; }
         var name = failedOnly ? "liste-des-echecs" : "releve-des-cotes";
         return Shell.Download("api/deliberation/feuille/export" + ScoliaClient.Query(("coursId", Course.Id), ("nature", Kind.Value),
             ("echecs", failedOnly ? "true" : "false"), ("format", format)), $"{name}.{format}");
@@ -787,6 +1051,7 @@ public sealed class MarksPage : PageViewModel
             Shell.Notify("Choisissez d'abord le cours et la cote à encoder.");
             return;
         }
+        if (!CanEditSheet || HasUnsavedEdits) { Shell.Notify("Vérifiez que la feuille est ouverte et enregistrez les modifications."); return; }
         var (courseId, kindValue, label) = (Course.Id, Kind.Value, $"{Course.Number}. {Course.Name} · {Kind.Label}");
         var last = string.Empty;
         while (true)
@@ -832,27 +1097,27 @@ public sealed class DeliberationPage : PageViewModel
     private string summary = string.Empty;
     private string juryLine = string.Empty;
     private List<DeliberationRowVm> all = [];
+    private readonly Guid? initialPromotion;
+    private Guid? initialEnrollment;
+    private Guid? loadedPromotion;
+    private string? loadedPeriod;
 
-    public DeliberationPage(ShellViewModel shell) : base(shell)
+    public DeliberationPage(ShellViewModel shell, Guid? initialPromotion = null, Guid? initialEnrollment = null) : base(shell)
     {
+        this.initialPromotion = initialPromotion;
+        this.initialEnrollment = initialEnrollment;
+        DocumentsCommand = new AsyncCommand(() => Shell.Run(DocumentsAsync));
+        Action("Bulletins et exports", MaterialIconKind.FilePdfBox, DocumentsAsync, primary: true);
         Action("Fiche de l'apprenant", MaterialIconKind.CardAccountDetailsOutline, ShowStudentAsync, open: true);
         if (Shell.Can(Perm.DeliberationManage))
         {
             Action("Décision du jury", MaterialIconKind.Gavel, DecideAsync, row: true);
-            Action("Clôturer la délibération", MaterialIconKind.LockCheck, CloseAsync, primary: true);
+            Action("Clôturer la délibération", MaterialIconKind.LockCheck, CloseAsync);
             Action("Rouvrir", MaterialIconKind.LockOpenVariant, ReopenAsync, danger: true);
             Action("Paramètres de délibération", MaterialIconKind.Tune, () => SettingsAsync(Shell));
             Action("Créer les épreuves du jury", MaterialIconKind.FormatListChecks, CreateJuryEvaluationsAsync);
-            Action("Grilles de toutes les promotions (Excel)", MaterialIconKind.FileExcel, () =>
-                Shell.Download("api/deliberation/grilles.xlsx" + ScoliaClient.Query(("periode", PeriodValue)),
-                    "grilles-deliberation-toutes-promotions.xlsx"));
         }
-        Action("Procès-verbal (PDF)", MaterialIconKind.FileSign, () => DownloadAsync("proces-verbal.pdf", null, "proces-verbal.pdf"));
-        Action("Grille des cotes (PDF)", MaterialIconKind.Grid, () => DownloadAsync("grille", "pdf", "grille-des-cotes.pdf"));
-        Action("Grille des cotes (Excel)", MaterialIconKind.FileExcel, () => DownloadAsync("grille", "xlsx", "grille-des-cotes.xlsx"));
-        Action("Palmarès (PDF)", MaterialIconKind.Podium, () => DownloadAsync("palmares", "pdf", "palmares.pdf"));
-        Action("Bulletin (PDF)", MaterialIconKind.FilePdfBox, BulletinAsync, row: true);
-        Action("Tous les bulletins (PDF)", MaterialIconKind.FileMultiple, () => DownloadAsync("bulletins.pdf", null, "bulletins-deliberation.pdf"));
+        MenuAction("Bulletin (PDF)", MaterialIconKind.FilePdfBox, BulletinAsync);
         Action("Encodage des cotes", MaterialIconKind.Pen, () => Shell.Open(() => new MarksPage(Shell)));
         ActionRefresh();
     }
@@ -869,9 +1134,28 @@ public sealed class DeliberationPage : PageViewModel
     public string JuryLine { get => juryLine; private set => Set(ref juryLine, value); }
     public bool IsClosed { get => closed; private set => Set(ref closed, value); }
 
-    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public ChoiceItem? Period { get => period; set { if (Set(ref period, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public AsyncCommand DocumentsCommand { get; }
+    public bool CanExport => loadedPromotion is { } pid && pid == PromotionId && loadedPeriod == PeriodValue;
+    public string DocumentsHint => !CanExport ? "Actualisez les résultats avant d'exporter."
+        : $"{(IsClosed ? "Session clôturée" : "Session ouverte : documents provisoires")} · sélectionnez un apprenant pour son bulletin, ou exportez la promotion.";
+    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) { InvalidateBoard(); _ = Shell.Run(RefreshAsync); } } }
+    public ChoiceItem? Period { get => period; set { if (Set(ref period, value) && ready) { InvalidateBoard(); _ = Shell.Run(RefreshAsync); } } }
     public DeliberationRowVm? Selected { get => selected; set => Set(ref selected, value); }
+
+    private void InvalidateBoard()
+    {
+        loadedPromotion = null;
+        loadedPeriod = null;
+        Selected = null;
+        all.Clear();
+        Items.Clear();
+        CourseStats.Clear();
+        Summary = string.Empty;
+        JuryLine = "Chargement des résultats…";
+        IsClosed = false;
+        Raise(nameof(CanExport));
+        Raise(nameof(DocumentsHint));
+    }
 
     /// <summary>Cas à examiner : dossiers proches du seuil ou avec une seule cote manquante, sans décision du jury.</summary>
     public bool OnlyCases { get => onlyCases; set { if (Set(ref onlyCases, value)) Fill(); } }
@@ -884,7 +1168,11 @@ public sealed class DeliberationPage : PageViewModel
         if (!ready)
         {
             Promotions = await PromotionChoicesAsync(withAll: false);
-            promotion = Promotions.Count > 0 ? Promotions[0] : null;
+            promotion = initialPromotion is { } initial
+                ? Promotions.FirstOrDefault(p => p.Value == initial.ToString())
+                : Promotions.FirstOrDefault();
+            if (initialPromotion is not null && promotion is null)
+                Shell.Notify("Cette inscription ne relève pas d'une promotion de l'année scolaire courante.");
             period = Periods[0];
             Raise(nameof(Promotions));
             Raise(nameof(Promotion));
@@ -892,7 +1180,11 @@ public sealed class DeliberationPage : PageViewModel
             ready = true;
         }
         if (PromotionId is not { } pid) { subtitle = "Aucune promotion"; Raise(nameof(Subtitle)); return; }
-        var board = await Shell.Api.GetAsync<DeliberationBoardDto>("api/deliberation/resultats" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue)));
+        var requestedPeriod = PeriodValue;
+        var board = await Shell.Api.GetAsync<DeliberationBoardDto>("api/deliberation/resultats" + ScoliaClient.Query(("promotionId", pid), ("periode", requestedPeriod)));
+        if (PromotionId != pid || PeriodValue != requestedPeriod) return;
+        loadedPromotion = pid;
+        loadedPeriod = requestedPeriod;
         IsClosed = board.Status == "Clôturée";
         all = board.Rows.Select(r => new DeliberationRowVm(r.EnrollmentId, r.Rank?.ToString(CultureInfo.InvariantCulture) ?? "—", r.Code ?? "—", r.Matricule, r.FullName,
             $"{r.Points:0.##} / {r.Max:0.##}", $"{r.Percent:0.##} %", r.Missing == 0 ? string.Empty : r.Missing.ToString(CultureInfo.InvariantCulture),
@@ -900,6 +1192,14 @@ public sealed class DeliberationPage : PageViewModel
             ThemeBrush.Get(Tone(r.Decision)), r.Mention,
             r.JuryReason ?? (r.NearThreshold ? "À examiner" : string.Empty), r.NearThreshold, r)).ToList();
         Fill();
+        if (initialEnrollment is { } selectedId)
+        {
+            Selected = Items.FirstOrDefault(r => r.EnrollmentId == selectedId);
+            if (Selected is null) Shell.Notify("L'apprenant ne figure pas parmi les résultats de cette promotion.");
+            initialEnrollment = null;
+        }
+        Raise(nameof(CanExport));
+        Raise(nameof(DocumentsHint));
         CourseStats.Clear();
         foreach (var c in board.Courses) CourseStats.Add(c);
         Summary = $"{board.Students} apprenant(s) · {board.Admitted} admis · {board.Failed} ajourné(s) · {board.Incomplete} incomplet(s) · réussite {board.SuccessRate:0.##} % · seuil {board.PassPercent:0.##} %";
@@ -912,9 +1212,10 @@ public sealed class DeliberationPage : PageViewModel
 
     private void Fill()
     {
+        var selectedId = Selected?.EnrollmentId;
         Items.Clear();
         foreach (var r in onlyCases ? all.Where(r => r.Near) : all) Items.Add(r);
-        Selected = null;
+        Selected = Items.FirstOrDefault(r => r.EnrollmentId == selectedId);
     }
 
     internal async Task LoadForFlutterAsync(string? promotionId, string? periodId, bool cases)
@@ -930,6 +1231,7 @@ public sealed class DeliberationPage : PageViewModel
         period = string.IsNullOrEmpty(periodId) ? Periods[0]
             : Periods.FirstOrDefault(p => p.Value == periodId) ?? throw new ArgumentException("Période invalide.");
         onlyCases = cases;
+        InvalidateBoard();
         Raise(nameof(Promotion)); Raise(nameof(Period)); Raise(nameof(OnlyCases));
         await LoadAsync();
     }
@@ -963,7 +1265,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task ShowStudentAsync()
     {
-        if (Selected is not { } row || PromotionId is not { } pid) return;
+        if (!CanExport || Selected is not { } row || PromotionId is not { } pid) return;
         var detail = await Shell.Api.GetAsync<StudentDeliberationDto>($"api/deliberation/resultats/{row.EnrollmentId}" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue)));
         var lines = detail.Courses.Select(c => $"{c.Number}. {c.Course} ({c.Semester}) : "
             + (c.Graded ? $"{c.Points:0.##} / {c.Max:0.##}" + (c.Bonus > 0 ? $" dont appui +{c.Bonus:0.##}" : string.Empty) + (c.Failed ? " · ÉCHEC" : string.Empty) : "COTE MANQUANTE"));
@@ -983,7 +1285,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task DecideAsync()
     {
-        if (Selected is not { } row || PromotionId is not { } pid) return;
+        if (!CanExport || Selected is not { } row || PromotionId is not { } pid) return;
         if (IsClosed)
         {
             Shell.Notify("Délibération clôturée : rouvrez-la, avec un motif, pour changer une décision.");
@@ -1006,7 +1308,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task CloseAsync()
     {
-        if (PromotionId is not { } pid) return;
+        if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
         if (IsClosed)
         {
             Shell.Notify("Cette délibération est déjà clôturée.");
@@ -1038,7 +1340,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task ReopenAsync()
     {
-        if (PromotionId is not { } pid) return;
+        if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
         if (!IsClosed)
         {
             Shell.Notify("Cette délibération n'est pas clôturée.");
@@ -1055,15 +1357,77 @@ public sealed class DeliberationPage : PageViewModel
         if (await Shell.Ask(form)) await RefreshAsync();
     }
 
-    private Task DownloadAsync(string path, string? format, string fileName) =>
-        PromotionId is { } pid
-            ? Shell.Download($"api/deliberation/{path}" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("format", format)), fileName)
-            : Task.CompletedTask;
+    private async Task DocumentsAsync()
+    {
+        if (!CanExport || PromotionId is not { } pid)
+        {
+            Shell.Notify("Sélectionnez une promotion et attendez le chargement des résultats.");
+            return;
+        }
+        var periodId = PeriodValue;
+        var learner = Selected;
+        var choices = new List<ChoiceItem>();
+        if (learner is not null) choices.Add(new("bulletin", $"Bulletin individuel (PDF) · {learner.FullName}"));
+        choices.AddRange([
+            new("bulletins", "Tous les bulletins de la promotion (PDF)"),
+            new("grille-pdf", "Grille des cotes de la promotion (PDF)"),
+            new("grille-xlsx", "Grille des cotes de la promotion (Excel)"),
+            new("pv", "Procès-verbal (PDF)"),
+            new("palmares", "Palmarès (PDF)"),
+        ]);
+        if (Shell.Can(Perm.DeliberationManage)) choices.Add(new("grilles", "Grilles de toutes les promotions (Excel)"));
+        string? document = null;
+        var form = new FormViewModel("Bulletins et exports",
+            $"{Promotion?.Label} · {Period?.Label} · {(IsClosed ? "Clôturée" : "Provisoire")}", f =>
+            {
+                document = f.ChoiceValue("document");
+                return Task.FromResult(true);
+            })
+        {
+            Message = learner is null
+                ? "Pour télécharger un bulletin individuel, revenez puis sélectionnez un apprenant."
+                : $"Apprenant sélectionné : {learner.FullName}.",
+            SubmitText = "Télécharger",
+        };
+        form.AddChoice("document", "Document", choices, required: true);
+        if (!await Shell.Ask(form)) return;
+        if (!CanExport || PromotionId != pid || PeriodValue != periodId)
+        {
+            Shell.Notify("La promotion ou la période a changé : choisissez de nouveau le document.");
+            return;
+        }
+        if (document == "grilles")
+        {
+            await Shell.Download("api/deliberation/grilles.xlsx" + ScoliaClient.Query(("periode", periodId)),
+                "grilles-deliberation-toutes-promotions.xlsx");
+            return;
+        }
+        if (document is not null)
+        {
+            if (document == "bulletin" && !Items.Any(r => r.EnrollmentId == learner?.EnrollmentId))
+            {
+                Shell.Notify("L'apprenant sélectionné n'est plus disponible. Actualisez les résultats.");
+                return;
+            }
+            await ExportForFlutterAsync(document, learner?.EnrollmentId);
+        }
+    }
 
-    private Task BulletinAsync() =>
-        Selected is { } row && PromotionId is { } pid
-            ? Shell.Download("api/deliberation/bulletin.pdf" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("inscriptionId", row.EnrollmentId)), $"bulletin-{row.Matricule}.pdf")
-            : Task.CompletedTask;
+    private Task DownloadAsync(string path, string? format, string fileName)
+    {
+        if (CanExport && PromotionId is { } pid)
+            return Shell.Download($"api/deliberation/{path}" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("format", format)), fileName);
+        Shell.Notify("Actualisez les résultats avant de télécharger un document.");
+        return Task.CompletedTask;
+    }
+
+    private Task BulletinAsync()
+    {
+        if (CanExport && Selected is { } row && PromotionId is { } pid)
+            return Shell.Download("api/deliberation/bulletin.pdf" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("inscriptionId", row.EnrollmentId)), $"bulletin-{row.Matricule}.pdf");
+        Shell.Notify("Sélectionnez un apprenant dans les résultats actualisés.");
+        return Task.CompletedTask;
+    }
 
     /// <summary>Autorités de l'année (projet Délibération) : elles signent le bulletin, la grille et le procès-verbal.</summary>
     public static Task AuthoritiesAsync(ShellViewModel shell) => shell.Open(() => new DeliberationSettingsPage(shell));
@@ -1071,7 +1435,7 @@ public sealed class DeliberationPage : PageViewModel
     /// <summary>Crée les épreuves du jury standard (stage, situation, dossier, épreuve d'intégration, blocs) dans la promotion.</summary>
     private async Task CreateJuryEvaluationsAsync()
     {
-        if (PromotionId is not { } pid) return;
+        if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
         if (!await Shell.Confirm("Épreuves du jury", $"{Promotion?.Label} : création du stage (150), de la situation d'intégration (50), du dossier d'évaluation (90), "
             + "de l'épreuve d'intégration (225) et des blocs prévention (60), diagnostic (50) et gestion (50). Elles ne comptent qu'au jury annuel et restent modifiables dans « Cours et notes ».", "Créer"))
             return;
@@ -1084,49 +1448,81 @@ public sealed class DeliberationPage : PageViewModel
     public static Task SettingsAsync(ShellViewModel shell) => shell.Open(() => new DeliberationSettingsPage(shell));
 }
 
-/// <summary>Ligne du suivi de l'encodage : un cours et une cote attendue (S1 ou S2).</summary>
-public sealed record EncodingProgressRowVm(Guid CourseId, string Promotion, string Number, string Course, string Kind, string Teacher, string Progress,
-    string Percent, string Failed, string Average, string Status, IBrush StatusBrush);
+/// <summary>Ligne vérifiable du suivi : identité de la feuille, état et accusé de remise.</summary>
+public sealed record EncodingProgressRowVm(Guid CourseId, Guid PromotionId, string Promotion, string Number, string Course,
+    string KindValue, string Kind, string Teacher, string Progress, string Percent, string Failed, string Average, string Status,
+    IBrush StatusBrush, DateTime? SubmittedAtUtc, string? SubmittedBy, bool Locked, int Graded, int Students)
+{
+    public string Id => $"{CourseId}:{KindValue}";
+    public bool Received => SubmittedAtUtc is not null;
+    public bool NeedsFollowUp => Students > 0 && !Locked && (!Received || Graded < Students);
+    public string Receipt => SubmittedAtUtc is { } at
+        ? $"Reçue le {at.ToLocalTime():dd/MM/yyyy à HH:mm}" + (string.IsNullOrWhiteSpace(SubmittedBy) ? "" : $" · {SubmittedBy}")
+        : "Pas encore remise";
+    public string Identification => $"{Promotion} · {Kind}";
+}
 
-/// <summary>
-/// Suivi de l'encodage (moniteur d'ITMCD) : pour chaque cours de l'année, l'enseignant, les cotes encodées,
-/// les échecs, la moyenne et l'état de la feuille (à encoder, en cours, complète, remise, figée).
-/// </summary>
+/// <summary>Le secrétariat voit les notes enregistrées, distingue les feuilles remises et ouvre exactement la bonne feuille.</summary>
 public sealed class EncodingProgressPage : PageViewModel
 {
     private static readonly IReadOnlyList<ChoiceItem> AllPeriods =
-        [new(string.Empty, "Toute l'année (S1 et S2)"), new("S1", "Premier semestre"), new("S2", "Second semestre")];
+        [new(string.Empty, "Toute l'année (S1, S2 et jury)"), new("S1", "Premier semestre"), new("S2", "Second semestre")];
+    private static readonly IReadOnlyList<ChoiceItem> AllStates =
+        [new("", "Toutes les feuilles"), new("received", "Remises reçues"), new("late", "À remettre / à revoir")];
 
     private ChoiceItem? promotion;
     private ChoiceItem? period;
-    private bool onlyLate;
+    private ChoiceItem? receiptFilter = AllStates[0];
     private bool ready;
+    private int loadRequest;
     private string subtitle = string.Empty;
     private string summary = string.Empty;
+    private string sourceStatus = "Chargement…";
     private List<EncodingProgressRowVm> all = [];
+    private EncodingProgressRowVm? selected;
 
     public EncodingProgressPage(ShellViewModel shell) : base(shell)
     {
+        Action("Ouvrir la feuille", MaterialIconKind.FileDocumentOutline, OpenSelectedAsync, open: true);
+        OpenSelected = Actions[^1].Command;
         Action("Suivi (PDF)", MaterialIconKind.FilePdfBox, () => ExportAsync("pdf"));
         Action("Suivi (Excel)", MaterialIconKind.FileExcel, () => ExportAsync("xlsx"));
-        Action("Encodage des cotes", MaterialIconKind.Pen, () => Shell.Open(() => new MarksPage(Shell)));
         ActionRefresh();
     }
 
-    public override string Title => "Suivi de l'encodage";
+    public override string Title => "Réception et suivi des cotes";
     public override string Subtitle => subtitle;
     public override MaterialIconKind Glyph => MaterialIconKind.ProgressClock;
 
     public ObservableCollection<EncodingProgressRowVm> Items { get; } = [];
     public IReadOnlyList<ChoiceItem> Promotions { get; private set; } = [];
     public IReadOnlyList<ChoiceItem> Periods { get; } = AllPeriods;
+    public IReadOnlyList<ChoiceItem> ReceiptFilters { get; } = AllStates;
     public string Summary { get => summary; private set => Set(ref summary, value); }
+    public string SourceStatus { get => sourceStatus; private set => Set(ref sourceStatus, value); }
+    public EncodingProgressRowVm? Selected { get => selected; set { if (Set(ref selected, value)) Raise(nameof(HasSelection)); } }
+    public bool HasSelection => Selected is not null && Items.Contains(Selected);
+    public System.Windows.Input.ICommand OpenSelected { get; }
 
-    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public ChoiceItem? Period { get => period; set { if (Set(ref period, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) ChangeFilter(); } }
+    public ChoiceItem? Period { get => period; set { if (Set(ref period, value) && ready) ChangeFilter(); } }
+    public ChoiceItem? ReceiptFilter
+    {
+        get => receiptFilter;
+        set { if (Set(ref receiptFilter, value)) { Raise(nameof(OnlyLate)); Fill(); } }
+    }
+    // Conserver la compatibilité de la commande historique Flutter.
+    public bool OnlyLate { get => ReceiptFilter?.Value == "late"; set => ReceiptFilter = value ? AllStates[2] : AllStates[0]; }
 
-    /// <summary>Feuilles qui demandent une relance : ni remises ni figées.</summary>
-    public bool OnlyLate { get => onlyLate; set { if (Set(ref onlyLate, value)) Fill(); } }
+    private void ChangeFilter()
+    {
+        ++loadRequest;
+        all = [];
+        Fill();
+        Summary = string.Empty;
+        SourceStatus = "Chargement de la sélection…";
+        _ = Shell.Run(RefreshAsync);
+    }
 
     private Guid? PromotionId => Promotion?.Value is { Length: > 0 } v ? Guid.Parse(v) : null;
 
@@ -1137,28 +1533,63 @@ public sealed class EncodingProgressPage : PageViewModel
             Promotions = await PromotionChoicesAsync(withAll: true);
             promotion = Promotions.Count > 0 ? Promotions[0] : null;
             period = AllPeriods[0];
-            Raise(nameof(Promotions));
-            Raise(nameof(Promotion));
-            Raise(nameof(Period));
+            Raise(nameof(Promotions)); Raise(nameof(Promotion)); Raise(nameof(Period));
             ready = true;
         }
-        var data = await Shell.Api.GetAsync<EncodingProgressDto>("api/deliberation/suivi" + ScoliaClient.Query(
-            ("promotionId", PromotionId), ("periode", Period?.Value is { Length: > 0 } p ? p : null)));
-        all = data.Rows.Select(r => new EncodingProgressRowVm(r.CourseId, r.Promotion, r.Number.ToString(CultureInfo.InvariantCulture), r.Course, r.Kind,
-            r.TeacherName ?? "Non attribué", $"{r.Graded} / {r.Students} · {r.Percent:0.#} %", $"{r.Percent:0.#} %", r.Failed == 0 ? string.Empty : r.Failed.ToString(CultureInfo.InvariantCulture),
-            r.Average is { } a ? a.ToString("0.##") : "—", r.SubmittedAtUtc is { } at ? $"{r.Status} le {at.ToLocalTime():dd/MM HH:mm}" : r.Status,
-            ThemeBrush.Get(r.Status switch { "Figé" => "ToneIndigo", "Remis" => "ToneGreen", "Complet" => "ToneTeal", "En cours" => "ToneOrange", _ => "ToneRed" }))).ToList();
+        var request = ++loadRequest;
+        var targetPromotion = PromotionId;
+        var targetPeriod = Period?.Value;
+        var path = "api/deliberation/suivi" + ScoliaClient.Query(("promotionId", targetPromotion),
+            ("periode", targetPeriod is { Length: > 0 } ? targetPeriod : null));
+        SourceStatus = "Lecture du serveur…";
+        var fresh = Shell.Api.IsOnline;
+        EncodingProgressDto data;
+        try { data = fresh ? await Shell.Api.GetFreshAsync<EncodingProgressDto>(path) : await Shell.Api.GetAsync<EncodingProgressDto>(path); }
+        catch (OfflineException) when (!Shell.Api.IsOnline)
+        { fresh = false; data = await Shell.Api.GetAsync<EncodingProgressDto>(path); }
+        catch (ApiException)
+        {
+            if (request == loadRequest) SourceStatus = "Actualisation impossible : les anciennes données ne confirment pas de nouvelle remise.";
+            throw;
+        }
+        if (request != loadRequest || PromotionId != targetPromotion || Period?.Value != targetPeriod) return;
+        all = data.Rows.Select(r => new EncodingProgressRowVm(r.CourseId, r.PromotionId, r.Promotion, r.Number.ToString(CultureInfo.InvariantCulture), r.Course,
+            r.Kind, r.Kind, r.TeacherName ?? "Non attribué", $"{r.Graded} / {r.Students} · {r.Percent:0.#} %", $"{r.Percent:0.#} %",
+            r.Failed == 0 ? string.Empty : r.Failed.ToString(CultureInfo.InvariantCulture),
+            r.Average is { } a ? a.ToString("0.##") : "—", r.Status,
+            ThemeBrush.Get(r.Status switch { "Figé" => "ToneIndigo", "Remis" => "ToneGreen", "Remis · incomplet" => "ToneRed", "Complet" => "ToneTeal", "En cours" => "ToneOrange", _ => "ToneRed" }),
+            r.SubmittedAtUtc, r.SubmittedBy, r.Locked, r.Graded, r.Students)).ToList();
         Fill();
-        Summary = $"{data.GradedMarks} cote(s) encodée(s) sur {data.ExpectedMarks} ({data.Percent:0.#} %) · {data.Complete} feuille(s) complète(s) · "
-            + $"{data.Submitted} remise(s) · {data.Locked} figée(s) sur {data.Sheets}";
+        Summary = $"{data.GradedMarks}/{data.ExpectedMarks} cotes enregistrées ({data.Percent:0.#} %) · "
+            + $"{data.Submitted} feuilles officiellement remises · {all.Count(r => r.NeedsFollowUp)} à remettre ou à revoir.";
+        SourceStatus = fresh ? $"Relevé du serveur à {DateTime.Now:HH:mm}" : "Dernière copie disponible hors ligne · nouvelles réceptions non confirmées.";
         subtitle = $"{data.PeriodLabel} · {data.AcademicYear}";
         Raise(nameof(Subtitle));
     }
 
     private void Fill()
     {
+        var keep = Selected?.Id;
+        var visible = ReceiptFilter?.Value switch
+        {
+            "received" => all.Where(r => r.Received),
+            "late" => all.Where(r => r.NeedsFollowUp),
+            _ => all.AsEnumerable(),
+        };
         Items.Clear();
-        foreach (var r in onlyLate ? all.Where(r => !r.Status.StartsWith("Remis", StringComparison.Ordinal) && r.Status != "Figé") : all) Items.Add(r);
+        foreach (var row in visible) Items.Add(row);
+        Selected = keep is null ? null : Items.FirstOrDefault(r => r.Id == keep);
+        Raise(nameof(HasSelection));
+    }
+
+    private Task OpenSelectedAsync()
+    {
+        if (Selected is not { } row || !Items.Contains(row))
+        {
+            Shell.Notify("Sélectionnez une feuille pour consulter ses cotes.");
+            return Task.CompletedTask;
+        }
+        return Shell.Open(() => new MarksPage(Shell, row.PromotionId, row.CourseId, row.KindValue));
     }
 
     internal async Task LoadForFlutterAsync(string? promotionId, string? periodId, bool late)
@@ -1169,21 +1600,28 @@ public sealed class EncodingProgressPage : PageViewModel
             ready = true;
             Raise(nameof(Promotions));
         }
-        promotion = string.IsNullOrEmpty(promotionId) ? (Promotions.Count > 0 ? Promotions[0] : null)
+        promotion = string.IsNullOrEmpty(promotionId) ? Promotions.FirstOrDefault()
             : Promotions.FirstOrDefault(p => p.Value == promotionId) ?? throw new ArgumentException("Promotion invalide.");
         period = string.IsNullOrEmpty(periodId) ? Periods[0]
             : Periods.FirstOrDefault(p => p.Value == periodId) ?? throw new ArgumentException("Période invalide.");
-        onlyLate = late;
-        Raise(nameof(Promotion)); Raise(nameof(Period)); Raise(nameof(OnlyLate));
+        receiptFilter = late ? AllStates[2] : AllStates[0];
+        Raise(nameof(Promotion)); Raise(nameof(Period)); Raise(nameof(OnlyLate)); Raise(nameof(ReceiptFilter));
         await LoadAsync();
     }
 
     internal Task ExportForFlutterAsync(string format) => format is "pdf" or "xlsx"
         ? ExportAsync(format) : throw new ArgumentException("Format invalide.");
 
-    private Task ExportAsync(string format) =>
-        Shell.Download("api/deliberation/suivi/export" + ScoliaClient.Query(("promotionId", PromotionId),
+    private async Task ExportAsync(string format)
+    {
+        if (ReceiptFilter?.Value is { Length: > 0 })
+        {
+            Shell.Notify("Pour exporter le suivi complet de cette promotion et période, choisissez « Toutes les feuilles ».");
+            return;
+        }
+        await Shell.Download("api/deliberation/suivi/export" + ScoliaClient.Query(("promotionId", PromotionId),
             ("periode", Period?.Value is { Length: > 0 } p ? p : null), ("format", format)), $"suivi-encodage.{format}");
+    }
 }
 
 /// <summary>

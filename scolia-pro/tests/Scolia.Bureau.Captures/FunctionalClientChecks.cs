@@ -177,6 +177,54 @@ internal static class FunctionalClientChecks
         shell.PickFileHandler = null;
         Until(() => nextTeacher.Rows.Count == 1);
 
+        // Le secrétariat ouvre précisément la feuille S2 reçue et retrouve les deux apprenants distincts.
+        Role("Secretariat", Perm.DeliberationManage, Perm.AcademicsRead);
+        var receivedPromotion = Guid.NewGuid();
+        var receivedCourse = Guid.NewGuid();
+        var firstLearner = Guid.NewGuid();
+        var secondLearner = Guid.NewGuid();
+        var receivedAt = DateTime.UtcNow;
+        var receivedSource = new DeliberationCourseDto(receivedCourse, 2, "Soins", "Annuel", 20, "Professeur test", 2,
+            1, 2, 0, false, false, false, true);
+        server.Reply = request =>
+        {
+            object response = request.Url!.AbsolutePath switch
+            {
+                "/api/etablissement/promotions" => new[] { new PromotionDto(receivedPromotion, Guid.NewGuid(), "INF1", "Infirmière 1", null, null, 1, null, true, null, 0, 0, 2, []) },
+                "/api/deliberation/reglages" => new DeliberationSettingsDto(true, true, true, 60, true, true),
+                "/api/deliberation/cours" => new[] { receivedSource },
+                "/api/deliberation/suivi" => new EncodingProgressDto("2026-2027", "Toute l’année", 2, 1, 2, 0, 4, 3, 75,
+                    [new(receivedCourse, receivedPromotion, "INF1", 2, "Soins", "Annuel", "S1", "Professeur test", 2, 1, 50, 0, 10, receivedAt, "enseignant.test", false, "Remis · incomplet"),
+                     new(receivedCourse, receivedPromotion, "INF1", 2, "Soins", "Annuel", "S2", "Professeur test", 2, 2, 100, 1, 9, receivedAt, "enseignant.test", false, "Remis")]),
+                "/api/deliberation/feuille" => new MarkSheetDto(receivedCourse, "Soins", "Annuel", 20, request.QueryString["nature"] ?? "S1", false, false, true,
+                    [new(firstLearner, "ANON-A", "FICTIF1", "Premier apprenant test", 15, null, 15, false),
+                     new(secondLearner, "ANON-B", "FICTIF2", "Deuxième apprenant test", 3, null, 3, true)], receivedAt, "enseignant.test", 1, 9),
+                _ => new { },
+            };
+            return Task.FromResult(response);
+        };
+        var progressPage = new EncodingProgressPage(shell);
+        Wait(progressPage.LoadAsync());
+        progressPage.ReceiptFilter = progressPage.ReceiptFilters.Single(f => f.Value == "late");
+        Check("Réception : une feuille remise mais incomplète reste à revoir", progressPage.Items.Count == 1
+            && progressPage.Items[0].KindValue == "S1" && progressPage.Items[0].Received);
+        progressPage.ReceiptFilter = progressPage.ReceiptFilters.Single(f => f.Value == "received");
+        Check("Réception : les accusés des deux semestres sont visibles", progressPage.Items.Count == 2
+            && progressPage.Items.All(r => r.Receipt.Contains("enseignant.test", StringComparison.Ordinal)));
+        progressPage.Selected = progressPage.Items.Single(r => r.KindValue == "S2");
+        Wait(((AsyncCommand)progressPage.OpenSelected).ExecuteAsync());
+        Check("Réception : ouvrir S2 conserve la promotion, le cours et le semestre exacts", shell.Current is MarksPage opened
+            && opened.Promotion?.Value == receivedPromotion.ToString() && opened.Course?.Id == receivedCourse && opened.Kind?.Value == "S2");
+        var adminMarks = (MarksPage)shell.Current!;
+        Check("Réception : codes, identités et cotes correspondent aux mêmes apprenants",
+            adminMarks.Rows.Single(r => r.EnrollmentId == firstLearner).FullName == "Premier apprenant test"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == firstLearner).Code == "ANON-A"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == firstLearner).Value == "15"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == secondLearner).FullName == "Deuxième apprenant test"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == secondLearner).Code == "ANON-B"
+            && adminMarks.Rows.Single(r => r.EnrollmentId == secondLearner).Value == "3"
+            && adminMarks.ReceiptStatus.Contains("Remise reçue", StringComparison.Ordinal));
+
         Role("Secretariat");
         var promotion = Guid.NewGuid();
         var elementA = Guid.NewGuid();

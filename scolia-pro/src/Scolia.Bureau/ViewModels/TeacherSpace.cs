@@ -358,7 +358,20 @@ public sealed class TeacherHomePage : PageViewModel
             expected += total; graded += done; sheets += sheetCount; submitted += handed;
             var percent = total == 0 ? 0 : 100.0 * done / total;
             var jury = c.Semester is "JuryEpreuve" or "JuryBloc";
-            var (state, tone) = c.LockedS1 || c.LockedS2 ? ("Délibéré", "ToneIndigo")
+            var allLocked = c.Semester switch { "S1" => c.LockedS1, "S2" => c.LockedS2, "Annuel" => c.LockedS1 && c.LockedS2, _ => false };
+            var incompleteRemitted = (c.SubmittedS1 && c.GradedS1 < c.Students) || (c.SubmittedS2 && c.GradedS2 < c.Students);
+            static string SemesterLabel(string label, int graded, int count, bool locked, bool sent) =>
+                $"{label} {(locked ? "figé" : sent ? (graded < count ? "remis, à revoir" : "remis") : graded == count && count > 0 ? "à remettre" : "à encoder")}";
+            var periodState = c.Semester switch
+            {
+                "Annuel" => SemesterLabel("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1)
+                    + " · " + SemesterLabel("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+                "S1" => SemesterLabel("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1),
+                "S2" => SemesterLabel("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+                _ => total > 0 && done == total ? "Jury complet" : "Jury à encoder",
+            };
+            var (state, tone) = incompleteRemitted ? ("À revoir", "ToneRed")
+                : allLocked ? ("Délibéré", "ToneIndigo")
                 : sheetCount > 0 && handed == sheetCount ? ("Remis", "ToneGreen")
                 : total > 0 && done == total ? (jury ? "Complet" : "À remettre", jury ? "ToneGreen" : "ToneTeal")
                 : done == 0 ? ("À encoder", "ToneOrange")
@@ -367,7 +380,7 @@ public sealed class TeacherHomePage : PageViewModel
             var courseId = c.Id;
             var previous = Courses.FirstOrDefault(row => row.CourseId == courseId && row.PromotionId == promotionId);
             nextCourses.Add(new TeacherCourseCardVm(m.Promotion, $"{c.Number}. {c.Name}",
-                $"{Labels.Semester(c.Semester)} · sur {c.MaxScore:0.##} · {Format.Count(c.Students, "copie", "copies")}",
+                $"{Labels.Semester(c.Semester)} · sur {c.MaxScore:0.##} · {Format.Count(c.Students, "copie", "copies")} · {periodState}",
                 $"{done}/{total} cotes · {percent:0} %", percent, state, ThemeBrush.Get(tone),
                 previous?.Open ?? new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new MarksPage(Shell, promotionId, courseId)))))
                 { CourseId = courseId, PromotionId = promotionId });
@@ -377,7 +390,7 @@ public sealed class TeacherHomePage : PageViewModel
             Format.Count(mine.Select(m => m.PromotionId).Distinct().Count(), "promotion", "promotions"), IconPalette.Get("TonePurple"), MaterialIconKind.BookOpenVariant));
         nextStats.Add(new KpiVm("Cotes encodées", $"{share:0} %", $"{graded.ToString("N0", CultureInfo.CurrentCulture)} sur {expected.ToString("N0", CultureInfo.CurrentCulture)}",
             IconPalette.Get("ToneBlue"), MaterialIconKind.Pen));
-        nextStats.Add(new KpiVm("Feuilles remises", $"{submitted}/{sheets}", sheets == submitted && sheets > 0 ? "tout est remis" : "remettez chaque feuille complète",
+        nextStats.Add(new KpiVm("Feuilles remises", $"{submitted}/{sheets}", sheets == submitted && sheets > 0 ? "remises enregistrées · vérifiez les états par cours" : "remettez chaque feuille complète",
             IconPalette.Get("ToneOrange"), MaterialIconKind.SendOutline));
         nextStats.Add(new KpiVm("Encodage", (settings.EncodingS1Open, settings.EncodingS2Open) switch
         {
@@ -394,7 +407,8 @@ public sealed class TeacherHomePage : PageViewModel
         CollectionSync.Apply(Stats, nextStats);
         Raise(nameof(NoCourses));
         Raise(nameof(HasNotices));
-        subtitle = mine.Count == 0 ? "Aucun cours ne vous est attribué cette année" : $"{Format.Count(mine.Count, "cours", "cours")} · {share:0} % encodé";
+        subtitle = (mine.Count == 0 ? "Aucun cours ne vous est attribué cette année" : $"{Format.Count(mine.Count, "cours", "cours")} · {share:0} % encodé")
+            + (Shell.Api.IsOnline ? "" : " · dernière copie locale");
         Raise(nameof(Subtitle));
     }
 }
