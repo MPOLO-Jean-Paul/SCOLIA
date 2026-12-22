@@ -98,7 +98,7 @@ public sealed class TeacherAccountsApiTests : IDisposable
         var assignments = await admin.GetAsync("/api/enseignants").Ok();
         Assert.DoesNotContain(assignments.EnumerateArray(), x => x.GetProperty("id").GetString() == staffId);
         var accounts = await admin.GetAsync(T).Ok();
-        var candidate = Assert.Single(accounts.EnumerateArray().Where(x => x.GetProperty("staffMemberId").GetString() == staffId));
+        var candidate = Assert.Single(accounts.EnumerateArray(), x => x.GetProperty("staffMemberId").GetString() == staffId);
         Assert.True(candidate.GetProperty("staffActive").GetBoolean());
         Assert.False(candidate.GetProperty("hasAccount").GetBoolean());
         var issued = await admin.Post(T, new { staffMemberId = staffId }).Ok();
