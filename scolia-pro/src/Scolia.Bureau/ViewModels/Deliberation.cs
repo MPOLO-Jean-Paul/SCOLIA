@@ -41,29 +41,7 @@ public sealed class AnonymousCodesPage : PageViewModel
 
     public ObservableCollection<AnonymousCodeRowVm> Items { get; } = [];
     public IReadOnlyList<ChoiceItem> Promotions { get; private set; } = [];
-    public ChoiceItem? Promotion
-    {
-        get => promotion;
-        set
-        {
-            if (Equals(promotion, value) || !MayChangeSelection(nameof(Promotion))) return;
-            if (!Set(ref promotion, value) || !ready) return;
-            ++listRequest;
-            ++sheetRequest;
-            course = null;
-            currentSheet = null;
-            loadedSheet = null;
-            sheetFresh = false;
-            pendingMarks = false;
-            ClearMarkRows();
-            Courses.Clear();
-            Raise(nameof(Course)); Raise(nameof(NoCourse));
-            ResetCodeEntry();
-            SheetTitle = "Choisissez un cours";
-            SheetHint = "Chargement de la promotion…";
-            _ = Shell.Run(RefreshAsync);
-        }
-    }
+    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
     public AnonymousCodeRowVm? Selected { get => selected; set => Set(ref selected, value); }
 
     private Guid? PromotionId => Promotion?.Value is { Length: > 0 } v ? Guid.Parse(v) : null;
@@ -639,7 +617,29 @@ public sealed class MarksPage : PageViewModel
     public bool NoCourse => course is null;
     public bool ShowNames => !anonymous;
 
-    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public ChoiceItem? Promotion
+    {
+        get => promotion;
+        set
+        {
+            if (Equals(promotion, value) || !MayChangeSelection(nameof(Promotion))) return;
+            if (!Set(ref promotion, value) || !ready) return;
+            ++listRequest;
+            ++sheetRequest;
+            course = null;
+            currentSheet = null;
+            loadedSheet = null;
+            sheetFresh = false;
+            pendingMarks = false;
+            ClearMarkRows();
+            Courses.Clear();
+            Raise(nameof(Course)); Raise(nameof(NoCourse));
+            ResetCodeEntry();
+            SheetTitle = "Choisissez un cours";
+            SheetHint = "Chargement de la promotion…";
+            _ = Shell.Run(RefreshAsync);
+        }
+    }
 
     public DeliberationCourseRowVm? Course
     {
@@ -653,7 +653,7 @@ public sealed class MarksPage : PageViewModel
             Raise(nameof(Kinds));
             if (wantedKind is { } selectedKind && Kinds.FirstOrDefault(k => k.Value == selectedKind) is { } exact)
             { kind = exact; Raise(nameof(Kind)); }
-            else if (kind is null || !Kinds.Contains(kind)) { kind = Kinds.FirstOrDefault(); Raise(nameof(Kind)); }
+            else if (kind is null || !Kinds.Contains(kind)) { kind = (Kinds.Count > 0 ? Kinds[0] : null); Raise(nameof(Kind)); }
             wantedKind = null;
             _ = Shell.Run(LoadSheetAsync);
         }
@@ -694,14 +694,14 @@ public sealed class MarksPage : PageViewModel
             Promotions = mine.GroupBy(m => m.PromotionId)
                 .Select(g => new ChoiceItem(g.Key.ToString(), g.First().Promotion)).ToList();
             promotion = Promotions.FirstOrDefault(p => p.Value == (ready ? priorPromotion : wantedPromotion?.ToString()))
-                ?? Promotions.FirstOrDefault();
+                ?? (Promotions.Count > 0 ? Promotions[0] : null);
             Raise(nameof(Promotions)); Raise(nameof(Promotion));
         }
         else if (!ready)
         {
             Promotions = await PromotionChoicesAsync(withAll: false);
             if (request != listRequest) return;
-            promotion = Promotions.FirstOrDefault(p => p.Value == wantedPromotion?.ToString()) ?? Promotions.FirstOrDefault();
+            promotion = Promotions.FirstOrDefault(p => p.Value == wantedPromotion?.ToString()) ?? (Promotions.Count > 0 ? Promotions[0] : null);
             Raise(nameof(Promotions)); Raise(nameof(Promotion));
         }
         ready = true;
@@ -758,7 +758,7 @@ public sealed class MarksPage : PageViewModel
         wantedCourse = null;
         wantedKind = null;
         Kinds = course is null ? AllKinds : AllKinds.Where(k => Accepts(course.Source.Semester, k.Value)).ToList();
-        kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? Kinds.FirstOrDefault();
+        kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? (Kinds.Count > 0 ? Kinds[0] : null);
         Raise(nameof(Course)); Raise(nameof(NoCourse)); Raise(nameof(Kinds)); Raise(nameof(Kind));
         await LoadSheetAsync();
     }
@@ -1170,7 +1170,7 @@ public sealed class DeliberationPage : PageViewModel
             Promotions = await PromotionChoicesAsync(withAll: false);
             promotion = initialPromotion is { } initial
                 ? Promotions.FirstOrDefault(p => p.Value == initial.ToString())
-                : Promotions.FirstOrDefault();
+                : (Promotions.Count > 0 ? Promotions[0] : null);
             if (initialPromotion is not null && promotion is null)
                 Shell.Notify("Cette inscription ne relève pas d'une promotion de l'année scolaire courante.");
             period = Periods[0];
@@ -1600,7 +1600,7 @@ public sealed class EncodingProgressPage : PageViewModel
             ready = true;
             Raise(nameof(Promotions));
         }
-        promotion = string.IsNullOrEmpty(promotionId) ? Promotions.FirstOrDefault()
+        promotion = string.IsNullOrEmpty(promotionId) ? (Promotions.Count > 0 ? Promotions[0] : null)
             : Promotions.FirstOrDefault(p => p.Value == promotionId) ?? throw new ArgumentException("Promotion invalide.");
         period = string.IsNullOrEmpty(periodId) ? Periods[0]
             : Periods.FirstOrDefault(p => p.Value == periodId) ?? throw new ArgumentException("Période invalide.");
