@@ -225,6 +225,8 @@ public sealed record PromotionCount(string Code, int Count);
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize, decimal? Sum)
 {
     public IReadOnlyList<PromotionCount>? PromotionCounts { get; init; }
+    public string? ReceiptFeeScope { get; init; }
+    public int? ReceiptPayerCount { get; init; }
 }
 
 public sealed record SponsorshipLineDto(Guid FeeItemId, string Label, decimal Percent, decimal Amount);

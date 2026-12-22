@@ -74,4 +74,70 @@ public sealed class ReceiptsExportPaginationTests : IDisposable
         Assert.Equal("TEST-EXPORT-001001", sheet.Cell(6, 2).GetString());
         Assert.Equal("TEST-EXPORT-000001", sheet.Cell(1006, 2).GetString());
     }
+    [Fact]
+    public async Task Fee_scope_counts_only_matching_allocations_of_valid_receipts()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotion = await admin.Post("/api/etablissement/promotions", new
+        {
+            code = "INF1", name = "Première infirmière", level = 1,
+            isActive = true, monthlyFee = 55000m, oneTimeFees = Array.Empty<object>()
+        }).Ok();
+        var category = await admin.Post("/api/etablissement/categories-frais", new
+        {
+            name = "Tenue scolaire", amount = 10000m, applyToPromotions = true,
+        }).Ok();
+        var categoryId = category.GetProperty("id").GetGuid();
+        var student = await admin.Post("/api/apprenants", new
+        {
+            identity = new
+            {
+                lastName = "MUKENDI", middleName = "KABUYA", firstName = "Grace",
+                gender = "F", birthDate = new DateOnly(2007, 3, 14),
+                birthPlace = "Lubumbashi", guardianPhone = "0812345678"
+            },
+            promotionId = promotion.GetProperty("id").GetString()
+        }).Ok();
+        var studentId = student.GetProperty("id").GetGuid();
+        var enrollmentId = student.GetProperty("enrollments")[0].GetProperty("id").GetGuid();
+        var promotionId = promotion.GetProperty("id").GetGuid();
+
+        await using (var dbScope = app.Services.CreateAsyncScope())
+        {
+            var db = dbScope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+            var yearId = await db.Enrollments.Where(e => e.Id == enrollmentId).Select(e => e.AcademicYearId).SingleAsync();
+            var monthly = await db.FeeItems.Where(f => f.PromotionId == promotionId &&
+                f.Kind == Scolia.Domain.School.FeeKind.Mensualite).OrderBy(f => f.Order).FirstAsync();
+            var fixedFee = await db.FeeItems.SingleAsync(f => f.PromotionId == promotionId && f.CategoryId == categoryId);
+            foreach (var (number, status) in new[] { ("TEST-MIXTE-1", OperationStatus.Valide), ("TEST-MIXTE-2", OperationStatus.Annule) })
+            {
+                var receipt = new Receipt
+                {
+                    Number = number, VerificationCode = Guid.NewGuid().ToString("N")[..10].ToUpperInvariant(),
+                    Date = DateOnly.FromDateTime(DateTime.Today), StudentId = studentId, EnrollmentId = enrollmentId,
+                    AcademicYearId = yearId, Amount = 65000m, Method = PaymentMethod.Especes, Status = status
+                };
+                db.Receipts.Add(receipt);
+                db.ReceiptAllocations.AddRange(new ReceiptAllocation { ReceiptId = receipt.Id, FeeItemId = monthly.Id, Amount = 55000m },
+                    new ReceiptAllocation { ReceiptId = receipt.Id, FeeItemId = fixedFee.Id, Amount = 10000m });
+            }
+            dbScope.ServiceProvider.GetRequiredService<IAuditLog>().RecordAs("test", "TestSeed", "Receipt", null, "Reçus fictifs mixtes.");
+            await db.SaveChangesAsync();
+        }
+
+        var fixedRows = await admin.GetAsync($"/api/paiements?feeScope={categoryId}&pageSize=1").Ok();
+        Assert.Equal(categoryId.ToString(), fixedRows.GetProperty("receiptFeeScope").GetString());
+        Assert.Equal(2, fixedRows.GetProperty("total").GetInt32());
+        Assert.Equal(10000m, fixedRows.GetProperty("sum").GetDecimal());
+        Assert.Equal(1, fixedRows.GetProperty("receiptPayerCount").GetInt32());
+        Assert.Equal(10000m, fixedRows.GetProperty("items")[0].GetProperty("amount").GetDecimal());
+        var monthlyRows = await admin.GetAsync("/api/paiements?feeScope=monthly").Ok();
+        Assert.Equal(55000m, monthlyRows.GetProperty("sum").GetDecimal());
+        var all = await admin.GetAsync("/api/paiements").Ok();
+        Assert.Equal(65000m, all.GetProperty("sum").GetDecimal());
+        using var export = await admin.GetAsync($"/api/paiements/export?feeScope={categoryId}&format=xlsx");
+        export.EnsureSuccessStatusCode();
+        using var workbook = new XLWorkbook(new MemoryStream(await export.Content.ReadAsByteArrayAsync()));
+        Assert.Contains("Montant imputé", workbook.Worksheet(1).CellsUsed().Select(c => c.GetString()));
+    }
 }

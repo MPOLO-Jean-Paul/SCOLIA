@@ -143,13 +143,15 @@ public sealed record CancelRequest(string Reason);
 
 public sealed record ReceiptVerification(bool Found, string? Number, DateOnly? Date, decimal? Amount, string? Student, string? School, string? Status, string? Currency);
 
-public sealed record ReceiptQuery(string? Search, DateOnly? From, DateOnly? To, string? Method, string? Status, Guid? PromotionId, int Page = 1, int PageSize = 50);
+public sealed record ReceiptQuery(string? Search, DateOnly? From, DateOnly? To, string? Method, string? Status, Guid? PromotionId, int Page = 1, int PageSize = 50, string? FeeScope = null);
 
 public sealed record PromotionCount(string Code, int Count);
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize, decimal? Sum = null)
 {
     public IReadOnlyList<PromotionCount>? PromotionCounts { get; init; }
+    public string? ReceiptFeeScope { get; init; }
+    public int? ReceiptPayerCount { get; init; }
 }
 
 // ---------- Dépenses et caisse ----------
