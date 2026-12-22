@@ -832,27 +832,27 @@ public sealed class DeliberationPage : PageViewModel
     private string summary = string.Empty;
     private string juryLine = string.Empty;
     private List<DeliberationRowVm> all = [];
+    private readonly Guid? initialPromotion;
+    private Guid? initialEnrollment;
+    private Guid? loadedPromotion;
+    private string? loadedPeriod;
 
-    public DeliberationPage(ShellViewModel shell) : base(shell)
+    public DeliberationPage(ShellViewModel shell, Guid? initialPromotion = null, Guid? initialEnrollment = null) : base(shell)
     {
+        this.initialPromotion = initialPromotion;
+        this.initialEnrollment = initialEnrollment;
+        DocumentsCommand = new AsyncCommand(() => Shell.Run(DocumentsAsync));
+        Action("Bulletins et exports", MaterialIconKind.FilePdfBox, DocumentsAsync, primary: true);
         Action("Fiche de l'apprenant", MaterialIconKind.CardAccountDetailsOutline, ShowStudentAsync, open: true);
         if (Shell.Can(Perm.DeliberationManage))
         {
             Action("Décision du jury", MaterialIconKind.Gavel, DecideAsync, row: true);
-            Action("Clôturer la délibération", MaterialIconKind.LockCheck, CloseAsync, primary: true);
+            Action("Clôturer la délibération", MaterialIconKind.LockCheck, CloseAsync);
             Action("Rouvrir", MaterialIconKind.LockOpenVariant, ReopenAsync, danger: true);
             Action("Paramètres de délibération", MaterialIconKind.Tune, () => SettingsAsync(Shell));
             Action("Créer les épreuves du jury", MaterialIconKind.FormatListChecks, CreateJuryEvaluationsAsync);
-            Action("Grilles de toutes les promotions (Excel)", MaterialIconKind.FileExcel, () =>
-                Shell.Download("api/deliberation/grilles.xlsx" + ScoliaClient.Query(("periode", PeriodValue)),
-                    "grilles-deliberation-toutes-promotions.xlsx"));
         }
-        Action("Procès-verbal (PDF)", MaterialIconKind.FileSign, () => DownloadAsync("proces-verbal.pdf", null, "proces-verbal.pdf"));
-        Action("Grille des cotes (PDF)", MaterialIconKind.Grid, () => DownloadAsync("grille", "pdf", "grille-des-cotes.pdf"));
-        Action("Grille des cotes (Excel)", MaterialIconKind.FileExcel, () => DownloadAsync("grille", "xlsx", "grille-des-cotes.xlsx"));
-        Action("Palmarès (PDF)", MaterialIconKind.Podium, () => DownloadAsync("palmares", "pdf", "palmares.pdf"));
-        Action("Bulletin (PDF)", MaterialIconKind.FilePdfBox, BulletinAsync, row: true);
-        Action("Tous les bulletins (PDF)", MaterialIconKind.FileMultiple, () => DownloadAsync("bulletins.pdf", null, "bulletins-deliberation.pdf"));
+        MenuAction("Bulletin (PDF)", MaterialIconKind.FilePdfBox, BulletinAsync);
         Action("Encodage des cotes", MaterialIconKind.Pen, () => Shell.Open(() => new MarksPage(Shell)));
         ActionRefresh();
     }
@@ -869,9 +869,28 @@ public sealed class DeliberationPage : PageViewModel
     public string JuryLine { get => juryLine; private set => Set(ref juryLine, value); }
     public bool IsClosed { get => closed; private set => Set(ref closed, value); }
 
-    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public ChoiceItem? Period { get => period; set { if (Set(ref period, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public AsyncCommand DocumentsCommand { get; }
+    public bool CanExport => loadedPromotion is { } pid && pid == PromotionId && loadedPeriod == PeriodValue;
+    public string DocumentsHint => !CanExport ? "Actualisez les résultats avant d'exporter."
+        : $"{(IsClosed ? "Session clôturée" : "Session ouverte : documents provisoires")} · sélectionnez un apprenant pour son bulletin, ou exportez la promotion.";
+    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) { InvalidateBoard(); _ = Shell.Run(RefreshAsync); } } }
+    public ChoiceItem? Period { get => period; set { if (Set(ref period, value) && ready) { InvalidateBoard(); _ = Shell.Run(RefreshAsync); } } }
     public DeliberationRowVm? Selected { get => selected; set => Set(ref selected, value); }
+
+    private void InvalidateBoard()
+    {
+        loadedPromotion = null;
+        loadedPeriod = null;
+        Selected = null;
+        all.Clear();
+        Items.Clear();
+        CourseStats.Clear();
+        Summary = string.Empty;
+        JuryLine = "Chargement des résultats…";
+        IsClosed = false;
+        Raise(nameof(CanExport));
+        Raise(nameof(DocumentsHint));
+    }
 
     /// <summary>Cas à examiner : dossiers proches du seuil ou avec une seule cote manquante, sans décision du jury.</summary>
     public bool OnlyCases { get => onlyCases; set { if (Set(ref onlyCases, value)) Fill(); } }
@@ -884,7 +903,11 @@ public sealed class DeliberationPage : PageViewModel
         if (!ready)
         {
             Promotions = await PromotionChoicesAsync(withAll: false);
-            promotion = Promotions.Count > 0 ? Promotions[0] : null;
+            promotion = initialPromotion is { } initial
+                ? Promotions.FirstOrDefault(p => p.Value == initial.ToString())
+                : Promotions.FirstOrDefault();
+            if (initialPromotion is not null && promotion is null)
+                Shell.Notify("Cette inscription ne relève pas d'une promotion de l'année scolaire courante.");
             period = Periods[0];
             Raise(nameof(Promotions));
             Raise(nameof(Promotion));
@@ -892,7 +915,11 @@ public sealed class DeliberationPage : PageViewModel
             ready = true;
         }
         if (PromotionId is not { } pid) { subtitle = "Aucune promotion"; Raise(nameof(Subtitle)); return; }
-        var board = await Shell.Api.GetAsync<DeliberationBoardDto>("api/deliberation/resultats" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue)));
+        var requestedPeriod = PeriodValue;
+        var board = await Shell.Api.GetAsync<DeliberationBoardDto>("api/deliberation/resultats" + ScoliaClient.Query(("promotionId", pid), ("periode", requestedPeriod)));
+        if (PromotionId != pid || PeriodValue != requestedPeriod) return;
+        loadedPromotion = pid;
+        loadedPeriod = requestedPeriod;
         IsClosed = board.Status == "Clôturée";
         all = board.Rows.Select(r => new DeliberationRowVm(r.EnrollmentId, r.Rank?.ToString(CultureInfo.InvariantCulture) ?? "—", r.Code ?? "—", r.Matricule, r.FullName,
             $"{r.Points:0.##} / {r.Max:0.##}", $"{r.Percent:0.##} %", r.Missing == 0 ? string.Empty : r.Missing.ToString(CultureInfo.InvariantCulture),
@@ -900,6 +927,14 @@ public sealed class DeliberationPage : PageViewModel
             ThemeBrush.Get(Tone(r.Decision)), r.Mention,
             r.JuryReason ?? (r.NearThreshold ? "À examiner" : string.Empty), r.NearThreshold, r)).ToList();
         Fill();
+        if (initialEnrollment is { } selectedId)
+        {
+            Selected = Items.FirstOrDefault(r => r.EnrollmentId == selectedId);
+            if (Selected is null) Shell.Notify("L'apprenant ne figure pas parmi les résultats de cette promotion.");
+            initialEnrollment = null;
+        }
+        Raise(nameof(CanExport));
+        Raise(nameof(DocumentsHint));
         CourseStats.Clear();
         foreach (var c in board.Courses) CourseStats.Add(c);
         Summary = $"{board.Students} apprenant(s) · {board.Admitted} admis · {board.Failed} ajourné(s) · {board.Incomplete} incomplet(s) · réussite {board.SuccessRate:0.##} % · seuil {board.PassPercent:0.##} %";
@@ -912,9 +947,10 @@ public sealed class DeliberationPage : PageViewModel
 
     private void Fill()
     {
+        var selectedId = Selected?.EnrollmentId;
         Items.Clear();
         foreach (var r in onlyCases ? all.Where(r => r.Near) : all) Items.Add(r);
-        Selected = null;
+        Selected = Items.FirstOrDefault(r => r.EnrollmentId == selectedId);
     }
 
     internal async Task LoadForFlutterAsync(string? promotionId, string? periodId, bool cases)
@@ -930,6 +966,7 @@ public sealed class DeliberationPage : PageViewModel
         period = string.IsNullOrEmpty(periodId) ? Periods[0]
             : Periods.FirstOrDefault(p => p.Value == periodId) ?? throw new ArgumentException("Période invalide.");
         onlyCases = cases;
+        InvalidateBoard();
         Raise(nameof(Promotion)); Raise(nameof(Period)); Raise(nameof(OnlyCases));
         await LoadAsync();
     }
@@ -963,7 +1000,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task ShowStudentAsync()
     {
-        if (Selected is not { } row || PromotionId is not { } pid) return;
+        if (!CanExport || Selected is not { } row || PromotionId is not { } pid) return;
         var detail = await Shell.Api.GetAsync<StudentDeliberationDto>($"api/deliberation/resultats/{row.EnrollmentId}" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue)));
         var lines = detail.Courses.Select(c => $"{c.Number}. {c.Course} ({c.Semester}) : "
             + (c.Graded ? $"{c.Points:0.##} / {c.Max:0.##}" + (c.Bonus > 0 ? $" dont appui +{c.Bonus:0.##}" : string.Empty) + (c.Failed ? " · ÉCHEC" : string.Empty) : "COTE MANQUANTE"));
@@ -983,7 +1020,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task DecideAsync()
     {
-        if (Selected is not { } row || PromotionId is not { } pid) return;
+        if (!CanExport || Selected is not { } row || PromotionId is not { } pid) return;
         if (IsClosed)
         {
             Shell.Notify("Délibération clôturée : rouvrez-la, avec un motif, pour changer une décision.");
@@ -1006,7 +1043,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task CloseAsync()
     {
-        if (PromotionId is not { } pid) return;
+        if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
         if (IsClosed)
         {
             Shell.Notify("Cette délibération est déjà clôturée.");
@@ -1038,7 +1075,7 @@ public sealed class DeliberationPage : PageViewModel
 
     private async Task ReopenAsync()
     {
-        if (PromotionId is not { } pid) return;
+        if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
         if (!IsClosed)
         {
             Shell.Notify("Cette délibération n'est pas clôturée.");
@@ -1055,15 +1092,77 @@ public sealed class DeliberationPage : PageViewModel
         if (await Shell.Ask(form)) await RefreshAsync();
     }
 
-    private Task DownloadAsync(string path, string? format, string fileName) =>
-        PromotionId is { } pid
-            ? Shell.Download($"api/deliberation/{path}" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("format", format)), fileName)
-            : Task.CompletedTask;
+    private async Task DocumentsAsync()
+    {
+        if (!CanExport || PromotionId is not { } pid)
+        {
+            Shell.Notify("Sélectionnez une promotion et attendez le chargement des résultats.");
+            return;
+        }
+        var periodId = PeriodValue;
+        var learner = Selected;
+        var choices = new List<ChoiceItem>();
+        if (learner is not null) choices.Add(new("bulletin", $"Bulletin individuel (PDF) · {learner.FullName}"));
+        choices.AddRange([
+            new("bulletins", "Tous les bulletins de la promotion (PDF)"),
+            new("grille-pdf", "Grille des cotes de la promotion (PDF)"),
+            new("grille-xlsx", "Grille des cotes de la promotion (Excel)"),
+            new("pv", "Procès-verbal (PDF)"),
+            new("palmares", "Palmarès (PDF)"),
+        ]);
+        if (Shell.Can(Perm.DeliberationManage)) choices.Add(new("grilles", "Grilles de toutes les promotions (Excel)"));
+        string? document = null;
+        var form = new FormViewModel("Bulletins et exports",
+            $"{Promotion?.Label} · {Period?.Label} · {(IsClosed ? "Clôturée" : "Provisoire")}", f =>
+            {
+                document = f.ChoiceValue("document");
+                return Task.FromResult(true);
+            })
+        {
+            Message = learner is null
+                ? "Pour télécharger un bulletin individuel, revenez puis sélectionnez un apprenant."
+                : $"Apprenant sélectionné : {learner.FullName}.",
+            SubmitText = "Télécharger",
+        };
+        form.AddChoice("document", "Document", choices, required: true);
+        if (!await Shell.Ask(form)) return;
+        if (!CanExport || PromotionId != pid || PeriodValue != periodId)
+        {
+            Shell.Notify("La promotion ou la période a changé : choisissez de nouveau le document.");
+            return;
+        }
+        if (document == "grilles")
+        {
+            await Shell.Download("api/deliberation/grilles.xlsx" + ScoliaClient.Query(("periode", periodId)),
+                "grilles-deliberation-toutes-promotions.xlsx");
+            return;
+        }
+        if (document is not null)
+        {
+            if (document == "bulletin" && !Items.Any(r => r.EnrollmentId == learner?.EnrollmentId))
+            {
+                Shell.Notify("L'apprenant sélectionné n'est plus disponible. Actualisez les résultats.");
+                return;
+            }
+            await ExportForFlutterAsync(document, learner?.EnrollmentId);
+        }
+    }
 
-    private Task BulletinAsync() =>
-        Selected is { } row && PromotionId is { } pid
-            ? Shell.Download("api/deliberation/bulletin.pdf" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("inscriptionId", row.EnrollmentId)), $"bulletin-{row.Matricule}.pdf")
-            : Task.CompletedTask;
+    private Task DownloadAsync(string path, string? format, string fileName)
+    {
+        if (CanExport && PromotionId is { } pid)
+            return Shell.Download($"api/deliberation/{path}" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("format", format)), fileName);
+        Shell.Notify("Actualisez les résultats avant de télécharger un document.");
+        return Task.CompletedTask;
+    }
+
+    private Task BulletinAsync()
+    {
+        if (CanExport && Selected is { } row && PromotionId is { } pid)
+            return Shell.Download("api/deliberation/bulletin.pdf" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("inscriptionId", row.EnrollmentId)), $"bulletin-{row.Matricule}.pdf");
+        Shell.Notify("Sélectionnez un apprenant dans les résultats actualisés.");
+        return Task.CompletedTask;
+    }
 
     /// <summary>Autorités de l'année (projet Délibération) : elles signent le bulletin, la grille et le procès-verbal.</summary>
     public static Task AuthoritiesAsync(ShellViewModel shell) => shell.Open(() => new DeliberationSettingsPage(shell));
@@ -1071,7 +1170,7 @@ public sealed class DeliberationPage : PageViewModel
     /// <summary>Crée les épreuves du jury standard (stage, situation, dossier, épreuve d'intégration, blocs) dans la promotion.</summary>
     private async Task CreateJuryEvaluationsAsync()
     {
-        if (PromotionId is not { } pid) return;
+        if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
         if (!await Shell.Confirm("Épreuves du jury", $"{Promotion?.Label} : création du stage (150), de la situation d'intégration (50), du dossier d'évaluation (90), "
             + "de l'épreuve d'intégration (225) et des blocs prévention (60), diagnostic (50) et gestion (50). Elles ne comptent qu'au jury annuel et restent modifiables dans « Cours et notes ».", "Créer"))
             return;
