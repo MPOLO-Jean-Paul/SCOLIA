@@ -704,7 +704,8 @@ public sealed class StudentDetailPage : PageViewModel
             Money(l.Covered), Money(l.Paid), Money(l.Remaining), Labels.Status(l.Status), Tone(l.Status))));
         CollectionSync.Apply(Receipts, account.Receipts.Select(r => new ReceiptLineVm(r.Id, r.Number, Format.Date(r.Date), Money(r.Amount), Labels.Method(r.Method))));
         CollectionSync.Apply(Sponsorships, sponsorships.Select(s => new SponsorshipRow(s.Id, s.SponsorName, s.Reason,
-            Format.Date(s.EffectiveFrom), Money(s.CoveredTotal), s.IsActive ? "Active" : "Terminée", s.IsActive, s.Type)));
+            Format.Date(s.EffectiveFrom), Money(s.CoveredTotal), s.IsActive ? "Active" : "Terminée", s.IsActive,
+            s.Type == "Partielle (reste fixe)" ? $"Partielle · {Money(s.MonthlyAmount)}/mois à payer" : s.Type)));
     }
 
     public override async Task PrintAsync() => await StatementAsync();
@@ -773,18 +774,31 @@ public sealed class StudentDetailPage : PageViewModel
             .OrderBy(fee => fee.DueDate).ThenBy(fee => fee.Order).ToList();
         var options = new List<ChoiceItem> { new("Complete", "Complète — tous les frais et tous les mois") };
         if (months.Count > 0)
-            options.Add(new("PartielleMensuelle", "Partielle — montant à préciser pour chaque mois"));
+        {
+            options.Add(new("PartielleResteMensuel", "Partielle — reste à payer fixe chaque mois"));
+            options.Add(new("PartielleMensuelle", "Partielle — montant couvert différent par mois"));
+        }
 
         var form = new FormViewModel("Nouvelle prise en charge",
-            "La couverture complète couvre tous les frais sans saisie mensuelle. En partielle, indiquez les montants des mois concernés.", f =>
+            "Complète : tous les frais couverts. Partielle à reste fixe : saisissez une seule fois ce que l'apprenant doit payer chaque mois à partir de la date d'effet.", f =>
         {
             var type = f.ChoiceValue("type");
-            if (type is not ("Complete" or "PartielleMensuelle"))
+            if (type is not ("Complete" or "PartielleMensuelle" or "PartielleResteMensuel"))
             {
                 f.Find("type").Error = "Choisissez le type de prise en charge.";
                 return Task.FromResult(false);
             }
             var lines = new List<object>();
+            decimal? monthlyAmount = null;
+            if (type == "PartielleResteMensuel")
+            {
+                monthlyAmount = f.Amount("reste-mensuel");
+                if (monthlyAmount <= 0m)
+                {
+                    f.Find("reste-mensuel").Error = "Saisissez un montant strictement positif à payer par mois.";
+                    return Task.FromResult(false);
+                }
+            }
             if (type == "PartielleMensuelle")
             {
                 var amounts = months.Select(month =>
@@ -809,7 +823,7 @@ public sealed class StudentDetailPage : PageViewModel
             }
             return SaveAsync(HttpMethod.Post, $"api/inscriptions/{enrollment.Id}/prises-en-charge",
                 new { sponsorName = f.Text("sponsor"), reason = f.Text("motif"),
-                    effectiveFrom = f.Day("date"), type, lines },
+                    effectiveFrom = f.Day("date"), type, lines, monthlyAmount },
                 "Prise en charge enregistrée.");
         });
         form.AddChoice("type", "Type de prise en charge", options, required: false);
@@ -817,16 +831,22 @@ public sealed class StudentDetailPage : PageViewModel
         form.Add("motif", "Motif", required: true);
         form.AddDay("date", "Date d'effet", DateOnly.FromDateTime(DateTime.Today), required: true);
 
-        // Ne demander ni montant ni pourcentage quand l'utilisateur choisit Complète.
-        // En partielle, chaque mois a son propre montant ; les mois à 0 restent à charge.
+        // Le forfait ne présente qu'un champ de montant, même si l'année a dix ou douze mois.
+        // L'ancien mode détaillé reste disponible pour les exceptions, sans réinterpréter ses montants couverts.
         form.Changed = field =>
         {
             if (field.Key != "type") return;
-            var partial = form.ChoiceValue("type") == "PartielleMensuelle";
+            var chosen = form.ChoiceValue("type");
             foreach (var extra in form.Fields.Where(f => f.Key.StartsWith("fee-", StringComparison.Ordinal)
-                || f.Key == "monthly-header").ToList())
+                || f.Key is "monthly-header" or "reste-mensuel").ToList())
                 form.Fields.Remove(extra);
-            if (!partial) return;
+            if (chosen == "PartielleResteMensuel")
+            {
+                form.Add("reste-mensuel", "Montant à payer chaque mois", FieldKind.Amount, required: true,
+                    hint: "Dans la devise de l'établissement. Automatique sur les mensualités dont l'échéance est à partir de la date choisie. Les autres frais restent au tarif normal ; si une mensualité est inférieure au forfait, seul son montant réel est dû.");
+                return;
+            }
+            if (chosen != "PartielleMensuelle") return;
             form.Add("monthly-header", "Montants par mois",
                 FieldKind.Header, hint: "Remplissez seulement les mois pris en charge. Les autres restent à 0.");
             foreach (var month in months)

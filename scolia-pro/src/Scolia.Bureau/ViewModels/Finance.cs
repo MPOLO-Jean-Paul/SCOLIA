@@ -152,7 +152,8 @@ public sealed class SponsorshipsPage : PageViewModel
         // Rangées par promotion, avec le total couvert : les pris en charge ont leur propre récapitulatif.
         foreach (var s in rows.OrderBy(r => r.Promotion, StringComparer.Ordinal).ThenByDescending(r => r.IsActive).ThenBy(r => r.FullName, StringComparer.CurrentCulture))
             Items.Add(new SponsorshipRowVm(s.Id, s.EnrollmentId, s.Matricule, s.FullName, s.Promotion, s.SponsorName, s.Reason,
-                Format.Date(s.EffectiveFrom), Money(s.Covered), s.IsActive ? "Active" : "Terminée", ThemeBrush.Get(s.IsActive ? "ToneGreen" : "ToneNeutral"), s.Type));
+                Format.Date(s.EffectiveFrom), Money(s.Covered), s.IsActive ? "Active" : "Terminée", ThemeBrush.Get(s.IsActive ? "ToneGreen" : "ToneNeutral"),
+                s.Type == "Partielle (reste fixe)" ? $"Partielle · {Money(s.MonthlyAmount)}/mois à payer" : s.Type));
         var active = rows.Where(r => r.IsActive).ToList();
         var byPromotion = string.Join(", ", active.GroupBy(r => r.Promotion).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}"));
         // Sur le téléphone, le sous-titre reste court ; le détail par promotion se lit dans la liste, rangée par promotion.
