@@ -486,24 +486,24 @@ public sealed class SkiaDocumentService : IDocumentService
         var names = Wrap(name, nameFont, width);
         var administration = CardDesign.AdministrativeLines(header).SelectMany(line => Wrap(line, administrationFont, width)).ToList();
         var contacts = CardDesign.Contacts(header).SelectMany(line => Wrap(line, contactFont, width)).ToList();
-        (IReadOnlyList<string> Lines, SkiaSharp.SKFont Font, SkiaSharp.SKColor Color)[] sections =
-            [(names, nameFont, ink), (administration, administrationFont, ink), (contacts, contactFont, muted)];
+        (IReadOnlyList<string> Lines, SkiaSharp.SKFont Font, SkiaSharp.SKColor Color, bool RuleBefore)[] sections =
+            [(names, nameFont, ink, false), (administration, administrationFont, ink, false), (contacts, contactFont, muted, contacts.Count > 0)];
 
         var separator = contacts.Count > 0 ? Mm(1f) : 0;
         var contentHeight = sections.Sum(section => section.Lines.Count * HeaderLineHeight(section.Font)) + separator;
         var contentWidth = sections.SelectMany(section => section.Lines.Select(line => section.Font.MeasureText(line))).DefaultIfEmpty(0).Max();
         // Un mot insécable, comme une adresse de courriel, est conservé intégralement.
-        var scale = Math.Min(1f, Math.Min((width - 0.5f) / Math.Max(1f, contentWidth), height / Math.Max(1f, contentHeight)));
+        var scale = Math.Max(0.01f, Math.Min(1f, Math.Min((width - 0.5f) / Math.Max(1f, contentWidth), height / Math.Max(1f, contentHeight))));
         var top = 0f;
         canvas.Save();
         canvas.ClipRect(new SkiaSharp.SKRect(x, y, x + width, y + height));
         canvas.Translate(x, y + (height - contentHeight * scale) / 2);
         canvas.Scale(scale);
-        foreach (var (lines, font, color) in sections)
+        foreach (var (lines, font, color, ruleBefore) in sections)
         {
-            if (font == contactFont && contacts.Count > 0)
+            if (ruleBefore)
             {
-                using var rule = new SkiaSharp.SKPaint { Color = muted, StrokeWidth = 0.45f, IsAntialias = true };
+                using var rule = new SkiaSharp.SKPaint { Color = muted, StrokeWidth = 0.45f / scale, IsAntialias = true };
                 var ruleY = top + separator / 3;
                 canvas.DrawLine(0, ruleY, width / scale, ruleY, rule);
                 top += separator;
@@ -524,9 +524,14 @@ public sealed class SkiaDocumentService : IDocumentService
     private static float TrackedWidth(string text, SkiaSharp.SKFont font, float tracking)
     {
         var width = 0f;
-        foreach (var character in text)
-            width += font.MeasureText(character.ToString()) + tracking * font.Size;
-        return width;
+        var extra = tracking * font.Size;
+        var count = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            width += font.MeasureText(rune.ToString());
+            count++;
+        }
+        return count > 1 ? width + (count - 1) * extra : width;
     }
 
     /// <summary>Texte sur une ligne, avec un espacement entre les lettres (en cadratins).</summary>
@@ -539,9 +544,9 @@ public sealed class SkiaDocumentService : IDocumentService
             return;
         }
         var extra = tracking * font.Size;
-        foreach (var c in text)
+        foreach (var rune in text.EnumerateRunes())
         {
-            var glyph = c.ToString();
+            var glyph = rune.ToString();
             canvas.DrawText(glyph, x, baseline, SkiaSharp.SKTextAlign.Left, font, paint);
             x += font.MeasureText(glyph) + extra;
         }

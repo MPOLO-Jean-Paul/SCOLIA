@@ -137,7 +137,17 @@ public static class CardDesign
     public const float PtToMm = 25.4f / 72f;
 
     /// <summary>Largeur approchée d'un texte en cadratins (Montserrat), espacement compris.</summary>
-    public static float Ems(string text, float tracking = 0) => text.Sum(c => Weight(c) + tracking);
+    public static float Ems(string text, float tracking = 0)
+    {
+        var total = 0f;
+        var count = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            total += rune.IsBmp ? Weight((char)rune.Value) : 0.70f;
+            count++;
+        }
+        return count > 1 ? total + (count - 1) * tracking : total;
+    }
 
     private static float Weight(char c) => c switch
     {
