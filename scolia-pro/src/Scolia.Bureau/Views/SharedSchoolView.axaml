@@ -124,7 +124,7 @@
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
-        <ScrollViewer Grid.Row="2" IsVisible="{Binding PointageShown}" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="PointageContent" Grid.Row="2" IsVisible="{Binding PointageShown}" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="10" Margin="0,0,0,8" IsEnabled="{Binding Idle}">
             <TextBlock Text="Pointage" FontSize="18" FontWeight="SemiBold" IsVisible="{Binding !AttendanceAdministration}" />
             <TextBlock Text="{Binding PointageStatus}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -137,10 +137,10 @@
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             </Grid>
             <Button Content="Actualiser le pointage" Command="{Binding RefreshPointage}" Classes="ghost" MinHeight="44" />
-            <Expander Header="Configurer la zone de pointage" IsVisible="{Binding CanConfigure}" IsExpanded="{Binding AttendanceAdministration, Mode=OneWay}" HorizontalContentAlignment="Stretch">
+            <Expander Header="Zone de pointage" IsVisible="{Binding CanConfigure}" IsExpanded="{Binding AttendanceAdministration, Mode=OneWay}" HorizontalContentAlignment="Stretch">
               <StackPanel Spacing="8">
                 <TextBlock Text="Placez-vous physiquement au point de référence de l’établissement. Le GPS du téléphone sera utilisé pour définir la zone ; aucun point fictif n’est accepté." TextWrapping="Wrap" />
-                <TextBlock Text="Rayon de présence autorisé (15 à 50 mètres)" Classes="fieldlabel" />
+                <TextBlock Text="Rayon de présence autorisé (15 à 50 mètres)" Classes="fieldlabel" TextWrapping="Wrap" />
                 <TextBox Text="{Binding Radius}" MaxLength="2" AutomationProperties.Name="Rayon de la zone en mètres" />
                 <TextBlock Classes="muted" Text="Un travailleur situé hors du rayon autorisé ne pourra pas confirmer son pointage. La mesure de précision GPS est aussi contrôlée." TextWrapping="Wrap" />
                 <CheckBox IsChecked="{Binding ConfirmZone}">
@@ -149,7 +149,9 @@
                 <TextBlock Text="Mot de passe administrateur" Classes="fieldlabel" />
                 <TextBox Text="{Binding ZonePassword}" PasswordChar="●" MaxLength="128"
                          AutomationProperties.Name="Mot de passe de confirmation de la zone" />
-                <Button Content="Mesurer la position et enregistrer la zone" Command="{Binding ConfigureZone}" Classes="primary" MinHeight="44" />
+                <Button Command="{Binding ConfigureZone}" Classes="primary" MinHeight="48" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                  <TextBlock Text="Mesurer la position et enregistrer la zone" TextWrapping="Wrap" TextAlignment="Center" />
+                </Button>
               </StackPanel>
             </Expander>
           </StackPanel>

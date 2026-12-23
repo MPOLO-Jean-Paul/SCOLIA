@@ -2845,6 +2845,55 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             if (previousSettings is null) File.Delete(settings); else File.WriteAllText(settings, previousSettings);
         }
     }
+    // Pointage central : aucun appel internet. Une session et une zone de démonstration
+    // permettent de vérifier le vrai formulaire natif, y compris le bouton en bas de l'écran.
+    if (strict && (onlyPages is null || onlyPages.Length == 0))
+    {
+        try
+        {
+            Wait(shell.Open(() => new SettingsPage(shell, "presences")));
+            if (shell.Current is not SettingsPage { IsAttendanceAdministration: true })
+                throw new InvalidOperationException("La rubrique de présence est introuvable.");
+            Save(window, $"configuration-presences-{suffix}.png");
+            var cookies = new System.Net.CookieContainer();
+            using var central = new SharedSchoolClient(cookies, new AttendanceCaptureHandler(cookies));
+            var model = new SharedSchoolViewModel(() => { }, createClient: () => central,
+                administerAttendance: true)
+            {
+                School = "institut-demo", Email = "secretariat@example.invalid", Password = "Fictif-2026!"
+            };
+            var view = new SharedSchoolView { DataContext = model };
+            var fixture = new Window { Content = view, Width = window.Bounds.Width,
+                Height = window.Bounds.Height, MinWidth = 0, MinHeight = 0 };
+            try
+            {
+                fixture.Show();
+                // Pas de mot de passe fictif affiché dans la capture avant authentification.
+                model.Password = "";
+                Save(fixture, $"pointage-admin-connexion-{suffix}.png");
+                model.Password = "Fictif-2026!";
+                Wait(model.SignIn.ExecuteAsync());
+                if (!model.CanConfigure || !model.PointageShown || model.RegistryShown)
+                    throw new InvalidOperationException("Le mode administratif natif est incorrect.");
+                Save(fixture, $"pointage-admin-zone-{suffix}.png");
+                var body = view.FindControl<ScrollViewer>("PointageContent")
+                    ?? throw new InvalidOperationException("Contenu de pointage introuvable.");
+                body.Offset = new Vector(0, Math.Max(0, body.Extent.Height - body.Viewport.Height));
+                Save(fixture, $"pointage-admin-validation-{suffix}.png");
+                var submit = view.GetVisualDescendants().OfType<Button>()
+                    .Single(b => ReferenceEquals(b.Command, model.ConfigureZone) && b.IsEffectivelyVisible);
+                if (submit.TransformToVisual(fixture) is not { } transform)
+                    throw new InvalidOperationException("Le bouton de configuration est introuvable.");
+                var bounds = new Rect(submit.Bounds.Size).TransformToAABB(transform);
+                if (bounds.Left < -1 || bounds.Top < -1 || bounds.Right > fixture.Bounds.Width + 1
+                    || bounds.Bottom > fixture.Bounds.Height + 1)
+                    throw new InvalidOperationException("Le bouton de configuration reste hors écran après défilement.");
+                visited.Add("NativeAttendanceAdministration");
+            }
+            finally { fixture.Close(); Wait(model.DisposeAsync().AsTask()); }
+        }
+        catch (Exception ex) { failures.Add($"VISITE NativeAttendanceAdministration : {ex.GetBaseException().Message}"); }
+    }
     File.WriteAllLines(Path.Combine(output, "interfaces-verifiees.txt"),
         [$"{visited.Count} interfaces rendues, {failures.Count} échec(s).", .. visited, .. failures]);
     shell.Sync.Stop();
@@ -4601,4 +4650,28 @@ sealed class SlowPage(ShellViewModel shell, Task gate) : PageViewModel(shell)
 {
     public override string Title => "Chargement";
     public override Task LoadAsync() => gate;
+}
+
+
+/// <summary>Session centrale synthétique exclusivement réservée aux captures, sans réseau ni écriture.</summary>
+sealed class AttendanceCaptureHandler(System.Net.CookieContainer cookies) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var uri = request.RequestUri!;
+        var json = uri.AbsolutePath switch
+        {
+            "/api/login" => "{}",
+            "/api/logout" => "{}",
+            "/api/pointage-context" => """
+                {"today":"2026-12-23","name":"Secrétariat DEMO","available":false,"writable":true,
+                 "canReadRegistry":true,"canConfigure":true,"recorded":false,"radius":30}
+                """,
+            _ => throw new InvalidOperationException("Appel inattendu dans la capture de pointage")
+        };
+        if (uri.AbsolutePath == "/api/login")
+            cookies.SetCookies(uri, "__Host-scolia_session=demo; Secure; HttpOnly; Path=/");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") });
+    }
 }

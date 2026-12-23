@@ -219,6 +219,9 @@ public sealed class PhoneSettingsSearchVm : Observable
                 "classes promotions mensualite cout frais scolarite", Page("promotions"));
             Add("Catégories de frais", "Établissement", MaterialIconKind.TagMultipleOutline, "ToneGreen",
                 "categorie frais inscription examen tenue carte montant", Page("frais"));
+            if (shell.Can(Perm.StaffManage))
+                Add("Administrer les présences", "Établissement", MaterialIconKind.ClockCheckOutline, "ToneTeal",
+                    "presence pointage geolocalisation gps zone distance rayon travailleurs", Page("presences"));
             Add("Nouvelle promotion", "Établissement", MaterialIconKind.FolderPlusOutline, "ToneBlue",
                 "ajouter creer classe promotion frais", new AsyncCommand(async () => { shell.PhoneMenuOpen = false; await shell.Run(() => SettingsPage.NewPromotionAsync(shell)); }));
             Add("Nouvelle année", "Établissement", MaterialIconKind.CalendarPlusOutline, "ToneRed",
