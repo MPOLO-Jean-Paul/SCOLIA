@@ -58,7 +58,7 @@
       <SolidColorBrush x:Key="MutedBrush" Color="#A9A9A9" />
       <SolidColorBrush x:Key="TableHeadBrush" Color="#1B1B1B" />
       <SolidColorBrush x:Key="TableAltBrush" Color="#171717" />
-      <SolidColorBrush x:Key="SidebarSelectedBrush" Color="#00497D" />
+      <SolidColorBrush x:Key="SidebarSelectedBrush" Color="#00395F" />
       <SolidColorBrush x:Key="HoverBrush" Color="#292929" />
       <SolidColorBrush x:Key="SnackbarBrush" Color="#E2E2E6" />
       <SolidColorBrush x:Key="NeutralSoftBrush" Color="#292929" />
