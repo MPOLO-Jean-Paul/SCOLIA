@@ -136,9 +136,22 @@ public sealed class EncryptedBackupTests
             Assert.True((await backups.VerifyAsync(automatic.Name)).Intact);
             var portable = await backups.ExportEncryptedAsync(automatic.Name, Passphrase);
             Assert.NotEmpty(portable);
+            await Assert.ThrowsAsync<DomainException>(() => backups.ImportEncryptedAsync(original, Passphrase));
+            // Cloud imports only plaintext SQLite; a local archive is never accepted as a database.
+            await Assert.ThrowsAsync<DomainException>(() => backups.ImportPlainAsync(original, "enligne"));
+            Assert.Equal(2, backups.List().Count);
             await Query("UPDATE Dossiers SET Valeur = 'nouveau';");
             var keyPath = Path.Combine(folder, "cles", "sauvegarde-locale-v1.key");
             var key = await File.ReadAllBytesAsync(keyPath);
+            File.Delete(keyPath);
+            Assert.False(backups.List().Single(b => b.Name == automatic.Name).LocalKeyAvailable);
+            var missing = await backups.VerifyAsync(automatic.Name);
+            Assert.False(missing.Intact);
+            Assert.Contains("Clé locale", missing.Problem);
+            await Assert.ThrowsAsync<DomainException>(() => backups.CreateAsync("automatique"));
+            Assert.False(File.Exists(keyPath));
+            Assert.Throws<DomainException>(() => backups.Cleanup(1, 1));
+            Assert.Equal("nouveau", await Query("SELECT Valeur FROM Dossiers;"));
             await File.WriteAllBytesAsync(keyPath, RandomNumberGenerator.GetBytes(32));
             Assert.False((await backups.VerifyAsync(automatic.Name)).Intact);
             await Assert.ThrowsAsync<DomainException>(() => backups.RestoreAsync(automatic.Name));

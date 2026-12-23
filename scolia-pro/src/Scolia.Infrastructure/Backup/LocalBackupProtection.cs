@@ -14,10 +14,24 @@ internal static class LocalBackupProtection
     internal static bool IsEncrypted(string path) => path.EndsWith(Extension, StringComparison.Ordinal);
     private static string Context(Guid file, long index) => $"scolia-local-v1:{file:N}:{index}";
 
+    private static string KeyPath(string directory) => Path.Combine(directory, "cles", "sauvegarde-locale-v1.key");
+
+    // Presence/length only: neither a key nor its fingerprint is exposed via the list API.
+    internal static bool KeyAvailable(string directory)
+    {
+        try
+        {
+            var file = new FileInfo(KeyPath(directory));
+            return file.Exists && file.Length == CloudSeal.KeySize && !file.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
     internal static byte[] ReadKey(string directory, bool allowCreate)
     {
         var folder = Path.Combine(directory, "cles");
-        var path = Path.Combine(folder, "sauvegarde-locale-v1.key");
+        var path = KeyPath(directory);
         if (!File.Exists(path))
         {
             if (!allowCreate)
@@ -37,6 +51,7 @@ internal static class LocalBackupProtection
                 if (File.Exists(tmp)) File.Delete(tmp);
             }
         }
+        if (!KeyAvailable(directory)) throw new DomainException("sauvegardes", "Clé locale des sauvegardes indisponible ou invalide. Aucune copie ne sera remplacée.");
         var result = File.ReadAllBytes(path);
         if (result.Length != CloudSeal.KeySize)
         {

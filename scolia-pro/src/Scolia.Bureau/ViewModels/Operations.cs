@@ -32,7 +32,7 @@ public sealed record BackupRowVm(string Name, string Created, string Size, Backu
         return reason switch
         {
             "manuelle" => "Sauvegarde manuelle",
-            "automatique" => "Sauvegarde automatique",
+            "automatique" => name.EndsWith(".scolia-local", StringComparison.Ordinal) ? "Sauvegarde automatique chiffrée" : "Sauvegarde automatique",
             "avantrestauration" => "Avant une restauration",
             "avantmiseajour" => "Avant une mise à jour",
             "avantcloture" => "Avant une clôture",
@@ -140,10 +140,11 @@ public sealed class DataPage : PageViewModel
         Raise(nameof(Subtitle));
         var latest = backups.OrderByDescending(b => b.CreatedUtc).FirstOrDefault();
         var now = DateTime.UtcNow;
-        Fresh = BackupText.IsFresh(latest?.CreatedUtc, now, schedule.LocalIntervalHours);
-        StatusTitle = latest is null ? "Aucune sauvegarde"
+        var localKeyMissing = backups.Any(b => b.LocalKeyAvailable == false);
+        Fresh = !localKeyMissing && BackupText.IsFresh(latest?.CreatedUtc, now, schedule.LocalIntervalHours);
+        StatusTitle = localKeyMissing ? "Clé des sauvegardes indisponible" : latest is null ? "Aucune sauvegarde"
             : Fresh ? "Vos données sont protégées" : "Sauvegarde à refaire";
-        StatusDetail = latest is null
+        StatusDetail = localKeyMissing ? "Préservez les archives et contactez le responsable informatique. La restauration et le nettoyage des copies locales protégées sont bloqués." : latest is null
             ? "Créez la première sauvegarde pour protéger les données de l'établissement."
             : $"Dernière copie {BackupText.Age(latest.CreatedUtc, now)} ({BackupRowVm.KindOf(latest.Name).ToLowerInvariant()}, {Size(latest.SizeBytes)}) · "
               + (schedule.Supported ? $"{ScheduleLabel(schedule)} · nettoyage manuel après {schedule.CleanupAfterDays} jours" : "Réglages disponibles après mise à jour du serveur.");

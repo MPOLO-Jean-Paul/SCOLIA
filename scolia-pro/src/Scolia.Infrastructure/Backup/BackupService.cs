@@ -21,10 +21,10 @@ public sealed class ScoliaStorageOptions
 }
 
 /// <summary>Une copie de la base. L'empreinte SHA-256 est écrite à côté de la copie, dans un fichier .sha256.</summary>
-public sealed record BackupInfo(string Name, DateTime CreatedUtc, long SizeBytes, string? Sha256);
+public sealed record BackupInfo(string Name, DateTime CreatedUtc, long SizeBytes, string? Sha256, bool? LocalKeyAvailable = null);
 
 /// <summary>Résultat de la vérification d'une copie : intégrité SQLite et concordance avec son empreinte.</summary>
-public sealed record BackupCheck(string Name, bool Intact, bool HasFingerprint, bool FingerprintMatches);
+public sealed record BackupCheck(string Name, bool Intact, bool HasFingerprint, bool FingerprintMatches, string? Problem = null);
 
 /// <summary>Sauvegarde à chaud cohérente (API de sauvegarde SQLite), vérification d'intégrité et restauration.</summary>
 public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogger<BackupService> logger)
@@ -88,7 +88,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             }
             var info = new FileInfo(target);
             logger.LogInformation("Sauvegarde créée : {Name} ({Size} octets)", name, info.Length);
-            return new BackupInfo(name, info.LastWriteTimeUtc, info.Length, hash);
+            return new BackupInfo(name, info.LastWriteTimeUtc, info.Length, hash, automatic ? true : null);
         }
         finally
         {
@@ -190,7 +190,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     {
         var status = await VerifyAsync(name, ct);
         if (!status.Intact || (status.HasFingerprint && !status.FingerprintMatches))
-            throw new DomainException("sauvegardes", "Sauvegarde invalide ou altérée : export chiffré refusé.");
+            throw new DomainException("sauvegardes", status.Problem ?? "Sauvegarde invalide ou altérée : export chiffré refusé.");
 
         return await WithPlainAsync(PathOf(name), async file =>
         {
@@ -289,8 +289,10 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     public IReadOnlyList<BackupInfo> List()
     {
         if (!Directory.Exists(settings.BackupDirectory)) return [];
+        var available = LocalBackupProtection.KeyAvailable(settings.DataDirectory);
         return BackupFiles().OrderByDescending(f => f.LastWriteTimeUtc).ThenByDescending(f => f.Name, StringComparer.Ordinal)
-            .Select(f => new BackupInfo(f.Name, f.LastWriteTimeUtc, f.Length, ReadFingerprint(f.FullName))).ToList();
+            .Select(f => new BackupInfo(f.Name, f.LastWriteTimeUtc, f.Length, ReadFingerprint(f.FullName),
+                LocalBackupProtection.IsEncrypted(f.Name) ? available : null)).ToList();
     }
 
     public string PathOf(string name)
@@ -307,11 +309,19 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     {
         var path = PathOf(name);
         bool intact;
+        string? problem = null;
         try { intact = await WithPlainAsync(path, p => IsIntactAsync(p, ct), ct); }
-        catch (Exception ex) when (ex is DomainException or SqliteException or IOException) { intact = false; }
+        catch (Exception ex) when (ex is DomainException or SqliteException or IOException or UnauthorizedAccessException)
+        {
+            intact = false;
+            if (LocalBackupProtection.IsEncrypted(path))
+                problem = !LocalBackupProtection.KeyAvailable(settings.DataDirectory)
+                    ? "Clé locale des sauvegardes indisponible ou invalide. Conservez toutes les archives et contactez le responsable informatique."
+                    : "Archive locale illisible : clé incorrecte ou données altérées. Aucune donnée active ne sera modifiée.";
+        }
         var expected = ReadFingerprint(path);
         var matches = expected is not null && string.Equals(expected, await Sha256Async(path, ct), StringComparison.OrdinalIgnoreCase);
-        return new BackupCheck(name, intact, expected is not null, matches);
+        return new BackupCheck(name, intact, expected is not null, matches, problem);
     }
 
     /// <summary>
@@ -324,6 +334,8 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
         if (!Directory.Exists(settings.BackupDirectory)) return 0;
         var limit = DateTime.UtcNow.AddDays(-Math.Max(0, olderThanDays));
         var files = BackupFiles().OrderByDescending(f => f.LastWriteTimeUtc).ThenByDescending(f => f.Name, StringComparer.Ordinal).ToList();
+        if (files.Any(f => LocalBackupProtection.IsEncrypted(f.Name)) && !LocalBackupProtection.KeyAvailable(settings.DataDirectory))
+            throw new DomainException("sauvegardes", "Clé locale des sauvegardes indisponible : nettoyage refusé pour préserver les archives.");
         var removed = 0;
         foreach (var file in files.Skip(keep).Where(f => f.LastWriteTimeUtc < limit))
         {
@@ -357,11 +369,15 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
 
     public static async Task<bool> IsIntactAsync(string path, CancellationToken ct = default)
     {
-        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-        await connection.OpenAsync(ct);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA integrity_check;";
-        return (await command.ExecuteScalarAsync(ct)) as string == "ok";
+        try
+        {
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            await connection.OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA integrity_check;";
+            return (await command.ExecuteScalarAsync(ct)) as string == "ok";
+        }
+        catch (SqliteException) { return false; }
     }
 
     /// <summary>
@@ -401,7 +417,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     public async Task RestoreAsync(string name, CancellationToken ct = default)
     {
         var check = await VerifyAsync(name, ct);
-        if (!check.Intact) throw new DomainException("sauvegardes", "Cette sauvegarde est endommagée : restauration refusée.");
+        if (!check.Intact) throw new DomainException("sauvegardes", check.Problem ?? "Cette sauvegarde est endommagée : restauration refusée.");
         if (check.HasFingerprint && !check.FingerprintMatches) throw new DomainException("sauvegardes", "L'empreinte de cette sauvegarde ne correspond plus : restauration refusée.");
         var path = PathOf(name);
         if (!await WithPlainAsync(path, p => IsScoliaDatabaseAsync(p, ct), ct))
