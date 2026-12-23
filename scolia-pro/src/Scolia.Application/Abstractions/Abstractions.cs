@@ -44,6 +44,7 @@ public interface IAppDbContext
     DbSet<Receipt> Receipts { get; }
     DbSet<ReceiptAllocation> ReceiptAllocations { get; }
     DbSet<Expense> Expenses { get; }
+    DbSet<ExpenseBudget> ExpenseBudgets { get; }
     DbSet<CashClosing> CashClosings { get; }
     DbSet<Counter> Counters { get; }
     DbSet<AppUser> Users { get; }
