@@ -233,6 +233,9 @@ public sealed class StaffAttendanceApiTests : IDisposable
         Assert.Equal("Justificatif non reçu", history.GetProperty("cancelReason").GetString());
         using var anonymous = app.Client();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/personnel/{teacher}/justifications?du={from:yyyy-MM-dd}&au={today:yyyy-MM-dd}")).StatusCode);
+        await admin.Post("/api/utilisateurs", new { userName = "comptatest", displayName = "Comptabilité recette", role = "Comptabilite", password = "Provisoire1" }).Ok();
+        using var accountant = await app.Login("comptatest", "Provisoire1");
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync($"/api/personnel/{teacher}/justifications?du={from:yyyy-MM-dd}&au={today:yyyy-MM-dd}")).StatusCode);
 
         var bilan = (await admin.GetAsync($"/api/personnel/pointage/bilan?du={from:yyyy-MM-dd}&au={today:yyyy-MM-dd}").Ok()).EnumerateArray()
             .Single(b => b.GetProperty("name").GetString() == "MBUYI Anne");

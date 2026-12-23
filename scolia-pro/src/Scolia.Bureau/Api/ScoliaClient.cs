@@ -651,6 +651,8 @@ public sealed partial class ScoliaClient : IDisposable
         && !path.StartsWith("api/sante", StringComparison.Ordinal)
         && !path.StartsWith("api/session", StringComparison.Ordinal)
         && !path.StartsWith("api/organisation", StringComparison.Ordinal)
+        // Les motifs personnels de justification ne sont consultables que sur le serveur.
+        && !(path.StartsWith("api/personnel/", StringComparison.Ordinal) && path.Contains("/justifications", StringComparison.Ordinal))
         // État et code de secours de la sauvegarde en ligne : jamais gardés sur l'appareil.
         && !path.StartsWith("api/nuage", StringComparison.Ordinal);
 
