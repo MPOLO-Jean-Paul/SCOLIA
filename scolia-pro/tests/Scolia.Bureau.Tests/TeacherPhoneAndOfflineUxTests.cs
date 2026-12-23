@@ -29,13 +29,15 @@ public sealed class TeacherPhoneAndOfflineUxTests
         var doc = View("TeacherHomeView.axaml");
         var actions = doc.Descendants().Where(x =>
             x.Name.LocalName == "Button" && Attr(x, "Classes", "heroaction")).ToArray();
-        Assert.Equal(3, actions.Length);
+        Assert.Equal(4, actions.Length);
         Assert.Contains(actions, x => Attr(x, "Content", "Exporter mes cotes") &&
             Attr(x, "Command", "{Binding ExportAllMarks}"));
         Assert.Contains(actions, x => Attr(x, "Content", "Encoder mes cotes") &&
             Attr(x, "Command", "{Binding EncodeByCode}"));
         Assert.Contains(actions, x => Attr(x, "Content", "Mon code d'accès") &&
             Attr(x, "Command", "{Binding ChooseCode}"));
+        Assert.Contains(actions, x => Attr(x, "Content", "Mon emploi du temps") &&
+            Attr(x, "Command", "{Binding OpenTimetable}"));
         Assert.All(actions, x => Assert.DoesNotContain(x.Elements(), child =>
             child.Name.LocalName == "TextBlock"));
     }
@@ -55,6 +57,9 @@ public sealed class TeacherPhoneAndOfflineUxTests
             x.Name.LocalName == "Button" && Attr(x, "Command", "{Binding ChooseCode}"));
         Assert.Contains(root.Descendants(), x =>
             x.Name.LocalName == "Button" && Attr(x, "Command", "{Binding EncodeByCode}"));
+
+        Assert.Contains(root.Descendants(), x =>
+            x.Name.LocalName == "Button" && Attr(x, "Command", "{Binding OpenTimetable}"));
 
         var desktop = Assert.Single(View("TeacherHomeView.axaml").Descendants(), x =>
             x.Name.LocalName == "ScrollViewer");
