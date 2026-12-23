@@ -239,41 +239,60 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     }, ct);
 }
 
-public sealed class AuditService(IAppDbContext db)
+public sealed class AuditService(IAppDbContext db, ICurrentUser current)
 {
+    // La comptabilité voit les opérations financières uniquement, jamais les cotes, dossiers ou identifiants techniques.
+    private bool FullAccess => current.HasPermission(Permissions.UsersManage);
+    private IQueryable<AuditEntry> VisibleEntries()
+    {
+        var q = db.AuditEntries.AsNoTracking();
+        if (FullAccess) return q;
+        return q.Where(a => a.Action.StartsWith("paiement.") || a.Action.StartsWith("depense.") || a.Action.StartsWith("caisse.")
+            || a.Action.StartsWith("frais.") || a.Action.StartsWith("priseencharge.") || a.Action.StartsWith("paie."));
+    }
+
     /// <summary>Export CSV (séparateur point-virgule, comme Excel en français) de toutes les entrées filtrées, dans l'ordre chronologique.</summary>
     public async Task<string> ExportCsvAsync(string? search, string? entityType, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
-        var q = db.AuditEntries.AsNoTracking().AsQueryable();
+        var q = VisibleEntries();
         if (!string.IsNullOrWhiteSpace(entityType)) q = q.Where(a => a.EntityType == entityType);
         if (from is not null) { var f = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc >= f); }
         if (to is not null) { var t = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc < t); }
-        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search));
+        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search) || (a.EntityId != null && a.EntityId.Contains(search)));
         var rows = await q.OrderBy(a => a.Id)
             .Select(a => new { a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, a.IpAddress })
             .ToListAsync(ct);
-        static string Cell(string? value) => "\"" + (value ?? string.Empty).Replace("\"", "\"\"") + "\"";
+        static string Cell(string? value)
+        {
+            var safe = value ?? string.Empty;
+            var first = safe.TrimStart();
+            // Une cellule CSV provenant d'un nom ou d'un motif n'est jamais une formule Excel.
+            if (safe.StartsWith('\t') || safe.StartsWith('\r') || safe.StartsWith('\n') ||
+                (first.Length > 0 && first[0] is '=' or '+' or '-' or '@')) safe = "'" + safe;
+            return "\"" + safe.Replace("\"", "\"\"") + "\"";
+        }
         var sb = new System.Text.StringBuilder();
         sb.Append("Numéro;Date UTC;Utilisateur;Action;Type;Identifiant;Résumé;Adresse IP\r\n");
         foreach (var r in rows)
             sb.Append(r.Id).Append(';').Append(Cell(r.AtUtc.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture))).Append(';')
               .Append(Cell(r.UserName)).Append(';').Append(Cell(r.Action)).Append(';').Append(Cell(r.EntityType)).Append(';')
-              .Append(Cell(r.EntityId)).Append(';').Append(Cell(r.Summary)).Append(';').Append(Cell(r.IpAddress)).Append("\r\n");
+              .Append(Cell(r.EntityId)).Append(';').Append(Cell(r.Summary)).Append(';').Append(Cell(FullAccess ? r.IpAddress : null)).Append("\r\n");
         return sb.ToString();
     }
 
     public async Task<PagedResult<AuditDto>> ListAsync(string? search, string? entityType, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken ct = default)
     {
-        var q = db.AuditEntries.AsNoTracking().AsQueryable();
+        var q = VisibleEntries();
         if (!string.IsNullOrWhiteSpace(entityType)) q = q.Where(a => a.EntityType == entityType);
         if (from is not null) { var f = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc >= f); }
         if (to is not null) { var t = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc < t); }
-        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search));
+        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search) || (a.EntityId != null && a.EntityId.Contains(search)));
         var total = await q.CountAsync(ct);
         pageSize = Math.Clamp(pageSize, 1, 500);
         page = Math.Max(1, page);
+        var fullAccess = FullAccess;
         var items = await q.OrderByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(a => new AuditDto(a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, a.IpAddress)).ToListAsync(ct);
+            .Select(a => new AuditDto(a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, fullAccess ? a.IpAddress : null)).ToListAsync(ct);
         return new PagedResult<AuditDto>(items, total, page, pageSize);
     }
 

@@ -382,7 +382,7 @@ public sealed class AuditPage : PageViewModel
 
     public AuditPage(ShellViewModel shell) : base(shell)
     {
-        Action("Vérifier le journal", MaterialIconKind.ShieldCheck, () => VerifyAsync(Shell));
+        if (shell.Can(Perm.UsersManage)) Action("Vérifier le journal", MaterialIconKind.ShieldCheck, () => VerifyAsync(Shell));
         Action("Exporter en CSV", MaterialIconKind.FileExport, ExportAsync);
         ActionRefresh();
     }

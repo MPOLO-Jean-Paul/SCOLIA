@@ -187,7 +187,7 @@ public sealed class RemoteSyncTests : IAsyncLifetime
         var user = await secondPhone.LoginAsync("admin", "Scolia2026!");
         Assert.Equal("admin", user.UserName);
         await secondPhone.GetAsync<JsonElement>("api/etablissement");
-        await secretary.Post($"/api/jumelage/appareils/{id}/revoquer", new { }).Ok();
+        await secretary.Post($"/api/jumelage/appareils/{id}/revoquer", new { password = "Scolia2026!", reason = "Retrait de test" }).Ok();
         var forbidden = await Assert.ThrowsAsync<ApiException>(() => secondPhone.SendAsync<JsonElement>(
             HttpMethod.Post, "api/jumelage/appareil/verifier",
             new { grantId = id, deviceId = DeviceIdentity.Id, secret = deviceSecret }));
@@ -280,7 +280,7 @@ public sealed class RemoteSyncTests : IAsyncLifetime
 
         var active = await secretary.GetAsync("/api/jumelage/appareils").Ok();
         Assert.Contains(active.EnumerateArray(), x => x.GetProperty("id").GetGuid() == grant);
-        await secretary.Post($"/api/jumelage/appareils/{grant}/revoquer", new { }).Ok();
+        await secretary.Post($"/api/jumelage/appareils/{grant}/revoquer", new { password = "Scolia2026!", reason = "Retrait de test" }).Ok();
         var after = await secretary.GetAsync("/api/jumelage/appareils").Ok();
         Assert.DoesNotContain(after.EnumerateArray(), x => x.GetProperty("id").GetGuid() == grant);
         Assert.Equal(401, (await Assert.ThrowsAsync<ApiException>(
