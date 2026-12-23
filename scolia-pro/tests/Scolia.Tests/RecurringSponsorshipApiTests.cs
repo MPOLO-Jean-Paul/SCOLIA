@@ -69,6 +69,38 @@ public sealed class RecurringSponsorshipApiTests : IDisposable
         Assert.Equal(65000m, paid.GetProperty("totalPaid").GetDecimal());
         Assert.Equal(0m, Months(paid)[1].GetProperty("remaining").GetDecimal());
 
+        // La prévision est la somme des échéances réelles par date, à l'exclusion des paiements
+        // et prises en charge. L'argent déjà versé n'y est pas ajouté une seconde fois.
+        var promotionId = promotion.GetProperty("id").GetString();
+        var query = $"?promotionId={promotionId}";
+        var dashboard = await admin.GetAsync("/api/rapports/tableau-de-bord" + query).Ok();
+        var forecast = dashboard.GetProperty("receivableForecast");
+        var asOf = DateOnly.Parse(forecast.GetProperty("asOf").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        var forecastMonths = forecast.GetProperty("months").EnumerateArray().ToList();
+        var lines = paid.GetProperty("lines").EnumerateArray().ToList();
+        DateOnly Due(JsonElement x) => DateOnly.Parse(x.GetProperty("dueDate").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var g in lines.GroupBy(x => new DateOnly(Due(x).Year, Due(x).Month, 1)))
+        {
+            var row = Assert.Single(forecastMonths.Where(x => DateOnly.Parse(x.GetProperty("month").GetString()!,
+                System.Globalization.CultureInfo.InvariantCulture) == g.Key));
+            Assert.Equal(g.Sum(x => x.GetProperty("net").GetDecimal()), row.GetProperty("netDue").GetDecimal());
+            Assert.Equal(g.Where(x => Due(x) <= asOf).Sum(x => x.GetProperty("remaining").GetDecimal()),
+                row.GetProperty("dueRemaining").GetDecimal());
+            Assert.Equal(g.Where(x => Due(x) > asOf).Sum(x => x.GetProperty("remaining").GetDecimal()),
+                row.GetProperty("futureRemaining").GetDecimal());
+        }
+        Assert.Equal(paid.GetProperty("balance").GetDecimal(),
+            forecastMonths.Sum(x => x.GetProperty("dueRemaining").GetDecimal() + x.GetProperty("futureRemaining").GetDecimal()));
+        Assert.Equal(65000m, dashboard.GetProperty("collectedTotal").GetDecimal());
+
+        await admin.Post("/api/utilisateurs", new { userName = "pilotage", displayName = "Direction", role = "Promoteur", password = "Provisoire1" }).Ok();
+        var promoter = await app.FirstLogin("pilotage", "Provisoire1", "Pilotage2026!");
+        var aggregate = await promoter.GetAsync("/api/pilotage/synthese" + query).Ok();
+        Assert.Equal(forecast.GetRawText(), aggregate.GetProperty("receivableForecast").GetRawText());
+        Assert.DoesNotContain("MAKAYA", aggregate.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("0812345678", aggregate.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Fondation de test", aggregate.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
         using var end = await admin.Post($"{path}/{sponsorId}/fin", new { reason = "Fin de convention" });
         Assert.True(end.IsSuccessStatusCode, await end.Content.ReadAsStringAsync());
         var ended = await Account(admin, enrollmentId);

@@ -52,6 +52,7 @@ public sealed class DashboardPage : PageViewModel
     private string selectionTotal = "Chargement de la sélection…";
     private string? loadedQuery, selectionKey;
     public DashboardFiltersVm Filters { get; } = new();
+    public ReceivableForecastVm Forecast { get; } = new();
     public string SelectionTotal { get => selectionTotal; private set => Set(ref selectionTotal, value); }
 
     public DashboardPage(ShellViewModel shell) : base(shell)
@@ -116,6 +117,7 @@ public sealed class DashboardPage : PageViewModel
         if (query != Filters.Query) return;
         loadedQuery = query;
         selectionKey = d.SelectionKey;
+        Forecast.Load(d.ReceivableForecast, Shell.Session?.CurrencySymbol ?? "FC");
         SelectionTotal = $"Total de la sélection · {Format.Count(d.ActiveStudents, Shell.StudentTerms.Singular, Shell.StudentTerms.Plural)} · {Money(d.CollectedTotal)} encaissés · {Money(d.Outstanding)} à percevoir";
         subtitle = $"Année {d.AcademicYear} · au {DateTime.Today.ToString("d MMMM", Fr)}";
         Raise(nameof(Subtitle));
@@ -185,6 +187,7 @@ public sealed class DashboardPage : PageViewModel
     {
         loadedQuery = selectionKey = null;
         SelectionTotal = message;
+        Forecast.Load(null, Shell.Session?.CurrencySymbol ?? "FC");
         Kpis.Clear(); Promotions.Clear(); Latest.Clear(); Months.Clear(); Aging.Clear();
         GenderText = string.Empty; MaleShare = 0;
         HasToday = false; TodayStats.Clear(); Appointments.Clear(); Birthdays.Clear(); RaisePeople();
