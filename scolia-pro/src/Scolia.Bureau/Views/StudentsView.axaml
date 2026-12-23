@@ -98,7 +98,7 @@
             </StackPanel>
           </Button>
         </WrapPanel>
-        <Expander Header="Filtrer les apprenants" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <Expander x:Name="RegistryFiltersExpander" Header="Filtrer les apprenants" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
         <Grid x:Name="PrimaryRegistryFilters" ColumnDefinitions="*,*" ColumnSpacing="8"
               infra:Adaptive.StackBelow="300">

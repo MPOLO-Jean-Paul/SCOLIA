@@ -3411,10 +3411,23 @@ if (args.Length > 3 && args[3] == "finitions-roles")
                 roleStudents.HeaderActions.Any(action => action.Label == "Attribuer les codes anonymes" && !action.Row)
                     == shell.Can(Perm.DeliberationManage));
             var registryView = window.GetVisualDescendants().OfType<StudentsView>().First(v => v.IsEffectivelyVisible);
-            var registryFilters = registryView.FindControl<Grid>("PrimaryRegistryFilters")!;
-            if (Preferences.MobileLayout && registryFilters.Bounds.Width < 300)
-                CheckRole("Apprenants : les filtres étroits disposent chacun de la largeur de la page",
-                    registryFilters.ColumnDefinitions.Count == 1 && registryFilters.RowDefinitions.Count == 2);
+            if (Preferences.MobileLayout)
+            {
+                var registryFold = registryView.FindControl<Expander>("RegistryFiltersExpander")!;
+                var registryFilters = registryView.FindControl<Grid>("PrimaryRegistryFilters")!;
+                CheckRole("Apprenants : filtres repliés au départ", !registryFold.IsExpanded);
+                registryFold.IsExpanded = true;
+                Wait(Task.Delay(350));
+                CheckRole("Apprenants : filtres ouverts et réellement affichés",
+                    registryFold.IsExpanded && registryFilters.IsEffectivelyVisible && registryFilters.Bounds.Width > 0);
+                if (registryFilters.Bounds.Width < 300)
+                    CheckRole("Apprenants : les filtres étroits disposent chacun de la largeur de la page",
+                        registryFilters.ColumnDefinitions.Count == 1 && registryFilters.RowDefinitions.Count == 2);
+                RenderRole("apprenants-filtres-ouverts");
+                registryFold.IsExpanded = false;
+                Wait(Task.Delay(150));
+                CheckRole("Apprenants : filtres refermés pour retrouver la liste", !registryFold.IsExpanded);
+            }
             CheckForm(roleStudents, "inscription");
             if (roleStudents.Items.FirstOrDefault() is { } student)
             {
