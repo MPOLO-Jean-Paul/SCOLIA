@@ -726,7 +726,8 @@ public sealed class SyncCenter : Observable, IDisposable
             if (!SameScope()) return;
             var expectedAccount = verifiedUser;
             if (current is not null && !string.IsNullOrWhiteSpace(expectedAccount) &&
-                !string.Equals(current.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase))
+                (!string.Equals(current.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase) ||
+                 verifiedStore is not null && !verifiedStore.MatchesSchoolSession(current)))
             {
                 if (manual) shell.Notify("Compte serveur différent : synchronisation suspendue pour protéger vos données.");
                 return;
@@ -743,7 +744,8 @@ public sealed class SyncCenter : Observable, IDisposable
                 var loginSecret = password;
                 var restored = await api.LoginAsync(loginUser, loginSecret);
                 if (!SameScope()) return;
-                if (!string.Equals(restored.UserName, loginUser, StringComparison.OrdinalIgnoreCase) ||
+                if (verifiedStore is not null && !verifiedStore.MatchesSchoolSession(restored) ||
+                    !string.Equals(restored.UserName, loginUser, StringComparison.OrdinalIgnoreCase) ||
                     (!string.IsNullOrWhiteSpace(expectedAccount) &&
                      !string.Equals(restored.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -763,7 +765,7 @@ public sealed class SyncCenter : Observable, IDisposable
             {
                 var confirmed = await api.CurrentSessionAsync();
                 if (!shell.IsLocked && api.IsOnline && SameScope() &&
-                    QueueSessionMatches(confirmed, verifiedUser) && confirmed!.Id == current!.Id)
+                    QueueSessionMatches(confirmed, verifiedUser) && confirmed!.Id == current!.Id && verifiedStore.MatchesSchoolSession(confirmed!))
                     verifiedStore.MarkQueueVerifiedFor(verifiedUser!, DateTime.UtcNow);
             }
             if (!SameScope()) return;

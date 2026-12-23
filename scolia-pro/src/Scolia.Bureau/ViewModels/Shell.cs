@@ -810,14 +810,16 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     }
 
     /// <summary>Relie ce poste au serveur choisi et le mémorise.</summary>
-    public async Task JoinAsync(DiscoveredServer server)
+    public Task JoinAsync(DiscoveredServer server) => JoinAsync(server, null);
+
+    private async Task JoinAsync(DiscoveredServer server, ConnectionSettings? rememberedProfile)
     {
         var previous = ConnectionStore.Load();
         // Ne pas abandonner la liaison actuelle si le nouvel établissement ne peut
         // pas être mémorisé : après redémarrage, un changement silencieux serait trompeur.
         if (!ConnectionStore.TrySave(new ConnectionSettings(ConnectionSettings.Remote,
             server.Address.ToString(), server.SchoolId, server.School, server.Machine,
-            previous?.LanPromptDone ?? false)))
+            previous?.LanPromptDone ?? false, rememberedProfile?.CacheUrl)))
             throw new IOException("Impossible d'enregistrer la connexion SCOLIA sur cet appareil. Vérifiez l'espace de stockage et les autorisations.");
         if (IsLoggedIn) await LogoutAsync();
         // Un changement volontaire d'établissement retire le rôle serveur, sur PC
@@ -830,6 +832,32 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         ChoosingServer = false;
         await ShowEntryAsync();
         Notify($"Ce poste est relié à SCOLIA · {server.School} (ordinateur {server.Machine}).");
+    }
+
+    internal async Task JoinRememberedSchoolAsync(ConnectionSettings profile)
+    {
+        if (IsServerComputer || !ChoosingServer || !Uri.TryCreate(profile.Url, UriKind.Absolute, out var address))
+        { Notify("Laissez le serveur local en activité. Ce choix est réservé aux postes clients."); return; }
+        var previous = ConnectionStore.Load();
+        var activeServer = api.Server;
+        var activeSession = Session;
+        try
+        {
+            if (!Guid.TryParse(profile.SchoolId, out var schoolId) ||
+                !Uri.TryCreate(profile.CacheUrl ?? profile.Url, UriKind.Absolute, out var cacheAddress) ||
+                !new OfflineStore(cacheAddress).IsBoundToSchool(schoolId))
+            { Notify("Le magasin mémorisé ne correspond plus à cet établissement. Utilisez son QR officiel."); return; }
+            var grant = DevicePairingStore.Read(address);
+            using var proof = new ScoliaClient(address);
+            if (grant is null || !await proof.ProvesPairedServerAsync(grant))
+            { Notify("Établissement non reconnu à cette adresse. Reliez-le à nouveau avec son QR officiel."); return; }
+            if (!ChoosingServer || previous != ConnectionStore.Load() || activeServer != api.Server ||
+                !ReferenceEquals(activeSession, Session)) return;
+            await JoinAsync(new DiscoveredServer(address.Host, profile.School ?? "Établissement",
+                profile.Machine ?? address.Host, profile.SchoolId!, address), profile);
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        { Notify("Impossible de vérifier cet établissement. La liaison précédente reste conservée."); }
     }
 
     /// <summary>
@@ -885,7 +913,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         var remote = RemoteConnection.Load();
         if (saved is not { IsRemote: true } || remote is not { Host: false, Enabled: true } ||
             remote.Link.ExpiresUtc <= DateTime.UtcNow || api.IsLongDistance ||
-            DevicePairingStore.Read(remote.Link.VirtualServer) is null ||
+            DevicePairingStore.Read(remote.Link.VirtualServer) is not { } remoteGrant ||
+            !Uri.TryCreate(saved.Url, UriKind.Absolute, out var lanAddress) ||
+            DevicePairingStore.Read(lanAddress) is not { } lanGrant ||
+            lanGrant.GrantId != remoteGrant.GrantId ||
+            !string.Equals(lanGrant.DeviceSecret, remoteGrant.DeviceSecret, StringComparison.Ordinal) ||
             (saved.School is { Length: > 0 } && !string.Equals(
                 saved.School.Trim(), remote.School.Trim(), StringComparison.OrdinalIgnoreCase)))
             return false;
@@ -1142,6 +1174,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         try
         {
             var status = await api.GetAsync<SetupStatusDto>("api/installation");
+            if (status.IsConfigured) api.Offline ??= new OfflineStore(ConnectionStore.CacheAddress(api.Server));
             Login.SchoolName = status.SchoolName ?? string.Empty;
             // La proposition d’année et le logo sont accessoires : ils ne bloquent plus la première page.
             if (!status.IsConfigured)
@@ -1301,7 +1334,18 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     private async Task RememberPromoterDeviceAsync(string userName)
     {
-        try { await api.EnsurePromoterDeviceGrantAsync(userName); }
+        var established = Session;
+        var endpoint = api.Server;
+        try
+        {
+            await api.EnsurePromoterDeviceGrantAsync(userName);
+            if (established?.SchoolId is not { } schoolId || schoolId == Guid.Empty ||
+                !ReferenceEquals(established, Session) || endpoint != api.Server ||
+                ConnectionStore.Load() is not { IsRemote: true } saved ||
+                saved.Url != endpoint.ToString() || DevicePairingStore.Read(endpoint) is null) return;
+            var profile = saved with { SchoolId = schoolId.ToString("D"), School = established.SchoolName };
+            if (ConnectionStore.RememberAuthenticatedLan(profile)) _ = ConnectionStore.TrySave(profile);
+        }
         catch (Exception ex) when (ex is ApiException or HttpRequestException or
             TaskCanceledException or IOException or UnauthorizedAccessException or
             System.Security.Cryptography.CryptographicException)
