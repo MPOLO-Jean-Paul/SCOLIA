@@ -161,11 +161,13 @@ public sealed record ExpenseDto(Guid Id, string Number, DateOnly Date, string Ca
 public sealed record ExpenseCreate(DateOnly? Date, string Category, string Beneficiary, string Description, decimal Amount, string Method, string? Reference);
 
 public sealed record CashSituationDto(DateOnly PeriodStart, DateOnly Date, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses,
-    decimal ExpectedCash, decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements);
+    decimal ExpectedCash, decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements, IReadOnlyList<CashMethodDto>? Methods = null, string? ReviewKey = null);
+
+public sealed record CashMethodDto(string Method, decimal Receipts, decimal Expenses, decimal NetMovements);
 
 public sealed record CashMovementDto(DateOnly Date, string Type, string Number, string Label, string Method, decimal In, decimal Out);
 
-public sealed record CashClosingRequest(DateOnly Date, decimal CountedCash, string? Note);
+public sealed record CashClosingRequest(DateOnly Date, decimal CountedCash, string? Note, string? ReviewKey = null);
 
 public sealed record CashClosingDto(Guid Id, DateOnly Date, DateOnly PeriodStart, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses,
     decimal ExpectedCash, decimal CountedCash, decimal Difference, string? Note, string ClosedBy, DateTime ClosedAtUtc);

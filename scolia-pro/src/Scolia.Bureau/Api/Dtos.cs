@@ -245,11 +245,13 @@ public sealed record ExpenseDto(
     Guid Id, string Number, DateOnly Date, string Category, string Beneficiary, string Description, decimal Amount, string Method,
     string? Reference, string RecordedBy, string Status, string? CancellationReason);
 
+public sealed record CashMethodDto(string Method, decimal Receipts, decimal Expenses, decimal NetMovements);
+
 public sealed record CashMovementDto(DateOnly Date, string Type, string Number, string Label, string Method, decimal In, decimal Out);
 
 public sealed record CashSituationDto(
     DateOnly PeriodStart, DateOnly Date, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses, decimal ExpectedCash,
-    decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements);
+    decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements, IReadOnlyList<CashMethodDto>? Methods = null, string? ReviewKey = null);
 
 public sealed record CashClosingDto(
     Guid Id, DateOnly Date, DateOnly PeriodStart, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses, decimal ExpectedCash,
