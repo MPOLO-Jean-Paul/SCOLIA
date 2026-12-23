@@ -27,7 +27,7 @@ public sealed class AppUser : Entity
     /// Ce n'est pas un compte à part ; le retirer ne touche à aucune cote déjà encodée.
     /// </summary>
     public bool JuryAccess { get; set; }
-    /// <summary>Compte étudiant : dossier dont il consulte les seuls résultats publiés.</summary>
+    /// <summary>Compte étudiant ou parental : lien à un seul apprenant, droits déterminés par le rôle. Plusieurs responsables peuvent avoir chacun leur compte.</summary>
     public Guid? StudentId { get; set; }
     /// <summary>Change à chaque modification de sécurité : invalide les sessions ouvertes.</summary>
     public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
