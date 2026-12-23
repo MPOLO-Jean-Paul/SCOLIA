@@ -623,6 +623,11 @@ public static class ScoliaEndpoints
         d.MapGet("", (DateOnly? du, DateOnly? au, string? categorie, string? q, int? page, int? taille, CashService c, CancellationToken ct) =>
             c.ExpensesAsync(du, au, categorie, q, page ?? 1, taille ?? 50, ct));
         d.MapGet("/categories", (CashService c, CancellationToken ct) => c.CategoriesAsync(ct));
+        d.MapGet("/inventaire", (string? q, InventoryService s, CancellationToken ct) => s.SearchAsync(q, ct));
+        d.MapPost("/inventaire", (StockItemCreate input, InventoryService s, CancellationToken ct) => s.CreateAsync(input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
+        d.MapGet("/inventaire/{id:guid}/mouvements", (Guid id, DateOnly? du, DateOnly? au, InventoryService s, CancellationToken ct) => s.HistoryAsync(id, du, au, ct));
+        d.MapPost("/inventaire/{id:guid}/mouvements", (Guid id, StockMovementInput input, InventoryService s, CancellationToken ct) =>
+            s.MoveAsync(id, input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
         d.MapGet("/budgets", (Guid? anneeId, ExpenseBudgetService budgets, CancellationToken ct) => budgets.ReadAsync(anneeId, ct));
         d.MapPut("/budgets", (ExpenseBudgetInput input, ExpenseBudgetService budgets, CancellationToken ct) => budgets.SaveAsync(input, ct))
             .RequireAuthorization(Permissions.ExpensesWrite);

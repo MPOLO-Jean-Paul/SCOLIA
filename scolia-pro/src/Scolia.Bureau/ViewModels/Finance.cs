@@ -349,6 +349,7 @@ public sealed class ExpensesPage : PageViewModel
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) NotifyPages(); };
         if (Shell.Can(Perm.ExpensesWrite)) Action("Nouvelle dépense", MaterialIconKind.CashMinus, () => NewExpenseAsync(Shell), primary: true);
         Action("Budget par catégorie", MaterialIconKind.ChartBar, () => ExpenseBudgetDialog.OpenAsync(Shell));
+        Action("Inventaire du matériel", MaterialIconKind.PackageVariant, () => InventoryDialog.OpenAsync(Shell));
         if (Shell.Can(Perm.PaymentsCancel)) Action("Annuler la dépense", MaterialIconKind.CloseCircle, CancelSelectedAsync, row: true);
         ActionRefresh();
     }

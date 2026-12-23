@@ -52,6 +52,8 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<ReceiptAllocation> ReceiptAllocations => Set<ReceiptAllocation>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<ExpenseBudget> ExpenseBudgets => Set<ExpenseBudget>();
+    public DbSet<StockItem> StockItems => Set<StockItem>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<CashClosing> CashClosings => Set<CashClosing>();
     public DbSet<Counter> Counters => Set<Counter>();
     public DbSet<AppUser> Users => Set<AppUser>();
@@ -383,6 +385,8 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             e.HasOne<FeeItem>().WithMany().HasForeignKey(x => x.FeeItemId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<ExpenseBudget>(e => { e.ToTable("BudgetsDepenses"); e.HasIndex(x => new { x.AcademicYearId, x.CategoryKey }).IsUnique(); });
+        b.Entity<StockItem>(e => { e.ToTable("ArticlesStock"); e.HasIndex(x => x.Code).IsUnique(); });
+        b.Entity<StockMovement>(e => { e.ToTable("MouvementsStock"); e.HasIndex(x => new { x.StockItemId, x.Date }); });
         b.Entity<Expense>(e => { e.ToTable("Depenses"); e.HasIndex(x => x.Number).IsUnique(); e.HasIndex(x => x.Date); });
         b.Entity<CashClosing>(e => { e.ToTable("ArretesCaisse"); e.HasIndex(x => x.Date).IsUnique(); });
         b.Entity<Counter>(e => { e.ToTable("Compteurs"); e.HasKey(x => x.Name); e.Property(x => x.Value).IsConcurrencyToken(); });
@@ -542,6 +546,8 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         // Seul AuditBuffer peut ajouter des événements chaînés. Interdire toute mutation EF directe.
         if (ChangeTracker.Entries<AuditEntry>().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Journal en lecture seule : utilisez une nouvelle entrée d'audit.");
+        if (ChangeTracker.Entries<StockMovement>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Les mouvements de stock sont immuables ; enregistrez une correction.");
         var now = clock?.UtcNow ?? DateTime.UtcNow;
         var user = currentUser?.Name ?? "système";
         foreach (var entry in ChangeTracker.Entries<Entity>())

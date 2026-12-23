@@ -80,6 +80,7 @@ public static class DependencyInjection
         services.AddScoped<DataErasureService>();
         services.AddScoped<CashService>();
         services.AddScoped<ExpenseBudgetService>();
+        services.AddScoped<InventoryService>();
         services.AddScoped<ReportService>();
         services.AddScoped<DailyReportService>();
         services.AddScoped<UserService>();
