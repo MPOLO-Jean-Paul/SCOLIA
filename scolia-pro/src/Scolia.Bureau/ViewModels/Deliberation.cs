@@ -6,6 +6,7 @@ using Material.Icons;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
 using Scolia.Bureau.Ribbon;
+using Scolia.Domain.School;
 
 namespace Scolia.Bureau.ViewModels;
 
@@ -13,9 +14,94 @@ namespace Scolia.Bureau.ViewModels;
 /// </summary>
 internal static class AnonymousCodeActions
 {
+    internal const string BulkLabel = "Attribuer les codes anonymes";
+    internal const string AllPromotions = "all";
+
+    internal static bool CanAssign(ShellViewModel shell)
+    {
+        var type = shell.Session?.InstitutionType;
+        var schoolCycles = InstitutionProfiles.IsEnabled(type) &&
+            type is InstitutionProfiles.Maternelle or InstitutionProfiles.Primaire
+                or InstitutionProfiles.Secondaire or InstitutionProfiles.ComplexeScolaire;
+        return shell.Can(Perm.DeliberationManage) && !schoolCycles && type != InstitutionProfiles.SuperieurLmd;
+    }
+
+    // Une seule requête pour toute l'année (ou une promotion), jamais une boucle
+    // sur les cartes visibles. Le serveur conserve les codes attribués et contrôle l'année.
+    internal static async Task<bool> AssignBulkAsync(ShellViewModel shell, Guid? defaultPromotionId = null)
+    {
+        if (!CanAssign(shell) || shell.IsLocked) return false;
+        if (!shell.Api.IsOnline)
+        {
+            shell.Notify("Connectez-vous au serveur scolaire pour attribuer les codes anonymes.");
+            return false;
+        }
+        var owner = shell.Session;
+        var server = shell.Api.Server;
+        var years = await shell.Api.GetFreshAsync<List<AcademicYearDto>>("api/etablissement/annees");
+        var year = years.SingleOrDefault(y => y.IsCurrent);
+        if (year is null)
+        {
+            shell.Notify("Aucune année scolaire courante disponible.");
+            return false;
+        }
+        var promotions = await shell.Api.GetFreshAsync<List<PromotionDto>>("api/etablissement/promotions");
+        if (!ReferenceEquals(owner, shell.Session) || server != shell.Api.Server || !CanAssign(shell) || shell.IsLocked)
+            return false;
+        var choices = new List<ChoiceItem> { new(AllPromotions, "Toutes les promotions") };
+        choices.AddRange(promotions.OrderBy(p => p.Code, StringComparer.OrdinalIgnoreCase).Select(Choices.Promotion));
+        var initial = defaultPromotionId?.ToString() ?? AllPromotions;
+        if (!choices.Any(c => c.Value == initial))
+        {
+            shell.Notify("La promotion sélectionnée n'est plus disponible. Actualisez la liste.");
+            return false;
+        }
+
+        var form = new FormViewModel(BulkLabel, $"Année scolaire {year.Label}", async f =>
+        {
+            if (!ReferenceEquals(owner, shell.Session) || server != shell.Api.Server || !CanAssign(shell) || shell.IsLocked)
+            {
+                f.Fail("La session ou le serveur a changé. Rouvrez cette action.");
+                return false;
+            }
+            if (!shell.Api.IsOnline)
+            {
+                f.Fail("Reconnectez-vous au serveur scolaire pour attribuer les codes.");
+                return false;
+            }
+            var scope = f.ChoiceValue("promotion");
+            if (scope is null || !choices.Any(c => c.Value == scope))
+            {
+                f.Fail("Sélectionnez toutes les promotions ou une promotion.");
+                return false;
+            }
+            Guid? promotionId = scope == AllPromotions ? null : Guid.Parse(scope);
+            var current = (await shell.Api.GetFreshAsync<List<AcademicYearDto>>("api/etablissement/annees"))
+                .SingleOrDefault(y => y.IsCurrent);
+            if (current?.Id != year.Id || !ReferenceEquals(owner, shell.Session)
+                || server != shell.Api.Server || !CanAssign(shell) || shell.IsLocked)
+            {
+                f.Fail("L'année, la session ou le serveur a changé. Rouvrez cette action.");
+                return false;
+            }
+            var result = await shell.Api.SendAsync<CodeAssignmentResult>(HttpMethod.Post,
+                "api/deliberation/codes/attribution", new { promotionId, expectedAcademicYearId = year.Id });
+            if (ReferenceEquals(owner, shell.Session) && server == shell.Api.Server)
+                shell.Notify(result.Total == 0 ? "Aucun apprenant éligible dans cette sélection."
+                    : $"{result.Assigned} nouveau(x) code(s) · {result.AlreadyCoded} déjà attribué(s) · {result.Total} apprenant(s).");
+            return true;
+        })
+        {
+            SubmitText = "Attribuer les codes",
+            Message = "Attribue uniquement les codes manquants aux inscriptions actives ou suspendues. Les codes existants restent inchangés. Toutes les pages du registre sont prises en compte, indépendamment de la recherche et des autres filtres."
+        };
+        form.AddChoice("promotion", "Apprenants concernés", choices, initial, required: true);
+        return await shell.Ask(form);
+    }
+
     internal static async Task<bool> ManageAsync(ShellViewModel shell, Guid enrollmentId, Guid? promotionId, bool manual = false)
     {
-        if (!shell.Can(Perm.DeliberationManage)) return false;
+        if (!CanAssign(shell)) return false;
         if (!shell.Api.IsOnline)
         {
             shell.Notify("Connectez-vous au serveur scolaire pour attribuer ou régénérer un code anonyme.");
@@ -176,12 +262,7 @@ public sealed class AnonymousCodesPage : PageViewModel
 
     private async Task AssignAsync()
     {
-        var scope = Promotion is { Value.Length: > 0 } p ? $"la promotion {p.Label}" : "toutes les promotions de l'année";
-        if (!await Shell.Confirm("Importer les apprenants", $"Les apprenants inscrits dans {scope} reçoivent chacun un code anonyme officiel. Les codes déjà attribués ne changent pas.", "Attribuer les codes"))
-            return;
-        var result = await Shell.Api.SendAsync<CodeAssignmentResult>(HttpMethod.Post, "api/deliberation/codes/attribution", new { promotionId = PromotionId });
-        Shell.Notify(result.Assigned == 0 ? "Tous les apprenants avaient déjà un code." : $"{Format.Count(result.Assigned, "code attribué", "codes attribués")} sur {result.Total} apprenant(s).");
-        await RefreshAsync();
+        if (await AnonymousCodeActions.AssignBulkAsync(Shell, PromotionId)) await RefreshAsync();
     }
 
     private async Task ChangeAsync(bool manual)

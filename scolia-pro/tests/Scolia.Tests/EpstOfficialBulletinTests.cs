@@ -60,6 +60,8 @@ public sealed class EpstOfficialBulletinTests : IDisposable
             Assert.NotNull(print.IssuedOn);
             var b = print.Details!.Single(x => x.EnrollmentId == k.Pupils[1]);
             Assert.Equal(("M", "Matadi", new DateOnly(2015, 4, 9), "AB 0123456"), (b.Sex, b.BirthPlace, b.BirthDate!.Value, b.PermanentNumber));
+            Assert.False(string.IsNullOrWhiteSpace(b.SchoolIdentifier));
+            Assert.NotEqual(b.PermanentNumber, b.SchoolIdentifier);
             Assert.Null(b.Outcome);
             var layout = EpstBulletinLayout.For(print, print.Pupils.Single(p => p.EnrollmentId == k.Pupils[1]));
             Assert.All(layout.Mentions, m => Assert.False(m.Struck));

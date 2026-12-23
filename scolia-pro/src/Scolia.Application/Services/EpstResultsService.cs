@@ -177,7 +177,7 @@ public sealed class EpstResultsService(IAppDbContext db, IClock clock)
                 s.Gender switch { Gender.M => "M", Gender.F => "F", _ => "" }, s.BirthPlace, s.BirthDate, s.PermanentNumber,
                 decision?.Effective.ToString(),
                 decision is null ? [] : decision.RepechageSubjectIds.Where(names.ContainsKey).Select(id => names[id]).ToList(),
-                scores);
+                scores, s.Matricule);
         }).ToList();
     }
 

@@ -135,6 +135,51 @@ public sealed class DeliberationApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Bulk_codes_cover_all_promotions_and_preserve_previous_codes()
+    {
+        var admin = await app.InstalledAdmin();
+        var setup = await SetupAsync(admin, "MUKENDI", "KASONGO");
+        var otherPromotion = await admin.Post("/api/etablissement/promotions", new
+        {
+            code = "INF2", name = "Deuxième année", level = 2, isActive = true,
+            monthlyFee = 55000m, oneTimeFees = Array.Empty<object>(),
+        }).Ok();
+        var otherId = otherPromotion.GetProperty("id").GetString()!;
+        var otherStudent = await admin.Post("/api/apprenants", new
+        {
+            identity = new { lastName = "DYNAMIQUE", middleName = "KABO", firstName = "Marie",
+                birthPlace = "Lubumbashi", birthDate = new DateOnly(2007, 3, 14),
+                gender = "F", guardianPhone = "0812345678", guardianName = "Parent" },
+            promotionId = otherId, confirmDuplicate = false,
+        }).Ok();
+        var otherEnrollment = otherStudent.GetProperty("enrollments")[0].GetProperty("id").GetString()!;
+        var years = await admin.GetAsync("/api/etablissement/annees").Ok();
+        var yearId = years.EnumerateArray().Single(y => y.GetProperty("isCurrent").GetBoolean()).GetProperty("id").GetString()!;
+        // Une année périmée ne doit déclencher aucune écriture.
+        var (mismatch, _) = await admin.Post($"{D}/codes/attribution", new { expectedAcademicYearId = Guid.NewGuid() }).Fail();
+        Assert.Equal(HttpStatusCode.Conflict, mismatch);
+        Assert.All((await CodesAsync(admin, setup.PromotionId)).Values, code => Assert.Null(code));
+        var selected = await admin.Post($"{D}/codes/attribution", new { promotionId = setup.PromotionId, expectedAcademicYearId = yearId }).Ok();
+        Assert.Equal(2, selected.GetProperty("assigned").GetInt32());
+        Assert.Null((await CodesAsync(admin, otherId))[otherEnrollment]);
+        var original = await CodesAsync(admin, setup.PromotionId);
+
+        // Le lot global couvre même les apprenants absents de la page visible.
+        var global = await admin.Post($"{D}/codes/attribution", new { expectedAcademicYearId = yearId }).Ok();
+        Assert.Equal(1, global.GetProperty("assigned").GetInt32());
+        Assert.Equal(2, global.GetProperty("alreadyCoded").GetInt32());
+        Assert.Equal(3, global.GetProperty("total").GetInt32());
+        var allCodes = (await admin.GetAsync($"{D}/codes").Ok()).EnumerateArray()
+            .ToDictionary(r => r.GetProperty("enrollmentId").GetString()!, r => r.GetProperty("code").GetString()!);
+        Assert.Equal(3, allCodes.Values.Distinct().Count());
+        Assert.All(original, old => Assert.Equal(old.Value, allCodes[old.Key]));
+        Assert.False(string.IsNullOrWhiteSpace(allCodes[otherEnrollment]));
+        var replay = await admin.Post($"{D}/codes/attribution", new { expectedAcademicYearId = yearId }).Ok();
+        Assert.Equal(0, replay.GetProperty("assigned").GetInt32());
+        Assert.Equal(3, replay.GetProperty("alreadyCoded").GetInt32());
+    }
+
+    [Fact]
     public async Task Existing_students_receive_unique_official_codes_once()
     {
         var admin = await app.InstalledAdmin();
@@ -491,6 +536,9 @@ public sealed class DeliberationApiTests : IDisposable
         var (second, _) = await admin.Post("/api/utilisateurs", new { userName = "prof.bis", displayName = "Bis", role = "Enseignant", password = "Provisoire1", staffMemberId = staffId }).Fail();
         Assert.Equal(HttpStatusCode.Conflict, second);
         var teacher = await app.FirstLogin("prof.lumbala", "Provisoire1", "Lumbala2026");
+
+        var (bulkForbidden, _) = await teacher.Post($"{D}/codes/attribution", new { }).Fail();
+        Assert.Equal(HttpStatusCode.Forbidden, bulkForbidden);
 
         // Un identifiant technique exposé sur la feuille ne permet pas de coter une copie sans code actif.
         var (uncoded, _) = await teacher.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1",

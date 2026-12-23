@@ -187,6 +187,8 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
     public Task<CodeAssignmentResult> AssignCodesAsync(CodeAssignmentRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
         var year = await OpenYearAsync(ct);
+        if (input.ExpectedAcademicYearId is { } expected && expected != year.Id)
+            throw new ConflictException("L'année scolaire a changé. Rouvrez l'attribution des codes.");
         var students = await EnrolledAsync(year.Id, input.PromotionId, ct);
         var taken = (await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id).Select(c => c.Code).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         var coded = (await db.AnonymousCodes.Where(c => c.AcademicYearId == year.Id).Select(c => c.EnrollmentId).ToListAsync(ct)).ToHashSet();
@@ -1303,17 +1305,17 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
     public async Task<byte[]> BulletinPdfAsync(Guid promotionId, string periodText, Guid enrollmentId, string? verificationBaseUrl = null, CancellationToken ct = default)
     {
         // Un seul calcul de la délibération pour la fiche et le rang (auparavant deux).
-        var (computation, school, authorities) = await BulletinContextAsync(promotionId, periodText, ct);
+        var (computation, school, authorities, students) = await BulletinContextAsync(promotionId, periodText, ct);
         var row = computation.Board.Rows.FirstOrDefault(r => r.EnrollmentId == enrollmentId) ?? throw new NotFoundException("Apprenant absent de cette délibération.");
-        return documents.Report(Bulletin(computation, row, school, authorities, verificationBaseUrl));
+        return documents.Report(Bulletin(computation, row, school, authorities, students.GetValueOrDefault(row.EnrollmentId), verificationBaseUrl));
     }
 
     /// <summary>Bulletins de toute la promotion dans un seul PDF, un apprenant par page, dans l'ordre du rang (bulletins d'ITMCD).</summary>
     public async Task<byte[]> BulletinsPdfAsync(Guid promotionId, string periodText, string? verificationBaseUrl = null, CancellationToken ct = default)
     {
-        var (computation, school, authorities) = await BulletinContextAsync(promotionId, periodText, ct);
+        var (computation, school, authorities, students) = await BulletinContextAsync(promotionId, periodText, ct);
         if (computation.Board.Rows.Count == 0) throw new DomainException("bulletins", "Aucun apprenant dans cette délibération : aucun bulletin à produire.");
-        return documents.Reports(computation.Board.Rows.Select(r => Bulletin(computation, r, school, authorities, verificationBaseUrl)).ToList());
+        return documents.Reports(computation.Board.Rows.Select(r => Bulletin(computation, r, school, authorities, students.GetValueOrDefault(r.EnrollmentId), verificationBaseUrl)).ToList());
     }
 
     /// <summary>
@@ -1341,16 +1343,26 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             DeliberationEngine.Label(found.Final), grade.Length == 0 ? null : grade, found.ClosedAtUtc);
     }
 
-    private async Task<(Computation Computation, Domain.School.SchoolProfile School, AuthoritiesDto Authorities)> BulletinContextAsync(Guid promotionId, string periodText, CancellationToken ct)
+    private async Task<(Computation Computation, Domain.School.SchoolProfile School, AuthoritiesDto Authorities, IReadOnlyDictionary<Guid, Student> Students)> BulletinContextAsync(Guid promotionId, string periodText, CancellationToken ct)
     {
         var year = await YearContext.CurrentAsync(db, ct);
         var computation = await ComputeAsync(year, promotionId, DeliberationText.Period(periodText), closing: false, ct);
-        return (computation, await YearContext.SchoolAsync(db, ct), Authorities(await SettingsOfAsync(year.Id, ct)));
+        var ids = computation.Board.Rows.Select(r => r.EnrollmentId).ToList();
+        // Les données personnelles supplémentaires du dossier ne sont
+        // accessibles qu'aux comptes habilités à lire les dossiers apprenants.
+        var students = new Dictionary<Guid, Student>();
+        if (user.HasPermission(Permissions.StudentsRead))
+        {
+            var enrollments = await db.Enrollments.AsNoTracking().Include(e => e.Student)
+                .Where(e => ids.Contains(e.Id)).ToListAsync(ct);
+            students = enrollments.Where(e => e.Student is not null).ToDictionary(e => e.Id, e => e.Student!);
+        }
+        return (computation, await YearContext.SchoolAsync(db, ct), Authorities(await SettingsOfAsync(year.Id, ct)), students);
     }
 
     /// <summary>Bulletin de délibération d'un apprenant : tient toujours sur une seule page.</summary>
     private static ReportDocument Bulletin(Computation computation, DeliberationRowDto r, Domain.School.SchoolProfile school, AuthoritiesDto authorities,
-        string? verificationBaseUrl = null)
+        Student? student, string? verificationBaseUrl = null)
     {
         // Bulletin officiel (session clôturée) : code de vérification et QR, comme les reçus.
         var code = computation.Verification.GetValueOrDefault(r.EnrollmentId);
@@ -1366,7 +1378,9 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             $"{r.FullName} · matricule {r.Matricule} · {board.Promotion} · {board.PeriodLabel} · {board.AcademicYear}{(board.Status == "Clôturée" ? string.Empty : " · PROVISOIRE")}",
             [("Pourcentage", $"{r.Percent:0.##} %"), ("Mention", r.Mention), ("Décision", r.Grade is { } g ? $"{r.Decision} ({g})" : r.Decision),
                 ("Rang", r.Rank is { } rank ? $"{rank} / {board.Students}" : "—")],
-            [section], BulletinFooter(r, authorities) + (code is null ? string.Empty : $" — Code de vérification : {code}"), OnePage: true, VerificationUrl: url);
+            [section], BulletinFooter(r, authorities) + (code is null ? string.Empty : $" — Code de vérification : {code}"), OnePage: true, VerificationUrl: url,
+            Bulletin: BulletinIdentification.From(school, student, r.FullName, r.Matricule, board.Promotion,
+                board.AcademicYear, board.PeriodLabel, board.Status != "Clôturée"));
     }
 
     private static string BulletinFooter(DeliberationRowDto r, AuthoritiesDto a)

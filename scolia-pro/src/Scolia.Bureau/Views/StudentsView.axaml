@@ -162,7 +162,7 @@
                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="16" />
                 <StackPanel Spacing="3">
                   <TextBlock Text="{Binding Promotion}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
-                  <TextBlock Text="{Binding Matricule}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding CodeCaption}" IsVisible="{Binding HasCodeCaption}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding EnrollmentDate, StringFormat='Inscription le {0}'}" IsVisible="{Binding HasEnrollmentDate}"
                              Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding PaymentForMonth}" IsVisible="{Binding HasPaymentForMonth}" FontWeight="SemiBold" TextWrapping="Wrap" />
