@@ -70,6 +70,21 @@
       </Button>
     </Border>
 
+    <Border Classes="mobilecard" IsVisible="{Binding !IsBlocked}">
+      <Button Classes="mobileactionrow" Command="{Binding OpenTimetable}" AutomationProperties.Name="Mon emploi du temps">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
+            <mi:MaterialIcon Kind="CalendarRange" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Mon emploi du temps" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Voir mes créneaux hebdomadaires." Classes="mobiledetail" TextWrapping="Wrap" />
+          </StackPanel>
+          <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+        </Grid>
+      </Button>
+    </Border>
+
     <Border Classes="mobilecard" Background="{DynamicResource OrangeSoftBrush}" IsVisible="{Binding IsBlocked}">
       <StackPanel Spacing="{DynamicResource ContentGap12}">
         <TextBlock Text="{Binding Blocked}" Classes="mobilebody" />

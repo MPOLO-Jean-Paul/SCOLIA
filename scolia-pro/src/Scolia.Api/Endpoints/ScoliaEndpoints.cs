@@ -857,6 +857,11 @@ public static class ScoliaEndpoints
 
         // Enseignants des écoles et universités : seulement les branches et EC qui leur sont attribués.
         var teacher = api.MapGroup("/enseignant").RequireAuthorization();
+        teacher.MapGet("/horaire", (Guid? courseId, WeeklySlotService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
+        teacher.MapPost("/horaire", (WeeklySlotInput input, WeeklySlotService s, CancellationToken ct) => s.AddAsync(input, ct))
+            .RequireAuthorization(Permissions.AcademicsWrite);
+        teacher.MapPost("/horaire/{id:guid}/annulation", (Guid id, WeeklySlotCancel input, WeeklySlotService s, CancellationToken ct) => s.CancelAsync(id, input, ct))
+            .RequireAuthorization(Permissions.AcademicsWrite);
         teacher.MapGet("/cours/{courseId:guid}/cahier", (Guid courseId, LessonLogService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
         teacher.MapPost("/cours/{courseId:guid}/cahier", (Guid courseId, LessonLogInput input, LessonLogService s, CancellationToken ct) => s.AddAsync(courseId, input, ct))
             .RequireAuthorization(Permissions.MarksEncode);
