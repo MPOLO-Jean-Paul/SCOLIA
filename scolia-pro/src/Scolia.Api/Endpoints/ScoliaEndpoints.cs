@@ -568,9 +568,9 @@ public static class ScoliaEndpoints
         g.MapPost("/{id:guid}/inscriptions", (Guid id, EnrollRequest input, StudentService s, CancellationToken ct) => s.EnrollAsync(id, input, ct)).RequireAuthorization(Permissions.StudentsWrite);
 
         var e = api.MapGroup("/inscriptions").RequireAuthorization(Permissions.StudentsRead);
-        e.MapPost("/{id:guid}/documents/{kind}", async (Guid id, string kind, EnrollmentDocumentService s, HttpContext http, IConfiguration config, CancellationToken ct) =>
+        e.MapPost("/{id:guid}/documents/{kind}", async (Guid id, string kind, [FromBody] DocumentIssueOptions? options, EnrollmentDocumentService s, HttpContext http, IConfiguration config, CancellationToken ct) =>
         {
-            var issued = await s.IssueAsync(id, kind, PublicBase(http, config), ct);
+            var issued = await s.IssueAsync(id, kind, PublicBase(http, config), options, ct);
             http.Response.Headers.CacheControl = "no-store";
             http.Response.Headers["X-Scolia-Document-Reference"] = issued.Reference;
             return Results.File(issued.Pdf, Pdf, issued.FileName);
@@ -623,6 +623,11 @@ public static class ScoliaEndpoints
         d.MapGet("", (DateOnly? du, DateOnly? au, string? categorie, string? q, int? page, int? taille, CashService c, CancellationToken ct) =>
             c.ExpensesAsync(du, au, categorie, q, page ?? 1, taille ?? 50, ct));
         d.MapGet("/categories", (CashService c, CancellationToken ct) => c.CategoriesAsync(ct));
+        d.MapGet("/inventaire", (string? q, InventoryService s, CancellationToken ct) => s.SearchAsync(q, ct));
+        d.MapPost("/inventaire", (StockItemCreate input, InventoryService s, CancellationToken ct) => s.CreateAsync(input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
+        d.MapGet("/inventaire/{id:guid}/mouvements", (Guid id, DateOnly? du, DateOnly? au, InventoryService s, CancellationToken ct) => s.HistoryAsync(id, du, au, ct));
+        d.MapPost("/inventaire/{id:guid}/mouvements", (Guid id, StockMovementInput input, InventoryService s, CancellationToken ct) =>
+            s.MoveAsync(id, input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
         d.MapGet("/budgets", (Guid? anneeId, ExpenseBudgetService budgets, CancellationToken ct) => budgets.ReadAsync(anneeId, ct));
         d.MapPut("/budgets", (ExpenseBudgetInput input, ExpenseBudgetService budgets, CancellationToken ct) => budgets.SaveAsync(input, ct))
             .RequireAuthorization(Permissions.ExpensesWrite);
@@ -846,6 +851,15 @@ public static class ScoliaEndpoints
             s.ResetAsync(userId, ct));
         studentAccounts.MapPut("/acces/{userId:guid}/statut", (Guid userId, StudentAccountStatusInput input, StudentAccountService s, CancellationToken ct) =>
             s.SetActiveAsync(userId, input, ct));
+        var parentAccounts = api.MapGroup("/comptes-parents").RequireAuthorization(Permissions.UsersManage);
+        parentAccounts.MapGet("/{studentId:guid}", (Guid studentId, ParentPortalService s, CancellationToken ct) => s.ListAsync(studentId, ct));
+        parentAccounts.MapPost("/{studentId:guid}", (Guid studentId, ParentAuthorizationInput input, ParentPortalService s, CancellationToken ct) => s.IssueAsync(studentId, input, ct));
+        parentAccounts.MapPost("/{studentId:guid}/{userId:guid}/revoquer", (Guid studentId, Guid userId, ParentRevocationInput input, ParentPortalService s, CancellationToken ct) => s.RevokeAsync(studentId, userId, input, ct));
+        api.MapGet("/parent/mon-enfant", async (ParentPortalService s, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store, max-age=0";
+            return await s.MineAsync(ct);
+        }).RequireAuthorization(Permissions.ParentRead);
         var portal = api.MapGroup("/etudiant").RequireAuthorization(Permissions.OwnResultsRead);
         portal.MapGet("/mes-resultats", (StudentPortalService s, CancellationToken ct) => s.MineAsync(ct));
         portal.MapGet("/releve.pdf", async (Guid inscription, StudentPortalService s, IAcademicDocumentService docs, HttpContext http, CancellationToken ct) =>

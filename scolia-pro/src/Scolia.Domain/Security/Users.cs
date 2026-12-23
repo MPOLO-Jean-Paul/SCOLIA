@@ -6,7 +6,7 @@ namespace Scolia.Domain.Security;
 /// <summary>Rôles persistés : ne jamais réutiliser ni renuméroter les valeurs historiques.</summary>
 public enum Role { Administrateur = 0, Direction = 1, Secretariat = 2, Comptabilite = 3, Enseignant = 4, Promoteur = 5,
     /// <summary>Étudiant d'une université : consulte ses seuls résultats publiés.</summary>
-    Etudiant = 6 }
+    Etudiant = 6, Parent = 7 }
 
 public sealed class AppUser : Entity
 {
@@ -27,7 +27,7 @@ public sealed class AppUser : Entity
     /// Ce n'est pas un compte à part ; le retirer ne touche à aucune cote déjà encodée.
     /// </summary>
     public bool JuryAccess { get; set; }
-    /// <summary>Compte étudiant : dossier dont il consulte les seuls résultats publiés.</summary>
+    /// <summary>Compte étudiant ou parental : lien à un seul apprenant, droits déterminés par le rôle. Plusieurs responsables peuvent avoir chacun leur compte.</summary>
     public Guid? StudentId { get; set; }
     /// <summary>Change à chaque modification de sécurité : invalide les sessions ouvertes.</summary>
     public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
@@ -66,12 +66,13 @@ public static class Permissions
     public const string JuryEncode = "jury.encoder";
     /// <summary>Étudiant : ses propres résultats publiés, rien d'autre. Jamais accordé à un autre rôle.</summary>
     public const string OwnResultsRead = "resultats.consulter";
+    public const string ParentRead = "parent.consulter";
 
     public static readonly IReadOnlyList<string> All =
     [
         StudentsRead, StudentsWrite, PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose,
         ReportsRead, PilotageRead, SettingsWrite, UsersManage, AuditRead, BackupManage, AcademicsWrite, AcademicsRead, StaffManage, DisciplineCancel, DeliberationManage,
-        MarksEncode, JuryEncode, OwnResultsRead, StudentFinanceRead, StaffRead, PayrollManage, SponsorshipManage,
+        MarksEncode, JuryEncode, OwnResultsRead, ParentRead, StudentFinanceRead, StaffRead, PayrollManage, SponsorshipManage,
     ];
 
     /// <summary>Les seuls rôles qu'on attribue.</summary>
@@ -83,7 +84,7 @@ public static class Permissions
     {
         // Le secrétariat a tout, sauf l'espace enseignant (« mes cours ») qui n'a de sens que relié à une fiche du personnel.
         // Le secrétariat n'encode pas et ne consulte pas « ses » résultats : ces droits sont personnels.
-        Role.Secretariat or Role.Administrateur or Role.Direction => All.Where(p => p != MarksEncode && p != OwnResultsRead
+        Role.Secretariat or Role.Administrateur or Role.Direction => All.Where(p => p != MarksEncode && p != OwnResultsRead && p != ParentRead
             && (managementMode == SchoolManagementMode.Mixte || !AccountingOperations.Contains(p))).ToList(),
         Role.Comptabilite when managementMode == SchoolManagementMode.Separee =>
             [StudentsRead, StudentFinanceRead, PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose, ReportsRead, AuditRead,
@@ -94,6 +95,7 @@ public static class Permissions
         // Portail enseignant d'ITMCD : uniquement l'encodage de ses cours ; le service vérifie l'attribution à chaque appel.
         Role.Enseignant => [MarksEncode],
         Role.Etudiant => [OwnResultsRead],
+        Role.Parent => [ParentRead],
         _ => [],
     };
 
@@ -113,6 +115,7 @@ public static class Permissions
         Role.Promoteur => "Promoteur / Responsable",
         Role.Enseignant => "Enseignant",
         Role.Etudiant => "Étudiant",
+        Role.Parent => "Parent / responsable",
         _ => role.ToString(),
     };
 }

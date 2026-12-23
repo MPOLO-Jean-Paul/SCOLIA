@@ -1,0 +1,7 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Scolia.Bureau.Views.ParentPortalView">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <Border Classes="band" Padding="16">
+      <TextBlock Text="{Binding Information}" TextWrapping="Wrap" />
+    </Border>
+  </ScrollViewer>
+</UserControl>

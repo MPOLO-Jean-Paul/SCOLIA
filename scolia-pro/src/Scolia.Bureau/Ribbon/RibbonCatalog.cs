@@ -373,4 +373,5 @@ public static class Perm
     public const string JuryEncode = "jury.encoder";
     /// <summary>Compte étudiant : ses propres résultats publiés, rien d'autre.</summary>
     public const string OwnResultsRead = "resultats.consulter";
+    public const string ParentRead = "parent.consulter";
 }

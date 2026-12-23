@@ -70,6 +70,7 @@ public static class DependencyInjection
         services.AddScoped<CurriculumTeachingService>();
         services.AddScoped<StudentAccountService>();
         services.AddScoped<StudentPortalService>();
+        services.AddScoped<ParentPortalService>();
         services.AddScoped<FeeCategoryService>();
         services.AddScoped<AccountService>();
         services.AddScoped<StudentService>();
@@ -80,6 +81,7 @@ public static class DependencyInjection
         services.AddScoped<DataErasureService>();
         services.AddScoped<CashService>();
         services.AddScoped<ExpenseBudgetService>();
+        services.AddScoped<InventoryService>();
         services.AddScoped<ReportService>();
         services.AddScoped<DailyReportService>();
         services.AddScoped<UserService>();
