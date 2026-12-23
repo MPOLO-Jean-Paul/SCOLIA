@@ -28,14 +28,12 @@ internal static class InventoryDialog
             {
                 operation = f.ChoiceValue("operation");
                 q = f.OptionalText("q") ?? "";
-                if (Guid.TryParse(f.ChoiceValue("article"), out var id)) articleId = id;
+                if (f.Find("article").Visible && Guid.TryParse(f.ChoiceValue("article"), out var id)) articleId = id;
                 return Task.FromResult(true);
             }) { SubmitText = "Continuer" };
-            form.Add("q", "Recherche par code ou désignation", value: q);
             var ops = new List<ChoiceItem> { new("search", "Rechercher"), new("history", "Historique de l'article") };
             if (report.CanEdit) { ops.Add(new("create", "Nouvel article")); ops.Add(new("move", "Enregistrer un mouvement")); }
-            form.AddChoice("operation", "Action", ops, required: true);
-            form.AddChoice("article", "Article", report.Items.Select(x => new ChoiceItem(x.Id.ToString(),
+            ConfigureSelection(form, q, ops, report.Items.Select(x => new ChoiceItem(x.Id.ToString(),
                 $"{x.Code} · {x.Name} · {x.Balance} {x.Unit}")).ToList());
             if (!await shell.Ask(form) || !Current()) return;
             if (operation == "search") continue;
@@ -58,6 +56,24 @@ internal static class InventoryDialog
             }
             if (operation == "move" && report.CanEdit) await MoveAsync(shell, article, report.Today, Current);
         }
+    }
+
+    // Le champ article n’est utile que pour une consultation ou une opération sur un stock existant.
+    internal static void ConfigureSelection(FormViewModel form, string q, IReadOnlyList<ChoiceItem> operations, IReadOnlyList<ChoiceItem> articles)
+    {
+        var action = form.AddChoice("operation", "Que souhaitez-vous faire ?", operations, "search", required: true);
+        var search = form.Add("q", "Recherche par code ou désignation", value: q,
+            hint: "Laissez vide pour afficher tous les articles.");
+        var article = form.AddChoice("article", "Article", articles, required: true);
+        void Refresh()
+        {
+            var needsArticle = action.Choice?.Value is "history" or "move";
+            article.Visible = needsArticle;
+            article.Required = needsArticle;
+            search.Visible = action.Choice?.Value == "search";
+        }
+        form.Changed = field => { if (field == action) Refresh(); };
+        Refresh();
     }
 
     private static async Task CreateAsync(ShellViewModel shell, Func<bool> current)
