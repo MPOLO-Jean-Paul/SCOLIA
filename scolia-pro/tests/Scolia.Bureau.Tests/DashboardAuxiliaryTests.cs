@@ -54,6 +54,15 @@ public sealed class DashboardAuxiliaryTests
     }
 
     [Fact]
+    public async Task Missing_backup_key_is_not_reported_as_protected()
+    {
+        var result = await DashboardPage.BackupStatusLineAsync(
+            () => Task.FromResult(new List<BackupDto> { new("fixture", Now, 1024, false) }),
+            () => Task.FromResult(new BackupScheduleDto()), Now);
+        Assert.Contains("Clé des sauvegardes indisponible", result);
+    }
+
+    [Fact]
     public async Task Older_server_does_not_confirm_schedule()
     {
         var result = await DashboardPage.BackupStatusLineAsync(

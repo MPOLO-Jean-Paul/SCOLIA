@@ -226,6 +226,8 @@ public sealed class DashboardPage : PageViewModel
             await Task.WhenAll(backupsTask, scheduleTask);
             var backups = await backupsTask;
             var schedule = await scheduleTask;
+            if (backups.Any(b => b.LocalKeyAvailable == false))
+                return "Clé des sauvegardes indisponible. Préservez les archives et contactez le responsable informatique.";
             var last = backups.Count == 0 ? (DateTime?)null : backups.Max(b => b.CreatedUtc);
             if (last is null) return "Aucune sauvegarde n'existe encore. Une copie vérifiée protège l'établissement en cas de panne.";
             if (schedule.Supported && !schedule.Enabled)
