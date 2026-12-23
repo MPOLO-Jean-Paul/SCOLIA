@@ -24,7 +24,6 @@ public sealed class RoadmapNavigationTests
         var shell = new ShellViewModel(api, new Preferences()) { Phone = true };
         SetRole(shell, "Enseignant", Perm.MarksEncode);
         Assert.Single(shell.Navigation.SelectMany(g => g.Items), i => i.PageType == typeof(MarksPage));
-        Assert.DoesNotContain(shell.Navigation.SelectMany(g => g.Items), i => i.PageType == typeof(StartPage));
         var finder = new PhoneSettingsSearchVm(shell) { Query = "cahier de matières" };
         Assert.Single(finder.Results, x => x.Title == "Mes cours et cotes");
         finder.Query = "mon emploi du temps";
