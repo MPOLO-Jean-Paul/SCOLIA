@@ -569,6 +569,7 @@ public sealed class StudentDetailPage : PageViewModel
         if (Shell.Can(Perm.StudentsWrite)) Action("Modifier", MaterialIconKind.Pencil, EditAsync);
         if (Shell.Can(Perm.StudentsWrite)) Action("Renommer", MaterialIconKind.Rename, RenameAsync);
         if (Shell.Can(Perm.StudentFinanceRead)) Action("Relevé de compte", MaterialIconKind.FileDocument, StatementAsync);
+        if (Shell.Can(Perm.StudentsWrite)) Action("Documents officiels", MaterialIconKind.FileDocumentOutline, OfficialDocumentsAsync);
         // Les anciens établissements ITM conservent leurs bulletins existants.
         // L'action n'apparaît que pour les nouveaux profils scolaires APRÈS
         // leur activation officielle ; elle n'écrit aucune note.
@@ -624,6 +625,35 @@ public sealed class StudentDetailPage : PageViewModel
             return;
         }
         await Shell.Open(() => new SchoolBulletinPage(Shell, enrollment.Id));
+    }
+
+    private async Task OfficialDocumentsAsync()
+    {
+        if (!Shell.Can(Perm.StudentsWrite) || student is null || student.Enrollments.Count == 0)
+        {
+            Shell.Notify("Aucune inscription disponible pour un document officiel.");
+            return;
+        }
+        var choices = student.Enrollments.OrderByDescending(e => e.AcademicYear, StringComparer.Ordinal).ThenByDescending(e => e.EnrolledOn)
+            .Select(e => new ChoiceItem(e.Id.ToString(), $"{e.AcademicYear} · {e.PromotionCode} · {Labels.Status(e.Status)}")).ToList();
+        var form = new FormViewModel("Documents officiels", "Choisissez l'inscription et le document. Le PDF reprend les données enregistrées et contient un QR de vérification de son émission.", async f =>
+        {
+            if (!Shell.Can(Perm.StudentsWrite) || !Guid.TryParse(f.ChoiceValue("inscription"), out var id) ||
+                !choices.Any(c => c.Value == id.ToString()))
+                throw new InvalidOperationException("Choisissez une inscription autorisée.");
+            var kind = f.ChoiceValue("type");
+            if (kind is not ("attestation" or "certificat")) throw new InvalidOperationException("Choisissez le document.");
+            var (data, _) = await Shell.Api.PostDocumentAsync($"api/inscriptions/{id}/documents/{kind}", new { });
+            var location = Files.Save(data, kind == "certificat" ? "certificat-scolarite.pdf" : "attestation-inscription.pdf");
+            Shell.Notify($"Document enregistré : {location}");
+            return true;
+        }) { SubmitText = "Générer le PDF" };
+        form.AddChoice("inscription", "Inscription", choices, enrollment?.Id.ToString() ?? choices[0].Value, required: true);
+        form.AddChoice("type", "Type de document", [
+            new ChoiceItem("attestation", "Attestation d'inscription"),
+            new ChoiceItem("certificat", "Certificat de scolarité (année courante active)"),
+        ], "attestation", required: true);
+        await Shell.Ask(form);
     }
 
     private async Task RenameAsync()

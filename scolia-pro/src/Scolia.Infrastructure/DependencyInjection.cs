@@ -73,6 +73,7 @@ public static class DependencyInjection
         services.AddScoped<FeeCategoryService>();
         services.AddScoped<AccountService>();
         services.AddScoped<StudentService>();
+        services.AddScoped<EnrollmentDocumentService>();
         services.AddScoped<SponsorshipService>();
         services.AddScoped<PaymentService>();
         services.AddScoped<PaymentBatchService>();
