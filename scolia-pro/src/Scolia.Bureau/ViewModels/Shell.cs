@@ -83,6 +83,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         revisionTimer.Start();
         prefs.PropertyChanged += (_, args) =>
         {
+            if (args.PropertyName == nameof(Preferences.EffectiveAnimations)) return; // valeur dérivée, ne pas enregistrer deux fois
             if (args.PropertyName == nameof(Preferences.Sidebar)) Raise(nameof(SidebarShown));
             if (args.PropertyName == nameof(Preferences.StatusBar)) Raise(nameof(ShowStatusBar));
             // Les sons et la vitesse de transition ne changent pas les ressources
@@ -309,7 +310,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// <summary>Un écran neutre apparaît durant la détection, jamais une fausse connexion.</summary>
     private bool launchIntro;
     private bool launchIntroPlayed;
-    public static readonly TimeSpan LaunchIntroDuration = TimeSpan.FromMilliseconds(2400);
+    public static readonly TimeSpan LaunchIntroDuration = Motion.LaunchPresentation;
     public bool ShowOpening => !launchIntro && Opening;
     public bool ShowStartup => launchIntro || (!entryChecked && !ChoosingServer && !Opening && !IsLoggedIn);
 
@@ -372,11 +373,10 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// <summary>Contexte clair entre la reconnaissance du QR et l'arrivée à l'accueil.</summary>
     public string OpeningContext { get => openingContext; private set => Set(ref openingContext, value); }
 
-    private async Task OpeningStepAsync(string step, double progress, TimeSpan shown)
+    private void SetOpeningStep(string step, double progress)
     {
         OpeningStep = step;
         OpeningProgress = progress;
-        await Task.Delay(shown);
     }
 
     /// <summary>Choix du serveur de l'établissement, affiché quand le choix n'est pas évident.</summary>
@@ -579,7 +579,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// </summary>
     public async Task StartAsync(ILocalServer? server)
     {
-        var animate = !launchIntroPlayed && Prefs.Animations;
+        var animate = !launchIntroPlayed && Prefs.EffectiveAnimations;
         launchIntroPlayed = true;
         if (!animate) { await StartCoreAsync(server); return; }
         launchIntro = true;
@@ -1173,10 +1173,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // Après la création du premier compte, éviter la séquence d’attente de connexion.
         // Hors ligne : conserver la transition sans ajouter une animation de
         // deux secondes à un chargement déjà local et quasi immédiat.
-        var minimum = refreshPermissions ? TimeSpan.Zero : !api.IsOnline ? TimeSpan.FromMilliseconds(120)
-            : IsSetupRequired ? TimeSpan.FromMilliseconds(320)
-            : MinimumOpening == TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(Prefs.OpeningSeconds) : MinimumOpening;
-        var pace = minimum / 4;
+        var minimum = Motion.OpeningPresentation(Prefs.EffectiveAnimations, refreshPermissions, api.IsOnline,
+            IsSetupRequired, Prefs.OpeningSeconds, MinimumOpening);
         // Une autre personne vient de se connecter depuis l'écran de veille : la session verrouillée se ferme ici.
         // Le serveur a déjà remplacé l'accès par celui du nouveau compte, il n'y a rien à lui envoyer.
         if (switchingAccount) CloseLocalSession();
@@ -1231,12 +1229,12 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         RaiseLogin();
         try
         {
-            await OpeningStepAsync(paired ? "Autorisation confirmée" : "Vérification du compte", 20, pace);
+            SetOpeningStep(paired ? "Autorisation confirmée" : "Vérification du compte", 20);
             Raise(nameof(SchoolTitle));
             Raise(nameof(SchoolHeaderTitle));
             Raise(nameof(SchoolYearLine));
-            await OpeningStepAsync($"Chargement de {s.SchoolName}", 45, pace);
-            if (SchoolLogo is null) await RefreshLogoAsync();
+            SetOpeningStep($"Chargement de {s.SchoolName}", 45);
+            if (SchoolLogo is null) _ = RefreshLogoAsync(); // identité facultative : ne pas retarder l'accès aux données
             Raise(nameof(SchoolLine));
             Raise(nameof(GlobalSearchTip));
             Raise(nameof(UserLine));
@@ -1246,7 +1244,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
                 ? $"Connecté : {s.DisplayName} · {s.SchoolName}"
                 : $"Hors ligne · {s.DisplayName} · données locales de {s.SchoolName}";
             Login.Reset();
-            await OpeningStepAsync(paired ? "Actualisation de votre espace" : "Préparation des menus", 70, pace);
+            SetOpeningStep(paired ? "Actualisation de votre espace" : "Préparation des menus", 70);
             RebuildRibbon();
             current = null;
             ClearHistory();
@@ -1266,7 +1264,6 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             var rest = minimum - watch.Elapsed;
             if (rest > TimeSpan.Zero) await Task.Delay(rest);
             OpeningProgress = 100;
-            await Task.Delay(TimeSpan.FromMilliseconds(minimum > TimeSpan.Zero ? 150 : 0));
         }
         finally { Opening = false; }
         // La mise en veille compte à partir de l'ouverture de la session.

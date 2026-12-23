@@ -83,4 +83,32 @@ public sealed class StartupReadinessTests
         startup.SetResult();
     }
 
+    [Fact]
+    public async Task MissingDestinationFrameReachesRetryWithoutRestartingSharedInitialization()
+    {
+        var startup = Task.CompletedTask;
+        var requested = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opening = StartupReadiness.WaitAsync(startup, TimeSpan.Zero, token =>
+        {
+            requested.SetResult(token);
+            return never.Task;
+        }, CancellationToken.None, frameTimeout: TimeSpan.FromMilliseconds(100));
+        var frameToken = await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.ThrowsAsync<TimeoutException>(() => opening);
+        Assert.True(frameToken.IsCancellationRequested);
+        Assert.True(startup.IsCompletedSuccessfully);
+        // Une seconde attente de présentation suffit quand la page est enfin dessinée.
+        await StartupReadiness.WaitAsync(startup, TimeSpan.Zero, _ => Task.CompletedTask, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MissingNativePresentationFrameCannotBlockForeverAfterInitialization()
+    {
+        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Assert.ThrowsAsync<TimeoutException>(() => StartupReadiness.WaitAsync(
+            Task.CompletedTask, TimeSpan.Zero, _ => Task.CompletedTask, CancellationToken.None,
+            frame.Task, TimeSpan.FromMilliseconds(100)));
+    }
+
 }

@@ -330,7 +330,7 @@
       <TextBlock Grid.Column="3" Text="{Binding SchoolTitle}" Classes="muted" MinWidth="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" IsVisible="{Binding IsLoggedIn}" />
     </Grid>
   </Border>
-  <LayoutTransformControl x:Name="Scaler" Grid.Row="1" Classes.anim="{Binding Prefs.Animations}">
+  <LayoutTransformControl x:Name="Scaler" Grid.Row="1" Classes.anim="{Binding Prefs.EffectiveAnimations}">
   <Grid>
     <!-- Détection de première installation : jamais afficher le formulaire de connexion
          avant de connaître l’état réel de configuration. -->
@@ -704,7 +704,7 @@
                                        Classes.withsticky="{Binding Current.Sticky.IsVisible, FallbackValue=False}" />
         </ScrollViewer>
         <!-- Premier chargement un peu long : silhouettes à la place d'une page vide -->
-        <views:SkeletonView Classes.anim="{Binding Prefs.Animations}" Background="{DynamicResource BgBrush}" Margin="8,0" MaxWidth="900" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+        <views:SkeletonView Classes.anim="{Binding Prefs.EffectiveAnimations}" Background="{DynamicResource BgBrush}" Margin="8,0" MaxWidth="900" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                             IsVisible="{Binding Current.ShowSkeleton, FallbackValue=False}" />
         <!-- Barre d'action fixe de la page : le total et le bouton qui valide, toujours visibles en bas -->
         <Border x:Name="DesktopStickyBar" Classes="stickybar" VerticalAlignment="Bottom" IsVisible="{Binding Current.Sticky.IsVisible, FallbackValue=False}">

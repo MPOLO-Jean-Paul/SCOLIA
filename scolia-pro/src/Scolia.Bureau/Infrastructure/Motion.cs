@@ -12,6 +12,16 @@ namespace Scolia.Bureau.Infrastructure;
 /// </summary>
 public static class Motion
 {
+    /// <summary>Durée minimum de présentation, jamais une attente de chargement du serveur.</summary>
+    public static readonly TimeSpan LaunchPresentation = TimeSpan.FromMilliseconds(650);
+
+    /// <summary>Le temps de présentation ne bloque pas les étapes de préparation et disparaît sans animations.</summary>
+    public static TimeSpan OpeningPresentation(bool animate, bool refreshPermissions, bool online, bool setupRequired,
+        int preferredSeconds, TimeSpan overrideMinimum) => !animate || refreshPermissions ? TimeSpan.Zero
+        : !online ? TimeSpan.FromMilliseconds(120)
+        : setupRequired ? TimeSpan.FromMilliseconds(320)
+        : overrideMinimum == TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(preferredSeconds) : overrideMinimum;
+
     /// <summary>Ressort amorti des déplacements, zooms et apparitions.</summary>
     public static Easing Spring { get; } = new SpringEasing();
 

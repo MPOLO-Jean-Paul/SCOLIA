@@ -15,6 +15,24 @@ public sealed class MacMotionTests
         return Path.Combine(dir?.FullName ?? throw new DirectoryNotFoundException(), "src", "Scolia.Bureau", relative);
     }
 
+    [Theory]
+    [InlineData(false, false, true, false, 3, 0)]
+    [InlineData(false, false, false, false, 3, 0)]
+    [InlineData(true, true, true, false, 3, 0)]
+    [InlineData(true, false, false, false, 3, 120)]
+    [InlineData(true, false, true, true, 3, 320)]
+    [InlineData(true, false, true, false, 1, 1000)]
+    [InlineData(true, false, true, false, 3, 3000)]
+    public void Ouverture_ne_retarde_pas_le_mode_sans_mouvement_et_respecte_la_duree_choisie(
+        bool animate, bool refresh, bool online, bool setup, int seconds, int expectedMilliseconds)
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(expectedMilliseconds), Motion.OpeningPresentation(
+            animate, refresh, online, setup, seconds, TimeSpan.FromSeconds(2)));
+        Assert.True(Motion.LaunchPresentation <= TimeSpan.FromMilliseconds(700));
+        Assert.True(Scolia.Bureau.Controls.LogoAssembly.AssemblyTime + Scolia.Bureau.Controls.LogoAssembly.DescentTime
+            <= Motion.LaunchPresentation);
+    }
+
     [Fact]
     public void Le_ressort_part_vite_se_pose_sans_rebond_visible_et_finit_exactement()
     {
