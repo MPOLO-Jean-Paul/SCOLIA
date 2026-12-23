@@ -36,15 +36,14 @@
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /><Setter Property="BorderThickness" Value="5" />
     </Style>
     <Style Selector="RadioButton.themecard:checked"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></Style>
-    <Style Selector="Grid.themegrid"><Setter Property="ColumnDefinitions" Value="*,*,*" /><Setter Property="RowDefinitions" Value="Auto,Auto" /></Style>
+    <Style Selector="Grid.themegrid RadioButton.themecard"><Setter Property="Grid.ColumnSpan" Value="2" /><Setter Property="Margin" Value="4,0" /></Style>
     <Style Selector="Grid.themegrid RadioButton.themesystem"><Setter Property="Grid.Column" Value="0" /></Style>
-    <Style Selector="Grid.themegrid RadioButton.themelight"><Setter Property="Grid.Column" Value="1" /></Style>
-    <Style Selector="Grid.themegrid RadioButton.themedark"><Setter Property="Grid.Column" Value="2" /></Style>
-    <Style Selector="LayoutTransformControl.phone Grid.themegrid"><Setter Property="ColumnDefinitions" Value="*,*" /></Style>
-    <Style Selector="LayoutTransformControl.phone Grid.themegrid RadioButton.themelight"><Setter Property="Grid.Column" Value="0" /></Style>
-    <Style Selector="LayoutTransformControl.phone Grid.themegrid RadioButton.themedark"><Setter Property="Grid.Column" Value="1" /></Style>
+    <Style Selector="Grid.themegrid RadioButton.themelight"><Setter Property="Grid.Column" Value="2" /></Style>
+    <Style Selector="Grid.themegrid RadioButton.themedark"><Setter Property="Grid.Column" Value="4" /></Style>
+    <Style Selector="LayoutTransformControl.phone Grid.themegrid RadioButton.themelight"><Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="3" /></Style>
+    <Style Selector="LayoutTransformControl.phone Grid.themegrid RadioButton.themedark"><Setter Property="Grid.Column" Value="3" /><Setter Property="Grid.ColumnSpan" Value="3" /></Style>
     <Style Selector="LayoutTransformControl.phone Grid.themegrid RadioButton.themesystem">
-      <Setter Property="Grid.Row" Value="1" /><Setter Property="Grid.ColumnSpan" Value="2" />
+      <Setter Property="Grid.Row" Value="1" /><Setter Property="Grid.ColumnSpan" Value="6" />
     </Style>
     <Style Selector="LayoutTransformControl.phone Grid.themegrid RadioButton.themecard:checked"><Setter Property="BorderBrush" Value="Transparent" /></Style>
     <Style Selector="RadioButton.themecard:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
@@ -586,7 +585,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
             <Border Classes="card">
               <StackPanel Spacing="{DynamicResource ContentGap12}">
                 <TextBlock Text="Thème" FontWeight="SemiBold" />
-                <Grid Classes="themegrid" ColumnSpacing="8" RowSpacing="8">
+                <Grid Classes="themegrid" ColumnDefinitions="*,*,*,*,*,*" RowDefinitions="Auto,Auto" RowSpacing="8">
                   <RadioButton Classes="themecard themesystem" GroupName="theme" IsChecked="{Binding ThemeSystem}" AutomationProperties.Name="Thème système">
                     <StackPanel Spacing="8">
                       <Border Classes="themepreview" Height="70" IsVisible="{Binding NotPhone}">
