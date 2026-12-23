@@ -1260,7 +1260,9 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
                 : teacherOnly
                 ? new TeacherHomePage(this)
                 : s.Permissions.Contains(Perm.PilotageRead) && !s.Permissions.Contains(Perm.ReportsRead)
-                ? new PromoterDashboardPage(this) : new StartPage(this));
+                ? new PromoterDashboardPage(this)
+                : Platform.IsMobile || Preferences.MobileLayout
+                ? new HomePage(this) : new StartPage(this));
             var rest = minimum - watch.Elapsed;
             if (rest > TimeSpan.Zero) await Task.Delay(rest);
             OpeningProgress = 100;
@@ -2191,7 +2193,10 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     private void RebuildPhoneTabs()
     {
         var items = Navigation.SelectMany(g => g.Items).ToList();
-        PhoneTabs = PhoneTabOrder.Select(t => items.FirstOrDefault(i => i.PageType == t)).OfType<NavItemVm>().Take(phoneWidth >= 600 ? 6 : 4).ToList();
+        var nativeMobile = Platform.IsMobile || Preferences.MobileLayout;
+        var limit = phoneWidth >= 600 ? (nativeMobile ? 5 : 6) : (nativeMobile ? 3 : 4);
+        PhoneTabs = PhoneTabOrder.Where(t => !nativeMobile || t != typeof(StartPage))
+            .Select(t => items.FirstOrDefault(i => i.PageType == t)).OfType<NavItemVm>().Take(limit).ToList();
         Raise(nameof(PhoneTabs));
         RebuildPhoneTools();
     }

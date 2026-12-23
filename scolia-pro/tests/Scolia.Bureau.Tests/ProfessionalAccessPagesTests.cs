@@ -354,6 +354,19 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Contains("TextHintingMode.Light", main, StringComparison.Ordinal);
     }
     [Fact]
+    public void Le_demarrage_et_l_onglet_outils_restent_reserves_a_Windows()
+    {
+        var shell = File.ReadAllText(Source("ViewModels/Shell.cs"));
+        Assert.Contains("Platform.IsMobile || Preferences.MobileLayout", shell, StringComparison.Ordinal);
+        Assert.Contains("? new HomePage(this) : new StartPage(this)", shell, StringComparison.Ordinal);
+        Assert.Contains("PhoneTabOrder.Where(t => !nativeMobile || t != typeof(StartPage))", shell, StringComparison.Ordinal);
+        Assert.Contains("nativeMobile ? 3 : 4", shell, StringComparison.Ordinal);
+        var sidebar = File.ReadAllText(Source("ViewModels/Sidebar.cs"));
+        Assert.Contains("!Platform.IsMobile && !Preferences.MobileLayout && !shell.TeacherOnly", sidebar, StringComparison.Ordinal);
+        Assert.Contains("Item(\"Démarrer\"", sidebar, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Android16_commandes_tactiles_et_navigation_adaptative()
     {
         var styles = Elements("Themes/PhonePremium.axaml");

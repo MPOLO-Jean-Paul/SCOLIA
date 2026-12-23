@@ -749,7 +749,7 @@ int VerifyPayments(LayoutServer fixture, bool mobile)
         Check("Activité : une écriture distante ne déplace ni la page ni sa fenêtre de lecture", Bounds(scroll) == viewportBefore && Math.Abs(scroll.Offset.Y - readerOffset.Y) < 1);
         Save(window, "actualisation-mobile-stable.png");
         // Tester un vrai changement de page. Retoucher l’onglet actif conserve la liste.
-        Wait(shell.Open(() => new StartPage(shell)));
+        Wait(shell.Open(() => new HomePage(shell)));
         Render();
         var navigation = shell.Navigation;
         var tabs = shell.PhoneTabs;
@@ -2385,11 +2385,23 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
     }
     finally { ShellViewModel.MinimumOpening = opening; }
     shell.Sync.Stop();
-    if (shell.Current is not StartPage start || start.NewActions.Count != 2)
-        throw new InvalidOperationException("La session doit ouvrir Démarrer avec les deux commandes métier autorisées.");
-    Save(window, "demarrer-clair.png");
-    if (!Preferences.MobileLayout)
+    if (Preferences.MobileLayout)
     {
+        if (shell.Current is not HomePage home || home.QuickActions.Count < 2 ||
+            shell.Navigation.SelectMany(g => g.Items).Any(i => i.PageType == typeof(StartPage)))
+            throw new InvalidOperationException("Le téléphone doit ouvrir Accueil, conserver les actions et retirer Démarrer.");
+        var tabs = shell.PhoneTabs.Select(t => t.TabLabel).ToArray();
+        if (!tabs.SequenceEqual(new[] { "Accueil", "Dossiers", "Paiement" }))
+            throw new InvalidOperationException("Les trois destinations mobiles avant Menu doivent être Accueil, Dossiers, Paiement.");
+        if (!shell.PhoneTabs[0].IsSelected)
+            throw new InvalidOperationException("Accueil doit être sélectionné dès l'ouverture de session.");
+        Save(window, "accueil-direct-mobile-clair.png");
+    }
+    else
+    {
+        if (shell.Current is not StartPage start || start.NewActions.Count != 2)
+            throw new InvalidOperationException("Windows doit ouvrir Démarrer avec les deux commandes métier autorisées.");
+        Save(window, "demarrer-clair.png");
         var entries = window.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("startentry")).ToList();
         if (entries.Count != 3 || entries.Any(b => Math.Abs(b.Bounds.Width - entries[0].Bounds.Width) > 1 ||
@@ -2397,11 +2409,11 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
             throw new InvalidOperationException("Démarrer : Accueil, Inscrire et Encaisser doivent avoir le même gabarit.");
     }
     prefs.Theme = "dark";
-    Save(window, "demarrer-sombre.png");
+    Save(window, Preferences.MobileLayout ? "accueil-direct-mobile-sombre.png" : "demarrer-sombre.png");
     prefs.Theme = "light";
     window.Width = Preferences.MobileLayout ? 320 : 760;
     window.Height = Preferences.MobileLayout ? 568 : 520;
-    Save(window, "demarrer-compact.png");
+    Save(window, Preferences.MobileLayout ? "accueil-direct-mobile-compact.png" : "demarrer-compact.png");
     var homeSizes = Preferences.MobileLayout
         ? new[] { (320, 568), (360, 740), (412, 892) }
         : new[] { (760, 520), (1024, 720), (1366, 768), (1600, 900), (1920, 1080) };
