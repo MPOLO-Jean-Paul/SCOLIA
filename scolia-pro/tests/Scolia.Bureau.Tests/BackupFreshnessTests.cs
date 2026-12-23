@@ -17,4 +17,11 @@ public sealed class BackupFreshnessTests
         var now = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
         Assert.Equal(expected, BackupText.IsFresh(now.AddMinutes(-ageMinutes), now, intervalHours));
     }
+
+    [Theory]
+    [InlineData("scolia-20261223-121500-automatique.db", "Sauvegarde automatique")]
+    [InlineData("scolia-20261223-121500-automatique-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.db.scolia-local", "Sauvegarde automatique chiffrée")]
+    [InlineData("scolia-20261223-121500-manuelle-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.db", "Sauvegarde manuelle")]
+    public void Backup_name_remains_readable(string name, string expected) =>
+        Assert.Equal(expected, BackupRowVm.KindOf(name));
 }

@@ -92,7 +92,7 @@ public sealed class CashService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         var lastClosing = await CashLock.LastAsync(db, ct);
         if (CashLock.Covers(lastClosing, e.Date, e.CreatedAtUtc)) throw new DomainException("date", "Cette dépense appartient à une caisse arrêtée.");
         e.Status = OperationStatus.Annule; e.CancelledAtUtc = clock.UtcNow; e.CancelledBy = user.Name; e.CancellationReason = reason.Trim();
-        audit.Record("depense.annulee", "Depense", id.ToString(), $"Dépense {e.Number} annulée.", new { motif = reason });
+        audit.Record("depense.annulee", "Depense", id.ToString(), $"Dépense {e.Number} annulée. Motif : {reason}.", new { motif = reason });
         await db.SaveChangesAsync(ct);
         return ToDto(e);
     }, ct);

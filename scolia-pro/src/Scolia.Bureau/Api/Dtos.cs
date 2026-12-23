@@ -303,7 +303,7 @@ public sealed record PayrollDto(
     Guid Id, Guid StaffMemberId, string Number, string FullName, string Function, string Period, decimal BaseSalary, decimal Allowances,
     decimal Deductions, decimal Advances, decimal Net, string Status, DateOnly? PaidOn, string? Note);
 
-public sealed record BackupDto(string Name, DateTime CreatedUtc, long SizeBytes);
+public sealed record BackupDto(string Name, DateTime CreatedUtc, long SizeBytes, bool? LocalKeyAvailable = null);
 public sealed record BackupScheduleDto(bool Enabled = true, int LocalIntervalHours = 24,
     int CloudIntervalHours = 1, int CleanupAfterDays = 30, int KeepLatest = 5)
 {

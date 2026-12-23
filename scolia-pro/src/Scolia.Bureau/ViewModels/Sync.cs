@@ -125,6 +125,28 @@ public sealed class SyncCenter : Observable, IDisposable
     public bool HasConflicts => Conflicts > 0;
     public bool HasQueue => HasPending || HasConflicts;
 
+    public string QueueSummary => $"{Pending} en attente · {Conflicts} refusée(s)";
+    public string LastQueueVerificationText
+    {
+        get
+        {
+            if (!shell.IsLoggedIn || api.Offline is not { } store) return "Aucune vérification enregistrée.";
+            var stamp = store.ReadQueueVerificationFor(store.User);
+            return stamp is { } utc
+                ? $"Dernière vérification des envois : {utc.ToLocalTime():dd/MM/yyyy HH:mm}"
+                : "Aucune vérification enregistrée pour ce compte.";
+        }
+    }
+    public string ResumeText => Syncing ? "Vérification et envoi en cours…"
+        : api.LicenseReadOnly ? "Envois suspendus par la licence ; données locales conservées."
+        : Offline ? "Reprise automatique dès le retour du serveur."
+        : HasPending ? "Reprise automatique des opérations en attente."
+        : HasConflicts ? "Les opérations refusées nécessitent votre décision."
+        : "Aucune opération en attente d'envoi.";
+    public bool CanSyncNow => shell.IsLoggedIn && !shell.IsLocked && !Syncing;
+    public string QueueEmptyText => Offline ? "Aucune opération en attente sur cet appareil. Le serveur reste inaccessible."
+        : "Aucune opération en attente ou refusée pour ce compte.";
+
     public ObservableCollection<PeerVm> Peers { get; } = [];
     public bool HasPeers => Peers.Count > 0;
     public string PeersText => Peers.Count switch { 0 => "Seul sur le réseau", 1 => "1 autre poste", _ => $"{Peers.Count} autres postes" };
@@ -460,6 +482,7 @@ public sealed class SyncCenter : Observable, IDisposable
 
     public void Stop()
     {
+        Queue.Clear();
         if (running is null) return;
         running.Cancel();
         running.Dispose();
@@ -543,16 +566,28 @@ public sealed class SyncCenter : Observable, IDisposable
 
     public void LoadQueue()
     {
+        RefreshQueueRows();
+        RaiseCounts(refreshQueue: false);
+    }
+
+    private void RefreshQueueRows()
+    {
         Queue.Clear();
-        if (api.Offline is not { } store) return;
+        if (!shell.IsLoggedIn || shell.IsLocked || api.Offline is not { } store) return;
         foreach (var item in store.Conflicts()) Queue.Add(new OutboxRowVm(item, true, this));
         foreach (var item in store.Outbox()) Queue.Add(new OutboxRowVm(item, false, this));
-        RaiseCounts();
     }
 
     public void Retry(string id)
     {
-        api.Offline?.Retry(id);
+        if (!shell.IsLoggedIn || shell.IsLocked || flushing || Syncing || api.Offline is not { } store ||
+            !store.Conflicts().Any(item => item.Id == id))
+        {
+            LoadQueue();
+            shell.Notify("L'opération n'est plus disponible ou une synchronisation est en cours.");
+            return;
+        }
+        store.Retry(id);
         LoadQueue();
         _ = SyncAsync(manual: true);
     }
@@ -560,13 +595,15 @@ public sealed class SyncCenter : Observable, IDisposable
     /// <summary>Ne jamais supprimer un conflit hors ligne sans confirmation explicite.</summary>
     public async Task DiscardAsync(string id, string label)
     {
-        if (flushing || Syncing)
+        if (flushing || Syncing || !shell.IsLoggedIn || shell.IsLocked)
         {
             shell.Notify("Synchronisation en cours : vérifiez le résultat avant d'abandonner cette opération.");
             return;
         }
 
         var store = api.Offline;
+        var user = store?.User;
+        var generation = store?.ReadGeneration;
         if (store is null || !store.Conflicts().Any(x => x.Id == id))
         {
             LoadQueue();
@@ -591,7 +628,9 @@ public sealed class SyncCenter : Observable, IDisposable
         }
 
         if (!confirmed) return;
-        if (flushing || Syncing || !ReferenceEquals(store, api.Offline))
+        if (flushing || Syncing || !shell.IsLoggedIn || shell.IsLocked ||
+            !ReferenceEquals(store, api.Offline) || generation != store.ReadGeneration ||
+            !string.Equals(user, store.User, StringComparison.Ordinal))
         {
             LoadQueue();
             shell.Notify("L'état de la synchronisation a changé. Vérifiez de nouveau l'opération.");
@@ -656,22 +695,36 @@ public sealed class SyncCenter : Observable, IDisposable
         // Une reprise réseau doit recharger les données locales même si aucune
         // opération n'attend dans le journal.
         var wasOffline = Offline;
+        var verifiedStore = api.Offline;
+        var verifiedUser = verifiedStore?.User;
+        var verifiedGeneration = verifiedStore?.ReadGeneration;
+        var beganUnlocked = !shell.IsLocked;
+        bool SameScope() => shell.IsLoggedIn &&
+            ReferenceEquals(api.Offline, verifiedStore) &&
+            verifiedStore?.ReadGeneration == verifiedGeneration &&
+            string.Equals(verifiedStore?.User, verifiedUser, StringComparison.Ordinal);
         try
         {
-            if (!await api.IsRunningAsync())
+            var available = await api.IsRunningAsync();
+            if (!SameScope()) return;
+            if (!available)
             {
                 // Relève en ligne : les opérations gardées partent aussi, chiffrées, vers la boîte de
                 // l'établissement ; celles que le serveur a déjà appliquées quittent la file.
                 var reconciled = await api.ReconcileCloudAsync();
+                if (!SameScope()) return;
                 var deposited = await api.DepositPendingAsync();
+                if (!SameScope()) return;
                 if (reconciled > 0 || deposited > 0) RaiseCounts();
                 if (manual) shell.Notify(api.DepositedCount > 0
                     ? $"L'ordinateur principal ne répond pas. {api.DepositedCount} opération(s) sont en sécurité en ligne : il les appliquera dès son retour."
                     : "L'ordinateur principal ne répond toujours pas. Vérifiez qu'il est allumé et que la liaison Wi-Fi ou Internet est disponible.");
                 return;
             }
+            if (!SameScope()) return;
             var current = await api.CurrentSessionAsync();
-            var expectedAccount = api.Offline?.User;
+            if (!SameScope()) return;
+            var expectedAccount = verifiedUser;
             if (current is not null && !string.IsNullOrWhiteSpace(expectedAccount) &&
                 !string.Equals(current.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase))
             {
@@ -686,15 +739,34 @@ public sealed class SyncCenter : Observable, IDisposable
                     if (manual) shell.Notify("Le serveur est accessible. Reconnectez-vous avec le mot de passe de votre compte pour reprendre la synchronisation.");
                     return;
                 }
-                var restored = await api.LoginAsync(userName, password);
-                if (!string.Equals(restored.UserName, userName, StringComparison.OrdinalIgnoreCase))
+                var loginUser = userName;
+                var loginSecret = password;
+                var restored = await api.LoginAsync(loginUser, loginSecret);
+                if (!SameScope()) return;
+                if (!string.Equals(restored.UserName, loginUser, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(expectedAccount) &&
+                     !string.Equals(restored.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase)))
                 {
                     shell.Notify("Compte serveur différent : synchronisation suspendue pour protéger vos données.");
                     return;
                 }
-                api.Offline?.SaveCredential(userName, password, restored, api.SessionCookie);
+                api.Offline?.SaveCredential(loginUser, loginSecret, restored, api.SessionCookie);
+                current = restored;
             }
+            if (!SameScope()) return;
             var (sent, refused) = await api.FlushAsync();
+            // Un HTTP 200 de /sante ou un Flush sans opérations ne prouvent pas
+            // une authentification actuelle. Vérifier à nouveau la session
+            // réelle, et ne jamais créditer un autre compte ou un écran verrouillé.
+            if (beganUnlocked && !shell.IsLocked && api.IsOnline && SameScope() && verifiedStore is not null &&
+                QueueSessionMatches(current, verifiedUser) && verifiedStore.OutboxFor(verifiedUser!).Count == 0)
+            {
+                var confirmed = await api.CurrentSessionAsync();
+                if (!shell.IsLocked && api.IsOnline && SameScope() &&
+                    QueueSessionMatches(confirmed, verifiedUser) && confirmed!.Id == current!.Id)
+                    verifiedStore.MarkQueueVerifiedFor(verifiedUser!, DateTime.UtcNow);
+            }
+            if (!SameScope()) return;
             // Serveur joint : l'accès de dépôt en ligne du compte est renouvelé (30 jours).
             _ = api.RefreshCloudAccessAsync();
             // Le point du réseau passe simplement au vert. Ne pas afficher une notification
@@ -720,6 +792,10 @@ public sealed class SyncCenter : Observable, IDisposable
             }
         }
     }
+
+    public static bool QueueSessionMatches(SessionDto? session, string? expectedUser) =>
+        session is { MustChangePassword: false } && !string.IsNullOrWhiteSpace(expectedUser) &&
+        string.Equals(session.UserName, expectedUser, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Contrôle la disponibilité du serveur même lorsque personne ne navigue et
@@ -920,8 +996,13 @@ public sealed class SyncCenter : Observable, IDisposable
         RaiseStatus();
     }
 
-    public void RaiseCounts()
+    public void RaiseCounts() => RaiseCounts(refreshQueue: true);
+
+    private void RaiseCounts(bool refreshQueue)
     {
+        if (refreshQueue && shell.Dialog is NetworkViewModel) RefreshQueueRows();
+        Raise(nameof(QueueSummary));
+        Raise(nameof(LastQueueVerificationText));
         Raise(nameof(Pending));
         Raise(nameof(Conflicts));
         Raise(nameof(HasPending));
@@ -939,6 +1020,9 @@ public sealed class SyncCenter : Observable, IDisposable
         Raise(nameof(StatusHint));
         Raise(nameof(StatusDetail));
         Raise(nameof(StatusBrush));
+        Raise(nameof(ResumeText));
+        Raise(nameof(CanSyncNow));
+        Raise(nameof(QueueEmptyText));
     }
 }
 

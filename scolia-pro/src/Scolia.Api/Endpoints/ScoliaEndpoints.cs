@@ -218,10 +218,22 @@ public static class ScoliaEndpoints
         api.MapGet("/jumelage/appareils", (DevicePairingRegistry registry) =>
             Results.Ok(registry.ListAll())).RequireAuthorization(Permissions.UsersManage);
 
-        api.MapPost("/jumelage/appareils/{grantId:guid}/revoquer", (Guid grantId,
-            DevicePairingRegistry registry) =>
-            registry.RevokeAny(grantId) ? Results.NoContent() : Results.NotFound())
-            .RequireAuthorization(Permissions.UsersManage);
+        api.MapPost("/jumelage/appareils/{grantId:guid}/revoquer", async Task<IResult> (Guid grantId,
+            DeviceRevocationRequest request, DevicePairingRegistry registry, ICurrentUser current,
+            IPasswordService passwords, IAuditLog audit, ScoliaDbContext db, CancellationToken ct) =>
+        {
+            var reason = request.Reason?.Trim() ?? string.Empty;
+            if (reason.Length is < 5 or > 250)
+                throw new DomainException("motif", "Indiquez un motif de retrait (5 à 250 caractères).");
+            var account = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == current.Id && u.IsActive, ct);
+            if (account is null || string.IsNullOrEmpty(request.Password) || request.Password.Length > 512 ||
+                !passwords.Verify(account.PasswordHash, request.Password, out _))
+                throw new DomainException("motDePasse", "Mot de passe incorrect. Aucun appareil retiré.");
+            if (!registry.RevokeAny(grantId)) return Results.NotFound();
+            audit.Record("appareil.revoque", "Appareil", grantId.ToString(), $"Autorisation d'appareil retirée. Motif : {reason}.");
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Permissions.UsersManage).RequireRateLimiting("connexion");
 
         // ---------- Vérification publique des reçus (QR code) ----------
         api.MapGet("/verifier/{code}", (string code, PaymentService payments, CancellationToken ct) => payments.VerifyAsync(code, ct)).RequireRateLimiting("connexion");
@@ -989,7 +1001,7 @@ public static class ScoliaEndpoints
 
         var audit = api.MapGroup("/audit").RequireAuthorization(Permissions.AuditRead);
         audit.MapGet("", (string? q, string? type, DateOnly? du, DateOnly? au, int? page, int? taille, AuditService a, CancellationToken ct) => a.ListAsync(q, type, du, au, page ?? 1, taille ?? 100, ct));
-        audit.MapGet("/verification", (AuditService a, CancellationToken ct) => a.VerifyAsync(ct));
+        audit.MapGet("/verification", (AuditService a, CancellationToken ct) => a.VerifyAsync(ct)).RequireAuthorization(Permissions.UsersManage);
         // Export CSV du journal : l'export lui-même est tracé (consulter le journal est une action sensible).
         audit.MapGet("/export", async (string? q, string? type, DateOnly? du, DateOnly? au, AuditService a, IAuditLog log, ScoliaDbContext db, CancellationToken ct) =>
         {
@@ -1023,7 +1035,10 @@ public static class ScoliaEndpoints
             live.Changed(revision.Value, user.DeviceId, user.Device, user.Name, "Sauvegarde manuelle enregistrée et vérifiée.", ["Sauvegarde"]);
             return info;
         });
-        backups.MapGet("/{name}", (string name, BackupService b) => Results.File(b.PathOf(name), "application/vnd.sqlite3", name));
+        backups.MapGet("/{name}", (string name, BackupService b) =>
+            name.EndsWith(".scolia-local", StringComparison.Ordinal)
+                ? Results.BadRequest(new { message = "Copie locale protégée : choisissez Exporter chiffré pour un fichier portable." })
+                : Results.File(b.PathOf(name), "application/vnd.sqlite3", name));
         // Export portable chiffré, réservé à une liaison HTTPS vérifiée ou au serveur lui-même.
         backups.MapPost("/{name}/export-chiffre", async Task<IResult> (
             string name, EncryptedBackupRequest input, BackupService b, HttpContext http,
@@ -1033,7 +1048,7 @@ public static class ScoliaEndpoints
             var data = await b.ExportEncryptedAsync(name, input.Passphrase, ct);
             log.Record("sauvegarde.export-chiffre", "Sauvegarde", name, $"Export protégé de {name}.");
             await db.SaveChangesAsync(ct);
-            return Results.File(data, "application/octet-stream", name + ".scolia-enc");
+            return Results.File(data, "application/octet-stream", name.Replace(".scolia-local", string.Empty, StringComparison.Ordinal) + ".scolia-enc");
         });
         // Déchiffrement dans une NOUVELLE copie contrôlée : aucune restauration immédiate.
         backups.MapPost("/import-chiffre", async Task<IResult> (
