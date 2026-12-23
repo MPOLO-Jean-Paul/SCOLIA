@@ -51,11 +51,12 @@
               <TextBlock Text="{Binding Greeting}" FontSize="{DynamicResource FsTitle}"
                          FontWeight="SemiBold" TextWrapping="Wrap"
                          Foreground="{DynamicResource TextBrush}" />
+              <TextBlock Text="{Binding TeacherName}" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding Role}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
             </StackPanel>
             <WrapPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Stretch">
               <Button Classes="heroaction" infra:Icons.Lead="Pen"
-                      Content="Encoder mes cotes" Command="{Binding EncodeByCode}"
+                      Content="Encoder mes cotes" Command="{Binding EncodeByCode}" IsVisible="{Binding !IsBlocked}"
                       Margin="0,0,8,6" MinHeight="46" Padding="11,8" />
               <Button Classes="heroaction" infra:Icons.Lead="MicrosoftExcel" Content="Exporter mes cotes" Command="{Binding ExportAllMarks}"
                       IsVisible="{Binding !IsBlocked}" Margin="0,0,8,6" MinHeight="46" Padding="11,8" />

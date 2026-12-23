@@ -60,27 +60,37 @@ internal static class ParentAccessDialog
 public sealed class ParentPortalPage : PageViewModel
 {
     private string information = "Consultation sécurisée en ligne.";
+    private ParentSummary? summary;
     public ParentPortalPage(ShellViewModel shell) : base(shell) => ActionRefresh();
     public override string Title => "Mon enfant";
     public override MaterialIconKind Glyph => MaterialIconKind.AccountSchool;
     public string Information { get => information; private set => Set(ref information, value); }
+    public bool HasSummary => summary is not null;
+    public string ChildName => summary?.FullName ?? string.Empty;
+    public string ChildContext => summary is null ? string.Empty : summary.Year + " · " + summary.Promotion;
+    public string Total => summary is null ? string.Empty : Format.Money(summary.TotalNet, summary.Currency);
+    public string Paid => summary is null ? string.Empty : Format.Money(summary.Paid, summary.Currency);
+    public string Balance => summary is null ? string.Empty : Format.Money(summary.Balance, summary.Currency);
+    public IReadOnlyList<string> Attendance => summary?.Attendance.Select(a => $"{Format.Date(a.Date)} · {a.Status}").ToArray() ?? [];
+    public IReadOnlyList<string> Results => summary?.Results.Select(r => $"{r.Period} : {r.Percent:0.##}% · {r.Decision} · {r.Mention}").ToArray() ?? [];
+    public bool NoAttendance => Attendance.Count == 0;
+    public bool NoResults => Results.Count == 0;
+    private void Show(ParentSummary? value)
+    {
+        summary = value;
+        foreach (var property in new[] { nameof(HasSummary), nameof(ChildName), nameof(ChildContext), nameof(Total),
+            nameof(Paid), nameof(Balance), nameof(Attendance), nameof(Results), nameof(NoAttendance), nameof(NoResults) })
+            Raise(property);
+    }
     public override async Task LoadAsync()
     {
+        Show(null);
         Information = "Connexion au serveur requise pour vérifier l'autorisation.";
+        if (!Shell.Can(Ribbon.Perm.ParentRead)) { Information = "Cet espace est réservé aux responsables autorisés."; return; }
         var session = Shell.Session;
         var info = await Shell.Api.GetFreshAsync<ParentSummary>("api/parent/mon-enfant");
         if (!ReferenceEquals(session, Shell.Session)) return;
-        var lines = new List<string>
-        {
-            info.FullName, info.Year + " · " + info.Promotion, "",
-            "Situation financière", $"Total net : {info.TotalNet:0.##} {info.Currency}", $"Versé : {info.Paid:0.##} {info.Currency}", $"Solde : {info.Balance:0.##} {info.Currency}", "",
-            "Présences enregistrées (60 dernières)",
-        };
-        if (info.Attendance.Count == 0) lines.Add("Aucune présence enregistrée.");
-        lines.AddRange(info.Attendance.Select(a => $"{Format.Date(a.Date)} · {a.Status}"));
-        lines.Add(""); lines.Add("Résultats clôturés ITM");
-        if (info.Results.Count == 0) lines.Add("Aucun résultat ITM clôturé disponible.");
-        lines.AddRange(info.Results.Select(r => $"{r.Period} : {r.Percent:0.##}% · {r.Decision} · {r.Mention}"));
-        Information = string.Join(Environment.NewLine, lines);
+        Show(info);
+        Information = "Données vérifiées auprès du serveur. Actualisez pour consulter les changements.";
     }
 }

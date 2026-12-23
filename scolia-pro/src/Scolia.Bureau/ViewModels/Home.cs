@@ -182,7 +182,7 @@ public sealed class HomePage : PageViewModel
         var nextReceipts = new List<RecentReceiptVm>();
         var nextKpis = new List<HomeKpiVm>();
         var nextTasks = new List<HomeTaskVm>();
-        foreach (var r in d.LatestReceipts.Take(6))
+        foreach (var r in d.LatestReceipts.Where(_ => Shell.Can(Perm.PaymentsRead)).Take(6))
             nextReceipts.Add(new RecentReceiptVm(r.Number, Student(r.Allocations), Format.Date(r.Date), Labels.Method(r.Method), Money(r.Amount), r.Status,
                 new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new ReceiptDetailPage(Shell, r.Id))))));
 
@@ -196,7 +196,7 @@ public sealed class HomePage : PageViewModel
             Go(() => Shell.Can(Perm.PaymentsRead) ? new ReceiptsPage(Shell, monthStart, today) : new DashboardPage(Shell))));
         nextKpis.Add(new HomeKpiVm($"{Shell.StudentTerms.PluralTitle} actifs", d.ActiveStudents.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")),
             d.NewThisMonth > 0 ? $"{Format.Count(d.NewThisMonth, "inscrit", "inscrits")} ce mois" : "Aucune inscription ce mois", MaterialIconKind.AccountGroup, ThemeBrush.Get("ToneIndigo"),
-            Go(() => new StudentsPage(Shell))));
+            Go(() => Shell.Can(Perm.StudentsRead) ? new StudentsPage(Shell) : new DashboardPage(Shell))));
         nextKpis.Add(new HomeKpiVm("Recouvrement", $"{d.RecoveryRate:0} %", d.StudentsLate > 0 ? $"{Format.Count(d.StudentsLate, $"{Shell.StudentTerms.Singular} en retard", $"{Shell.StudentTerms.Plural} en retard")}" : "Tout le monde est à jour",
             MaterialIconKind.ChartBar, ThemeBrush.Get(d.StudentsLate > 0 ? "ToneOrange" : "ToneGreen"), Go(() => new DebtorsPage(Shell))));
 
@@ -228,10 +228,10 @@ public sealed class HomePage : PageViewModel
             if (!starting && t.AttendanceMarked == 0 && Shell.Can(Perm.AcademicsWrite))
                 nextTasks.Add(new HomeTaskVm("Faire l'appel", $"Aucun {Shell.StudentTerms.Singular} pointé aujourd'hui", MaterialIconKind.ClipboardCheck, ThemeBrush.Get("ToneTeal"),
                     Go(() => new AttendancePage(Shell))));
-            foreach (var a in t.Appointments.Take(3))
+            foreach (var a in t.Appointments.Where(_ => Shell.Can(Perm.StudentsRead)).Take(3))
                 nextTasks.Add(new HomeTaskVm($"Parent convoqué : {a.Name}", $"{a.Promotion} · {a.Detail}", MaterialIconKind.AccountClock, ThemeBrush.Get("ToneRed"),
                     Go(() => new StudentDetailPage(Shell, a.StudentId))));
-            foreach (var b in t.Birthdays.Take(3))
+            foreach (var b in t.Birthdays.Where(_ => Shell.Can(Perm.StudentsRead)).Take(3))
                 nextTasks.Add(new HomeTaskVm($"Anniversaire : {b.Name}", b.Promotion, MaterialIconKind.CakeVariant, ThemeBrush.Get("TonePink"),
                     Go(() => new StudentDetailPage(Shell, b.StudentId))));
             TodayLine = Format.Count(t.ReceiptsToday, "reçu aujourd'hui", "reçus aujourd'hui");
@@ -272,12 +272,22 @@ public sealed class HomePage : PageViewModel
 
         Add(Perm.PaymentsCreate, "Encaisser", "Choisir les mois payés, imprimer le reçu.", MaterialIconKind.HandCoin, "ToneGreen",
             () => Shell.Open(() => new CashierPage(Shell)));
+        if (Shell.Can(Perm.PaymentsRead) && !Shell.Can(Perm.StudentsWrite))
+        {
+            Add(Perm.PaymentsRead, "Caisse", "Vérifier les mouvements et la situation de caisse.", MaterialIconKind.CashRegister, "ToneGreen",
+                () => Shell.Open(() => new CashPage(Shell)));
+            Add(Perm.PaymentsRead, "Dépenses", "Consulter les dépenses et les mouvements de stock.", MaterialIconKind.Wallet, "ToneRed",
+                () => Shell.Open(() => new ExpensesPage(Shell)));
+        }
         Add(Perm.StudentsWrite,  $"Inscrire {Shell.StudentTerms.Indefinite}", "Créer un dossier et enregistrer son code anonyme lorsqu’il est disponible.", MaterialIconKind.AccountPlus, "ToneBlue",
             () => StudentForms.CreateAsync(Shell), "Inscrire");
         Add(Perm.PaymentsRead, "Paiements", "Consulter les encaissements et leurs reçus.", MaterialIconKind.ReceiptText, "TonePurple",
             () => Shell.Open(() => new ReceiptsPage(Shell)));
         Add(Perm.StudentsRead, Shell.StudentTerms.PluralTitle, "Rechercher un dossier et ouvrir sa fiche.", MaterialIconKind.AccountGroup, "ToneBlue",
             () => Shell.Open(() => new StudentsPage(Shell)));
+        if (Shell.Can(Perm.AcademicsRead) && Shell.Can(Perm.StudentsWrite) && Shell.Session?.InstitutionType == "ItmIm")
+            Add(Perm.AcademicsRead, "Réception des cotes", "Vérifier les feuilles remises et les cotes manquantes.", MaterialIconKind.Pen, "TonePurple",
+                () => Shell.Open(() => new EncodingProgressPage(Shell)));
         Add(Perm.ReportsRead, "Recouvrement", "Voir les retards et relancer les parents.", MaterialIconKind.ChartBar, "ToneOrange",
             () => Shell.Open(() => new DebtorsPage(Shell)), "Retards");
         Add(Perm.ReportsRead, "Rapports et exports", "Tous les documents en PDF ou en Excel.", MaterialIconKind.FileChart, "ToneRed",
