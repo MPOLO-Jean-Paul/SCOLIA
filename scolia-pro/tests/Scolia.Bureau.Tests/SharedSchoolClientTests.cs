@@ -283,6 +283,41 @@ public sealed class SharedSchoolClientTests
         Assert.Equal((1, (string?)null), pages[^1]);
     }
 
+    [Fact]
+    public async Task Personal_attendance_opens_native_context_and_does_not_open_the_registry()
+    {
+        var cookies = new CookieContainer();
+        var paths = new List<string>();
+        using var client = new SharedSchoolClient(cookies, new Stub(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            paths.Add(path);
+            if (path == "/api/login")
+            {
+                cookies.SetCookies(request.RequestUri, "__Host-scolia_session=test; Secure; HttpOnly; Path=/");
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{}"));
+            }
+            if (path == "/api/logout") return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{}"));
+            Assert.Equal("/api/pointage-context", path);
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, """
+                {"staff_id":"b3a25216-a879-4b04-86cf-cdfa13bc1493","today":"2026-12-23","name":"DEMO","available":true,"writable":true,"canReadRegistry":true,"canConfigure":false,"recorded":false,"radius":50}
+                """));
+        }));
+        await using var vm = new SharedSchoolViewModel(() => { }, openPointage: true, createClient: () => client)
+        { School = "ecole", Email = "demo@example.invalid", Password = "Fictif" };
+        Assert.Equal("Mon pointage", vm.Heading);
+        await vm.SignIn.ExecuteAsync();
+        Assert.True(vm.PointageShown);
+        Assert.False(vm.RegistryShown);
+        Assert.False(vm.HasRegistryAccess);
+        Assert.True(vm.CanCheck);
+        Assert.False(vm.CanSign);
+        Assert.Empty(vm.Password);
+        await vm.ShowRegistry.ExecuteAsync();
+        Assert.True(vm.PointageShown);
+        Assert.Equal(new[] { "/api/login", "/api/pointage-context" }, paths);
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

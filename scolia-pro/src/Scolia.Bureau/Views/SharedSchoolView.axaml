@@ -7,7 +7,7 @@
   <Border Background="{DynamicResource BgBrush}" Padding="16">
     <Grid RowDefinitions="Auto,*" RowSpacing="12" MaxWidth="760">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <TextBlock Text="SCOLIA central" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Heading}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
         <Button Grid.Column="1" Command="{Binding Close}" Classes="ghost" MinHeight="48">
           <Panel>
             <TextBlock Text="Retour" IsVisible="{Binding SignInRequired}" />
@@ -17,7 +17,7 @@
       </Grid>
       <ScrollViewer Grid.Row="1" IsVisible="{Binding SignInRequired}" HorizontalScrollBarVisibility="Disabled">
         <StackPanel IsEnabled="{Binding Idle}" Spacing="10" MaxWidth="420" HorizontalAlignment="Stretch" Margin="0,4,0,14">
-          <TextBlock Text="Utilisez l’identifiant de votre établissement et votre compte SCOLIA central." TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SignInHint}" TextWrapping="Wrap" />
           <TextBlock Text="Identifiant de l’établissement" Classes="fieldlabel" />
           <TextBox Classes="w11" Text="{Binding School}" AutomationProperties.Name="Identifiant de l’établissement" MaxLength="60" />
           <TextBlock Text="Adresse e-mail" Classes="fieldlabel" />
@@ -30,7 +30,7 @@
         </StackPanel>
       </ScrollViewer>
       <Grid Grid.Row="1" IsVisible="{Binding SignedIn}" RowDefinitions="Auto,Auto,*" RowSpacing="8">
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsEnabled="{Binding Idle}">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsEnabled="{Binding Idle}" IsVisible="{Binding HasRegistryAccess}">
           <Grid RowDefinitions="*,2" IsVisible="{Binding HasRegistryAccess}">
             <Button Content="Apprenants" Classes="ghost" Command="{Binding ShowRegistry}" MinHeight="48"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />

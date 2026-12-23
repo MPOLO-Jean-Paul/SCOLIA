@@ -123,7 +123,11 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public bool Idle => !busy;
     public bool RegistryShown => signedIn && !pointage;
     public bool PointageShown => signedIn && pointage;
-    public bool HasRegistryAccess => context?.CanReadRegistry ?? false;
+    public bool HasRegistryAccess => !startOnPointage && context?.CanReadRegistry == true;
+    public string Heading => startOnPointage ? "Mon pointage" : "SCOLIA central";
+    public string SignInHint => startOnPointage
+        ? "Identifiez-vous avec votre compte SCOLIA central. La vérification GPS et la déclaration de présence restent dans cette application."
+        : "Utilisez l’identifiant de votre établissement et votre compte SCOLIA central.";
     public bool CanExport => registry?.CanExport == true;
     public bool CanImport => registry?.CanImport == true && pickWorkbook is not null && !HasImportPreview;
     public bool HasImportPreview => pendingWorkbook is not null;
@@ -144,7 +148,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public ChoiceItem? Month { get => month; set { if (Set(ref month, value)) RaiseFilters(); } }
 
     public bool CanConfigure => context?.CanConfigure == true;
-    public bool CanCheck => context is { Available: true, Writable: true, Recorded: false, Radius: not null };
+    public bool CanCheck => context is { StaffId: not null, Available: true, Writable: true, Recorded: false, Radius: not null };
     public bool CanSign => CanCheck && positionAllowed;
     public string PointageStatus => context switch
     {
@@ -195,7 +199,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
 
     private async Task NavigateAsync(bool attendance)
     {
-        if (busy || !signedIn || pointage == attendance) return;
+        if (busy || !signedIn || pointage == attendance || (!attendance && !HasRegistryAccess)) return;
         pointage = attendance;
         ClearImport();
         DisarmPosition();
@@ -340,7 +344,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         var fix = await LocateAsync(ct);
         await session.AttendanceActionAsync("staff-sign", id, fix, kind, null, null, ct);
         if (!IsCurrent(session)) return;
-        context = context with { Recorded = true, Day = null };
+        context = context with { Recorded = true, Day = new PointageDay(kind, null) };
         RaisePointage();
         Message = "Pointage enregistré.";
         await LoadContextAsync(session, ct);

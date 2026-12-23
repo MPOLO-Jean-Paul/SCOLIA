@@ -256,6 +256,11 @@ public partial class PhoneFrame : UserControl
 
     private void OnActionsClick(object? sender, RoutedEventArgs e) => Shell?.ShowPageSheet();
 
+    private void OnPersonalAttendanceClick(object? sender, RoutedEventArgs e)
+    {
+        if (Shell is { StudentOnly: false } shell) _ = shell.OpenPointageAsync();
+    }
+
     private void OnAccountClick(object? sender, RoutedEventArgs e)
     {
         if (Shell is not { } shell) return;

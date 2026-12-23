@@ -390,15 +390,24 @@ public sealed class ResultsPage : PageViewModel
 }
 
 /// <summary>Ligne de présence : statut modifiable et remarque.</summary>
-public sealed class AttendanceEditRowVm(Guid enrollmentId, string matricule, string fullName, ChoiceItem initialStatus, string? note) : Observable
+public sealed class AttendanceEditRowVm(Guid enrollmentId, string matricule, string fullName, ChoiceItem initialStatus, string? note, bool isExcluded = false) : Observable
 {
     private ChoiceItem statusChoice = initialStatus;
     private string noteText = note ?? string.Empty;
+    private string originalStatus = initialStatus.Value;
+    private string originalNote = note ?? string.Empty;
 
+    internal bool HasChanges => Status.Value != originalStatus || Note != originalNote;
+    internal void Accept(string status, string savedNote)
+    {
+        originalStatus = status;
+        originalNote = savedNote;
+    }
     public Guid EnrollmentId { get; } = enrollmentId;
     public string Matricule { get; } = matricule;
     public string FullName { get; } = fullName;
-    public IReadOnlyList<ChoiceItem> Choices => Labels.Attendance;
+    public bool IsExcluded => isExcluded;
+    public IReadOnlyList<ChoiceItem> Choices => IsExcluded ? Labels.Attendance.Where(choice => choice.Value != Labels.Attendance[0].Value && choice.Value != "Retard").ToList() : Labels.Attendance;
     public ChoiceItem Status { get => statusChoice; set => Set(ref statusChoice, value); }
     public string Note { get => noteText; set => Set(ref noteText, value); }
 }
@@ -414,6 +423,9 @@ public sealed class AttendancePage : PageViewModel
     private bool ready;
     private bool showSummary;
     private string subtitle = string.Empty;
+    private (string PromotionId, DateOnly Date)? loadedCall;
+    private SessionDto? loadedSession;
+    private readonly Dictionary<(string PromotionId, DateOnly Date), Dictionary<Guid, (string Status, string Note)>> drafts = [];
 
     public AttendancePage(ShellViewModel shell) : base(shell)
     {
@@ -437,43 +449,84 @@ public sealed class AttendancePage : PageViewModel
     public IReadOnlyList<ChoiceItem> Promotions { get; private set; } = [];
     public IReadOnlyList<ChoiceItem> Statuses { get; } = Labels.Attendance;
 
-    public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public DateTime? Day { get => day; set { if (Set(ref day, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public ChoiceItem? Promotion { get => promotion; set { if (Equals(promotion, value)) return; RememberDraft(); if (Set(ref promotion, value) && ready) SelectionChanged(); } }
+    public DateTime? Day { get => day; set { if (day == value) return; RememberDraft(); if (Set(ref day, value) && ready) SelectionChanged(); } }
+
+    public bool CanEditCall => !ShowSummary && Promotion is { } p && loadedCall == (p.Value, ToDay(Day))
+        && ReferenceEquals(loadedSession, Shell.Session) && Shell.Can(Perm.AcademicsWrite);
+
+    private void RememberDraft()
+    {
+        if (loadedCall is not { } key || !ReferenceEquals(loadedSession, Shell.Session)) return;
+        var edited = Rows.Where(row => row.HasChanges).ToDictionary(row => row.EnrollmentId, row => (row.Status.Value, row.Note));
+        if (edited.Count == 0) drafts.Remove(key);
+        else drafts[key] = edited;
+    }
+
+    private void SelectionChanged()
+    {
+        loadedCall = null;
+        Rows.Clear();
+        Summary.Clear();
+        CallPending = false;
+        subtitle = "Chargement de la sélection…";
+        Raise(nameof(Subtitle));
+        Raise(nameof(CanEditCall));
+        _ = Shell.Run(RefreshAsync);
+    }
 
     /// <summary>Vrai pour afficher le bilan, faux pour la feuille d'appel.</summary>
     public bool ShowSummary
     {
         get => showSummary;
-        set { if (Set(ref showSummary, value) && ready) _ = Shell.Run(RefreshAsync); }
+        set { if (showSummary == value) return; RememberDraft(); if (Set(ref showSummary, value) && ready) SelectionChanged(); }
     }
 
     public override async Task LoadAsync()
     {
+        var session = Shell.Session;
+        if (loadedSession is not null && !ReferenceEquals(session, loadedSession))
+        {
+            drafts.Clear();
+            loadedCall = null;
+            Rows.Clear();
+            ready = false;
+        }
         if (!ready)
         {
             Promotions = await PromotionChoicesAsync(withAll: false);
+            if (!ReferenceEquals(session, Shell.Session)) return;
             promotion = Promotions.Count > 0 ? Promotions[0] : null;
             Raise(nameof(Promotions));
             Raise(nameof(Promotion));
             ready = true;
         }
-        if (Promotion is null) return;
+        if (Promotion is not { } selectedPromotion) return;
 
         var date = ToDay(Day);
-        var promotionId = Guid.Parse(Promotion.Value);
-        if (ShowSummary)
+        var promotionId = Guid.Parse(selectedPromotion.Value);
+        var summary = ShowSummary;
+        bool Current() => ReferenceEquals(session, Shell.Session) && Promotion?.Value == selectedPromotion.Value
+            && ToDay(Day) == date && ShowSummary == summary;
+        if (summary)
         {
             var bilan = await Shell.Api.GetAsync<List<AttendanceSummaryDto>>("api/scolarite/presences/bilan" + ScoliaClient.Query(
                 ("promotionId", promotionId), ("du", date.AddDays(-30)), ("au", date)));
+            if (!Current()) return;
             Summary.Clear();
             foreach (var b in bilan)
                 Summary.Add(new AttendanceSummaryRowVm(b.Matricule, b.FullName, $"{b.Present}", $"{b.Late}", $"{b.Absent}", $"{b.Justified}",
                     $"{b.Rate:0.0} %", ThemeBrush.Get(b.Rate >= 90 ? "ToneGreen" : b.Rate >= 75 ? "ToneOrange" : "ToneRed")));
-            subtitle = $"Bilan du {Format.Date(date.AddDays(-30))} au {Format.Date(date)} · {Promotion.Label}";
+            subtitle = $"Bilan du {Format.Date(date.AddDays(-30))} au {Format.Date(date)} · {selectedPromotion.Label}";
         }
         else
         {
             var sheet = await Shell.Api.GetAsync<AttendanceSheetDto>("api/scolarite/presences" + ScoliaClient.Query(("promotionId", promotionId), ("date", date)));
+            if (!Current()) return;
+            // Conserver les modifications non enregistrées, même si une notification de synchronisation arrive pendant la saisie.
+            RememberDraft();
+            var key = (selectedPromotion.Value, date);
+            drafts.TryGetValue(key, out var draft);
             Rows.Clear();
             foreach (var r in sheet.Rows)
             {
@@ -484,14 +537,23 @@ public sealed class AttendancePage : PageViewModel
                     _ => Statuses.FirstOrDefault(s => s.Value == r.Status) ?? Statuses[0],
                 };
                 var note = r.Status == "Exclu (discipline)" ? "Exclu par une décision disciplinaire" : r.Note;
-                Rows.Add(new AttendanceEditRowVm(r.EnrollmentId, r.Matricule, r.FullName, status, note));
+                var row = new AttendanceEditRowVm(r.EnrollmentId, r.Matricule, r.FullName, status, note, r.Status == "Exclu (discipline)");
+                if (draft?.TryGetValue(r.EnrollmentId, out var edited) == true)
+                {
+                    row.Status = row.Choices.FirstOrDefault(choice => choice.Value == edited.Status) ?? status;
+                    row.Note = edited.Note;
+                }
+                Rows.Add(row);
             }
+            loadedCall = key;
+            loadedSession = session;
+            Raise(nameof(CanEditCall));
             var absent = Rows.Count(r => r.Status.Value == "Absent");
             // Tant qu'aucune ligne n'a de statut enregistré, l'appel n'est pas fait : « 0 absent » serait faux.
             var taken = sheet.Rows.Any(r => !string.IsNullOrEmpty(r.Status));
             var dayState = sheet.CourseDay ? "jour de cours" : "jour non confirmé";
             // Le code de la promotion suffit : le sous-titre tient aussi sur l'écran du téléphone.
-            var code = Promotion.Label.Split(" · ")[0];
+            var code = selectedPromotion.Label.Split(" · ")[0];
             // La date est déjà dans le champ Date : le sous-titre dit l'essentiel, sans être coupé.
             subtitle = taken
                 ? $"{code} · {Format.Count(absent, "absent", "absents")} · {dayState}"
@@ -505,10 +567,11 @@ public sealed class AttendancePage : PageViewModel
     public bool CallPending { get => callPending; private set => Set(ref callPending, value); }
     private bool callPending;
 
-        private Task MarkAllPresentAsync()
+    private Task MarkAllPresentAsync()
     {
-        foreach (var r in Rows) r.Status = Statuses[0];
-        Shell.Notify($"Tous les {Shell.StudentTerms.Plural} sont marqués présents. Enregistrez l'appel pour le conserver.");
+        if (!CanEditCall) { Shell.Notify("Attendez le chargement de la feuille d’appel."); return Task.CompletedTask; }
+        foreach (var r in Rows.Where(row => !row.IsExcluded)) r.Status = Statuses[0];
+        Shell.Notify($"Les {Shell.StudentTerms.Plural} autorisés à assister au cours sont marqués présents. Enregistrez l'appel.");
         return Task.CompletedTask;
     }
 
@@ -543,6 +606,8 @@ public sealed class AttendancePage : PageViewModel
     internal async Task LoadForFlutterAsync(string? promotionId, DateTime date, bool summary)
     {
         if (!ready) await LoadAsync();
+        RememberDraft();
+        loadedCall = null;
         promotion = string.IsNullOrEmpty(promotionId) ? (Promotions.Count > 0 ? Promotions[0] : null) :
             Promotions.FirstOrDefault(p => p.Value == promotionId) ?? throw new ArgumentException("Promotion invalide.");
         day = date;
@@ -556,18 +621,32 @@ public sealed class AttendancePage : PageViewModel
 
     internal async Task<string> SaveForFlutterAsync()
     {
-        if (Promotion is null || ShowSummary || !Shell.Can(Perm.AcademicsWrite))
-            throw new InvalidOperationException("Feuille d'appel indisponible.");
-        var date = ToDay(Day);
+        if (!CanEditCall || loadedCall is not { } key || Rows.Count == 0)
+            throw new InvalidOperationException("Attendez le chargement de la feuille d’appel de la promotion et de la date sélectionnées.");
+        var session = Shell.Session;
         var rows = Rows.Select(r => new { enrollmentId = r.EnrollmentId, status = r.Status.Value, note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim() }).ToList();
+        void AcceptSaved()
+        {
+            if (!ReferenceEquals(session, Shell.Session)) return;
+            drafts.Remove(key);
+            if (loadedCall != key) return;
+            var saved = rows.ToDictionary(row => row.enrollmentId);
+            foreach (var row in Rows)
+                if (saved.TryGetValue(row.EnrollmentId, out var value))
+                    row.Accept(value.status, value.note ?? string.Empty);
+            CallPending = false;
+            RememberDraft();
+        }
         try
         {
-            await Shell.Api.SendAsync(HttpMethod.Put, "api/scolarite/presences" + ScoliaClient.Query(("promotionId", Guid.Parse(Promotion.Value)), ("date", date)), rows);
+            await Shell.Api.SendAsync(HttpMethod.Put, "api/scolarite/presences" + ScoliaClient.Query(("promotionId", Guid.Parse(key.PromotionId)), ("date", key.Date)), rows);
+            AcceptSaved();
             Shell.Notify("Appel enregistré.");
             return "Appel enregistré.";
         }
         catch (OfflineQueuedException)
         {
+            AcceptSaved();
             const string notice = "Appel enregistré sur cet appareil ; transmission automatique dès que le serveur revient.";
             Shell.Notify(notice);
             return notice;

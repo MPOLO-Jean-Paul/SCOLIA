@@ -1623,7 +1623,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     internal Task OpenPointageAsync()
     {
-        OpenSharedSchool(true);
+        if (!StudentOnly)
+        {
+            PhoneMenuOpen = false;
+            OpenSharedSchool(true);
+        }
         return Task.CompletedTask;
     }
 

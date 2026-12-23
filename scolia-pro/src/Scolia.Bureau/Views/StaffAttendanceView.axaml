@@ -11,25 +11,66 @@
         </WrapPanel>
       </Border>
     </Border>
-    <DataGrid Grid.Row="1" IsVisible="{Binding !ShowSummary}" ItemsSource="{Binding Members}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" AutomationProperties.Name="Présences du personnel">
-      <DataGrid.Columns>
-        <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" MinWidth="220" infra:GridPriority.Level="1" />
-        <DataGridTextColumn Header="Fonction" Binding="{Binding Function}" Width="Auto" MinWidth="150" infra:GridPriority.Level="2" />
-        <DataGridTextColumn Header="Entrée du jour" Binding="{Binding Entry}" Width="Auto" MinWidth="160" infra:GridPriority.Level="1" />
-        <DataGridTextColumn Header="Sortie du jour" Binding="{Binding Exit}" Width="Auto" MinWidth="160" infra:GridPriority.Level="2" />
-        <DataGridTextColumn Header="Journée" Binding="{Binding Today}" Width="Auto" MinWidth="130" infra:GridPriority.Level="1" />
-      </DataGrid.Columns>
-    </DataGrid>
-    <DataGrid Grid.Row="1" IsVisible="{Binding ShowSummary}" ItemsSource="{Binding Bilan}" AutoGenerateColumns="False" IsReadOnly="True" AutomationProperties.Name="Bilan de la période">
-      <DataGrid.Columns>
-        <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" MinWidth="220" infra:GridPriority.Level="1" />
-        <DataGridTextColumn Header="Présents" Binding="{Binding Present}" Width="Auto" MinWidth="114" infra:GridPriority.Level="1" />
-        <DataGridTextColumn Header="Retards" Binding="{Binding Late}" Width="Auto" MinWidth="107" infra:GridPriority.Level="1" />
-        <DataGridTextColumn Header="Absences" Binding="{Binding Absent}" Width="Auto" MinWidth="114" infra:GridPriority.Level="1" />
-        <DataGridTextColumn Header="Justifiées" Binding="{Binding Justified}" Width="Auto" MinWidth="130" infra:GridPriority.Level="2" />
-        <DataGridTextColumn Header="Conversions" Binding="{Binding Conversions}" Width="Auto" MinWidth="137" infra:GridPriority.Level="2" />
-        <DataGridTextColumn Header="Jours déductibles" Binding="{Binding Deductible}" Width="Auto" MinWidth="183" infra:GridPriority.Level="1" />
-      </DataGrid.Columns>
-    </DataGrid>
+    <StackPanel Grid.Row="1" IsVisible="{Binding Phone}" Spacing="8">
+      <TextBlock Text="Sélectionnez un membre pour signer son entrée, sa sortie ou justifier une absence." Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !ShowSummary}"/>
+      <ListBox IsVisible="{Binding !ShowSummary}" ItemsSource="{Binding Members}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Présences du personnel">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mobilecard" Margin="0,0,0,6">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Name}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Function}" Classes="mobiledetail" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                  <StackPanel><TextBlock Text="Entrée" Classes="muted"/><TextBlock Text="{Binding Entry}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Grid.Column="1"><TextBlock Text="Sortie" Classes="muted"/><TextBlock Text="{Binding Exit}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+                </Grid>
+                <TextBlock Text="{Binding Today}" Classes="muted" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <ItemsControl ItemsSource="{Binding Bilan}" IsVisible="{Binding ShowSummary}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mobilecard" Margin="0,0,0,8">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Name}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                  <StackPanel><TextBlock Text="Présents" Classes="muted"/><TextBlock Text="{Binding Present}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Column="1"><TextBlock Text="Retards" Classes="muted"/><TextBlock Text="{Binding Late}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Row="1"><TextBlock Text="Absences" Classes="muted"/><TextBlock Text="{Binding Absent}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Text="Justifiées" Classes="muted"/><TextBlock Text="{Binding Justified}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Row="2"><TextBlock Text="Conversions" Classes="muted"/><TextBlock Text="{Binding Conversions}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Row="2" Grid.Column="1"><TextBlock Text="Jours déductibles" Classes="muted" TextWrapping="Wrap"/><TextBlock Text="{Binding Deductible}" FontWeight="SemiBold"/></StackPanel>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+    <Panel Grid.Row="1" IsVisible="{Binding NotPhone}">
+      <DataGrid IsVisible="{Binding !ShowSummary}" ItemsSource="{Binding Members}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" AutomationProperties.Name="Présences du personnel">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" MinWidth="220" infra:GridPriority.Level="1" />
+          <DataGridTextColumn Header="Fonction" Binding="{Binding Function}" Width="Auto" MinWidth="150" infra:GridPriority.Level="2" />
+          <DataGridTextColumn Header="Entrée du jour" Binding="{Binding Entry}" Width="Auto" MinWidth="160" infra:GridPriority.Level="1" />
+          <DataGridTextColumn Header="Sortie du jour" Binding="{Binding Exit}" Width="Auto" MinWidth="160" infra:GridPriority.Level="2" />
+          <DataGridTextColumn Header="Journée" Binding="{Binding Today}" Width="Auto" MinWidth="130" infra:GridPriority.Level="1" />
+        </DataGrid.Columns>
+      </DataGrid>
+      <DataGrid IsVisible="{Binding ShowSummary}" ItemsSource="{Binding Bilan}" AutoGenerateColumns="False" IsReadOnly="True" AutomationProperties.Name="Bilan de la période">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" MinWidth="220" infra:GridPriority.Level="1" />
+          <DataGridTextColumn Header="Présents" Binding="{Binding Present}" Width="Auto" MinWidth="114" infra:GridPriority.Level="1" />
+          <DataGridTextColumn Header="Retards" Binding="{Binding Late}" Width="Auto" MinWidth="107" infra:GridPriority.Level="1" />
+          <DataGridTextColumn Header="Absences" Binding="{Binding Absent}" Width="Auto" MinWidth="114" infra:GridPriority.Level="1" />
+          <DataGridTextColumn Header="Justifiées" Binding="{Binding Justified}" Width="Auto" MinWidth="130" infra:GridPriority.Level="2" />
+          <DataGridTextColumn Header="Conversions" Binding="{Binding Conversions}" Width="Auto" MinWidth="137" infra:GridPriority.Level="2" />
+          <DataGridTextColumn Header="Jours déductibles" Binding="{Binding Deductible}" Width="Auto" MinWidth="183" infra:GridPriority.Level="1" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </Panel>
   </Grid>
 </UserControl>
