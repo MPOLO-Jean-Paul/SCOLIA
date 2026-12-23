@@ -208,6 +208,7 @@ public sealed class CashPage : PageViewModel
 
     public ObservableCollection<KpiVm> Figures { get; } = [];
     public ObservableCollection<MovementRowVm> Movements { get; } = [];
+    public ObservableCollection<InfoLine> MethodSummaries { get; } = [];
     public ObservableCollection<ClosingRowVm> Closings { get; } = [];
 
     public DateTime? Day
@@ -228,6 +229,11 @@ public sealed class CashPage : PageViewModel
         Figures.Add(new KpiVm("Dépenses en espèces", Money(situation.CashExpenses), "Sorties de caisse de la période", ThemeBrush.Get("ToneRed"), MaterialIconKind.CashMinus));
         Figures.Add(new KpiVm("Espèces attendues", Money(situation.ExpectedCash), $"Au {Format.Date(date)}", ThemeBrush.Get("ToneBlue"), MaterialIconKind.CashCheck));
 
+        MethodSummaries.Clear();
+        var byMethod = situation.Methods ?? situation.Movements.GroupBy(m => m.Method, StringComparer.Ordinal)
+            .Select(g => new CashMethodDto(g.Key, g.Sum(m => m.In), g.Sum(m => m.Out), g.Sum(m => m.In - m.Out))).ToList();
+        foreach (var m in byMethod)
+            MethodSummaries.Add(new InfoLine(Labels.Method(m.Method), $"Entrées {Money(m.Receipts)} · sorties {Money(m.Expenses)} · flux net {Money(m.NetMovements)}"));
         Movements.Clear();
         foreach (var m in situation.Movements)
             Movements.Add(new MovementRowVm(Format.Date(m.Date), m.Type, m.Number, m.Label, Labels.Method(m.Method),
@@ -255,32 +261,35 @@ public sealed class CashPage : PageViewModel
     private static async Task<bool> AskClosingAsync(ShellViewModel shell)
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var situation = await shell.Api.GetAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", today)));
+        var situation = await shell.Api.GetFreshAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", today)));
         var money = shell.Session?.CurrencySymbol ?? string.Empty;
         DateOnly? confirmedDay = null;
-        var form = new FormViewModel("Arrêter la caisse", $"Espèces attendues en caisse au {Format.Date(today)} : {Format.Money(situation.ExpectedCash, money)}", async f =>
+        decimal? confirmedCount = null;
+        string? confirmedKey = null;
+        var form = new FormViewModel("Arrêter la caisse", $"Espèces attendues au {Format.Date(today)} : {Format.Money(situation.ExpectedCash, money)}. Vérifiez le compte physique, puis confirmez.",
+            async f =>
         {
             var day = f.Day("date");
-            // Arrêté d'une autre date : montrer d'abord l'attendu et l'écart de cette date, puis demander un second clic.
-            if (day is { } chosen && chosen != today && confirmedDay != chosen)
+            if (day is null || day > today) throw new InvalidOperationException("Choisissez une date actuelle ou passée.");
+            var counted = f.Amount("compte");
+            if (counted < 0) throw new InvalidOperationException("Les espèces comptées ne peuvent pas être négatives.");
+            var fresh = await shell.Api.GetFreshAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", day)));
+            if (string.IsNullOrWhiteSpace(fresh.ReviewKey))
+                throw new InvalidOperationException("Le serveur ne prend pas encore en charge le contrôle de clôture. Mettez-le à jour.");
+            var difference = counted - fresh.ExpectedCash;
+            if (difference != 0 && string.IsNullOrWhiteSpace(f.OptionalText("note")))
+                throw new InvalidOperationException("Justifiez l'écart entre les espèces comptées et attendues.");
+            // Un changement de date, montant ou mouvement exige une nouvelle validation.
+            if (confirmedDay != day || confirmedCount != counted || confirmedKey != fresh.ReviewKey)
             {
-                var other = await shell.Api.GetAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", chosen)));
-                var counted = f.Amount("compte");
-                f.Message = $"Espèces attendues au {Format.Date(chosen)} : {Format.Money(other.ExpectedCash, money)} · " +
-                    $"écart {Format.Money(counted - other.ExpectedCash, money)}. Cliquez à nouveau pour arrêter à cette date.";
-                confirmedDay = chosen;
+                confirmedDay = day; confirmedCount = counted; confirmedKey = fresh.ReviewKey;
+                f.Message = $"Au {Format.Date(day.Value)} : attendu {Format.Money(fresh.ExpectedCash, money)} · compté {Format.Money(counted, money)} · écart {Format.Money(difference, money)}. Cliquez à nouveau pour confirmer cet arrêté.";
                 return false;
             }
-            await shell.Api.SendAsync(HttpMethod.Post, "api/caisse/arretes", new
-            {
-                date = day,
-                countedCash = f.Amount("compte"),
-                note = f.OptionalText("note"),
-            });
+            await shell.Api.SendAsync(HttpMethod.Post, "api/caisse/arretes", new { date = day, countedCash = counted, note = f.OptionalText("note"), reviewKey = fresh.ReviewKey });
             shell.Notify("Caisse arrêtée. La période est verrouillée.");
             return true;
-        })
-        { SubmitText = "Arrêter la caisse", Danger = true };
+        }) { SubmitText = "Arrêter la caisse", Danger = true };
         form.AddDay("date", "Date de l'arrêté", today, required: true);
         form.Add("compte", "Espèces comptées", FieldKind.Amount, required: true);
         form.Add("note", "Observation (obligatoire en cas d'écart)", FieldKind.Multiline);
@@ -339,6 +348,7 @@ public sealed class ExpensesPage : PageViewModel
         NextPage = new AsyncCommand(() => Shell.Run(() => ChangePageAsync(1)));
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) NotifyPages(); };
         if (Shell.Can(Perm.ExpensesWrite)) Action("Nouvelle dépense", MaterialIconKind.CashMinus, () => NewExpenseAsync(Shell), primary: true);
+        Action("Budget par catégorie", MaterialIconKind.ChartBar, () => ExpenseBudgetDialog.OpenAsync(Shell));
         if (Shell.Can(Perm.PaymentsCancel)) Action("Annuler la dépense", MaterialIconKind.CloseCircle, CancelSelectedAsync, row: true);
         ActionRefresh();
     }

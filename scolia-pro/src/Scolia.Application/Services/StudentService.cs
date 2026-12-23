@@ -591,7 +591,7 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
     /// Le calendrier est toujours celui de l'année cible, jamais celui des anciens mois.
     /// </summary>
     private static Promotion CopyPromotionForYear(Promotion sourcePromotion, AcademicYear sourceYear,
-        AcademicYear targetYear, string code)
+        AcademicYear targetYear, string code, IReadOnlyDictionary<Guid, FeeCategory> categories)
     {
         var sameLevel = string.Equals(code, sourcePromotion.Code, StringComparison.OrdinalIgnoreCase);
         var created = new Promotion
@@ -609,19 +609,7 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
             IsActive = true,
             NextPromotionCode = sameLevel ? sourcePromotion.NextPromotionCode : null,
         };
-        var monthly = sourcePromotion.Fees.Where(f => f.Kind == FeeKind.Mensualite).ToList();
-        if (monthly.Count > 0)
-        {
-            var amount = monthly.Select(f => f.Amount).DefaultIfEmpty(0).Max();
-            created.Fees.AddRange(SchoolService.MonthlyFees(created.Id, targetYear, amount));
-        }
-        var yearOffset = targetYear.FirstCalendarYear - sourceYear.FirstCalendarYear;
-        foreach (var fee in sourcePromotion.Fees.Where(f => f.Kind != FeeKind.Mensualite))
-            created.Fees.Add(new FeeItem
-            {
-                PromotionId = created.Id, Kind = fee.Kind, Label = fee.Label, Amount = fee.Amount,
-                DueDate = fee.DueDate.AddYears(yearOffset), Order = fee.Order,
-            });
+        PromotionFeeCopy.Into(sourcePromotion, sourceYear, created, targetYear, categories);
         return created;
     }
 
@@ -639,6 +627,7 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
         var templates = await db.Promotions.AsNoTracking().Include(p => p.Fees)
             .Where(p => p.AcademicYearId == sourceYear.Id).ToDictionaryAsync(p => p.Id, ct);
         var destinations = await db.Promotions.Where(p => p.AcademicYearId == target.Id).ToListAsync(ct);
+        var categories = await db.FeeCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
         var byId = destinations.ToDictionary(p => p.Id);
         var enrolled = (await db.Enrollments.AsNoTracking().Where(e => e.AcademicYearId == target.Id)
             .Select(e => e.StudentId).ToListAsync(ct)).ToHashSet();
@@ -673,7 +662,7 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                 promotion = destinations.FirstOrDefault(p => p.Code == code)!;
                 if (promotion is null)
                 {
-                    promotion = CopyPromotionForYear(sourcePromotion, sourceYear, target, code);
+                    promotion = CopyPromotionForYear(sourcePromotion, sourceYear, target, code, categories);
                     db.Promotions.Add(promotion);
                     destinations.Add(promotion);
                     byId.Add(promotion.Id, promotion);

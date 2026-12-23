@@ -49,6 +49,16 @@
 
     <c:DashboardFilters DataContext="{Binding Filters}" />
     <Border Classes="band"><TextBlock Text="{Binding SelectionTotal}" FontWeight="SemiBold" TextWrapping="Wrap" /></Border>
+      <Border Classes="mobilecard" IsVisible="{Binding Forecast.IsAvailable}">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
+          <TextBlock Text="Prévisions d'encaissement" Classes="heading" TextWrapping="Wrap" />
+          <ComboBox ItemsSource="{Binding Forecast.Choices}" SelectedItem="{Binding Forecast.Month}"
+                    HorizontalAlignment="Stretch" AutomationProperties.Name="Mois d'échéance prévisionnelle" />
+          <TextBlock Text="{Binding Forecast.Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="Échéances enregistrées, nettes des paiements et prises en charge. Ce n'est pas de la trésorerie encaissée ni une garantie de paiement."
+                     Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
 
     <Border Classes="mobilecard" Background="{DynamicResource OrangeSoftBrush}" IsVisible="{Binding HasAttention}">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">

@@ -79,6 +79,7 @@ public static class DependencyInjection
         services.AddScoped<PaymentBatchService>();
         services.AddScoped<DataErasureService>();
         services.AddScoped<CashService>();
+        services.AddScoped<ExpenseBudgetService>();
         services.AddScoped<ReportService>();
         services.AddScoped<DailyReportService>();
         services.AddScoped<UserService>();
