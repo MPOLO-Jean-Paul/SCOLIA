@@ -149,7 +149,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         var results = await ResultsAsync(promotionId, term, ct);
         var row = results.Rows.FirstOrDefault(r => r.EnrollmentId == enrollmentId) ?? throw new NotFoundException("Apprenant absent de cette promotion.");
         var school = await YearContext.SchoolAsync(db, ct);
-        var promotion = await db.Promotions.AsNoTracking().FirstAsync(p => p.Id == promotionId, ct);
+        var promotion = await db.Promotions.AsNoTracking().Include(p => p.Section).FirstAsync(p => p.Id == promotionId, ct);
         var year = await db.AcademicYears.AsNoTracking().FirstAsync(y => y.Id == promotion.AcademicYearId, ct);
         var lines = results.Courses.Select((c, i) => (c, results.Coefficients[i], row.CourseAverages[i], 20m)).ToList();
         var student = user.HasPermission(Scolia.Domain.Security.Permissions.StudentsRead)
@@ -158,13 +158,13 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         return documents.ReportCard(new ReportCardDocument(PaymentService.Header(school), row.FullName, AnonymousDisplay.Printed(row.Matricule), results.Promotion + (term is null ? "" : $" · Période {term}"),
             year.Label, lines, row.Average, row.Rank, results.Rows.Count, row.Decision,
             BulletinIdentification.From(school, student, row.FullName, AnonymousDisplay.Printed(row.Matricule),
-                results.Promotion, year.Label, term is null ? null : $"Période {term}", provisional: true)));
+                results.Promotion, year.Label, term is null ? null : $"Période {term}", provisional: true, section: promotion.Section?.Name)));
     }
 
     // ---------- Présences ----------
     public async Task<AttendanceSheetDto> AttendanceSheetAsync(Guid promotionId, DateOnly date, CancellationToken ct = default)
     {
-        var students = await StudentsWithCodesAsync(promotionId, ct);
+        var students = (await StudentsWithCodesAsync(promotionId, ct)).Where(s => s.EnrolledOn <= date).ToList();
         var ids = students.Select(s => s.EnrollmentId).ToList();
         var records = await db.Attendance.AsNoTracking().Where(a => a.Date == date && ids.Contains(a.EnrollmentId)).ToDictionaryAsync(a => a.EnrollmentId, ct);
         var confirmed = await db.CourseDays.AsNoTracking().AnyAsync(c => c.PromotionId == promotionId && c.Date == date, ct);
@@ -185,15 +185,27 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
     public Task<int> SaveAttendanceAsync(Guid promotionId, DateOnly date, IReadOnlyList<AttendanceInput> input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
         if (date > clock.Today) throw new DomainException("date", "Impossible de saisir l'appel d'une date future.");
+        var year = await AttendanceYearAsync(promotionId, ct);
+        if (date < year.StartDate || date > year.EndDate)
+            throw new DomainException("date", "La date doit appartenir à l’année scolaire de cette promotion.");
+        if (input.Count == 0 || input.Select(i => i.EnrollmentId).Distinct().Count() != input.Count)
+            throw new DomainException("attendance", "L’appel doit contenir au moins un apprenant et aucune ligne en double.");
         var students = (await StudentsOfAsync(promotionId, ct)).ToDictionary(s => s.EnrollmentId);
+        // Valider les identités et la date avant toute écriture, y compris la confirmation du jour.
+        foreach (var i in input)
+        {
+            if (!students.TryGetValue(i.EnrollmentId, out var student))
+                throw new DomainException("attendance", "Un apprenant n'appartient pas à cette promotion.");
+            if (date < student.EnrolledOn)
+                throw new DomainException("attendance", "Un apprenant ne peut pas être pointé avant son inscription.");
+        }
         var ids = input.Select(i => i.EnrollmentId).ToList();
         var existing = await db.Attendance.Where(a => a.Date == date && ids.Contains(a.EnrollmentId)).ToDictionaryAsync(a => a.EnrollmentId, ct);
         var decisions = await DecisionsByEnrollmentAsync(ids, ct);
         if (!await db.CourseDays.AnyAsync(c => c.PromotionId == promotionId && c.Date == date, ct))
-            db.CourseDays.Add(new CourseDay { PromotionId = promotionId, AcademicYearId = (await YearContext.CurrentAsync(db, ct)).Id, Date = date });
+            db.CourseDays.Add(new CourseDay { PromotionId = promotionId, AcademicYearId = year.Id, Date = date });
         foreach (var i in input)
         {
-            if (!students.ContainsKey(i.EnrollmentId)) throw new DomainException("attendance", "Un apprenant n'appartient pas à cette promotion.");
             var status = EnumText.Parse(i.Status, "attendance", AttendanceLabels);
             var excluded = AttendanceRules.IsExcluded(DecisionsOf(decisions, i.EnrollmentId), date);
             if (status is AttendanceStatus.Present or AttendanceStatus.Retard) AttendanceRules.EnsureCanBePresent(excluded, date);
@@ -206,6 +218,14 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         return input.Count;
     }, ct);
 
+    private async Task<AcademicYear> AttendanceYearAsync(Guid promotionId, CancellationToken ct)
+    {
+        var year = await YearContext.CurrentAsync(db, ct);
+        if (!await db.Promotions.AnyAsync(p => p.Id == promotionId && p.AcademicYearId == year.Id, ct))
+            throw new NotFoundException("Promotion introuvable dans l’année scolaire courante.");
+        return year;
+    }
+
     /// <summary>Jours de cours confirmés d'une promotion sur une période.</summary>
     public async Task<IReadOnlyList<DateOnly>> CourseDaysAsync(Guid promotionId, DateOnly from, DateOnly to, CancellationToken ct = default) =>
         await db.CourseDays.AsNoTracking().Where(c => c.PromotionId == promotionId && c.Date >= from && c.Date <= to).OrderBy(c => c.Date).Select(c => c.Date).ToListAsync(ct);
@@ -213,9 +233,10 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
     /// <summary>Confirme des jours de cours. Seul un jour confirmé et passé, sans appel, produit une absence non signée.</summary>
     public Task<int> ConfirmCourseDaysAsync(Guid promotionId, IReadOnlyList<DateOnly> dates, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
-        var year = await YearContext.CurrentAsync(db, ct);
-        if (!await db.Promotions.AnyAsync(p => p.Id == promotionId, ct)) throw new NotFoundException("Promotion introuvable.");
+        var year = await AttendanceYearAsync(promotionId, ct);
         var wanted = dates.Distinct().ToList();
+        if (wanted.Any(date => date < year.StartDate || date > year.EndDate))
+            throw new DomainException("date", "Les jours de cours doivent appartenir à l’année scolaire de cette promotion.");
         var already = await db.CourseDays.Where(c => c.PromotionId == promotionId && wanted.Contains(c.Date)).Select(c => c.Date).ToListAsync(ct);
         var added = 0;
         foreach (var date in wanted.Where(d => !already.Contains(d)))
@@ -231,6 +252,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
     /// <summary>Retire la confirmation d'un jour de cours. Un jour qui contient déjà un appel reste confirmé.</summary>
     public Task<int> ReleaseCourseDaysAsync(Guid promotionId, IReadOnlyList<DateOnly> dates, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
+        await AttendanceYearAsync(promotionId, ct);
         var wanted = dates.Distinct().ToList();
         var days = await db.CourseDays.Where(c => c.PromotionId == promotionId && wanted.Contains(c.Date)).ToListAsync(ct);
         var dayDates = days.Select(d => d.Date).ToList();

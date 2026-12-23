@@ -365,6 +365,7 @@ public sealed class SettingsPage : PageViewModel
     public RelayCommand BackToMobileSections { get; }
     /// <summary>Actions directes, accessibles sans le menu « … » sur Android.</summary>
     public AsyncCommand ConfigureBackupSchedule { get; }
+    public AsyncCommand OpenAttendanceAdministration { get; }
     public AsyncCommand BrowseBackups { get; }
     public AsyncCommand CreateSection { get; }
     public RelayCommand<SectionRowVm> EditSectionOnPhone { get; }
@@ -402,6 +403,9 @@ public sealed class SettingsPage : PageViewModel
                 new BackstageItemVm("frais", "Catégories de frais", MaterialIconKind.TagMultipleOutline, "ToneGreen"),
             ]
             : [];
+        if (Shell.Can(Perm.SettingsWrite) && Shell.Can(Perm.StaffManage))
+            SchoolSections = [.. SchoolSections, new BackstageItemVm("presences", "Administrer les présences", MaterialIconKind.ClockCheckOutline, "ToneTeal")];
+        OpenAttendanceAdministration = new AsyncCommand(Shell.OpenAttendanceAdministrationAsync);
         if (Shell.IsServerComputer && Shell.Can(Perm.SettingsWrite))
             SchoolSections = [.. SchoolSections,
                 new BackstageItemVm("licence", "Licence SCOLIA Pro",
@@ -611,6 +615,8 @@ public sealed class SettingsPage : PageViewModel
                 Action("Modifier", MaterialIconKind.Pencil, EditSelectedAsync, open: true);
                 Action("Supprimer", MaterialIconKind.Delete, DeleteCategoryAsync, row: true);
                 break;
+            case "presences":
+                return; // Le réglage GPS dispose de son propre bouton natif.
             case "licence":
                 return; // Les actions de licence restent dans sa propre fiche.
             case "etablissement":
@@ -644,7 +650,7 @@ public sealed class SettingsPage : PageViewModel
         set
         {
             if (!Set(ref section, value)) return;
-            foreach (var name in new[] { nameof(IsSchool), nameof(IsBackupSchedule), nameof(IsYears), nameof(IsSections), nameof(IsPromotions), nameof(IsFees), nameof(IsAppearance), nameof(IsText),
+            foreach (var name in new[] { nameof(IsSchool), nameof(IsBackupSchedule), nameof(IsAttendanceAdministration), nameof(IsYears), nameof(IsSections), nameof(IsPromotions), nameof(IsFees), nameof(IsAppearance), nameof(IsText),
                          nameof(IsWindows), nameof(IsAnimations), nameof(IsSounds), nameof(IsSecurity), nameof(IsAbout), nameof(IsLicense), nameof(IsPoste), nameof(ShowResetLink), nameof(SchoolSection), nameof(PosteSection), nameof(SectionTitle), nameof(SectionHint) })
                 Raise(name);
             if (value?.Value == "securite" && !Preferences.MobileLayout) ActivateSecurity();
@@ -666,6 +672,7 @@ public sealed class SettingsPage : PageViewModel
     protected override bool HasRows => section?.Value is "annees" or "sections" or "promotions" or "frais";
 
     public bool IsBackupSchedule => section?.Value == "sauvegardes";
+    public bool IsAttendanceAdministration => section?.Value == "presences";
     public bool IsSchool => section?.Value == "etablissement";
     public bool IsLicense => section?.Value == "licence";
     public bool IsYears => section?.Value == "annees";
@@ -688,6 +695,7 @@ public sealed class SettingsPage : PageViewModel
     public string SectionHint => section?.Value switch
     {
         "etablissement" => "Ce qui figure sur les reçus, les listes et les cartes d'accès.",
+        "presences" => "Point GPS de l’établissement et distance autorisée pour le pointage des travailleurs.",
         "sauvegardes" => "Fréquence des copies locales et en ligne, conservation et accès aux sauvegardes.",
         "licence" => "Échéance, jours restants et statut du serveur SCOLIA. Aucun dossier scolaire n'est envoyé à JP-Services.",
         "annees" => "Les années scolaires, leurs mois de paiement et l'année courante.",
@@ -732,6 +740,12 @@ public sealed class SettingsPage : PageViewModel
         // La liste de rubriques est disponible hors ligne : charger uniquement
         // la rubrique ouverte, et jamais une fiche cachée au premier affichage.
         if (MobileCategoriesVisible) return;
+        if (IsAttendanceAdministration)
+        {
+            subtitle = "Zone de pointage du personnel";
+            Raise(nameof(Subtitle));
+            return;
+        }
         if (IsBackupSchedule)
         {
             subtitle = "Fréquences et copies de sauvegarde";

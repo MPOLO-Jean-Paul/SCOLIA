@@ -319,6 +319,20 @@
             </StackPanel>
           </Border>
 
+          <!-- Mon pointage personnel ouvre l'écran natif, jamais un navigateur. -->
+          <Border Classes="phonegroup" Margin="0,8,0,0" IsVisible="{Binding !StudentOnly}">
+            <Button Classes="phonerow" IsVisible="{Binding !SettingsSearch.HasQuery}" Click="OnPersonalAttendanceClick" AutomationProperties.Name="Mon pointage">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="ClockCheckOutline" /></Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="Mon pointage" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="Déclarer ma présence avec ma position GPS" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                </StackPanel>
+                <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+              </Grid>
+            </Button>
+          </Border>
+
           <!-- Les résultats sont filtrés localement parmi les réglages autorisés. -->
           <StackPanel IsVisible="{Binding SettingsSearch.HasQuery}" Margin="-12,0,-12,4">
             <!-- Même lignes que les résultats de la recherche de l'accueil : grande icône, titre, pastille -->

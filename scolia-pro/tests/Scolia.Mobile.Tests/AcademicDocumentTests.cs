@@ -188,7 +188,7 @@ public sealed class AcademicDocumentTests
         var school = new SchoolHeader("Institut démonstration", null, null, null, null, null, "FC", null);
         var identity = new BulletinIdentification("MINISTÈRE CONFIGURÉ", null, "Haut-Katanga", "Lubumbashi", "Kampemba",
             "TEST-001", "INF001", "ÉLÈVE DE DÉMONSTRATION", "F", "Lubumbashi", new DateOnly(2008, 1, 1),
-            null, "A12B3C", "INF1", "2026-2027", "Semestre 1", false);
+            null, "A12B3C", "INF1", "2026-2027", "Semestre 1", false, "INFIRMIÈRE");
         var report = new ReportDocument(school, "Bulletin de délibération", null, [("Pourcentage", "75 %"), ("Décision", "Passe")],
             [new ReportSection("Cours", ["N°", "Cours", "Maxima", "Cote", "Appui", "Points retenus", "Observation"],
                 [["1", "Anatomie", "100", "70", "+5", "75", "Réussi"]], ["", "Total", "100", "", "", "75", ""])],
@@ -197,12 +197,26 @@ public sealed class AcademicDocumentTests
         var layout = EpstBulletinLayout.ForItm(report);
         Assert.True(layout.IsItm);
         Assert.False(layout.HasRepechage);
-        Assert.Equal("A12B3C", identity.AnonymousCode);
+        Assert.Equal("A12B3C", layout.StudentCode);
+        Assert.Equal("TEST-001", layout.SchoolCode);
+        Assert.Equal("INF001", layout.SchoolIdentifier);
+        Assert.Equal("MINISTERE DE LA SANTE PUBLIQUE", layout.Ministry);
+        Assert.Equal("PROVINCE DU HAUT-KATANGA", layout.ItmProvinceLine);
+        Assert.Equal("PROVINCE DU HAUT-KATANGA", EpstBulletinLayout.ForItm(report with { Bulletin = identity with { Province = null } }).ItmProvinceLine);
+        Assert.Equal("PROVINCE : LUALABA", EpstBulletinLayout.ForItm(report with { Bulletin = identity with { Province = "Lualaba" } }).ItmProvinceLine);
+        Assert.Contains(("SECTION", "INFIRMIÈRE"), layout.SchoolFields);
+        Assert.Contains(("MATRICULE", "INF001"), layout.PupilFields);
         Assert.Equal("", layout.PermanentNumber);
+        Assert.Equal("", EpstBulletinLayout.ForItm(report with
+        {
+            Bulletin = identity with { AnonymousCode = "À ATTRIBUER" }
+        }).StudentCode);
+        Assert.Equal(new[] { "A", "1", "2", "B", "3", "C", "", "", "", "" },
+            EpstBulletinLayout.Boxes(layout.StudentCode, EpstBulletinLayout.CodeBoxes));
         Assert.Contains(layout.Rows.Single(r => r.Kind == BulletinRowKind.Subject).Cells, cell => cell.Text == "+5");
         Assert.Contains(layout.Rows.Single(r => r.Kind == BulletinRowKind.Subject).Cells, cell => cell.Text == "75");
         Assert.Equal(report.VerificationUrl, layout.VerificationUrl);
-        var other = report with { Bulletin = identity with { SchoolIdentifier = "INF002", StudentName = "AUTRE ÉLÈVE DE DÉMONSTRATION" } };
+        var other = report with { Bulletin = identity with { SchoolIdentifier = "INF002", StudentName = "AUTRE ÉLÈVE DE DÉMONSTRATION", AnonymousCode = "H4J5K6", PermanentNumber = "987654321" } };
         var reports = new[] { report, other };
         var computer = new DocumentService().Reports(reports);
         var mobile = new SkiaDocumentService().Reports(reports);

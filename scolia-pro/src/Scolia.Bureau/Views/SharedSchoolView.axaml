@@ -7,7 +7,7 @@
   <Border Background="{DynamicResource BgBrush}" Padding="16">
     <Grid RowDefinitions="Auto,*" RowSpacing="12" MaxWidth="760">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <TextBlock Text="SCOLIA central" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Heading}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
         <Button Grid.Column="1" Command="{Binding Close}" Classes="ghost" MinHeight="48">
           <Panel>
             <TextBlock Text="Retour" IsVisible="{Binding SignInRequired}" />
@@ -17,7 +17,7 @@
       </Grid>
       <ScrollViewer Grid.Row="1" IsVisible="{Binding SignInRequired}" HorizontalScrollBarVisibility="Disabled">
         <StackPanel IsEnabled="{Binding Idle}" Spacing="10" MaxWidth="420" HorizontalAlignment="Stretch" Margin="0,4,0,14">
-          <TextBlock Text="Utilisez l’identifiant de votre établissement et votre compte SCOLIA central." TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SignInHint}" TextWrapping="Wrap" />
           <TextBlock Text="Identifiant de l’établissement" Classes="fieldlabel" />
           <TextBox Classes="w11" Text="{Binding School}" AutomationProperties.Name="Identifiant de l’établissement" MaxLength="60" />
           <TextBlock Text="Adresse e-mail" Classes="fieldlabel" />
@@ -30,7 +30,7 @@
         </StackPanel>
       </ScrollViewer>
       <Grid Grid.Row="1" IsVisible="{Binding SignedIn}" RowDefinitions="Auto,Auto,*" RowSpacing="8">
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsEnabled="{Binding Idle}">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsEnabled="{Binding Idle}" IsVisible="{Binding HasRegistryAccess}">
           <Grid RowDefinitions="*,2" IsVisible="{Binding HasRegistryAccess}">
             <Button Content="Apprenants" Classes="ghost" Command="{Binding ShowRegistry}" MinHeight="48"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
@@ -124,9 +124,9 @@
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
-        <ScrollViewer Grid.Row="2" IsVisible="{Binding PointageShown}" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="PointageContent" Grid.Row="2" IsVisible="{Binding PointageShown}" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="10" Margin="0,0,0,8" IsEnabled="{Binding Idle}">
-            <TextBlock Text="Pointage" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock Text="Pointage" FontSize="18" FontWeight="SemiBold" IsVisible="{Binding !AttendanceAdministration}" />
             <TextBlock Text="{Binding PointageStatus}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <Button Content="Vérifier ma position" Command="{Binding CheckPosition}" IsVisible="{Binding CanCheck}"
                     Classes="primary" MinHeight="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
@@ -137,18 +137,21 @@
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             </Grid>
             <Button Content="Actualiser le pointage" Command="{Binding RefreshPointage}" Classes="ghost" MinHeight="44" />
-            <Expander Header="Configurer la zone de pointage" IsVisible="{Binding CanConfigure}" HorizontalContentAlignment="Stretch">
+            <Expander Header="Zone de pointage" IsVisible="{Binding CanConfigure}" IsExpanded="{Binding AttendanceAdministration, Mode=OneWay}" HorizontalContentAlignment="Stretch">
               <StackPanel Spacing="8">
-                <TextBlock Text="Placez-vous au point de référence de l’établissement." TextWrapping="Wrap" />
-                <TextBlock Text="Rayon autorisé · 15 à 50 m" Classes="fieldlabel" />
+                <TextBlock Text="Placez-vous physiquement au point de référence de l’établissement. Le GPS du téléphone sera utilisé pour définir la zone ; aucun point fictif n’est accepté." TextWrapping="Wrap" />
+                <TextBlock Text="Rayon de présence autorisé (15 à 50 mètres)" Classes="fieldlabel" TextWrapping="Wrap" />
                 <TextBox Text="{Binding Radius}" MaxLength="2" AutomationProperties.Name="Rayon de la zone en mètres" />
+                <TextBlock Classes="muted" Text="Un travailleur situé hors du rayon autorisé ne pourra pas confirmer son pointage. La mesure de précision GPS est aussi contrôlée." TextWrapping="Wrap" />
                 <CheckBox IsChecked="{Binding ConfirmZone}">
                   <TextBlock Text="Je confirme être au point de référence" TextWrapping="Wrap" />
                 </CheckBox>
                 <TextBlock Text="Mot de passe administrateur" Classes="fieldlabel" />
                 <TextBox Text="{Binding ZonePassword}" PasswordChar="●" MaxLength="128"
                          AutomationProperties.Name="Mot de passe de confirmation de la zone" />
-                <Button Content="Enregistrer la zone" Command="{Binding ConfigureZone}" Classes="primary" MinHeight="44" />
+                <Button Command="{Binding ConfigureZone}" Classes="primary" MinHeight="48" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                  <TextBlock Text="Mesurer la position et enregistrer la zone" TextWrapping="Wrap" TextAlignment="Center" />
+                </Button>
               </StackPanel>
             </Expander>
           </StackPanel>

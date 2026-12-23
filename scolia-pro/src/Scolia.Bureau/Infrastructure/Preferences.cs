@@ -189,7 +189,10 @@ public sealed class Preferences : Observable
     public bool StatusBar { get => statusBar; set => Set(ref statusBar, value); }
     public bool Tips { get => tips; set => Set(ref tips, value); }
     public bool Grid { get => grid; set => Set(ref grid, value); }
-    public bool Animations { get => animations; set => Set(ref animations, value); }
+    public bool Animations { get => animations; set { if (Set(ref animations, value)) Raise(nameof(EffectiveAnimations)); } }
+    /// <summary>Le réglage système de réduction des mouvements prime sur la préférence enregistrée.</summary>
+    public bool EffectiveAnimations => Animations && Platform.SystemAnimationsEnabled();
+    public void RefreshEffectiveAnimations() => Raise(nameof(EffectiveAnimations));
     public bool RibbonCollapsed { get => ribbonCollapsed; set => Set(ref ribbonCollapsed, value); }
 
     /// <summary>Barre latérale de navigation affichée à gauche.</summary>

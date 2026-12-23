@@ -51,6 +51,14 @@ for stem, number in (("bulletin-rdc-23-branches", 23), ("bulletin-rdc-60-branche
     elif stem == "bulletins-itm-deliberation":
         for pages, text in results:
             assert pages == 2 and text.count("TEST-DEMO") >= 2 and text.count("ANATOMIE") == 2, stem
+            for page_text, code, matricule in zip(text.split("\f"), ("A12B3C", "H4J5K6"), ("INF001", "INF002")):
+                assert "MINISTERE DE LA SANTE PUBLIQUE" in page_text and "ENSEIGNEMENT DE SCIENCE DE SANTE" in page_text, stem
+                assert "PROVINCE DU HAUT-KATANGA" in page_text and "INFIRMIÈRE" in page_text, stem
+                assert "N° ID interne" not in page_text and matricule in page_text, stem
+                # Chaque code est composé de glyphes espacés, dans la ligne CODE (pas CODE ÉCOLE).
+                assert re.search(r"CODE\s*:\s*" + r"\s*".join(code), page_text), (stem, code)
+                assert "TEST-001" in page_text, stem
     else:
         for pages, text in results:
             assert pages == 1 and "PROVISOIRE" in text and "ANATOMIE" in text, stem
+            assert "MINISTERE DE LA SANTE PUBLIQUE" in text and re.search(r"CODE\s*:\s*A\s*1\s*2\s*B\s*3\s*C", text), stem

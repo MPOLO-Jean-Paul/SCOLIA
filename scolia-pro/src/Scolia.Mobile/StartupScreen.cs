@@ -34,9 +34,8 @@ internal sealed class StartupScreen : FrameLayout
     private bool closed;
     private bool active = true;
 
-    /// <summary>Temps où les trois points battent seuls avant le fondu, puis durée du fondu vers la page.</summary>
+    /// <summary>Apparition puis fondu courts, sans temporisation supplémentaire lorsque la page est prête.</summary>
     private const int IntroFade = 220;
-    private const int DotsHold = 480;
     private const int FadeOut = 180;
 
     public StartupScreen(Activity activity) : base(activity)
@@ -127,12 +126,25 @@ internal sealed class StartupScreen : FrameLayout
         retry.Click += (_, _) =>
         {
             if (closed) return;
-            if (Platform.RetryStartup is not { } restart) { activity.Finish(); return; }
+            var startup = Platform.StartupTask;
+            // Si seule l'image attendue a expiré, ne pas recommencer le serveur ni le jumelage.
+            // Si l'initialisation elle-même a échoué, sa relance reste explicite.
+            if (startup is null || !startup.IsCompletedSuccessfully)
+            {
+                if (Platform.RetryStartup is not { } restart) { activity.Finish(); return; }
+                startup = restart();
+            }
+            if (!firstFrame.Task.IsCompleted)
+            {
+                // Réinscrire le callback de présentation si la première image n'a pas été annoncée.
+                firstFrameQueued = false;
+                Invalidate();
+            }
             retry.Visibility = ViewStates.Gone;
             dots.Visibility = ViewStates.Visible;
             status.Text = string.Empty;
             status.Visibility = ViewStates.Gone;
-            Begin(restart(), TimeSpan.Zero);
+            Begin(startup, TimeSpan.Zero);
         };
     }
 
@@ -212,9 +224,6 @@ internal sealed class StartupScreen : FrameLayout
             await introDone.Task.WaitAsync(introBudget, token).ConfigureAwait(false);
             if (animationScale > 0)
             {
-                // Les trois points ont le temps d'être vus : un battement complet avant de céder la place,
-                // sinon ils apparaissent et disparaissent d'un coup.
-                await Task.Delay(TimeSpan.FromMilliseconds(DotsHold * animationScale), token).ConfigureAwait(false);
                 await OnUiAsync(() =>
                 {
                     fade = ObjectAnimator.OfFloat(this, "alpha", 1f, 0f);
@@ -242,10 +251,11 @@ internal sealed class StartupScreen : FrameLayout
                 dots.Visibility = ViewStates.Gone;
                 Alpha = 1;
                 status.Visibility = ViewStates.Visible;
-                status.Text = Platform.RetryStartup is null
-                    ? "SCOLIA n'a pas pu démarrer. Fermez puis rouvrez l'application."
-                    : "SCOLIA n'a pas pu ouvrir votre espace. Vous pouvez réessayer.";
-                retry.Text = Platform.RetryStartup is null ? "Fermer" : "Réessayer";
+                var canRetry = startup.IsCompletedSuccessfully || Platform.RetryStartup is not null;
+                status.Text = canRetry
+                    ? "SCOLIA n'a pas pu ouvrir votre espace. Vous pouvez réessayer."
+                    : "SCOLIA n'a pas pu démarrer. Fermez puis rouvrez l'application.";
+                retry.Text = canRetry ? "Réessayer" : "Fermer";
                 retry.Visibility = ViewStates.Visible;
             }).ConfigureAwait(false);
         }
