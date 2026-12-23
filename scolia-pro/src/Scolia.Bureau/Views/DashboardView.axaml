@@ -8,6 +8,16 @@
     <StackPanel Spacing="{DynamicResource ContentGap16}" Margin="0,0,6,8">
       <c:DashboardFilters DataContext="{Binding Filters}" />
       <Border Classes="band"><TextBlock Text="{Binding SelectionTotal}" FontWeight="SemiBold" TextWrapping="Wrap" /></Border>
+      <Border Classes="card" IsVisible="{Binding Forecast.IsAvailable}">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
+          <TextBlock Text="Prévisions d'encaissement" Classes="heading" TextWrapping="Wrap" />
+          <ComboBox ItemsSource="{Binding Forecast.Choices}" SelectedItem="{Binding Forecast.Month}"
+                    HorizontalAlignment="Stretch" AutomationProperties.Name="Mois d'échéance prévisionnelle" />
+          <TextBlock Text="{Binding Forecast.Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="Échéances enregistrées, nettes des paiements et prises en charge. Ce n'est pas de la trésorerie encaissée ni une garantie de paiement."
+                     Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
 
       <!-- Rappel de sauvegarde : barre d'information de Windows, seulement s'il y a lieu -->
       <Border Background="{DynamicResource OrangeSoftBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"

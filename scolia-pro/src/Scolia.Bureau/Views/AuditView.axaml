@@ -8,7 +8,7 @@
       <WrapPanel>
         <StackPanel Classes="field pagesearch">
           <TextBlock Text="Rechercher" Classes="fieldlabel" />
-          <TextBox Classes="search clearButton" Width="260" Text="{Binding Search}" PlaceholderText="Utilisateur, action, résumé" />
+          <TextBox Classes="search clearButton" Width="260" Text="{Binding Search}" PlaceholderText="Utilisateur, action, référence" />
         </StackPanel>
         <StackPanel Classes="field">
           <TextBlock Text="Type d'objet" Classes="fieldlabel" />

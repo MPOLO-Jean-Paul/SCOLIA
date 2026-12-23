@@ -39,7 +39,7 @@ public sealed record CourseStatDto(Guid CourseId, int Number, string Course, str
 public sealed record DeliberationBoardDto(Guid PromotionId, string Promotion, string Period, string PeriodLabel, string AcademicYear, string Status,
     DateTime? ClosedAtUtc, string? ClosedBy, string? President, string? Members, int ReopenCount, string? LastReopenReason,
     int Students, int Admitted, int Failed, int Incomplete, decimal SuccessRate, decimal PassPercent,
-    IReadOnlyList<CourseStatDto> Courses, IReadOnlyList<DeliberationRowDto> Rows);
+    IReadOnlyList<CourseStatDto> Courses, IReadOnlyList<DeliberationRowDto> Rows, string? ReviewKey = null);
 
 public sealed record StudentDeliberationDto(DeliberationRowDto Result, string Promotion, string Period, IReadOnlyList<CourseOutcomeDto> Courses);
 
