@@ -586,18 +586,20 @@ public sealed partial class ScoliaClient : IDisposable
         if (flushingStore is null) return (0, 0);
         var flushingUser = flushingStore.User;
         if (string.IsNullOrWhiteSpace(flushingUser)) return (0, 0);
+        var flushingGeneration = flushingStore.ReadGeneration;
+        var flushingHttp = http;
         var pending = flushingStore.OutboxFor(flushingUser);
         if (pending.Count > 0 && flushingStore.ReadCentralLoginCandidate(flushingUser) is not null)
         {
-            var generation = flushingStore.ReadGeneration;
             var current = await CurrentSessionAsync(ct);
             if (current is null || !string.Equals(current.UserName, flushingUser, StringComparison.OrdinalIgnoreCase) ||
                 !flushingStore.MatchesSchoolSession(current) || !ReferenceEquals(Offline, flushingStore) ||
-                flushingStore.ReadGeneration != generation) return (0, 0);
+                flushingStore.ReadGeneration != flushingGeneration || !ReferenceEquals(http, flushingHttp)) return (0, 0);
         }
         foreach (var item in pending)
         {
-            if (!ReferenceEquals(Offline, flushingStore) ||
+            if (!ReferenceEquals(Offline, flushingStore) || !ReferenceEquals(http, flushingHttp) ||
+                flushingStore.ReadGeneration != flushingGeneration ||
                 !string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))
                 break; // Un autre compte a pris l'interface pendant l'envoi.
             if (Scolia.Domain.Cloud.CloudOperationRules.IsStaffSignature(item.Path))
@@ -614,7 +616,9 @@ public sealed partial class ScoliaClient : IDisposable
                     Content = new StringContent(item.Body, System.Text.Encoding.UTF8, "application/json"),
                 };
                 request.Headers.Add("Idempotency-Key", item.Key);
-                using var response = await http.SendAsync(request, ct);
+                using var response = await flushingHttp.SendAsync(request, ct);
+                if (!ReferenceEquals(Offline, flushingStore) || !ReferenceEquals(http, flushingHttp) ||
+                    flushingStore.ReadGeneration != flushingGeneration) break;
                 if (response.StatusCode == HttpStatusCode.Accepted)
                     break; // Reçu mais pas encore confirmé par le moteur métier.
                 if (response.IsSuccessStatusCode)
@@ -632,6 +636,7 @@ public sealed partial class ScoliaClient : IDisposable
                 flushingStore.RefusedFor(flushingUser, item.Id, error.Message);
                 refused++;
             }
+            catch (ObjectDisposedException) when (!ReferenceEquals(http, flushingHttp)) { break; }
             catch (Exception ex) when (IsDisconnected(ex, ct))
             {
                 connectionLost = true;
