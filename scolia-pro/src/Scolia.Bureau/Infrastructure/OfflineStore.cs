@@ -157,6 +157,35 @@ public sealed class OfflineStore
         database.Write(SyncKeyFor(user), checkpoint);
     }
 
+    // Dernière vérification authentifiée de la file, distincte du téléchargement
+    // complet des dossiers. Jamais mise à jour par une simple sonde réseau.
+    private static string QueueVerificationKeyFor(string user) =>
+        "sync:queue-verified:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user)));
+
+    public DateTime? ReadQueueVerificationFor(string user)
+    {
+        if (string.IsNullOrWhiteSpace(user)) return null;
+        return DateTime.TryParseExact(database.Read(QueueVerificationKeyFor(user)), "O",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var verified) ? verified : null;
+    }
+
+    public void MarkQueueVerifiedFor(string user, DateTime utc)
+    {
+        if (string.IsNullOrWhiteSpace(user) || utc.Kind != DateTimeKind.Utc) return;
+        var key = QueueVerificationKeyFor(user);
+        // La vérification et la lecture de la file sont atomiques même avec
+        // plusieurs instances du journal : un dépôt concurrent reste en attente.
+        lock (gate) database.Update([OutboxFile, key], values =>
+        {
+            if (Decode(values[OutboxFile]).Any(i => i.User == user)) return;
+            var previous = values[key];
+            if (!DateTime.TryParseExact(previous, "O", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var time) || utc > time)
+                values[key] = utc.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        });
+    }
+
     // Curseur de préparation indépendant du flux "api/revision" et de l'outbox.
     // Portée : emplacement du serveur (root), compte (haché), révision et droits.
     // Seules les ressources obtenues intégralement sont marquées, APRÈS la
