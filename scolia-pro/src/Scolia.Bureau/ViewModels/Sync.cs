@@ -143,7 +143,7 @@ public sealed class SyncCenter : Observable, IDisposable
         : HasPending ? "Reprise automatique des opérations en attente."
         : HasConflicts ? "Les opérations refusées nécessitent votre décision."
         : "Aucune opération en attente d'envoi.";
-    public bool CanSyncNow => shell.IsLoggedIn && !Syncing;
+    public bool CanSyncNow => shell.IsLoggedIn && !shell.IsLocked && !Syncing;
     public string QueueEmptyText => Offline ? "Aucune opération en attente sur cet appareil. Le serveur reste inaccessible."
         : "Aucune opération en attente ou refusée pour ce compte.";
 
@@ -603,6 +603,7 @@ public sealed class SyncCenter : Observable, IDisposable
 
         var store = api.Offline;
         var user = store?.User;
+        var generation = store?.ReadGeneration;
         if (store is null || !store.Conflicts().Any(x => x.Id == id))
         {
             LoadQueue();
@@ -628,7 +629,8 @@ public sealed class SyncCenter : Observable, IDisposable
 
         if (!confirmed) return;
         if (flushing || Syncing || !shell.IsLoggedIn || shell.IsLocked ||
-            !ReferenceEquals(store, api.Offline) || !string.Equals(user, store.User, StringComparison.Ordinal))
+            !ReferenceEquals(store, api.Offline) || generation != store.ReadGeneration ||
+            !string.Equals(user, store.User, StringComparison.Ordinal))
         {
             LoadQueue();
             shell.Notify("L'état de la synchronisation a changé. Vérifiez de nouveau l'opération.");
@@ -693,22 +695,36 @@ public sealed class SyncCenter : Observable, IDisposable
         // Une reprise réseau doit recharger les données locales même si aucune
         // opération n'attend dans le journal.
         var wasOffline = Offline;
+        var verifiedStore = api.Offline;
+        var verifiedUser = verifiedStore?.User;
+        var verifiedGeneration = verifiedStore?.ReadGeneration;
+        var beganUnlocked = !shell.IsLocked;
+        bool SameScope() => shell.IsLoggedIn &&
+            ReferenceEquals(api.Offline, verifiedStore) &&
+            verifiedStore?.ReadGeneration == verifiedGeneration &&
+            string.Equals(verifiedStore?.User, verifiedUser, StringComparison.Ordinal);
         try
         {
-            if (!await api.IsRunningAsync())
+            var available = await api.IsRunningAsync();
+            if (!SameScope()) return;
+            if (!available)
             {
                 // Relève en ligne : les opérations gardées partent aussi, chiffrées, vers la boîte de
                 // l'établissement ; celles que le serveur a déjà appliquées quittent la file.
                 var reconciled = await api.ReconcileCloudAsync();
+                if (!SameScope()) return;
                 var deposited = await api.DepositPendingAsync();
+                if (!SameScope()) return;
                 if (reconciled > 0 || deposited > 0) RaiseCounts();
                 if (manual) shell.Notify(api.DepositedCount > 0
                     ? $"L'ordinateur principal ne répond pas. {api.DepositedCount} opération(s) sont en sécurité en ligne : il les appliquera dès son retour."
                     : "L'ordinateur principal ne répond toujours pas. Vérifiez qu'il est allumé et que la liaison Wi-Fi ou Internet est disponible.");
                 return;
             }
+            if (!SameScope()) return;
             var current = await api.CurrentSessionAsync();
-            var expectedAccount = api.Offline?.User;
+            if (!SameScope()) return;
+            var expectedAccount = verifiedUser;
             if (current is not null && !string.IsNullOrWhiteSpace(expectedAccount) &&
                 !string.Equals(current.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase))
             {
@@ -723,23 +739,34 @@ public sealed class SyncCenter : Observable, IDisposable
                     if (manual) shell.Notify("Le serveur est accessible. Reconnectez-vous avec le mot de passe de votre compte pour reprendre la synchronisation.");
                     return;
                 }
-                var restored = await api.LoginAsync(userName, password);
-                if (!string.Equals(restored.UserName, userName, StringComparison.OrdinalIgnoreCase))
+                var loginUser = userName;
+                var loginSecret = password;
+                var restored = await api.LoginAsync(loginUser, loginSecret);
+                if (!SameScope()) return;
+                if (!string.Equals(restored.UserName, loginUser, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(expectedAccount) &&
+                     !string.Equals(restored.UserName, expectedAccount, StringComparison.OrdinalIgnoreCase)))
                 {
                     shell.Notify("Compte serveur différent : synchronisation suspendue pour protéger vos données.");
                     return;
                 }
-                api.Offline?.SaveCredential(userName, password, restored, api.SessionCookie);
+                api.Offline?.SaveCredential(loginUser, loginSecret, restored, api.SessionCookie);
+                current = restored;
             }
-            var verifiedStore = api.Offline;
-            var verifiedUser = verifiedStore?.User;
-            var verifiedGeneration = verifiedStore?.ReadGeneration;
+            if (!SameScope()) return;
             var (sent, refused) = await api.FlushAsync();
-            if (api.IsOnline && shell.IsLoggedIn && verifiedStore is not null &&
-                !string.IsNullOrWhiteSpace(verifiedUser) && ReferenceEquals(api.Offline, verifiedStore) &&
-                verifiedStore.ReadGeneration == verifiedGeneration &&
-                string.Equals(verifiedStore.User, verifiedUser, StringComparison.Ordinal))
-                verifiedStore.MarkQueueVerifiedFor(verifiedUser, DateTime.UtcNow);
+            // Un HTTP 200 de /sante ou un Flush sans opérations ne prouvent pas
+            // une authentification actuelle. Vérifier à nouveau la session
+            // réelle, et ne jamais créditer un autre compte ou un écran verrouillé.
+            if (beganUnlocked && !shell.IsLocked && api.IsOnline && SameScope() && verifiedStore is not null &&
+                QueueSessionMatches(current, verifiedUser) && verifiedStore.OutboxFor(verifiedUser!).Count == 0)
+            {
+                var confirmed = await api.CurrentSessionAsync();
+                if (!shell.IsLocked && api.IsOnline && SameScope() &&
+                    QueueSessionMatches(confirmed, verifiedUser) && confirmed!.Id == current!.Id)
+                    verifiedStore.MarkQueueVerifiedFor(verifiedUser!, DateTime.UtcNow);
+            }
+            if (!SameScope()) return;
             // Serveur joint : l'accès de dépôt en ligne du compte est renouvelé (30 jours).
             _ = api.RefreshCloudAccessAsync();
             // Le point du réseau passe simplement au vert. Ne pas afficher une notification
@@ -765,6 +792,10 @@ public sealed class SyncCenter : Observable, IDisposable
             }
         }
     }
+
+    public static bool QueueSessionMatches(SessionDto? session, string? expectedUser) =>
+        session is { MustChangePassword: false } && !string.IsNullOrWhiteSpace(expectedUser) &&
+        string.Equals(session.UserName, expectedUser, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Contrôle la disponibilité du serveur même lorsque personne ne navigue et
