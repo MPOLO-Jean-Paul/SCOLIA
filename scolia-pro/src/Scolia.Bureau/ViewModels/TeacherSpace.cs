@@ -285,6 +285,8 @@ public sealed class TeacherHomePage : PageViewModel
         ExportAllMarks = Actions[^1].Command;
         Action("Pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
         Pointage = Actions[^1].Command;
+        Action("Mon emploi du temps", MaterialIconKind.CalendarRange, () => WeeklyTimetableDialog.OpenAsync(Shell));
+        OpenTimetable = Actions[^1].Command;
         Action("Choisir mon code d'accès", MaterialIconKind.ShieldLockOutline, () => { Shell.AskForOwnCode(); return Task.CompletedTask; });
         ActionRefresh();
     }
@@ -309,6 +311,7 @@ public sealed class TeacherHomePage : PageViewModel
     public bool NoCourses => !IsBlocked && Courses.Count == 0;
     public bool HasNotices => Notices.Count > 0;
     public System.Windows.Input.ICommand Pointage { get; }
+    public System.Windows.Input.ICommand OpenTimetable { get; }
     public System.Windows.Input.ICommand ExportAllMarks { get; }
     public AsyncCommand ChooseCode => new(() => { Shell.AskForOwnCode(); return Task.CompletedTask; });
     public AsyncCommand EncodeByCode => new(() => Shell.Run(() => Shell.Open(() => new MarksPage(Shell))));

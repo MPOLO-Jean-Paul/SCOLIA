@@ -41,6 +41,11 @@ public sealed class TeachingPage : PageViewModel
             if (Selected is not { } row) { Shell.Notify("Sélectionnez un cours."); return; }
             await LessonLogDialog.OpenAsync(Shell, row.Id, row.Name, false);
         }, row: true);
+        Action("Emploi du temps", MaterialIconKind.CalendarRange, async () =>
+        {
+            if (Selected is not { } row) { Shell.Notify("Sélectionnez un cours."); return; }
+            await WeeklyTimetableDialog.OpenAsync(Shell, row.Id, Shell.Can(Perm.AcademicsWrite) && row.IsActive && row.IsAssigned);
+        }, row: true);
         Action("Historique des attributions", MaterialIconKind.History, ShowHistoryAsync);
         ActionRefresh();
     }

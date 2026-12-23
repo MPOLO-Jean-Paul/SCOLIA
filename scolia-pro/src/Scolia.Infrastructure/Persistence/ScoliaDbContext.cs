@@ -59,6 +59,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseAssignment> CourseAssignments => Set<CourseAssignment>();
     public DbSet<LessonLog> LessonLogs => Set<LessonLog>();
+    public DbSet<WeeklySlot> WeeklySlots => Set<WeeklySlot>();
     public DbSet<CourseDay> CourseDays => Set<CourseDay>();
     public DbSet<CardBatch> CardBatches => Set<CardBatch>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
@@ -416,6 +417,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         });
         b.Entity<CardBatch>(e => e.ToTable("LotsCartes"));
         b.Entity<LessonLog>(e => { e.ToTable("CahierMatieres"); e.HasIndex(x => new { x.CourseId, x.Date }); });
+        b.Entity<WeeklySlot>(e => { e.ToTable("CreneauxHebdomadaires"); e.HasIndex(x => x.AssignmentId); });
         b.Entity<CourseAssignment>(e =>
         {
             e.ToTable("AffectationsCours");
