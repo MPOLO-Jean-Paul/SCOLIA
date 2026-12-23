@@ -558,7 +558,7 @@ public sealed class ReEnrollmentPage : PageViewModel
             Raise(nameof(Years));
             // Proposer l'année la plus récente, indépendamment de son statut « courante ».
             // Le serveur retrouve toujours l'année précédente à cette cible.
-            year = Years.FirstOrDefault();
+            year = Years.Count == 0 ? null : Years[0];
             Raise(nameof(Year));
             ready = true;
         }
