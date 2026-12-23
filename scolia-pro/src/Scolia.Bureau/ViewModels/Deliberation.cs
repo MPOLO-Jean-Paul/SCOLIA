@@ -917,9 +917,18 @@ public sealed class MarksPage : PageViewModel
             if (teacher)
             {
                 list = mine.Where(m => m.PromotionId.ToString() == target.Value).Select(m => m.Course).ToList();
-                var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
-                if (request != listRequest || Promotion?.Value != target.Value) return;
-                Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+                // Les annonces sont auxiliaires : une panne ne doit jamais masquer les cours déjà autorisés.
+                try
+                {
+                    var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
+                    if (request != listRequest || Promotion?.Value != target.Value) return;
+                    Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+                }
+                catch (Exception ex) when (ex is ApiException or OfflineException or HttpRequestException)
+                {
+                    if (request != listRequest || Promotion?.Value != target.Value) return;
+                    Notice = "Annonces indisponibles. Les cours autorisés restent accessibles.";
+                }
             }
             else list = await Shell.Api.GetAsync<List<DeliberationCourseDto>>("api/deliberation/cours" + ScoliaClient.Query(("promotionId", Guid.Parse(target.Value))));
         }
