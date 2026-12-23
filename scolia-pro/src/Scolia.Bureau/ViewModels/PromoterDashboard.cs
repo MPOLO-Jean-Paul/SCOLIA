@@ -144,7 +144,7 @@ public sealed class PromoterDashboardPage : PageViewModel
         var worst = data.Promotions.Where(p => p.Overdue > 0).OrderByDescending(p => p.Overdue).FirstOrDefault();
         Attention = worst is null
             ? string.Empty
-            : $"{Money(data.Overdue)} déjà exigibles ne sont pas réglés. La promotion {worst.Code} en porte le plus : {Money(worst.Overdue)}.";
+            : $"{Money(data.Overdue)} déjà exigibles ne sont pas réglés. La promotion {worst.Code} en porte le plus : {Money(worst.Overdue)}. Filtrez cette promotion pour consulter les échéances.";
 
         CollectionSync.Apply(Kpis, nextKpis);
         CollectionSync.Apply(Promotions, nextPromotions,
@@ -153,7 +153,9 @@ public sealed class PromoterDashboardPage : PageViewModel
         Raise(nameof(HasPromotions));
         subtitle = $"Année {data.AcademicYear}";
         Raise(nameof(Subtitle));
-        AsOf = $"Situation au {data.AsOf:dd/MM/yyyy} à {DateTime.Now:HH:mm} · mise à jour automatique";
+        AsOf = $"Situation au {data.AsOf:dd/MM/yyyy}" + (Shell.Api.IsOnline
+            ? " · utilisez Actualiser pour vérifier la situation"
+            : " · dernière copie locale");
     }
 
     private void ClearSelection(string message)
