@@ -12,6 +12,7 @@
         </Border>
         <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap6}">
           <TextBlock Text="{Binding Greeting}" Classes="mobilewelcome" />
+          <TextBlock Text="{Binding TeacherName}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Role}" Classes="mobiledetail" />
         </StackPanel>
       </Grid>
@@ -19,12 +20,12 @@
 
     <Border Classes="phonegroup" Padding="4">
       <StackPanel>
-        <Button Classes="mobileactionrow" Command="{Binding EncodeByCode}" AutomationProperties.Name="Encoder mes cotes">
+        <Button Classes="mobileactionrow" Command="{Binding EncodeByCode}" IsVisible="{Binding !IsBlocked}" AutomationProperties.Name="Encoder mes cotes">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="Pen" /></Border>
             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
               <TextBlock Text="Encoder mes cotes" Classes="mobilebody" FontWeight="SemiBold" />
-              <TextBlock Text="Ouvrir une feuille avec son code." Classes="mobiledetail" />
+              <TextBlock Text="Ouvrir une feuille de cotes." Classes="mobiledetail" />
             </StackPanel>
             <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
           </Grid>
