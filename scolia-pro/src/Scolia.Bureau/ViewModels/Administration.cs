@@ -376,6 +376,8 @@ public sealed class SettingsPage : PageViewModel
     {
         if (!Phone || !mobileDetailsShown) return false;
         mobileDetailsShown = false;
+        subtitle = string.Empty;
+        Raise(nameof(Subtitle));
         RefreshMobileSectionVisibility();
         return true;
     }
@@ -447,7 +449,10 @@ public sealed class SettingsPage : PageViewModel
         {
             if (item is null) return;
             mobileDetailsShown = true;
-            Section = item;
+            if (ReferenceEquals(Section, item))
+                _ = Shell.Run(RefreshAsync);
+            else
+                Section = item;
             RefreshMobileSectionVisibility();
         });
         BackToMobileSections = new RelayCommand(() => TryBackToMobileSections());
@@ -724,6 +729,9 @@ public sealed class SettingsPage : PageViewModel
 
     public override async Task LoadAsync()
     {
+        // La liste de rubriques est disponible hors ligne : charger uniquement
+        // la rubrique ouverte, et jamais une fiche cachée au premier affichage.
+        if (MobileCategoriesVisible) return;
         if (IsBackupSchedule)
         {
             subtitle = "Fréquences et copies de sauvegarde";

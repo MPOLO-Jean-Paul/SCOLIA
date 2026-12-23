@@ -11,7 +11,7 @@
         <StackPanel Spacing="0">
                   <Button Classes="phonecategory" IsVisible="{Binding HasTitle}" Command="{Binding Toggle}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                      <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
+                      <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
                       <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
@@ -24,8 +24,8 @@
                           <DataTemplate>
                             <Button Classes="phonerow" Classes.selected="{Binding IsSelected}" Command="{Binding Open}">
                               <Grid ColumnDefinitions="Auto,*,Auto">
-                                <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
-                                <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
+                                <TextBlock Grid.Column="1" Classes="phoneprimarylabel" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource MutedBrush}" />
                               </Grid>
                             </Button>
@@ -38,8 +38,8 @@
                           <DataTemplate>
                             <Button Classes="phonerow" Command="{Binding Command}">
                               <Grid ColumnDefinitions="Auto,*,Auto">
-                                <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
-                                <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
+                                <TextBlock Grid.Column="1" Classes="phoneprimarylabel" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 <mi:MaterialIcon Grid.Column="2" Kind="Check" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False"
                                                  Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsOn}" />
                               </Grid>
@@ -63,7 +63,7 @@
         <StackPanel Spacing="0">
           <Button Classes="phonecategory" Command="{Binding Toggle}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
+              <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
               <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
@@ -75,8 +75,8 @@
                 <DataTemplate>
                   <Button Classes="phonerow" Command="{Binding Command}">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                      <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="28" Height="28" Stretch="Uniform" /></Border>
-                      <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Border Classes="tecnoicon" Margin="0,0,12,0"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
+                      <TextBlock Grid.Column="1" Classes="phoneprimarylabel" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <mi:MaterialIcon Grid.Column="2" Kind="Check" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False"
                                        Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsOn}" />
                     </Grid>
@@ -159,7 +159,7 @@
           <Image Source="{DynamicResource ScoliaMark}" Width="26" Height="26" />
         </Panel>
         <TextBlock x:Name="PhonePageHeading" Text="{Binding PhonePage.Heading}"
-                   FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
+                   TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
         <!-- Présence : les autres postes connectés ; le point vert bat quand l'un d'eux enregistre quelque chose -->
         <Button x:Name="PhoneNetwork" Grid.Column="2" Classes="phoneicon" Command="{Binding NetworkCommand}" ToolTip.Tip="Réseau et activité" AutomationProperties.Name="{Binding Sync.StatusText}">
           <Panel>

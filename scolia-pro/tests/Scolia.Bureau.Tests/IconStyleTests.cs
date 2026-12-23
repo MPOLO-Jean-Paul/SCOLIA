@@ -17,6 +17,28 @@ public sealed class IconStyleTests
     public void Les_icones_de_barre_passent_au_trait(MaterialIconKind kind, MaterialIconKind expected) =>
         Assert.Equal(expected, Icons.Line(kind));
 
+    [Theory]
+    [InlineData(MaterialIconKind.Wifi)]
+    [InlineData(MaterialIconKind.HandCoin)]
+    [InlineData(MaterialIconKind.Brightness6)]
+    [InlineData(MaterialIconKind.Palette)]
+    [InlineData(MaterialIconKind.AccountGroup)]
+    [InlineData(MaterialIconKind.ShieldLockOutline)]
+    [InlineData(MaterialIconKind.Lan)]
+    [InlineData(MaterialIconKind.Cog)]
+    public void Les_tuiles_mobiles_gardent_un_symbole_blanc_contraste(MaterialIconKind kind)
+    {
+        var (top, middle, bottom) = MobileArtwork.ColorsFor(kind);
+        foreach (var value in new[] { top, middle, bottom })
+        {
+            var c = Color.Parse(value);
+            // Composition avec le reflet blanc de 12/255 appliqué sur le haut.
+            var reflected = Color.FromRgb((byte)((c.R * 243 + 255 * 12) / 255),
+                (byte)((c.G * 243 + 255 * 12) / 255), (byte)((c.B * 243 + 255 * 12) / 255));
+            Assert.True(ThemeContrast.Ratio(Colors.White, reflected) >= 4.5);
+        }
+    }
+
     [Fact]
     public void Les_boutons_reutilisent_le_modele_de_la_meme_icone()
     {
