@@ -34,7 +34,7 @@
       </Border>
 
       <!-- Indicateurs du compte -->
-      <ItemsControl ItemsSource="{Binding Totals}" ItemTemplate="{StaticResource KpiTile}" Margin="0,0,-12,0">
+      <ItemsControl IsVisible="{Binding CanReadFinance}" ItemsSource="{Binding Totals}" ItemTemplate="{StaticResource KpiTile}" Margin="0,0,-12,0">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><infra:AdaptiveTiles MinItemWidth="170" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
@@ -84,7 +84,7 @@
         </Border>
       </Grid>
 
-      <Grid ColumnDefinitions="3*,2*" infra:Adaptive.StackBelow="760">
+      <Grid IsVisible="{Binding CanReadFinance}" ColumnDefinitions="3*,2*" infra:Adaptive.StackBelow="760">
         <!-- Compte : échéances, montants, reste à payer -->
         <Border Classes="card" Grid.Column="0" Margin="0,0,12,0">
           <StackPanel Spacing="{DynamicResource ContentGap8}">
@@ -137,7 +137,7 @@
       </Grid>
 
       <!-- Prises en charge -->
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding CanReadFinance}">
         <StackPanel Spacing="{DynamicResource ContentGap8}">
           <Grid ColumnDefinitions="*,Auto" infra:Adaptive.StackBelow="340">
             <TextBlock Text="Prises en charge" Classes="heading" VerticalAlignment="Center" />

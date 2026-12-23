@@ -679,6 +679,38 @@ public sealed class BusinessApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Cash_review_includes_non_cash_movements_and_refuses_stale_confirmation()
+    {
+        var admin = await app.InstalledAdmin();
+        var (_, enrollmentId, _) = await NewStudent(admin);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        await admin.PayMonths(enrollmentId, 1);
+        var initial = await admin.GetAsync($"/api/caisse/situation?date={today:yyyy-MM-dd}").Ok();
+        var initialKey = initial.GetProperty("reviewKey").GetString();
+        Assert.Equal(55000m, initial.GetProperty("expectedCash").GetDecimal());
+        Assert.Equal(64, initialKey!.Length);
+        await admin.PayMonths(enrollmentId, 1, method: "MobileMoney", reference: "REFERENCE-DEMO-CAISSE");
+        var fresh = await admin.GetAsync($"/api/caisse/situation?date={today:yyyy-MM-dd}").Ok();
+        Assert.Equal(55000m, fresh.GetProperty("expectedCash").GetDecimal());
+        Assert.Equal(55000m, fresh.GetProperty("otherReceipts").GetDecimal());
+        Assert.NotEqual(initialKey, fresh.GetProperty("reviewKey").GetString());
+        var methods = fresh.GetProperty("methods").EnumerateArray().ToList();
+        Assert.Equal(2, methods.Count);
+        Assert.Equal(110000m, methods.Sum(m => m.GetProperty("receipts").GetDecimal()));
+        Assert.All(methods, m => Assert.Equal(m.GetProperty("receipts").GetDecimal(), m.GetProperty("netMovements").GetDecimal()));
+
+        var (stale, _) = await admin.Post("/api/caisse/arretes", new { date = today, countedCash = 55000m, reviewKey = initialKey }).Fail();
+        Assert.Equal(HttpStatusCode.Conflict, stale);
+        Assert.Empty((await admin.GetAsync("/api/caisse/arretes").Ok()).EnumerateArray());
+        var closing = await admin.Post("/api/caisse/arretes", new
+        {
+            date = today, countedCash = 55000m, reviewKey = fresh.GetProperty("reviewKey").GetString(),
+        }).Ok();
+        Assert.Equal(0m, closing.GetProperty("difference").GetDecimal());
+        Assert.Single((await admin.GetAsync("/api/caisse/arretes").Ok()).EnumerateArray());
+    }
+
+    [Fact]
     public async Task Cash_closing_locks_the_period()
     {
         var admin = await app.InstalledAdmin();

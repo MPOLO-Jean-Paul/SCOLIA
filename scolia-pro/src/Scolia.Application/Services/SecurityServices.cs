@@ -130,7 +130,7 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
 
     public async Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken ct = default) =>
         // Les accès étudiants se gèrent dans Secrétariat › Comptes étudiants, pas avec le personnel.
-        (await db.Users.AsNoTracking().Where(u => u.Role != Role.Etudiant).OrderBy(u => u.DisplayName).ToListAsync(ct))
+        (await db.Users.AsNoTracking().Where(u => u.Role != Role.Etudiant && u.Role != Role.Parent).OrderBy(u => u.DisplayName).ToListAsync(ct))
             .Select(u => ToDto(u, clock.UtcNow)).ToList();
 
     public Task<UserDto> CreateAsync(UserCreate input, CancellationToken ct = default) => gate.RunAsync(async () =>
@@ -161,7 +161,7 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     public Task<UserDto> UpdateAsync(Guid id, UserUpdate input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct) ?? throw new NotFoundException("Utilisateur introuvable.");
-        if (user.Role == Role.Etudiant)
+        if (user.Role is Role.Etudiant or Role.Parent)
             throw new DomainException("role", "Un accès étudiant se gère dans Secrétariat › Comptes étudiants : il ne devient jamais un compte du personnel.");
         var role = AssignableRole(input.Role);
         if (string.IsNullOrWhiteSpace(input.DisplayName)) throw new DomainException("displayName", "Nom affiché obligatoire.");
@@ -239,41 +239,62 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     }, ct);
 }
 
-public sealed class AuditService(IAppDbContext db)
+public sealed class AuditService(IAppDbContext db, ICurrentUser current)
 {
+    // La comptabilité voit les opérations financières uniquement, jamais les cotes, dossiers ou identifiants techniques.
+    private bool FullAccess => current.HasPermission(Permissions.UsersManage);
+    private IQueryable<AuditEntry> VisibleEntries()
+    {
+        var q = db.AuditEntries.AsNoTracking();
+        if (FullAccess) return q;
+        var sponsorship = current.HasPermission(Permissions.SponsorshipManage);
+        var payroll = current.HasPermission(Permissions.PayrollManage);
+        return q.Where(a => a.Action.StartsWith("paiement.") || a.Action.StartsWith("depense.") || a.Action.StartsWith("caisse.")
+            || a.Action.StartsWith("frais.") || (sponsorship && a.Action.StartsWith("priseencharge.")) || (payroll && a.Action.StartsWith("paie.")));
+    }
+
     /// <summary>Export CSV (séparateur point-virgule, comme Excel en français) de toutes les entrées filtrées, dans l'ordre chronologique.</summary>
     public async Task<string> ExportCsvAsync(string? search, string? entityType, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
-        var q = db.AuditEntries.AsNoTracking().AsQueryable();
+        var q = VisibleEntries();
         if (!string.IsNullOrWhiteSpace(entityType)) q = q.Where(a => a.EntityType == entityType);
         if (from is not null) { var f = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc >= f); }
         if (to is not null) { var t = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc < t); }
-        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search));
+        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search) || (a.EntityId != null && a.EntityId.Contains(search)));
         var rows = await q.OrderBy(a => a.Id)
             .Select(a => new { a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, a.IpAddress })
             .ToListAsync(ct);
-        static string Cell(string? value) => "\"" + (value ?? string.Empty).Replace("\"", "\"\"") + "\"";
+        static string Cell(string? value)
+        {
+            var safe = value ?? string.Empty;
+            var first = safe.TrimStart();
+            // Une cellule CSV provenant d'un nom ou d'un motif n'est jamais une formule Excel.
+            if (safe.StartsWith('\t') || safe.StartsWith('\r') || safe.StartsWith('\n') ||
+                (first.Length > 0 && first[0] is '=' or '+' or '-' or '@')) safe = "'" + safe;
+            return "\"" + safe.Replace("\"", "\"\"") + "\"";
+        }
         var sb = new System.Text.StringBuilder();
         sb.Append("Numéro;Date UTC;Utilisateur;Action;Type;Identifiant;Résumé;Adresse IP\r\n");
         foreach (var r in rows)
             sb.Append(r.Id).Append(';').Append(Cell(r.AtUtc.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture))).Append(';')
               .Append(Cell(r.UserName)).Append(';').Append(Cell(r.Action)).Append(';').Append(Cell(r.EntityType)).Append(';')
-              .Append(Cell(r.EntityId)).Append(';').Append(Cell(r.Summary)).Append(';').Append(Cell(r.IpAddress)).Append("\r\n");
+              .Append(Cell(r.EntityId)).Append(';').Append(Cell(r.Summary)).Append(';').Append(Cell(FullAccess ? r.IpAddress : null)).Append("\r\n");
         return sb.ToString();
     }
 
     public async Task<PagedResult<AuditDto>> ListAsync(string? search, string? entityType, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken ct = default)
     {
-        var q = db.AuditEntries.AsNoTracking().AsQueryable();
+        var q = VisibleEntries();
         if (!string.IsNullOrWhiteSpace(entityType)) q = q.Where(a => a.EntityType == entityType);
         if (from is not null) { var f = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc >= f); }
         if (to is not null) { var t = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc < t); }
-        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search));
+        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search) || (a.EntityId != null && a.EntityId.Contains(search)));
         var total = await q.CountAsync(ct);
         pageSize = Math.Clamp(pageSize, 1, 500);
         page = Math.Max(1, page);
+        var fullAccess = FullAccess;
         var items = await q.OrderByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(a => new AuditDto(a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, a.IpAddress)).ToListAsync(ct);
+            .Select(a => new AuditDto(a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, fullAccess ? a.IpAddress : null)).ToListAsync(ct);
         return new PagedResult<AuditDto>(items, total, page, pageSize);
     }
 

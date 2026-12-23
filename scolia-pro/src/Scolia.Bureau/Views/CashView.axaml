@@ -21,6 +21,23 @@
 
       <Border Classes="card">
         <StackPanel Spacing="{DynamicResource ContentGap8}">
+          <TextBlock Text="Rapprochement par mode de paiement" Classes="heading" TextWrapping="Wrap" />
+          <TextBlock Text="Entrées et sorties enregistrées depuis le dernier arrêté. Le flux net hors espèces n'est pas un solde bancaire." Classes="muted" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding MethodSummaries}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Spacing="4" Margin="0,4">
+                  <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="{DynamicResource ContentGap8}">
           <TextBlock Text="Mouvements de la période" Classes="heading" />
           <DataGrid AutomationProperties.Name="Mouvements de caisse" ItemsSource="{Binding Movements}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="340">
             <DataGrid.Columns>

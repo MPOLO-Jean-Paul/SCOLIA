@@ -10,6 +10,8 @@ namespace Scolia.Bureau.ViewModels;
 /// <summary>Membre du personnel avec sa journée du jour.</summary>
 public sealed record StaffAttendanceRowVm(Guid Id, string Name, string Function, string Entry, string Exit, string Today);
 
+internal sealed record StaffJustificationRow(Guid Id, DateOnly Date, string Reason, string RecordedBy, string? CancelReason);
+
 /// <summary>Bilan d'un membre : ce qui sert à préparer la paie.</summary>
 public sealed record StaffBilanRowVm(string Name, string Present, string Late, string Absent, string Justified, string Conversions, string Deductible);
 
@@ -32,6 +34,8 @@ public sealed class StaffAttendancePage : PageViewModel
             Action("Entrée", MaterialIconKind.LoginVariant, () => MarkAsync("Entree"), primary: true, row: true);
             Action("Sortie", MaterialIconKind.LogoutVariant, () => MarkAsync("Sortie"), row: true);
             Action("Justifier une absence", MaterialIconKind.FileCheck, JustifyAsync, row: true);
+            Action("Historique des justifications", MaterialIconKind.CalendarRange, HistoryAsync, row: true);
+            Action("Annuler une justification", MaterialIconKind.CloseCircle, CancelJustificationAsync, row: true);
         }
         Action("Mois précédent ou en cours", MaterialIconKind.CalendarRange, async () =>
         {
@@ -159,6 +163,63 @@ public sealed class StaffAttendancePage : PageViewModel
         await RefreshAsync();
     }
 
+    private async Task<List<StaffJustificationRow>> ReadJustificationsAsync(Guid id)
+    {
+        var (from, to) = PeriodOf(DateOnly.FromDateTime(DateTime.Today));
+        return await Shell.Api.GetFreshAsync<List<StaffJustificationRow>>(
+            $"api/personnel/{id}/justifications" + ScoliaClient.Query(("du", from), ("au", to)));
+    }
+
+    private async Task HistoryAsync()
+    {
+        if (Selected is not { } row) { Shell.Notify("Sélectionnez un membre du personnel."); return; }
+        var session = Shell.Session;
+        var records = await ReadJustificationsAsync(row.Id);
+        if (!ReferenceEquals(session, Shell.Session)) return;
+        if (records.Count == 0) { Shell.Notify("Aucune justification sur la période affichée."); return; }
+        var form = new FormViewModel($"Justifications : {row.Name}", "Sélectionnez une entrée pour consulter son motif et son état.", _ => Task.FromResult(true))
+        { SubmitText = "Fermer" };
+        var choice = form.AddChoice("justification", "Historique de la période", records.Select(j =>
+            new ChoiceItem(j.Id.ToString(), $"{Format.Date(j.Date)} · {(j.CancelReason is null ? "Active" : "Annulée")}")).ToList(), required: true);
+        choice.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(FormField.Choice)) return;
+            var item = records.SingleOrDefault(j => j.Id.ToString() == choice.Choice?.Value);
+            if (item is null) return;
+            form.Message = $"Motif : {item.Reason}\nEnregistré par : {item.RecordedBy}"
+                + (item.CancelReason is null ? "" : $"\nAnnulation : {item.CancelReason}");
+        };
+        await Shell.Ask(form);
+    }
+
+    private async Task CancelJustificationAsync()
+    {
+        if (Selected is not { } row) { Shell.Notify("Sélectionnez un membre du personnel."); return; }
+        var session = Shell.Session;
+        var records = (await ReadJustificationsAsync(row.Id)).Where(j => j.CancelReason is null).ToList();
+        if (!ReferenceEquals(session, Shell.Session)) return;
+        if (records.Count == 0) { Shell.Notify("Aucune justification active sur la période affichée."); return; }
+        var form = new FormViewModel($"Annuler une justification : {row.Name}", "Cette action conserve le motif initial et rétablit le calcul de l'absence.", async f =>
+        {
+            if (!ReferenceEquals(session, Shell.Session)) return false;
+            var item = records.SingleOrDefault(j => j.Id.ToString() == f.ChoiceValue("justification"));
+            if (item is null) return false;
+            await Shell.Api.SendAsync(HttpMethod.Post, $"api/personnel/justifications/{item.Id}/annulation", new { reason = f.Text("motif") });
+            Shell.Notify("Justification annulée. Le registre conserve l'historique.");
+            return true;
+        }) { SubmitText = "Annuler la justification", Danger = true };
+        var choice = form.AddChoice("justification", "Justification active", records.Select(j =>
+            new ChoiceItem(j.Id.ToString(), Format.Date(j.Date))).ToList(), required: true);
+        choice.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(FormField.Choice)) return;
+            var item = records.SingleOrDefault(j => j.Id.ToString() == choice.Choice?.Value);
+            if (item is not null) form.Message = $"Motif initial : {item.Reason}\nL'annulation rétablit le calcul de l'absence.";
+        };
+        form.Add("motif", "Motif d'annulation", FieldKind.Multiline, required: true);
+        if (await Shell.Ask(form)) await RefreshAsync();
+    }
+
     private async Task JustifyAsync()
     {
         if (Selected is not { } row)
@@ -167,7 +228,8 @@ public sealed class StaffAttendancePage : PageViewModel
             return;
         }
         var yesterday = DateOnly.FromDateTime(DateTime.Today.AddDays(-1));
-        var form = new FormViewModel($"Justifier une absence : {row.Name}", "Le motif est obligatoire. L'annulation garde la trace de la justification.", async f =>
+        while (yesterday.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) yesterday = yesterday.AddDays(-1);
+        var form = new FormViewModel($"Justifier une absence : {row.Name}", "Choisissez une absence constatée ou le jour de conversion de retards. Le motif est obligatoire.", async f =>
         {
             await Shell.Api.SendAsync(HttpMethod.Post, $"api/personnel/{row.Id}/justifications", new { date = f.Day("date") ?? yesterday, reason = f.Text("motif") });
             Shell.Notify("Journée justifiée.");

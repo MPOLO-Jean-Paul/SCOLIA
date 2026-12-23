@@ -46,6 +46,9 @@ public sealed class DashboardSelectionTests : IDisposable
     private static void TotalsMatch(JsonElement data)
     {
         var rows = data.GetProperty("promotions").EnumerateArray().ToArray();
+        var forecast = data.GetProperty("receivableForecast").GetProperty("months").EnumerateArray();
+        Assert.Equal(data.GetProperty("outstanding").GetDecimal(),
+            forecast.Sum(x => x.GetProperty("dueRemaining").GetDecimal() + x.GetProperty("futureRemaining").GetDecimal()));
         Assert.Equal(data.GetProperty("activeStudents").GetInt32(), rows.Sum(r => r.GetProperty("students").GetInt32()));
         foreach (var pair in new[] { ("collectedTotal", "collected"), ("outstanding", "outstanding"), ("overdue", "overdue"), ("expectedToDate", "expected") })
             Assert.Equal(data.GetProperty(pair.Item1).GetDecimal(), rows.Sum(r => r.GetProperty(pair.Item2).GetDecimal()));

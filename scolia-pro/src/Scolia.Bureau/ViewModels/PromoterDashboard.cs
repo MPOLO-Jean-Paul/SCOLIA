@@ -34,6 +34,7 @@ public sealed class PromoterDashboardPage : PageViewModel
     private string selectionTotal = "Chargement de la sélection…";
     private string? loadedQuery, selectionKey;
     public DashboardFiltersVm Filters { get; } = new();
+    public ReceivableForecastVm Forecast { get; } = new();
     public string SelectionTotal { get => selectionTotal; private set => Set(ref selectionTotal, value); }
 
     public PromoterDashboardPage(ShellViewModel shell) : base(shell)
@@ -81,6 +82,7 @@ public sealed class PromoterDashboardPage : PageViewModel
         if (query != Filters.Query) return;
         loadedQuery = query;
         selectionKey = data.SelectionKey;
+        Forecast.Load(data.ReceivableForecast, Shell.Session?.CurrencySymbol ?? "FC");
         var currency = Shell.Session?.CurrencySymbol ?? "FC";
         string Money(decimal amount) => Format.Money(amount, currency);
         string Count(int count) => count.ToString("N0", French);
@@ -158,6 +160,7 @@ public sealed class PromoterDashboardPage : PageViewModel
     {
         loadedQuery = selectionKey = null;
         SelectionTotal = message;
+        Forecast.Load(null, Shell.Session?.CurrencySymbol ?? "FC");
         Kpis.Clear(); Promotions.Clear(); SchoolPeriods.Clear();
         Attention = AsOf = string.Empty;
         Raise(nameof(HasPromotions));

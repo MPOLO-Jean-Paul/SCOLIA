@@ -39,12 +39,14 @@ public sealed record CourseStatDto(Guid CourseId, int Number, string Course, str
 public sealed record DeliberationBoardDto(Guid PromotionId, string Promotion, string Period, string PeriodLabel, string AcademicYear, string Status,
     DateTime? ClosedAtUtc, string? ClosedBy, string? President, string? Members, int ReopenCount, string? LastReopenReason,
     int Students, int Admitted, int Failed, int Incomplete, decimal SuccessRate, decimal PassPercent,
-    IReadOnlyList<CourseStatDto> Courses, IReadOnlyList<DeliberationRowDto> Rows);
+    IReadOnlyList<CourseStatDto> Courses, IReadOnlyList<DeliberationRowDto> Rows, string? ReviewKey = null);
 
 public sealed record StudentDeliberationDto(DeliberationRowDto Result, string Promotion, string Period, IReadOnlyList<CourseOutcomeDto> Courses);
 
 /// <summary>Cours attribué à l'enseignant connecté (portail enseignant).</summary>
-public sealed record TeacherCourseDto(Guid PromotionId, string Promotion, DeliberationCourseDto Course);
+public sealed record TeacherCalendarPeriodDto(string Code, string Name, DateOnly StartDate, DateOnly EndDate, bool IsExam = false);
+public sealed record TeacherCourseDto(Guid PromotionId, string Promotion, DeliberationCourseDto Course,
+    decimal? PlannedHours = null, IReadOnlyList<TeacherCalendarPeriodDto>? Calendar = null);
 
 public sealed record MarkImportLineDto(int Line, string Identifier, string Value, string Status, decimal? Previous);
 
