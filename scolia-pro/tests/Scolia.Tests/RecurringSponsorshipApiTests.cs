@@ -81,8 +81,8 @@ public sealed class RecurringSponsorshipApiTests : IDisposable
         DateOnly Due(JsonElement x) => DateOnly.Parse(x.GetProperty("dueDate").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
         foreach (var g in lines.GroupBy(x => new DateOnly(Due(x).Year, Due(x).Month, 1)))
         {
-            var row = Assert.Single(forecastMonths.Where(x => DateOnly.Parse(x.GetProperty("month").GetString()!,
-                System.Globalization.CultureInfo.InvariantCulture) == g.Key));
+            var row = Assert.Single(forecastMonths, x => DateOnly.Parse(x.GetProperty("month").GetString()!,
+                System.Globalization.CultureInfo.InvariantCulture) == g.Key);
             Assert.Equal(g.Sum(x => x.GetProperty("net").GetDecimal()), row.GetProperty("netDue").GetDecimal());
             Assert.Equal(g.Where(x => Due(x) <= asOf).Sum(x => x.GetProperty("remaining").GetDecimal()),
                 row.GetProperty("dueRemaining").GetDecimal());
