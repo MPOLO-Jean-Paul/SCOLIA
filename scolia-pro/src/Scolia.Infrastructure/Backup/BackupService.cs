@@ -327,10 +327,11 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     /// <summary>
     /// Nettoyage à la demande : supprime les copies au-delà des <paramref name="keep"/> plus récentes,
     /// et seulement si elles ont plus de <paramref name="olderThanDays"/> jours. Rien n'est supprimé automatiquement.
+    /// Le seuil 0 reste autorisé pour une demande manuelle explicite : les copies les plus récentes sont gardées.
     /// </summary>
     public int Cleanup(int keep, int olderThanDays)
     {
-        if (keep is < 1 or > 1000 || olderThanDays is < 1 or > 3650) throw new DomainException("sauvegardes", "Conservez entre 1 et 1000 copies récentes, de 1 à 3650 jours.");
+        if (keep is < 1 or > 1000 || olderThanDays is < 0 or > 3650) throw new DomainException("sauvegardes", "Conservez entre 1 et 1000 copies récentes, de 0 à 3650 jours. Le seuil zéro concerne uniquement le nettoyage manuel.");
         if (!Directory.Exists(settings.BackupDirectory)) return 0;
         var limit = DateTime.UtcNow.AddDays(-Math.Max(0, olderThanDays));
         var files = BackupFiles().OrderByDescending(f => f.LastWriteTimeUtc).ThenByDescending(f => f.Name, StringComparer.Ordinal).ToList();

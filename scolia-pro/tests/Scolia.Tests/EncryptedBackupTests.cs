@@ -173,7 +173,8 @@ public sealed class EncryptedBackupTests
             Assert.Contains(restarted.List(), b => b.Name.Contains("avantrestauration"));
             Assert.Empty(Directory.EnumerateFiles(Path.Combine(options.Value.BackupDirectory, ".travail")));
             Assert.Throws<DomainException>(() => restarted.Cleanup(0, 1));
-            Assert.Throws<DomainException>(() => restarted.Cleanup(1, 0));
+            Assert.Throws<DomainException>(() => restarted.Cleanup(1, -1));
+            Assert.Throws<DomainException>(() => restarted.Cleanup(1, 3651));
         }
         finally
         {
