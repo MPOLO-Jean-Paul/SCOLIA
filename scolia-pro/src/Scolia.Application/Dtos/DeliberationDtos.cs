@@ -66,14 +66,15 @@ public sealed record CourseStatDto(Guid CourseId, int Number, string Course, str
 public sealed record DeliberationBoardDto(Guid PromotionId, string Promotion, string Period, string PeriodLabel, string AcademicYear, string Status,
     DateTime? ClosedAtUtc, string? ClosedBy, string? President, string? Members, int ReopenCount, string? LastReopenReason,
     int Students, int Admitted, int Failed, int Incomplete, decimal SuccessRate, decimal PassPercent,
-    IReadOnlyList<CourseStatDto> Courses, IReadOnlyList<DeliberationRowDto> Rows);
+    IReadOnlyList<CourseStatDto> Courses, IReadOnlyList<DeliberationRowDto> Rows, string? ReviewKey = null);
 
 public sealed record StudentDeliberationDto(DeliberationRowDto Result, string Promotion, string Period, IReadOnlyList<CourseOutcomeDto> Courses);
 
 /// <summary>Décision motivée du jury. <c>Outcome</c> vide retire la décision et rend le résultat calculé.</summary>
 public sealed record JuryDecisionRequest(Guid PromotionId, string Period, Guid EnrollmentId, string? Outcome, string? Reason);
 
-public sealed record SessionCloseRequest(Guid PromotionId, string Period, string? Password, string? President, string? Members, string? Notes);
+public sealed record SessionCloseRequest(Guid PromotionId, string Period, string? Password, string? President, string? Members, string? Notes,
+    string? ReviewKey = null, string? IncompleteReason = null);
 public sealed record SessionReopenRequest(Guid PromotionId, string Period, string? Password, string? Reason);
 
 /// <summary>Renvoi d'une feuille remise à l'enseignant : le motif est obligatoire.</summary>

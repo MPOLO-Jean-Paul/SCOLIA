@@ -553,12 +553,12 @@ public sealed class ReEnrollmentPage : PageViewModel
         if (!ready)
         {
             var years = await Shell.Api.GetAsync<List<AcademicYearDto>>("api/etablissement/annees");
-            Years = years.Select(y => new ChoiceItem(y.Id.ToString(), $"{y.Label}{(y.IsCurrent ? " (courante)" : string.Empty)}")).ToList();
+            Years = years.Where(y => y.Status != "Closed" && years.Any(previous => previous.StartDate < y.StartDate))
+                .OrderByDescending(y => y.StartDate).Select(y => new ChoiceItem(y.Id.ToString(), $"{y.Label}{(y.IsCurrent ? " (courante)" : string.Empty)}")).ToList();
             Raise(nameof(Years));
             // Proposer l'année la plus récente, indépendamment de son statut « courante ».
             // Le serveur retrouve toujours l'année précédente à cette cible.
-            var latest = years.OrderByDescending(y => y.StartDate).FirstOrDefault();
-            year = latest is null ? null : Years.FirstOrDefault(y => y.Value == latest.Id.ToString());
+            year = Years.Count == 0 ? null : Years[0];
             Raise(nameof(Year));
             ready = true;
         }
@@ -572,16 +572,6 @@ public sealed class ReEnrollmentPage : PageViewModel
             return;
         }
 
-        // Première année de l'établissement : rien à reconduire tant que l'année suivante n'existe pas.
-        if (Years.Count < 2)
-        {
-            loadedYear = null;
-            ClearPlan();
-            EmptyHint = $"Une seule année scolaire existe. Créez l'année suivante avec « Nouvelle année », puis revenez ici pour reconduire les {Shell.StudentTerms.Plural}.";
-            subtitle = "Aucune année suivante pour le moment";
-            Raise(nameof(Subtitle));
-            return;
-        }
         EmptyHint = "Les dossiers à reconduire apparaissent ici une fois l'année précédente clôturée.";
 
         var requestedYear = Year.Value;
@@ -589,7 +579,8 @@ public sealed class ReEnrollmentPage : PageViewModel
         var planTask = Shell.Api.GetAsync<List<ReEnrollmentItemDto>>("api/reinscriptions/plan" + ScoliaClient.Query(("anneeId", requestedYear)));
         await Task.WhenAll(promotionTask, planTask);
         if (Year?.Value != requestedYear) return;
-        promotions = await promotionTask;
+        var allPromotions = await promotionTask;
+        promotions = allPromotions.Where(p => p.IsActive && (p.Capacity is null || p.StudentCount < p.Capacity.Value)).Select(Choices.Promotion).ToList();
         var plan = await planTask;
         // Une proposition virtuelle apparaît lorsque la promotion cible n'existe pas.
         // La création réelle intervient seulement lorsque l'utilisateur confirme le lot.
@@ -597,7 +588,8 @@ public sealed class ReEnrollmentPage : PageViewModel
         foreach (var code in plan.Select(p => p.ToPromotion).Where(c => !string.IsNullOrWhiteSpace(c))
                      .Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (!choices.Any(c => c.Label.StartsWith(code + " ·", StringComparison.OrdinalIgnoreCase)))
+            // Une classe déjà existante, mais complète ou désactivée, n'est jamais recréée virtuellement.
+            if (!allPromotions.Any(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase)))
                 choices.Add(new ChoiceItem("auto:" + code, code + " · Créer automatiquement"));
         }
         promotions = choices;
@@ -609,13 +601,15 @@ public sealed class ReEnrollmentPage : PageViewModel
             var target = promotions.FirstOrDefault(c => p.ToPromotion is not null
                 && c.Label.StartsWith(p.ToPromotion + " ·", StringComparison.OrdinalIgnoreCase));
             // La décision du jury annuel clôturé guide la proposition : admis, promotion suivante ; ajourné, redoublement.
-            var selected = p.Selected;
+            var selected = p.Selected && target is not null;
             if (previous.TryGetValue(p.StudentId, out var old))
             {
-                selected = old.Selected;
-                target = old.Target is null ? null : promotions.FirstOrDefault(c => c.Value == old.Target.Value) ?? target;
+                target = old.Target is null ? null : promotions.FirstOrDefault(c => c.Value == old.Target.Value);
+                selected = old.Selected && target is not null;
             }
-            var row = new ReEnrollRowVm(p.StudentId, p.Matricule, p.FullName, p.JuryDecision is { } jury ? $"{p.FromPromotion} · {jury}" : p.FromPromotion,
+            var juryText = p.JuryDecision is { } jury ? jury : "Jury non clôturé · à vérifier";
+            var from = $"{p.FromPromotion} · {juryText}" + (target is null ? " · Choisir une classe disponible" : "");
+            var row = new ReEnrollRowVm(p.StudentId, p.Matricule, p.FullName, from,
                 Money(p.PreviousBalance), selected, target, promotions);
             row.PropertyChanged += SelectionChanged;
             Items.Add(row);
@@ -626,11 +620,8 @@ public sealed class ReEnrollmentPage : PageViewModel
         Raise(nameof(Subtitle));
     }
 
-    private async Task<IReadOnlyList<ChoiceItem>> PromotionChoicesFor(Guid yearId)
-    {
-        var list = await Shell.Api.GetAsync<List<PromotionDto>>("api/etablissement/promotions" + ScoliaClient.Query(("anneeId", yearId)));
-        return list.Select(Choices.Promotion).ToList();
-    }
+    private async Task<IReadOnlyList<PromotionDto>> PromotionChoicesFor(Guid yearId)
+        => await Shell.Api.GetAsync<List<PromotionDto>>("api/etablissement/promotions" + ScoliaClient.Query(("anneeId", yearId)));
 
     private async Task ApplyAsync()
     {

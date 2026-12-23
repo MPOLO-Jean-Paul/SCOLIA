@@ -23,7 +23,7 @@ public sealed class RoleBoundaryTests : IDisposable
         var promoter = await app.FirstLogin("promo", "Provisoire1", "Promo2026!");
 
         // Comptabilité : sauvegardes oui ; effacement des dossiers, import et restauration non.
-        Assert.Equal(HttpStatusCode.OK, (await accountant.GetAsync("/api/sauvegardes")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync("/api/sauvegardes")).StatusCode);
         var (erase, _) = await accountant.Post("/api/effacement/apprenants", new { scope = "tous", password = "Compta2026!" }).Fail();
         Assert.Equal(HttpStatusCode.Forbidden, erase);
         Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync("/api/import/modele")).StatusCode);

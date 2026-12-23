@@ -58,7 +58,9 @@ public sealed class ReEnrollmentAutoPromotionTests : IDisposable
         var plan = (await admin.GetAsync($"/api/reinscriptions/plan?anneeId={year}").Ok()).EnumerateArray().ToList();
         var entry = Assert.Single(plan);
         Assert.Equal("INF2", entry.GetProperty("toPromotion").GetString());
-        Assert.True(entry.GetProperty("selected").GetBoolean());
+        // Le passage proposé sans jury définitif n’est pas présélectionné ; le secrétaire choisit explicitement.
+        Assert.False(entry.GetProperty("selected").GetBoolean());
+        Assert.True(!entry.TryGetProperty("juryDecision", out var decision) || decision.ValueKind == System.Text.Json.JsonValueKind.Null);
 
         var first = await ReEnroll(admin, year, student, "INF2");
         Assert.Equal(1, first.GetInt32());

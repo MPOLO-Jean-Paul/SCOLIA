@@ -158,7 +158,7 @@ public sealed class PaymentService(IAppDbContext db, IWriteGate gate, IAuditLog 
         receipt.CancelledAtUtc = clock.UtcNow;
         receipt.CancelledBy = user.Name;
         receipt.CancellationReason = reason.Trim();
-        audit.Record("paiement.annule", "Recu", id.ToString(), $"Reçu {receipt.Number} annulé.", new { motif = reason.Trim(), receipt.Amount });
+        audit.Record("paiement.annule", "Recu", id.ToString(), $"Reçu {receipt.Number} annulé. Motif : {reason.Trim()}.", new { motif = reason.Trim(), receipt.Amount });
         await db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }, ct);

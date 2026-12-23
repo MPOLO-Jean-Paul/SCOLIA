@@ -172,7 +172,7 @@ public sealed class MarkTransferApiTests : IDisposable
         var closedEncoding = await TransferAsync(x, true, x.C);
         Assert.Equal("Encodage fermé", closedEncoding.GetProperty("lines")[0].GetProperty("status").GetString());
         await x.Admin.Put($"{D}/reglages", new { encodingS1Open = true, encodingS2Open = true, supportEnabled = true, passPercent = 60m }).Ok();
-        await x.Admin.Post($"{D}/cloture", new { promotionId = x.C.PromotionId, period = "S1", password = "Scolia2026!", president = "Dr TEST", members = "", notes = "" }).Ok();
+        await x.Admin.Post($"{D}/cloture", new { promotionId = x.C.PromotionId, period = "S1", password = "Scolia2026!", president = "Dr TEST", members = "", notes = "", incompleteReason = "Clôture exceptionnelle du jury pour tester le verrouillage des cotes" }).Ok();
         var locked = await TransferAsync(x, true, x.C);
         Assert.Equal("Délibération clôturée", locked.GetProperty("lines")[0].GetProperty("status").GetString());
         Assert.Equal(0, locked.GetProperty("saved").GetInt32());
