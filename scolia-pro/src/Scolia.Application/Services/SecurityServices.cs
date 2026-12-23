@@ -247,8 +247,10 @@ public sealed class AuditService(IAppDbContext db, ICurrentUser current)
     {
         var q = db.AuditEntries.AsNoTracking();
         if (FullAccess) return q;
+        var sponsorship = current.HasPermission(Permissions.SponsorshipManage);
+        var payroll = current.HasPermission(Permissions.PayrollManage);
         return q.Where(a => a.Action.StartsWith("paiement.") || a.Action.StartsWith("depense.") || a.Action.StartsWith("caisse.")
-            || a.Action.StartsWith("frais.") || a.Action.StartsWith("priseencharge.") || a.Action.StartsWith("paie."));
+            || a.Action.StartsWith("frais.") || (sponsorship && a.Action.StartsWith("priseencharge.")) || (payroll && a.Action.StartsWith("paie.")));
     }
 
     /// <summary>Export CSV (séparateur point-virgule, comme Excel en français) de toutes les entrées filtrées, dans l'ordre chronologique.</summary>
