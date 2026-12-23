@@ -170,9 +170,15 @@ public sealed class DashboardPage : PageViewModel
         MaleShare = total == 0 ? 0 : 100.0 * d.GenderMale / total;
         GenderText = $"Garçons {Format.Amount(d.GenderMale)} · Filles {Format.Amount(d.GenderFemale)}";
 
-        if (!Filters.HasScope) await LoadTodayAsync();
-        else { HasToday = false; Appointments.Clear(); Birthdays.Clear(); RaisePeople(); }
-        await CheckBackupAsync();
+        // Les deux panneaux annexes sont indépendants. Ne pas cumuler leurs
+        // délais réseau en série, surtout sur un téléphone distant.
+        var backupCheck = CheckBackupAsync();
+        if (!Filters.HasScope) await Task.WhenAll(LoadTodayAsync(query), backupCheck);
+        else
+        {
+            HasToday = false; TodayStats.Clear(); Appointments.Clear(); Birthdays.Clear(); RaisePeople();
+            await backupCheck;
+        }
     }
 
     private void ClearSelection(string message)
@@ -184,29 +190,75 @@ public sealed class DashboardPage : PageViewModel
         HasToday = false; TodayStats.Clear(); Appointments.Clear(); Birthdays.Clear(); RaisePeople();
     }
 
-    /// <summary>Âge de la dernière sauvegarde : rien à signaler sous 24 heures.</summary>
+    /// <summary>Protection actuelle de la base : la preuve doit venir du serveur.</summary>
     private async Task CheckBackupAsync()
     {
         if (!Shell.Can(Perm.BackupManage)) { BackupLine = string.Empty; return; }
-        var backups = await Shell.Api.GetAsync<List<BackupDto>>("api/sauvegardes");
-        var schedule = await DataPage.ReadScheduleAsync(Shell);
-        var last = backups.Count == 0 ? (DateTime?)null : backups.Max(b => b.CreatedUtc);
-        BackupLine = last is null
-            ? "Aucune sauvegarde n'existe encore. Une copie vérifiée protège l'établissement en cas de panne."
-            : !BackupText.IsFresh(last.Value, DateTime.UtcNow, schedule.LocalIntervalHours)
+        var api = Shell.Api;
+        var session = Shell.Session;
+        var line = await BackupStatusLineAsync(
+            () => api.GetFreshAsync<List<BackupDto>>("api/sauvegardes"),
+            async () =>
+            {
+                try { return await api.GetFreshAsync<BackupScheduleDto>("api/sauvegardes/parametres"); }
+                catch (ApiException ex) when (ex.Status is 400 or 404)
+                {
+                    return new BackupScheduleDto { Supported = false };
+                }
+            }, DateTime.UtcNow);
+        // Une réponse tardive ne doit pas réapparaître après un changement de compte.
+        if (!ReferenceEquals(api, Shell.Api) || !ReferenceEquals(session, Shell.Session) ||
+            !Shell.Can(Perm.BackupManage))
+        {
+            BackupLine = string.Empty;
+            return;
+        }
+        BackupLine = line;
+    }
+
+    internal static async Task<string> BackupStatusLineAsync(Func<Task<List<BackupDto>>> loadBackups,
+        Func<Task<BackupScheduleDto>> loadSchedule, DateTime nowUtc)
+    {
+        try
+        {
+            var backupsTask = loadBackups();
+            var scheduleTask = loadSchedule();
+            await Task.WhenAll(backupsTask, scheduleTask);
+            var backups = await backupsTask;
+            var schedule = await scheduleTask;
+            var last = backups.Count == 0 ? (DateTime?)null : backups.Max(b => b.CreatedUtc);
+            if (last is null) return "Aucune sauvegarde n'existe encore. Une copie vérifiée protège l'établissement en cas de panne.";
+            if (schedule.Supported && !schedule.Enabled)
+                return $"Sauvegarde automatique désactivée · dernière copie le {Format.DateTime(last.Value)}.";
+            if (!schedule.Supported)
+                return $"Dernière sauvegarde le {Format.DateTime(last.Value)} · fréquence non vérifiable.";
+            return !BackupText.IsFresh(last.Value, nowUtc, schedule.LocalIntervalHours)
                 ? $"Dernière sauvegarde le {Format.DateTime(last.Value)}. Pensez à en faire une nouvelle."
                 : string.Empty;
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            // Une panne n'est ni une absence de sauvegarde, ni une preuve de protection.
+            return "État des sauvegardes non vérifiable actuellement. Réessayez lorsque le serveur répond.";
+        }
     }
 
     /// <summary>La journée en cours. Un serveur plus ancien sans ce service laisse simplement le panneau masqué.</summary>
-    private async Task LoadTodayAsync()
+    private async Task LoadTodayAsync(string query)
     {
+        var api = Shell.Api;
+        var session = Shell.Session;
+        TodayDto t;
+        try { t = await api.GetAsync<TodayDto>("api/rapports/aujourdhui"); }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            HasToday = false; TodayStats.Clear(); Appointments.Clear(); Birthdays.Clear(); RaisePeople();
+            return;
+        }
+        if (query != Filters.Query || !ReferenceEquals(api, Shell.Api) || !ReferenceEquals(session, Shell.Session)) return;
         TodayStats.Clear();
         Appointments.Clear();
         Birthdays.Clear();
-        TodayDto t;
-        try { t = await Shell.Api.GetAsync<TodayDto>("api/rapports/aujourdhui"); }
-        catch (ApiException) { HasToday = false; RaisePeople(); return; }
 
         TodayTitle = "Aujourd'hui";
         TodayStats.Add(new TodayStatVm("Encaissé", Money(t.CollectedToday), Format.Count(t.ReceiptsToday, "reçu", "reçus"),
