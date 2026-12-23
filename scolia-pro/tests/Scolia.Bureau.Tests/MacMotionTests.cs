@@ -28,6 +28,8 @@ public sealed class MacMotionTests
     {
         Assert.Equal(TimeSpan.FromMilliseconds(expectedMilliseconds), Motion.OpeningPresentation(
             animate, refresh, online, setup, seconds, TimeSpan.FromSeconds(2)));
+        Assert.Equal(TimeSpan.FromMilliseconds(1400), Motion.OpeningPresentation(
+            false, false, true, false, 3, TimeSpan.FromMilliseconds(1400)));
         Assert.True(Motion.LaunchPresentation <= TimeSpan.FromMilliseconds(700));
         Assert.True(Scolia.Bureau.Controls.LogoAssembly.AssemblyTime + Scolia.Bureau.Controls.LogoAssembly.DescentTime
             <= Motion.LaunchPresentation);

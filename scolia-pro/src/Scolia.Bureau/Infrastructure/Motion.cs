@@ -17,10 +17,13 @@ public static class Motion
 
     /// <summary>Le temps de présentation ne bloque pas les étapes de préparation et disparaît sans animations.</summary>
     public static TimeSpan OpeningPresentation(bool animate, bool refreshPermissions, bool online, bool setupRequired,
-        int preferredSeconds, TimeSpan overrideMinimum) => !animate || refreshPermissions ? TimeSpan.Zero
+        int preferredSeconds, TimeSpan overrideMinimum) => refreshPermissions ? TimeSpan.Zero
+        // Une durée explicite est réservée aux captures de contrôle, y compris en rendu statique.
+        : overrideMinimum != TimeSpan.FromSeconds(2) ? overrideMinimum
+        : !animate ? TimeSpan.Zero
         : !online ? TimeSpan.FromMilliseconds(120)
         : setupRequired ? TimeSpan.FromMilliseconds(320)
-        : overrideMinimum == TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(preferredSeconds) : overrideMinimum;
+        : TimeSpan.FromSeconds(preferredSeconds);
 
     /// <summary>Ressort amorti des déplacements, zooms et apparitions.</summary>
     public static Easing Spring { get; } = new SpringEasing();
