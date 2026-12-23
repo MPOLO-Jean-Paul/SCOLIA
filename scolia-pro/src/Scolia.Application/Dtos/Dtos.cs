@@ -183,7 +183,12 @@ public sealed record DashboardDto(string AcademicYear, int ActiveStudents, int N
     int StudentsLate, decimal ExpensesThisMonth, IReadOnlyList<SeriesPoint> MonthlyCollections, IReadOnlyList<PromotionStat> Promotions,
     IReadOnlyList<SeriesPoint> Aging, IReadOnlyList<ReceiptSummaryDto> LatestReceipts, int GenderMale, int GenderFemale,
     int PayingStudents = 0, int SponsoredStudents = 0, int PartiallySponsoredStudents = 0, decimal SponsoredAmount = 0m,
-    string? SelectionKey = null);
+    string? SelectionKey = null, ReceivableForecastDto? ReceivableForecast = null);
+
+/// <summary>Échéances contractuelles nettes : ni encaissement réel, ni estimation de probabilité.</summary>
+public sealed record ReceivableMonthDto(DateOnly Month, decimal NetDue, decimal PaidAgainstDue,
+    decimal DueRemaining, decimal FutureRemaining);
+public sealed record ReceivableForecastDto(DateOnly AsOf, IReadOnlyList<ReceivableMonthDto> Months);
 
 public sealed record SeriesPoint(string Label, decimal Value, decimal? Secondary = null);
 
@@ -200,7 +205,7 @@ public sealed record PromoterDashboardDto(string AcademicYear, DateOnly AsOf, in
     int StudentsWithBalance, int StudentsOverdue, decimal CollectedToday, decimal CollectedThisMonth,
     decimal CollectedTotal, decimal Outstanding, decimal Overdue, IReadOnlyList<PromoterPromotionDto> Promotions,
     int PayingStudents = 0, int SponsoredStudents = 0, int PartiallySponsoredStudents = 0, decimal SponsoredAmount = 0m, int StudentsUpToDate = 0,
-    string? SelectionKey = null);
+    string? SelectionKey = null, ReceivableForecastDto? ReceivableForecast = null);
 
 // ---------- Suivi des paiements par mois ----------
 /// <summary>Filtres du suivi mensuel : le mois, la promotion (toutes si absente), l'état et une recherche.</summary>
