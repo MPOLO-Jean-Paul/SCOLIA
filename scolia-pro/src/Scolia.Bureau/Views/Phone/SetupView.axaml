@@ -309,7 +309,14 @@
         </StackPanel>
 
         <!-- Étape 2 -->
-        <StackPanel IsVisible="{Binding IsStepTwo}" Spacing="{DynamicResource ContentGap14}">
+        <StackPanel IsVisible="{Binding IsStepTwo}" IsEnabled="{Binding !Busy}" Spacing="{DynamicResource ContentGap14}">
+          <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="12">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Vérifiez votre configuration" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding InstallationReview}" TextWrapping="Wrap" />
+                  <TextBlock Text="Retour permet de modifier ces choix. Terminer crée l'établissement et les comptes sélectionnés ; conservez vos mots de passe en lieu sûr." Classes="muted" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
           <Border Classes="card">
             <StackPanel Spacing="{DynamicResource ContentGap10}">
               <StackPanel Orientation="Horizontal" Spacing="10">
