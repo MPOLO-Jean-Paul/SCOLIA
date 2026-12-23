@@ -38,6 +38,34 @@ public sealed class TeachingApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Lesson_log_is_scoped_to_assignment_and_replay_is_idempotent()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotionId = await PromotionAsync(admin);
+        var courseId = await CourseAsync(admin, promotionId, 1, "Anatomie", 30m);
+        var staffMemberId = await TeacherAsync(admin, "DUPONT", new DateOnly(2026, 1, 1));
+        var otherId = await CourseAsync(admin, promotionId, 2, "Physiologie", 20m);
+        await admin.Put($"{Cours}/{courseId}/attribution", new { teacherId = staffMemberId, confirmReplace = false }).Ok();
+        await admin.Post("/api/utilisateurs", new { userName = "prof.cahier", displayName = "Professeur test", role = "Enseignant", password = "Provisoire1", staffMemberId }).Ok();
+        var teacher = await app.FirstLogin("prof.cahier", "Provisoire1", "Test2026!");
+        var path = $"/api/enseignant/cours/{courseId}/cahier";
+        var otherPath = $"/api/enseignant/cours/{otherId}/cahier";
+        var date = DateOnly.FromDateTime(DateTime.Today);
+        var requestId = Guid.NewGuid();
+        var input = new { requestId, date, minutes = 90, topic = "Introduction à l'anatomie" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.Post(otherPath, input).Fail()).Status);
+        await teacher.Post(path, input).Ok();
+        await teacher.Post(path, input).Ok();
+        var result = await admin.GetAsync(path).Ok();
+        Assert.Equal(90, result.GetProperty("completedMinutes").GetInt32());
+        Assert.Single(result.GetProperty("sessions").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, (await teacher.Post(path, new { requestId, date, minutes = 60, topic = "Autre" }).Fail()).Status);
+        await admin.Post($"{Cours}/{courseId}/retrait-attribution", new { reason = "Réorganisation" }).Ok();
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.Post(path, input).Fail()).Status);
+        Assert.Single((await admin.GetAsync(path).Ok()).GetProperty("sessions").EnumerateArray());
+    }
+
+    [Fact]
     public async Task Course_numbers_names_and_hours_follow_the_v79_rules()
     {
         var admin = await app.InstalledAdmin();

@@ -383,6 +383,12 @@ public sealed class MarksPage : PageViewModel
             ReturnSheet = Actions[^1].Command;
             Action("Paramètres de délibération", MaterialIconKind.Tune, () => DeliberationPage.SettingsAsync(Shell));
         }
+        Action("Cahier de matières", MaterialIconKind.FileDocumentPlus, async () =>
+        {
+            if (Course is not { } current) { Shell.Notify("Sélectionnez un cours."); return; }
+            if (HasUnsavedEdits) { Shell.Notify("Enregistrez d'abord les cotes en cours de saisie."); return; }
+            await LessonLogDialog.OpenAsync(Shell, current.Id, current.Name, teacher);
+        });
         Action("Relevé du cours (PDF)", MaterialIconKind.FileChart, () => ExportSheetAsync(failedOnly: false, "pdf"));
         DownloadSheetPdf = Actions[^1].Command;
         Action("Relevé du cours (Excel)", MaterialIconKind.FileExcel, () => ExportSheetAsync(failedOnly: false, "xlsx"));
@@ -911,9 +917,7 @@ public sealed class MarksPage : PageViewModel
             if (teacher)
             {
                 list = mine.Where(m => m.PromotionId.ToString() == target.Value).Select(m => m.Course).ToList();
-                var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
-                if (request != listRequest || Promotion?.Value != target.Value) return;
-                Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+
             }
             else list = await Shell.Api.GetAsync<List<DeliberationCourseDto>>("api/deliberation/cours" + ScoliaClient.Query(("promotionId", Guid.Parse(target.Value))));
         }
@@ -942,6 +946,22 @@ public sealed class MarksPage : PageViewModel
         kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? (Kinds.Count > 0 ? Kinds[0] : null);
         Raise(nameof(Course)); Raise(nameof(NoCourse)); Raise(nameof(Kinds)); Raise(nameof(Kind));
         await LoadSheetAsync();
+
+        // Les annonces sont auxiliaires : la feuille autorisée est chargée avant leur consultation.
+        if (teacher && target is not null && request == listRequest && Promotion?.Value == target.Value)
+        {
+            try
+            {
+                var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
+                if (request == listRequest && Promotion?.Value == target.Value)
+                    Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+            }
+            catch (Exception ex) when (ex is ApiException or OfflineException or HttpRequestException)
+            {
+                if (request == listRequest && Promotion?.Value == target.Value)
+                    Notice = "Annonces indisponibles. Les cours autorisés restent accessibles.";
+            }
+        }
     }
 
     private async Task LoadSheetAsync()

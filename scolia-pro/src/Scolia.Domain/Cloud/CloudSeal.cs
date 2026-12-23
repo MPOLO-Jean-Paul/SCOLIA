@@ -185,6 +185,12 @@ public static class CloudOperationRules
             || path.Contains('\\', StringComparison.Ordinal) || path.Any(char.IsWhiteSpace)) return false;
         if (IsStaffSignature(path) || Refused.Any(term => path.Contains(term, StringComparison.OrdinalIgnoreCase)))
             return false;
+        // Une séance datée et idempotente peut être déposée hors connexion.
+        // Seule cette route POST est admise, jamais tout le groupe enseignant.
+        var parts = path.Split('/');
+        if (method == "POST" && parts.Length == 5 && parts[0] == "api" && parts[1] == "enseignant"
+            && parts[2] == "cours" && Guid.TryParseExact(parts[3], "D", out _) && parts[4] == "cahier")
+            return true;
         return Daily.Any(prefix => path.StartsWith(prefix, StringComparison.Ordinal)
             && (path.Length == prefix.Length || path[prefix.Length] is '/' or '?'));
     }

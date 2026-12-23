@@ -36,6 +36,11 @@ public sealed class TeachingPage : PageViewModel
             Action("Retirer l'attribution", MaterialIconKind.AccountMinus, UnassignAsync, row: true);
             Action("Archiver ou réactiver", MaterialIconKind.Archive, ToggleArchiveAsync, row: true);
         }
+        Action("Cahier de matières", MaterialIconKind.FileDocumentPlus, async () =>
+        {
+            if (Selected is not { } row) { Shell.Notify("Sélectionnez un cours."); return; }
+            await LessonLogDialog.OpenAsync(Shell, row.Id, row.Name, false);
+        }, row: true);
         Action("Historique des attributions", MaterialIconKind.History, ShowHistoryAsync);
         ActionRefresh();
     }

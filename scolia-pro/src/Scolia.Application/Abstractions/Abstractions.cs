@@ -51,6 +51,7 @@ public interface IAppDbContext
     DbSet<AuditEntry> AuditEntries { get; }
     DbSet<Course> Courses { get; }
     DbSet<CourseAssignment> CourseAssignments { get; }
+    DbSet<LessonLog> LessonLogs { get; }
     DbSet<CourseDay> CourseDays { get; }
     DbSet<CardBatch> CardBatches { get; }
     DbSet<Assessment> Assessments { get; }

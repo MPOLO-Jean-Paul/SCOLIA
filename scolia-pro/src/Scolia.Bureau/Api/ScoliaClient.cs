@@ -671,6 +671,8 @@ public sealed partial class ScoliaClient : IDisposable
         _ when path.StartsWith("api/apprenants", StringComparison.Ordinal) || path.StartsWith("api/inscriptions", StringComparison.Ordinal) => "Dossier de l'apprenant",
         _ when path.StartsWith("api/depenses", StringComparison.Ordinal) => "Dépense",
         _ when path == "api/deliberation/cotes-par-code" => "Encodage d'une note anonyme",
+        _ when method == HttpMethod.Post && path.StartsWith("api/enseignant/cours/", StringComparison.Ordinal)
+            && path.EndsWith("/cahier", StringComparison.Ordinal) => "Séance du cahier de matières",
         _ when path.StartsWith("api/scolarite/presences", StringComparison.Ordinal) => "Appel des présences",
         _ when path.StartsWith("api/scolarite/discipline", StringComparison.Ordinal) => "Discipline",
         _ when path.StartsWith("api/scolarite/evaluations", StringComparison.Ordinal) => "Notes",
