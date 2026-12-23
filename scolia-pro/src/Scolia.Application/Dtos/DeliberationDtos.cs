@@ -104,7 +104,9 @@ public sealed record CodeImportLineDto(int Line, string Identifier, string Code,
 public sealed record CodeImportResult(bool Applied, int Assigned, int Ready, int Unchanged, int Problems, IReadOnlyList<CodeImportLineDto> Lines);
 
 /// <summary>Cours attribué à l'enseignant connecté, avec sa promotion (portail enseignant).</summary>
-public sealed record TeacherCourseDto(Guid PromotionId, string Promotion, DeliberationCourseDto Course);
+public sealed record TeacherCalendarPeriodDto(string Code, string Name, DateOnly StartDate, DateOnly EndDate, bool IsExam = false);
+public sealed record TeacherCourseDto(Guid PromotionId, string Promotion, DeliberationCourseDto Course,
+    decimal? PlannedHours = null, IReadOnlyList<TeacherCalendarPeriodDto>? Calendar = null);
 
 /// <summary>Annonce de la délibération : ouverture ou fermeture de l'encodage, remise ou renvoi d'une feuille.</summary>
 public sealed record AnnouncementDto(DateTime AtUtc, string Title, string Text, string By);

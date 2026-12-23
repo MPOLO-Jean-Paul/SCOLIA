@@ -116,14 +116,14 @@
     </StackPanel>
 
     <StackPanel Spacing="{DynamicResource ContentGap10}" IsVisible="{Binding HasNotices}">
-      <TextBlock Text="Annonces" Classes="mobilesection" />
+      <TextBlock Text="Calendrier, rappels et annonces" Classes="mobilesection" />
       <Border Classes="mobilecard">
         <ItemsControl ItemsSource="{Binding Notices}">
           <ItemsControl.ItemTemplate><DataTemplate>
             <StackPanel Spacing="{DynamicResource ContentGap6}" Margin="0,0,0,16">
-              <TextBlock Text="{Binding Title}" Classes="mobilebody" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Title}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding When}" Classes="mobiledetail" />
-              <TextBlock Text="{Binding Text}" Classes="mobilebody" />
+              <TextBlock Text="{Binding Text}" Classes="mobilebody" TextWrapping="Wrap" />
             </StackPanel>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
