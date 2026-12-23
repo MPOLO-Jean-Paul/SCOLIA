@@ -973,6 +973,7 @@ public static class ScoliaEndpoints
         // Pointage : signatures d'entrée et de sortie, justifications, statut des journées et bilan pour la paie.
         g.MapPost("/{id:guid}/signature/{kind}", (Guid id, string kind, StaffAttendanceService s, CancellationToken ct) => s.MarkAsync(id, kind, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/{id:guid}/pointage", (Guid id, DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.DaysAsync(id, du, au, ct));
+        g.MapGet("/{id:guid}/justifications", (Guid id, DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.JustificationsAsync(id, du, au, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapPost("/{id:guid}/justifications", (Guid id, StaffJustifyRequest input, StaffAttendanceService s, CancellationToken ct) => s.JustifyAsync(id, input.Date, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapPost("/justifications/{id:guid}/annulation", (Guid id, StaffCancelRequest input, StaffAttendanceService s, CancellationToken ct) => s.CancelJustificationAsync(id, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/pointage/bilan", (DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.BilanAsync(du, au, ct));
