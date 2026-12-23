@@ -29,6 +29,20 @@ public sealed class AndroidStudentCardTests
     }
 
     [Fact]
+    public void Etat_du_code_annuel_clair_sans_ligne_vide()
+    {
+        var row = new StudentRow(Guid.NewGuid(), "", "Apprenant fictif", "F", "INF1", "Actif", Avalonia.Media.Brushes.Green,
+            "—", "0 FC", "À jour", Avalonia.Media.Brushes.Green);
+        Assert.False(row.HasCodeCaption);
+        var missing = row with { ShowMissingCode = true };
+        Assert.True(missing.HasCodeCaption);
+        Assert.Equal("Code anonyme : non attribué", missing.CodeCaption);
+        var assigned = missing with { Matricule = "A12B3C" };
+        Assert.True(assigned.HasCodeCaption);
+        Assert.Equal("Code anonyme : A12B3C", assigned.CodeCaption);
+    }
+
+    [Fact]
     public void Le_dossier_peut_s_ouvrir_au_toucher()
     {
         using var api = new ScoliaClient(new Uri("http://localhost:5080/"));

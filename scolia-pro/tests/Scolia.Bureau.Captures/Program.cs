@@ -2627,6 +2627,63 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             failures.Add(failure);
         }
     }
+    // Vérifier la nouvelle action du registre sur le vrai arbre Avalonia. Ne pas
+    // attribuer de codes pendant une visite visuelle : fermer sans écrire.
+    if (strict && (onlyPages is null || onlyPages.Length == 0))
+    {
+        try
+        {
+            Wait(shell.Open(() => new StudentsPage(shell)));
+            Wait(Task.Delay(100));
+            var registry = (StudentsPage)shell.Current!;
+            var bulk = registry.HeaderActions.Single(a => a.Label == "Attribuer les codes anonymes" && !a.Row);
+            Rect ScreenRectangle(Control control) => control.TransformToVisual(window) is { } m
+                ? new Rect(control.Bounds.Size).TransformToAABB(m)
+                : throw new InvalidOperationException("Contrôle hors de l'arbre visuel.");
+            bool OnScreen(Control control)
+            {
+                var rect = ScreenRectangle(control);
+                return rect.Width > 0 && rect.Height > 0 && rect.Left >= -1 && rect.Top >= -1
+                    && rect.Right <= window.Bounds.Width + 1 && rect.Bottom <= window.Bounds.Height + 1;
+            }
+            if (Preferences.MobileLayout)
+            {
+                shell.ShowPageSheet();
+                Save(window, $"menu-apprenants-codes-{suffix}.png");
+                var item = shell.Sheet!.Items.Single(a => a.Label == bulk.Label);
+                var actionSheet = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ActionSheet" && b.IsEffectivelyVisible);
+                var cancel = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CancelSheetButton" && b.IsEffectivelyVisible);
+                if (!OnScreen(actionSheet) || !OnScreen(cancel))
+                    throw new InvalidOperationException("Menu des apprenants : feuille ou Annuler hors écran.");
+                item.Command.Execute(null);
+                visited.Add("StudentActionSheet");
+            }
+            else bulk.Command.Execute(null);
+            for (var i = 0; i < 100 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(60));
+            if (shell.Dialog is not FormViewModel assignment || assignment.Title != "Attribuer les codes anonymes"
+                || assignment.ChoiceValue("promotion") != "all")
+                throw new InvalidOperationException("Le formulaire global doit sélectionner toutes les promotions par défaut.");
+            if (!assignment.Find("promotion").Options.Any(option => option.Value != "all"))
+                throw new InvalidOperationException("Le choix d'une promotion est absent.");
+            Save(window, $"dialogue-attribution-codes-{suffix}.png");
+            var formView = window.GetVisualDescendants().OfType<FormView>().Single(v => v.IsEffectivelyVisible);
+            var surface = formView.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("dialogsurface"));
+            var submit = formView.GetVisualDescendants().OfType<Button>().Single(b => ReferenceEquals(b.Command, assignment.Submit));
+            var selector = formView.GetVisualDescendants().OfType<ComboBox>().Single(b => b.IsEffectivelyVisible);
+            if (!OnScreen(surface) || !OnScreen(submit) || selector.Bounds.Width <= 0)
+                throw new InvalidOperationException("Attribution des codes : formulaire ou validation non accessible.");
+            assignment.Cancel.Execute(null);
+            Wait(Task.Delay(100));
+            if (shell.HasDialog) throw new InvalidOperationException("Annulation du formulaire impossible.");
+            Console.WriteLine("OK attribution groupée : action de page, choix global par défaut, promotion disponible, validation accessible, annulation.");
+            visited.Add("BulkAnonymousCodeDialog");
+        }
+        catch (Exception ex)
+        {
+            failures.Add($"VISITE BulkAnonymousCodeDialog : {ex.GetBaseException().Message}");
+        }
+        finally { shell.CloseSheet(); shell.CloseDialog(); }
+    }
     // Les pages principales n'incluent pas les dialogues : reproduire ici le QR du serveur
     // sur les six formats, exclusivement avec le serveur de démonstration temporaire.
     if (strict && (onlyPages is null || onlyPages.Length == 0))
@@ -3213,6 +3270,10 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         {
             var roleStudents = new StudentsPage(shell);
             ShowRole(() => roleStudents, "apprenants");
+            // Le module d'anonymat ITM n'est proposé qu'aux comptes habilités.
+            CheckRole("Attribution groupée : droit de délibération requis",
+                roleStudents.HeaderActions.Any(action => action.Label == "Attribuer les codes anonymes" && !action.Row)
+                    == shell.Can(Perm.DeliberationManage));
             var registryView = window.GetVisualDescendants().OfType<StudentsView>().First(v => v.IsEffectivelyVisible);
             var registryFilters = registryView.FindControl<Grid>("PrimaryRegistryFilters")!;
             if (Preferences.MobileLayout && registryFilters.Bounds.Width < 300)
