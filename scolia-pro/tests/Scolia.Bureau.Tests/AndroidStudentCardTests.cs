@@ -29,6 +29,22 @@ public sealed class AndroidStudentCardTests
     }
 
     [Fact]
+    public void Filtres_mobiles_pliables_laissent_la_liste_visible_et_accessible()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Scolia.sln")))
+            dir = dir.Parent;
+        var root = dir?.FullName ?? throw new DirectoryNotFoundException("Scolia.sln introuvable");
+        var xml = XDocument.Load(Path.Combine(root, "src", "Scolia.Bureau", "Views", "StudentsView.axaml"));
+        var filters = Assert.Single(xml.Descendants(), e => e.Name.LocalName == "Expander" && (string?)e.Attribute("Header") == "Filtrer les apprenants");
+        Assert.NotEqual("True", (string?)filters.Attribute("IsExpanded"));
+        Assert.Contains(filters.Descendants(), e => (string?)e.Attribute("AutomationProperties.Name") == "Filtrer par promotion");
+        Assert.Contains(filters.Descendants(), e => (string?)e.Attribute("AutomationProperties.Name") == "Mois d’inscription");
+        Assert.Contains(filters.Descendants(), e => (string?)e.Attribute("Command") == "{Binding ClearFilters}");
+        Assert.DoesNotContain(filters.Descendants(), e => (string?)e.Attribute("ItemsSource") == "{Binding Items}");
+    }
+
+    [Fact]
     public void Etat_du_code_annuel_clair_sans_ligne_vide()
     {
         var row = new StudentRow(Guid.NewGuid(), "", "Apprenant fictif", "F", "INF1", "Actif", Avalonia.Media.Brushes.Green,

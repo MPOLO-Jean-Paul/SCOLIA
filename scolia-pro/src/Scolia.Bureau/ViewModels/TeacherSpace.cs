@@ -295,7 +295,8 @@ public sealed class TeacherHomePage : PageViewModel
     public override string Subtitle => subtitle;
     public override MaterialIconKind Glyph => MaterialIconKind.AccountSchool;
 
-    public string Greeting => $"Bonjour, {Shell.Session?.DisplayName ?? "professeur"}";
+    public string Greeting => DateTime.Now.Hour >= 18 ? "Bonsoir" : "Bonjour";
+    public string TeacherName => Shell.Session?.DisplayName ?? "Enseignant";
     public string Role => Shell.Can(Perm.JuryEncode) ? "Enseignant · membre du jury" : "Enseignant";
 
     public ObservableCollection<KpiVm> Stats { get; } = [];
@@ -319,6 +320,7 @@ public sealed class TeacherHomePage : PageViewModel
     public override async Task LoadAsync()
     {
         Raise(nameof(Greeting));
+        Raise(nameof(TeacherName));
         Raise(nameof(Role));
         var nextCourses = new List<TeacherCourseCardVm>();
         var nextStats = new List<KpiVm>();
@@ -347,7 +349,10 @@ public sealed class TeacherHomePage : PageViewModel
             Raise(nameof(Subtitle));
             return;
         }
-        var announcements = (await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces")).Take(6)
+        IReadOnlyList<AnnouncementDto> rawAnnouncements = [];
+        try { rawAnnouncements = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces"); }
+        catch (ApiException) { } // Une annonce indisponible ne doit pas bloquer les cours.
+        var announcements = rawAnnouncements.Take(6)
             .Select(notice => new TeacherNoticeVm(notice.AtUtc.ToLocalTime().ToString("dd/MM HH:mm", CultureInfo.CurrentCulture), notice.Title, notice.Text));
 
         var nextNotices = TeacherCalendarNotices.Build(mine, settings, DateOnly.FromDateTime(DateTime.Today)).Concat(announcements);

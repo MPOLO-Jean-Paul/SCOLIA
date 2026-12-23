@@ -92,6 +92,36 @@ public class SetupTests
         Assert.NotNull(wizard.ValidateStepOne());
     }
 
+    [Theory]
+    [InlineData("081234567x")]
+    [InlineData("081234567 ")]
+    public void Le_telephone_exige_uniquement_des_chiffres(string phone)
+    {
+        var wizard = NewWizard();
+        wizard.Phone = phone;
+        Assert.Contains("10 chiffres", wizard.ValidateStepOne(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Resume_affiche_choix_et_donnees_fictives_sans_secrets()
+    {
+        var wizard = NewWizard();
+        wizard.SelectInstitution.Execute("ItmIm");
+        wizard.LoadDemo = true;
+        wizard.Step = 2;
+        Assert.Contains("Institut de test", wizard.InstallationReview, StringComparison.Ordinal);
+        Assert.Contains("2026 - 2027", wizard.InstallationReview, StringComparison.Ordinal);
+        Assert.Contains("fictives activées", wizard.InstallationReview, StringComparison.Ordinal);
+        Assert.DoesNotContain(wizard.AdminPassword, wizard.InstallationReview, StringComparison.Ordinal);
+        Assert.DoesNotContain(wizard.AdminUserName, wizard.InstallationReview, StringComparison.Ordinal);
+        wizard.Back.Execute(null);
+        wizard.SchoolName = "Institut modifié";
+        wizard.LoadDemo = false;
+        wizard.Step = 2;
+        Assert.Contains("Institut modifié", wizard.InstallationReview, StringComparison.Ordinal);
+        Assert.Contains("Aucune donnée de démonstration", wizard.InstallationReview, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Etape_un_accepte_une_annee_valide()
     {

@@ -1,7 +1,43 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Scolia.Bureau.Views.ParentPortalView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <Border Classes="band" Padding="16">
-      <TextBlock Text="{Binding Information}" TextWrapping="Wrap" />
-    </Border>
+    <StackPanel Spacing="12" Margin="8,8,8,16">
+      <Border Classes="desktopgroup" Padding="14">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding ChildName}" IsVisible="{Binding HasSummary}" FontSize="{DynamicResource FsHeading}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding ChildContext}" IsVisible="{Binding HasSummary}" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Information}" Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+      <StackPanel IsVisible="{Binding HasSummary}" Spacing="12">
+        <Border Classes="desktopgroup" Padding="14">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Situation financière" FontWeight="SemiBold" />
+            <TextBlock Text="Total net" Classes="muted" />
+            <TextBlock Text="{Binding Total}" TextWrapping="Wrap" />
+            <TextBlock Text="Montant versé" Classes="muted" />
+            <TextBlock Text="{Binding Paid}" TextWrapping="Wrap" />
+            <TextBlock Text="Solde à payer" Classes="muted" />
+            <TextBlock Text="{Binding Balance}" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border Classes="desktopgroup" Padding="14">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Résultats ITM clôturés" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Aucun résultat ITM clôturé disponible." IsVisible="{Binding NoResults}" Classes="muted" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Results}">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Margin="0,3" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <Expander Header="Présences enregistrées (60 dernières)" IsExpanded="False" HorizontalAlignment="Stretch">
+          <StackPanel Spacing="6" Margin="8">
+            <TextBlock Text="Aucune présence enregistrée." IsVisible="{Binding NoAttendance}" Classes="muted" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Attendance}">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Margin="0,3" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Expander>
+      </StackPanel>
+    </StackPanel>
   </ScrollViewer>
 </UserControl>

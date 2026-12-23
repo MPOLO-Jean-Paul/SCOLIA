@@ -2359,9 +2359,16 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         };
     }
 
+    internal static string PhoneNavigationKey(string label) => label.Trim() switch
+    {
+        "Journal des reçus" => "Paiements",
+        "Délibération" or "Délibération de fin d'année" => "Délibération et bulletins",
+        _ => label.Trim(),
+    };
+
     private void RebuildPhoneTools()
     {
-        var pages = Navigation.SelectMany(g => g.Items).Select(i => i.Label).ToHashSet(StringComparer.Ordinal);
+        var pages = Navigation.SelectMany(g => g.Items).Select(i => PhoneNavigationKey(i.Label)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var expandedTitle = PhoneTools.FirstOrDefault(g => g.IsExpanded)?.Title;
         var groups = new List<PhoneToolGroupVm>();
         // Attribution canonique : une fonction n'appartient qu'à un seul groupe,
@@ -2370,7 +2377,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         var entries = Tabs.Where(t => t.Id is not ("fichier" or "accueil"))
             .SelectMany(tab => tab.Groups.SelectMany(g => g.Commands
                 .Select(command => (Tab: tab, Group: g, Command: command))))
-            .Where(x => !DesktopOnly.Contains(x.Command.Label) && !pages.Contains(x.Command.Label))
+            .Where(x => !DesktopOnly.Contains(x.Command.Label) && !pages.Contains(PhoneNavigationKey(x.Command.Label)))
             .Select(x => (x.Tab, x.Group, Command: x.Command.Label == "Raccourcis clavier"
                 ? new RibbonCommandVm("Aide et gestes", Material.Icons.MaterialIconKind.GestureTap, string.Empty, x.Command.Command, false, "ToneBlue")
                 : x.Command))
