@@ -568,9 +568,9 @@ public static class ScoliaEndpoints
         g.MapPost("/{id:guid}/inscriptions", (Guid id, EnrollRequest input, StudentService s, CancellationToken ct) => s.EnrollAsync(id, input, ct)).RequireAuthorization(Permissions.StudentsWrite);
 
         var e = api.MapGroup("/inscriptions").RequireAuthorization(Permissions.StudentsRead);
-        e.MapPost("/{id:guid}/documents/{kind}", async (Guid id, string kind, EnrollmentDocumentService s, HttpContext http, IConfiguration config, CancellationToken ct) =>
+        e.MapPost("/{id:guid}/documents/{kind}", async (Guid id, string kind, [FromBody] DocumentIssueOptions? options, EnrollmentDocumentService s, HttpContext http, IConfiguration config, CancellationToken ct) =>
         {
-            var issued = await s.IssueAsync(id, kind, PublicBase(http, config), ct);
+            var issued = await s.IssueAsync(id, kind, PublicBase(http, config), options, ct);
             http.Response.Headers.CacheControl = "no-store";
             http.Response.Headers["X-Scolia-Document-Reference"] = issued.Reference;
             return Results.File(issued.Pdf, Pdf, issued.FileName);

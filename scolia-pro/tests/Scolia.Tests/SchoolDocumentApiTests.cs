@@ -26,7 +26,7 @@ public sealed class SchoolDocumentApiTests : IDisposable
             promotionId = promotion.GetProperty("id").GetString(), confirmDuplicate = false,
         }).Ok();
         var id = student.GetProperty("enrollments").EnumerateArray().Single().GetProperty("id").GetString();
-        var response = await admin.PostAsync($"/api/inscriptions/{id}/documents/attestation", JsonContent.Create(new { }));
+        var response = await admin.PostAsync($"/api/inscriptions/{id}/documents/attestation", JsonContent.Create(new { signatory = "direction", purpose = "bourse" }));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
         var pdf = await response.Content.ReadAsByteArrayAsync();
@@ -50,12 +50,16 @@ public sealed class SchoolDocumentApiTests : IDisposable
             Assert.Equal(64, entry.EntityId!.Length);
             Assert.NotEqual(token, entry.EntityId);
             Assert.DoesNotContain(token, entry.Summary + entry.Data);
+            Assert.Contains("Direction", entry.Data ?? string.Empty);
+            Assert.Contains("bourse", entry.Data ?? string.Empty);
         }
 
         await admin.Post("/api/utilisateurs", new { userName = "testcomptable", displayName = "Comptable fictif", role = "Comptabilite", password = "Provisoire1" }).Ok();
         var accountant = await app.FirstLogin("testcomptable", "Provisoire1", "Compta2026!");
         Assert.Equal(HttpStatusCode.Forbidden,
             (await accountant.PostAsync($"/api/inscriptions/{id}/documents/certificat", JsonContent.Create(new { }))).StatusCode);
+        var invalid = await admin.PostAsync($"/api/inscriptions/{id}/documents/certificat", JsonContent.Create(new { signatory = "Ministre", purpose = "bourse" }));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         var certificate = await admin.PostAsync($"/api/inscriptions/{id}/documents/certificat", JsonContent.Create(new { }));
         Assert.Equal(HttpStatusCode.OK, certificate.StatusCode);
         var certificateToken = Assert.Single(certificate.Headers.GetValues("X-Scolia-Document-Reference"));
