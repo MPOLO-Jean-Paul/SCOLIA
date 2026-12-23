@@ -183,7 +183,7 @@ public sealed class DataPage : PageViewModel
             if (shell.Current is DataPage data) await data.RefreshAsync();
             return true;
         });
-        form.AddHeader("Copies locales", "Une copie SQLite vérifiée est conservée sur le serveur.");
+        form.AddHeader("Copies locales", "Les nouvelles copies automatiques sont chiffrées sur le serveur. Exportez régulièrement une archive portable chiffrée hors appareil.");
         form.AddFlag("active", "Activer les copies automatiques", current.Enabled);
         form.AddChoice("locale", "Fréquence des copies locales", frequencies, current.LocalIntervalHours.ToString(CultureInfo.InvariantCulture), required: true);
         form.AddHeader("Copies en ligne", "Cette fréquence s'applique si la sauvegarde en ligne est activée et si les données ont changé. Une copie est faite au moins chaque jour.");
@@ -224,6 +224,11 @@ public sealed class DataPage : PageViewModel
             return;
         }
         var name = Selected.Name;
+        if (name.EndsWith(".scolia-local", StringComparison.Ordinal))
+        {
+            await ExportEncryptedAsync();
+            return;
+        }
         await Shell.Download($"api/sauvegardes/{Uri.EscapeDataString(name)}", name);
     }
 
@@ -247,7 +252,7 @@ public sealed class DataPage : PageViewModel
                 }
                 var (data, _) = await Shell.Api.PostDocumentAsync(
                     $"api/sauvegardes/{Uri.EscapeDataString(name)}/export-chiffre", new { passphrase });
-                var location = Files.Save(data, name + ".scolia-enc");
+                var location = Files.Save(data, name.Replace(".scolia-local", string.Empty, StringComparison.Ordinal) + ".scolia-enc");
                 Shell.Notify($"Archive chiffrée enregistrée : {location}");
                 return true;
             }) { SubmitText = "Exporter chiffré" };

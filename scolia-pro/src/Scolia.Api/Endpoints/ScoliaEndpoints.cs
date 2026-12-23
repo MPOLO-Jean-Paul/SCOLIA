@@ -1023,7 +1023,10 @@ public static class ScoliaEndpoints
             live.Changed(revision.Value, user.DeviceId, user.Device, user.Name, "Sauvegarde manuelle enregistrée et vérifiée.", ["Sauvegarde"]);
             return info;
         });
-        backups.MapGet("/{name}", (string name, BackupService b) => Results.File(b.PathOf(name), "application/vnd.sqlite3", name));
+        backups.MapGet("/{name}", (string name, BackupService b) =>
+            name.EndsWith(".scolia-local", StringComparison.Ordinal)
+                ? Results.BadRequest(new { message = "Copie locale protégée : choisissez Exporter chiffré pour un fichier portable." })
+                : Results.File(b.PathOf(name), "application/vnd.sqlite3", name));
         // Export portable chiffré, réservé à une liaison HTTPS vérifiée ou au serveur lui-même.
         backups.MapPost("/{name}/export-chiffre", async Task<IResult> (
             string name, EncryptedBackupRequest input, BackupService b, HttpContext http,
@@ -1033,7 +1036,7 @@ public static class ScoliaEndpoints
             var data = await b.ExportEncryptedAsync(name, input.Passphrase, ct);
             log.Record("sauvegarde.export-chiffre", "Sauvegarde", name, $"Export protégé de {name}.");
             await db.SaveChangesAsync(ct);
-            return Results.File(data, "application/octet-stream", name + ".scolia-enc");
+            return Results.File(data, "application/octet-stream", name.Replace(".scolia-local", string.Empty, StringComparison.Ordinal) + ".scolia-enc");
         });
         // Déchiffrement dans une NOUVELLE copie contrôlée : aucune restauration immédiate.
         backups.MapPost("/import-chiffre", async Task<IResult> (
