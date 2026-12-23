@@ -18,10 +18,22 @@
         <ControlTemplate>
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                   CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}" />
+            <StackPanel Spacing="8">
+              <ContentPresenter Content="{TemplateBinding Content}" />
+              <Border Classes="themechoice" />
+            </StackPanel>
           </Border>
         </ControlTemplate>
       </Setter>
+    </Style>
+    <Style Selector="Border.themechoice">
+      <Setter Property="IsVisible" Value="False" /><Setter Property="Width" Value="20" /><Setter Property="Height" Value="20" />
+      <Setter Property="CornerRadius" Value="10" /><Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MutedBrush}" /><Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="RadioButton.themecard /template/ Border.themechoice"><Setter Property="IsVisible" Value="{Binding Phone}" /></Style>
+    <Style Selector="RadioButton.themecard:checked /template/ Border.themechoice">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /><Setter Property="BorderThickness" Value="5" />
     </Style>
     <Style Selector="RadioButton.themecard:checked"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></Style>
     <Style Selector="RadioButton.themecard:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
@@ -93,26 +105,26 @@
       <StackPanel Spacing="{DynamicResource ContentGap14}" Margin="0,0,6,12">
         <!-- Android : un écran de rubriques indépendant, pas un long formulaire ni une liste déroulante. -->
         <StackPanel IsVisible="{Binding MobileCategoriesVisible}" Spacing="{DynamicResource ContentGap12}">
-          <TextBlock Text="Configuration" FontSize="{DynamicResource FsTitle}" FontWeight="SemiBold" Margin="4,2,0,0" />
           <TextBlock Text="Choisissez la rubrique à personnaliser." Classes="muted" Margin="4,0,0,6" TextWrapping="Wrap" />
 
           <StackPanel IsVisible="{Binding HasSchoolSections}" Spacing="{DynamicResource ContentGap5}">
-            <TextBlock Text="ÉTABLISSEMENT" Classes="caption" Margin="12,4,0,4" />
+            <TextBlock Text="Établissement" Classes="phoneblocktitle" />
             <Border Classes="phonegroup">
               <ItemsControl ItemsSource="{Binding SchoolSections}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
+                    <Grid RowDefinitions="Auto,Auto">
                     <Button Classes="settingsentry" AutomationProperties.Name="{Binding Label}"
                             Command="{Binding $parent[ItemsControl].DataContext.OpenMobileSection}" CommandParameter="{Binding}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                        <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
-                          <mi:MaterialIcon Kind="{Binding Icon}" />
-                        </Border>
-                        <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
+                        <TextBlock Grid.Column="1" Classes="phoneprimarylabel" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18"
                                          VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                       </Grid>
                     </Button>
+                    <Border Grid.Row="1" Classes="phoneinsetdivider" />
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -120,22 +132,23 @@
           </StackPanel>
 
           <StackPanel Spacing="{DynamicResource ContentGap5}">
-            <TextBlock Text="CET APPAREIL" Classes="caption" Margin="12,10,0,4" />
+            <TextBlock Text="Cet appareil" Classes="phoneblocktitle" />
             <Border Classes="phonegroup">
               <ItemsControl ItemsSource="{Binding PosteSections}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
+                    <Grid RowDefinitions="Auto,Auto">
                     <Button Classes="settingsentry" AutomationProperties.Name="{Binding Label}"
                             Command="{Binding $parent[ItemsControl].DataContext.OpenMobileSection}" CommandParameter="{Binding}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                        <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
-                          <mi:MaterialIcon Kind="{Binding Icon}" />
-                        </Border>
-                        <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
+                        <TextBlock Grid.Column="1" Classes="phoneprimarylabel" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18"
                                          VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                       </Grid>
                     </Button>
+                    <Border Grid.Row="1" Classes="phoneinsetdivider" />
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -154,7 +167,10 @@
 
         <!-- En-tête de la rubrique : grande icône, titre et explication, comme les Réglages de macOS -->
         <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,4">
-          <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Center"><mi:MaterialIcon Kind="{Binding Section.Icon}" /></Border>
+          <Panel VerticalAlignment="Center">
+            <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" IsVisible="{Binding NotPhone}"><mi:MaterialIcon Kind="{Binding Section.Icon}" /></Border>
+            <Image Source="{Binding Section.Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="48" Height="48" IsVisible="{Binding Phone}" Stretch="Uniform" />
+          </Panel>
           <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="{Binding SectionTitle}" FontSize="{DynamicResource FsTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding SectionHint}" Classes="muted" TextWrapping="Wrap" />
@@ -625,7 +641,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
             </Border>
             <Border Classes="card" Padding="16,4">
               <StackPanel>
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Quadrillage des tableaux" />
                   <TextBlock Text="Une ligne fine entre les lignes des listes." Classes="muted" TextWrapping="Wrap" />
@@ -671,7 +687,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 </Grid>
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Densité compacte" />
                   <TextBlock Text="Lignes et boutons plus serrés, pour voir plus de données à la fois." Classes="muted" TextWrapping="Wrap" />
@@ -693,7 +709,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ComboBox Grid.Column="1" ItemsSource="{Binding StartupModes}" SelectedItem="{Binding Startup}" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.Name="Page au démarrage" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Volet latéral" />
                   <TextBlock Text="La liste des pages à gauche." Classes="muted" TextWrapping="Wrap" />
@@ -701,7 +717,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding Prefs.Sidebar}" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="Volet de navigation" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Ruban réduit" />
                   <TextBlock Text="Le ruban ne montre que ses onglets ; un clic l'ouvre." Classes="muted" TextWrapping="Wrap" />
@@ -709,7 +725,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding Prefs.RibbonCollapsed}" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="Ruban réduit" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Barre d'état" />
                   <TextBlock Text="En bas : compte connecté, serveur et zoom." Classes="muted" TextWrapping="Wrap" />
@@ -717,7 +733,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding Prefs.StatusBar}" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="Barre d’état" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Info-bulles" />
                   <TextBlock Text="La description d'une commande au survol." Classes="muted" TextWrapping="Wrap" />
@@ -731,7 +747,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
           <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding IsAnimations}">
             <Border Classes="card" Padding="16,4">
               <StackPanel>
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Animations" />
                   <TextBlock Text="Fondus et glissements à l'ouverture des fenêtres et des boîtes. Coupées, l'interface change d'un coup." Classes="muted" TextWrapping="Wrap" />
@@ -739,7 +755,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding Prefs.Animations}" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="Animations" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Transition entre les pages" />
                   <TextBlock Text="Un fondu court quand on passe d'une page à l'autre." Classes="muted" TextWrapping="Wrap" />
@@ -769,7 +785,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
           <StackPanel Spacing="{DynamicResource ContentGap14}" IsVisible="{Binding IsSounds}">
             <Border Classes="card" Padding="16,4">
               <StackPanel>
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Sons" />
                   <TextBlock Text="Coupés, SCOLIA reste silencieux." Classes="muted" TextWrapping="Wrap" />
@@ -862,7 +878,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ToggleSwitch Grid.Column="2" IsChecked="{Binding Prefs.Alerts}" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="Bannières des autres postes" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420" IsEnabled="{Binding Prefs.Alerts}">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285" IsEnabled="{Binding Prefs.Alerts}">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Encaissements" />
                   <TextBlock Text="Nouveau reçu, lot de paiements ou reçu annulé." Classes="muted" TextWrapping="Wrap" />
@@ -870,7 +886,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding Prefs.AlertPayments}" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="Notifications des encaissements" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420" IsEnabled="{Binding Prefs.Alerts}">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285" IsEnabled="{Binding Prefs.Alerts}">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Sauvegardes" />
                   <TextBlock Text="Sauvegarde manuelle ou automatique faite sur l'ordinateur principal." Classes="muted" TextWrapping="Wrap" />
@@ -878,7 +894,7 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding Prefs.AlertBackups}" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="Notifications des sauvegardes" />
               </Grid>
               <Border Classes="prefsep" />
-              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="420" IsEnabled="{Binding Prefs.Alerts}">
+              <Grid ColumnDefinitions="*,Auto" Classes="prefrow" infra:Adaptive.StackBelow="285" IsEnabled="{Binding Prefs.Alerts}">
                 <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                   <TextBlock Text="Rapport journalier" />
                   <TextBlock Text="Le PDF du jour est prêt, à l'heure programmée." Classes="muted" TextWrapping="Wrap" />

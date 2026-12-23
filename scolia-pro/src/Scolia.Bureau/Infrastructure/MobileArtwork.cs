@@ -5,15 +5,37 @@ using Material.Icons;
 
 namespace Scolia.Bureau.Infrastructure;
 
-/// <summary>Repères mobiles : symboles arrondis sur des carrés bleus ou verts, avec un relief fixe.</summary>
+/// <summary>Repères mobiles : symboles Material arrondis sur des tuiles chromatiques par famille métier, avec un relief discret.</summary>
 public static partial class MobileArtwork
 {
     private static readonly Dictionary<MaterialIconKind, string> Symbols = CreateSymbols();
     private static readonly HashSet<MaterialIconKind> Green = CreateGreen();
+    private static readonly HashSet<MaterialIconKind> Orange = Kinds("Brightness6 Calendar CalendarSync CalendarCheck BellOutline VolumeHigh ProgressClock ClockCheck AnimationPlay");
+    private static readonly HashSet<MaterialIconKind> Violet = Kinds("Palette FormatFont ViewGrid Translate GestureTap BookEducationOutline BookOpenVariant BookOpenVariantOutline Certificate CertificateOutline AccountSchool School SchoolOutline HumanMaleBoard");
+    private static readonly HashSet<MaterialIconKind> Rose = Kinds("AccountCog AccountSwitch AccountTieVoiceOutline AccountGroup CardAccountDetails HandHeart");
+    private static readonly HashSet<MaterialIconKind> Red = Kinds("AlertOctagon DeleteSweep Gavel LockOutline ShieldLockOutline AccountKey AccountKeyOutline Incognito");
+    private static readonly HashSet<MaterialIconKind> Teal = Kinds("Lan LanConnect LanDisconnect CellphoneLink CloudSyncOutline DatabaseExport Web WindowMaximize");
+    private static readonly HashSet<MaterialIconKind> Slate = Kinds("Cog Tune Monitor InformationOutline HelpCircleOutline OfficeBuilding");
+    private static HashSet<MaterialIconKind> Kinds(string names) =>
+        names.Split(' ').Select(n => Enum.TryParse<MaterialIconKind>(n, out var kind) ? (MaterialIconKind?)kind : null)
+            .OfType<MaterialIconKind>().ToHashSet();
+
+    // Tons saturés dans les deux thèmes. Les extrémités restent assez foncées
+    // pour conserver un pictogramme blanc lisible, même après le léger reflet.
+    public static (string Top, string Middle, string Bottom) ColorsFor(MaterialIconKind kind) =>
+        Orange.Contains(kind) ? ("#A94E04", "#9B4000", "#843000") :
+        Violet.Contains(kind) ? ("#8248AB", "#74439D", "#633289") :
+        Rose.Contains(kind) ? ("#B72E5D", "#A72A57", "#86244A") :
+        Red.Contains(kind) ? ("#AF362B", "#9A2A22", "#852018") :
+        Teal.Contains(kind) ? ("#007481", "#006B7C", "#005968") :
+        Slate.Contains(kind) ? ("#52697E", "#455C71", "#33465A") :
+        (Green.Contains(kind) || kind == MaterialIconKind.TagMultipleOutline) ? ("#117D40", "#0B763A", "#08692F") :
+        ("#0B68BA", "#0659B0", "#064799");
+
     private static readonly ConcurrentDictionary<MaterialIconKind, Geometry> Geometries = new();
     private static readonly ConcurrentDictionary<MaterialIconKind, IImage> Images = new();
     private static readonly Lazy<Geometry> Tile = new(() => Geometry.Parse(
-        "M8,0 H24 C28.4183,0 32,3.5817 32,8 V24 C32,28.4183 28.4183,32 24,32 H8 C3.5817,32 0,28.4183 0,24 V8 C0,3.5817 3.5817,0 8,0 Z"));
+        "M10,0 H22 C28,0 32,4 32,10 V22 C32,28 28,32 22,32 H10 C4,32 0,28 0,22 V10 C0,4 4,0 10,0 Z"));
 
     public static bool HasSymbol(MaterialIconKind kind) => Symbols.ContainsKey(kind);
     public static IImage? ForDevice(MaterialIconKind kind) => Platform.IsMobile || PhoneLayout.Active ? For(kind) : null;
@@ -30,16 +52,16 @@ public static partial class MobileArtwork
 
     private static IImage Create(MaterialIconKind kind)
     {
-        var green = Green.Contains(kind);
+        var (top, middle, bottom) = ColorsFor(kind);
         var fill = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
             EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
             GradientStops =
             [
-                new GradientStop(Color.Parse(green ? "#20A451" : "#2A8FE7"), 0),
-                new GradientStop(Color.Parse(green ? "#168D43" : "#1D6CE0"), .55),
-                new GradientStop(Color.Parse(green ? "#10763B" : "#1D4ED8"), 1)
+                new GradientStop(Color.Parse(top), 0),
+                new GradientStop(Color.Parse(middle), .55),
+                new GradientStop(Color.Parse(bottom), 1)
             ]
         };
         var shine = new LinearGradientBrush
@@ -48,7 +70,7 @@ public static partial class MobileArtwork
             EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
             GradientStops =
             [
-                new GradientStop(Color.FromArgb(36, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(12, 255, 255, 255), 0),
                 new GradientStop(Color.FromArgb(0, 255, 255, 255), .4)
             ]
         };
@@ -61,13 +83,13 @@ public static partial class MobileArtwork
                 new GeometryDrawing { Geometry = Tile.Value, Brush = shine },
                 new DrawingGroup
                 {
-                    Transform = new TranslateTransform(4, 4.5),
+                    Transform = new TranslateTransform(4, 4.3),
                     Children = { new GeometryDrawing { Geometry = glyph, Brush = new SolidColorBrush(Color.FromArgb(35, 0, 30, 70)) } }
                 },
                 new DrawingGroup
                 {
                     Transform = new TranslateTransform(4, 4),
-                    Children = { new GeometryDrawing { Geometry = glyph, Brush = new SolidColorBrush(Color.Parse("#FAFDFF")) } }
+                    Children = { new GeometryDrawing { Geometry = glyph, Brush = new SolidColorBrush(Colors.White) } }
                 }
             }
         });

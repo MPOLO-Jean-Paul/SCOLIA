@@ -2141,6 +2141,68 @@ if (args.Length > 3 && args[3] == "connexion-compacte")
     return;
 }
 
+// Captures de la configuration Android 16 : navigation et commande réelles sur données fictives.
+if (args.Length > 3 && args[3] == "android16-design")
+{
+    if (!Preferences.MobileLayout) throw new InvalidOperationException("SCOLIA_MOBILE=1 requis.");
+    using var local = new LayoutServer();
+    api.Retarget(local.Address);
+    prefs.Animations = false;
+    var opening = ShellViewModel.MinimumOpening;
+    ShellViewModel.MinimumOpening = TimeSpan.Zero;
+    try
+    {
+        Wait(shell.OpenSessionAsync(new SessionDto(Guid.NewGuid(), "test-design", "Agent de démonstration",
+            "Secretaire", "Secrétariat", [Perm.SettingsWrite], false, "Institut de démonstration", "TEST", "2026-2027", "FC", "+243")));
+    }
+    finally { ShellViewModel.MinimumOpening = opening; }
+    shell.Sync.Stop();
+    void Layout()
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+    foreach (var (width, height) in new[] { (320, 640), (390, 844), (412, 892) })
+    foreach (var theme in new[] { "light", "dark" })
+    {
+        window.Width = width; window.Height = height;
+        prefs.Theme = theme;
+        var settings = new SettingsPage(shell);
+        Wait(shell.Open(() => settings));
+        Layout();
+        if (!settings.MobileCategoriesVisible) throw new InvalidOperationException("Rubriques mobiles absentes.");
+        var categories = window.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("settingsentry") && b.CommandParameter is BackstageItemVm).ToList();
+        if (categories.Count != settings.SchoolSections.Count + settings.PosteSections.Count ||
+            categories.Any(c => c.Bounds.Height < 48 || c.Bounds.Width > width))
+            throw new InvalidOperationException("Rubriques manquantes ou cibles inadaptées.");
+        Save(window, $"android16-parametres-{width}-{theme}.png");
+        var appearance = categories.Single(c => ((BackstageItemVm)c.CommandParameter!).Value == "apparence");
+        appearance.Command!.Execute(appearance.CommandParameter);
+        Layout();
+        if (!settings.SettingsDetailVisible || !settings.IsAppearance)
+            throw new InvalidOperationException("La rubrique Thème et couleurs ne s'ouvre pas.");
+        var radios = window.GetVisualDescendants().OfType<RadioButton>().Where(c => c.IsEffectivelyVisible && c.Classes.Contains("themecard")).ToList();
+        if (radios.Count != 3 || radios.Count(c => c.IsChecked == true) != 1)
+            throw new InvalidOperationException("Les trois choix de thème doivent rester exclusifs.");
+        Save(window, $"android16-apparence-{width}-{theme}.png");
+        var toggle = window.GetVisualDescendants().OfType<ToggleSwitch>().Single(c => c.IsEffectivelyVisible);
+        var previous = prefs.Grid;
+        toggle.IsChecked = !previous;
+        Layout();
+        if (prefs.Grid == previous) throw new InvalidOperationException("La bascule ne modifie pas le réglage.");
+        toggle.IsChecked = previous;
+        settings.BackToMobileSections.Execute(null);
+        Layout();
+        if (!settings.MobileCategoriesVisible) throw new InvalidOperationException("Retour aux rubriques impossible.");
+        Console.WriteLine($"OK Android 16 : {width}x{height}, {theme}, rubriques, thème et bascule.");
+    }
+    shell.Sync.Stop();
+    window.Close();
+    return;
+}
+
 // Vérification du parcours mobile sur petit écran et quand le clavier réduit la hauteur.
 // SCOLIA_MOBILE=1 dotnet run -- <sortie> http://localhost:1/ inutilise fluidite
 // Les appels accessoires (logo, direct) vont au serveur HTTP fictif local, jamais à un établissement.

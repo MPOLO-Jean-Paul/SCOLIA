@@ -59,6 +59,23 @@ jobs:
           dotnet build Scolia.sln -c Release
           dotnet build tests/Scolia.Bureau.Captures -c Release
 
+      - name: Design Android 16 - rubriques, icônes et réglages
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/scolia-android16-design
+          SCOLIA_MOBILE: '1'
+          SCOLIA_ASTUCES: '0'
+        run: |
+          dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/android16-design http://127.0.0.1:1/ inutilise android16-design
+          dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/android16-design/icones http://127.0.0.1:1/ inutilise icones-mobiles
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Android16_Design
+          path: scolia-pro/artifacts/android16-design/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Bulletins RDC - comparaison des deux moteurs et géométrie PDF
         timeout-minutes: 6
         env:

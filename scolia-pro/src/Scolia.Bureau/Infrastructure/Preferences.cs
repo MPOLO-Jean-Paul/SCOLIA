@@ -413,6 +413,7 @@ public sealed class Preferences : Observable
         Resource("LhPhoneBody", 22.0 * k);
         Resource("LhPhoneDetail", 18.0 * k);
         Resource("LhPhoneHeading", 26.0 * k);
+        Resource("LhPhoneDisplay", 33.0 * k);
         Resource("FsStickyValue", 20.0 * k);
         Resource("RowHeight", (compact ? 28.0 : 36.0) * k);
         Resource("CtlHeight", (compact ? 26.0 : 30.0) * k);
