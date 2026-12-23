@@ -22,7 +22,7 @@ public sealed class SchoolDocumentApiTests : IDisposable
         }).Ok();
         var student = await admin.Post("/api/apprenants", new
         {
-            identity = new { lastName = "MODELE", middleName = "FICTIF", firstName = "Alice", gender = "F", birthDate = new DateOnly(2007, 3, 14), guardianPhone = "0812345678" },
+            identity = new { lastName = "MODELE", middleName = "FICTIF", firstName = "Alice", gender = "F", birthDate = new DateOnly(2007, 3, 14), birthPlace = "Lubumbashi", guardianPhone = "0812345678" },
             promotionId = promotion.GetProperty("id").GetString(), confirmDuplicate = false,
         }).Ok();
         var id = student.GetProperty("enrollments").EnumerateArray().Single().GetProperty("id").GetString();
