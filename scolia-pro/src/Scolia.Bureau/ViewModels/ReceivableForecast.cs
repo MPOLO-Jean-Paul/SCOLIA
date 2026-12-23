@@ -43,7 +43,7 @@ public sealed class ReceivableForecastVm : Observable
             .Concat(data.Months.OrderBy(r => r.Month).Select(r => new ChoiceItem(Key(r.Month),
                 r.Month.ToString("MMMM yyyy", CultureInfo.GetCultureInfo("fr-FR"))))).ToList();
         Raise(nameof(Choices));
-        Month = choices.FirstOrDefault(c => c.Value == previous) ?? choices.FirstOrDefault();
+        Month = choices.FirstOrDefault(c => c.Value == previous) ?? (choices.Count == 0 ? null : choices[0]);
         Raise(nameof(IsAvailable));
         Raise(nameof(Summary));
     }
