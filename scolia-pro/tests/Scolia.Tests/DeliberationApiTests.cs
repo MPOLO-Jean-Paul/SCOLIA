@@ -610,6 +610,8 @@ public sealed class DeliberationApiTests : IDisposable
         // Mes cours : seulement le cours attribué, rien d'autre de la scolarité.
         var mine = (await teacher.GetAsync($"{D}/mes-cours").Ok()).EnumerateArray().ToList();
         Assert.Equal(setup.S1Course, Assert.Single(mine).GetProperty("course").GetProperty("id").GetString());
+        Assert.NotEqual(JsonValueKind.Null, mine[0].GetProperty("plannedHours").ValueKind);
+        Assert.Empty(mine[0].GetProperty("calendar").EnumerateArray());
         Assert.Equal(HttpStatusCode.Forbidden, (await teacher.GetAsync($"{D}/resultats?promotionId={setup.PromotionId}&periode=S1")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await teacher.GetAsync($"{D}/codes?promotionId={setup.PromotionId}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await teacher.GetAsync($"/api/apprenants")).StatusCode);

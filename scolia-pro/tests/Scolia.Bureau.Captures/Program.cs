@@ -3284,8 +3284,14 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         if (cards.FirstOrDefault() is { } course)
         {
             var marks = new MarksPage(shell, course.PromotionId, course.CourseId);
-            ShowRole(() => marks, "cotes");
-            CheckRole("La feuille enseignant conserve l'anonymat", marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            Wait(shell.Open(() => marks));
+            // Une actualisation de la sélection peut encore être en cours après l'ouverture.
+            // Attendre l'état métier réel, avec une borne ; une feuille absente reste un échec.
+            var sheetDeadline = DateTime.UtcNow.AddSeconds(12);
+            while (!marks.HasSheet && DateTime.UtcNow < sheetDeadline) Wait(Task.Delay(25));
+            RenderRole("cotes");
+            CheckRole("La feuille enseignant conserve l'anonymat", marks.HasSheet && marks.Course?.Id == course.CourseId &&
+                marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
             var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MarkListToggle");
             var table = window.GetVisualDescendants().OfType<DataGrid>().Single(g => g.Name == "MarkTable");
             CheckRole("La saisie par code reste prioritaire et la liste est fermée", !marks.MarkListExpanded && !table.IsEffectivelyVisible && toggle.IsEffectivelyVisible);

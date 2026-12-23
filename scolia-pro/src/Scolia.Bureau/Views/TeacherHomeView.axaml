@@ -59,6 +59,8 @@
                       Margin="0,0,8,6" MinHeight="46" Padding="11,8" />
               <Button Classes="heroaction" infra:Icons.Lead="MicrosoftExcel" Content="Exporter mes cotes" Command="{Binding ExportAllMarks}"
                       IsVisible="{Binding !IsBlocked}" Margin="0,0,8,6" MinHeight="46" Padding="11,8" />
+              <Button Classes="heroaction" infra:Icons.Lead="CalendarRange" Content="Mon emploi du temps" Command="{Binding OpenTimetable}"
+                      IsVisible="{Binding !IsBlocked}" Margin="0,0,8,6" MinHeight="46" Padding="11,8" />
               <Button Classes="heroaction" infra:Icons.Lead="ShieldLockOutline"
                       Content="Mon code d'accès" Command="{Binding ChooseCode}"
                       Margin="0,0,0,6" MinHeight="46" Padding="11,8" />
@@ -126,7 +128,7 @@
             <StackPanel Spacing="{DynamicResource ContentGap8}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <mi:MaterialIcon Kind="BellOutline" Width="20" Height="20" Foreground="{DynamicResource ToneOrange}" VerticalAlignment="Center" />
-                <TextBlock Text="Annonces" Classes="heading" VerticalAlignment="Center" />
+                <TextBlock Text="Calendrier, rappels et annonces" Classes="heading" VerticalAlignment="Center" />
               </StackPanel>
               <TextBlock Text="Aucune annonce récente." Classes="muted" IsVisible="{Binding !HasNotices}" />
               <ItemsControl ItemsSource="{Binding Notices}">
@@ -309,7 +311,7 @@
       </StackPanel>
 
       <StackPanel Spacing="{DynamicResource ContentGap5}" IsVisible="{Binding HasNotices}">
-        <TextBlock Text="Annonces" Classes="phoneblocktitle" />
+        <TextBlock Text="Calendrier, rappels et annonces" Classes="phoneblocktitle" />
         <Border Classes="phonegroup" Padding="14">
           <ItemsControl ItemsSource="{Binding Notices}">
             <ItemsControl.ItemTemplate>

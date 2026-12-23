@@ -189,6 +189,11 @@ internal sealed class StartupScreen : FrameLayout
     public void SetActive(bool value)
     {
         active = value;
+        if (value && !closed && !firstFrame.Task.IsCompleted)
+        {
+            firstFrameQueued = false;
+            Invalidate();
+        }
         foreach (var pulse in pulses)
         {
             if (!pulse.IsStarted) continue;
@@ -266,16 +271,20 @@ internal sealed class StartupScreen : FrameLayout
     {
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var registration = token.Register(() => ready.TrySetCanceled(token));
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        void Request() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (closed) { ready.TrySetCanceled(token); return; }
+            if (closed || token.IsCancellationRequested || ready.Task.IsCompleted) return;
             void NextFrame() => PostOnAnimation(new Java.Lang.Runnable(() => ready.TrySetResult()));
             if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime phone
                 && phone.MainView is { } view && Avalonia.Controls.TopLevel.GetTopLevel(view) is { } top)
+            {
+                view.InvalidateVisual();
                 top.RequestAnimationFrame(_ => NextFrame());
+            }
             else NextFrame();
         }, Avalonia.Threading.DispatcherPriority.Loaded);
-        return DisposeRegistrationAsync(ready.Task, registration);
+        return DisposeRegistrationAsync(StartupReadiness.RequestFrameUntilReadyAsync(ready.Task,
+            Request, TimeSpan.FromMilliseconds(350), token), registration);
     }
 
     private static async Task DisposeRegistrationAsync(Task task, CancellationTokenRegistration registration)

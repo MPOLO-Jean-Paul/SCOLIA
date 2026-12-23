@@ -111,4 +111,32 @@ public sealed class StartupReadinessTests
             frame.Task, TimeSpan.FromMilliseconds(100)));
     }
 
+    [Fact]
+    public async Task DroppedFrameRequestIsRepeatedWithoutFakingReadiness()
+    {
+        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var wait = StartupReadiness.RequestFrameUntilReadyAsync(frame.Task, () =>
+        {
+            if (++requests == 2) second.TrySetResult();
+        }, TimeSpan.FromMilliseconds(20), timeout.Token);
+        await second.Task.WaitAsync(timeout.Token);
+        Assert.False(wait.IsCompleted);
+        frame.SetResult();
+        await wait;
+        Assert.True(requests >= 2);
+    }
+
+    [Fact]
+    public async Task RepeatedFrameRequestsStillRespectCancellation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            StartupReadiness.RequestFrameUntilReadyAsync(frame.Task, () => { },
+                TimeSpan.FromMilliseconds(10), timeout.Token));
+        Assert.False(frame.Task.IsCompleted);
+    }
 }

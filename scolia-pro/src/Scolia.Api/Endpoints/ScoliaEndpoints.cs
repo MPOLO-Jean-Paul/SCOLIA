@@ -857,6 +857,14 @@ public static class ScoliaEndpoints
 
         // Enseignants des écoles et universités : seulement les branches et EC qui leur sont attribués.
         var teacher = api.MapGroup("/enseignant").RequireAuthorization();
+        teacher.MapGet("/horaire", (Guid? courseId, WeeklySlotService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
+        teacher.MapPost("/horaire", (WeeklySlotInput input, WeeklySlotService s, CancellationToken ct) => s.AddAsync(input, ct))
+            .RequireAuthorization(Permissions.AcademicsWrite);
+        teacher.MapPost("/horaire/{id:guid}/annulation", (Guid id, WeeklySlotCancel input, WeeklySlotService s, CancellationToken ct) => s.CancelAsync(id, input, ct))
+            .RequireAuthorization(Permissions.AcademicsWrite);
+        teacher.MapGet("/cours/{courseId:guid}/cahier", (Guid courseId, LessonLogService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
+        teacher.MapPost("/cours/{courseId:guid}/cahier", (Guid courseId, LessonLogInput input, LessonLogService s, CancellationToken ct) => s.AddAsync(courseId, input, ct))
+            .RequireAuthorization(Permissions.MarksEncode);
         teacher.MapGet("/mes-elements", (CurriculumTeachingService s, CancellationToken ct) => s.MineAsync(ct))
             .RequireAuthorization(Permissions.MarksEncode);
         teacher.MapGet("/branches/{subjectId:guid}/periodes",
@@ -973,6 +981,7 @@ public static class ScoliaEndpoints
         // Pointage : signatures d'entrée et de sortie, justifications, statut des journées et bilan pour la paie.
         g.MapPost("/{id:guid}/signature/{kind}", (Guid id, string kind, StaffAttendanceService s, CancellationToken ct) => s.MarkAsync(id, kind, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/{id:guid}/pointage", (Guid id, DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.DaysAsync(id, du, au, ct));
+        g.MapGet("/{id:guid}/justifications", (Guid id, DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.JustificationsAsync(id, du, au, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapPost("/{id:guid}/justifications", (Guid id, StaffJustifyRequest input, StaffAttendanceService s, CancellationToken ct) => s.JustifyAsync(id, input.Date, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapPost("/justifications/{id:guid}/annulation", (Guid id, StaffCancelRequest input, StaffAttendanceService s, CancellationToken ct) => s.CancelJustificationAsync(id, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/pointage/bilan", (DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.BilanAsync(du, au, ct));
