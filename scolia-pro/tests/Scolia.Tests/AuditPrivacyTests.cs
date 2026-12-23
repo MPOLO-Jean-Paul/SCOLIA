@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using Scolia.Application.Abstractions;
 using Scolia.Infrastructure.Persistence;
 
@@ -7,6 +8,27 @@ namespace Scolia.Tests;
 
 public sealed class AuditPrivacyTests
 {
+    [Fact]
+    public async Task Journal_ne_permet_pas_de_modifier_ou_supprimer_une_entree()
+    {
+        using var app = new ScoliaApp();
+        using var admin = await app.InstalledAdmin();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+        var entry = await db.AuditEntries.FirstAsync();
+        var original = entry.Summary;
+        entry.Summary = "Altération interdite";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        db.ChangeTracker.Clear();
+        var stored = await db.AuditEntries.FirstAsync();
+        Assert.Equal(original, stored.Summary);
+        db.AuditEntries.Remove(stored);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        db.ChangeTracker.Clear();
+        Assert.True(await db.AuditEntries.AnyAsync());
+        Assert.True((await admin.GetAsync("/api/audit/verification").Ok()).GetProperty("isIntact").GetBoolean());
+    }
+
     [Fact]
     public async Task Journal_financier_is_restricted_and_csv_cells_are_neutralized()
     {
