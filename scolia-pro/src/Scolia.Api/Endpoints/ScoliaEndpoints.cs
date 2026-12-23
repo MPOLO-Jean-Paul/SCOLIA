@@ -846,6 +846,15 @@ public static class ScoliaEndpoints
             s.ResetAsync(userId, ct));
         studentAccounts.MapPut("/acces/{userId:guid}/statut", (Guid userId, StudentAccountStatusInput input, StudentAccountService s, CancellationToken ct) =>
             s.SetActiveAsync(userId, input, ct));
+        var parentAccounts = api.MapGroup("/comptes-parents").RequireAuthorization(Permissions.UsersManage);
+        parentAccounts.MapGet("/{studentId:guid}", (Guid studentId, ParentPortalService s, CancellationToken ct) => s.ListAsync(studentId, ct));
+        parentAccounts.MapPost("/{studentId:guid}", (Guid studentId, ParentAuthorizationInput input, ParentPortalService s, CancellationToken ct) => s.IssueAsync(studentId, input, ct));
+        parentAccounts.MapPost("/{studentId:guid}/{userId:guid}/revoquer", (Guid studentId, Guid userId, ParentRevocationInput input, ParentPortalService s, CancellationToken ct) => s.RevokeAsync(studentId, userId, input, ct));
+        api.MapGet("/parent/mon-enfant", async (ParentPortalService s, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store, max-age=0";
+            return await s.MineAsync(ct);
+        }).RequireAuthorization(Permissions.ParentRead);
         var portal = api.MapGroup("/etudiant").RequireAuthorization(Permissions.OwnResultsRead);
         portal.MapGet("/mes-resultats", (StudentPortalService s, CancellationToken ct) => s.MineAsync(ct));
         portal.MapGet("/releve.pdf", async (Guid inscription, StudentPortalService s, IAcademicDocumentService docs, HttpContext http, CancellationToken ct) =>
