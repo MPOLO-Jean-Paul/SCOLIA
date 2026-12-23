@@ -749,7 +749,7 @@ int VerifyPayments(LayoutServer fixture, bool mobile)
         Check("Activité : une écriture distante ne déplace ni la page ni sa fenêtre de lecture", Bounds(scroll) == viewportBefore && Math.Abs(scroll.Offset.Y - readerOffset.Y) < 1);
         Save(window, "actualisation-mobile-stable.png");
         // Tester un vrai changement de page. Retoucher l’onglet actif conserve la liste.
-        Wait(shell.Open(() => new StartPage(shell)));
+        Wait(shell.Open(() => new HomePage(shell)));
         Render();
         var navigation = shell.Navigation;
         var tabs = shell.PhoneTabs;
@@ -2141,6 +2141,75 @@ if (args.Length > 3 && args[3] == "connexion-compacte")
     return;
 }
 
+// Captures de la configuration Android 16 : navigation et commande réelles sur données fictives.
+if (args.Length > 3 && args[3] == "android16-design")
+{
+    if (!Preferences.MobileLayout) throw new InvalidOperationException("SCOLIA_MOBILE=1 requis.");
+    using var local = new LayoutServer();
+    api.Retarget(local.Address);
+    prefs.Animations = false;
+    var opening = ShellViewModel.MinimumOpening;
+    ShellViewModel.MinimumOpening = TimeSpan.Zero;
+    try
+    {
+        Wait(shell.OpenSessionAsync(new SessionDto(Guid.NewGuid(), "test-design", "Agent de démonstration",
+            "Secretaire", "Secrétariat", [Perm.SettingsWrite], false, "Institut de démonstration", "TEST", "2026-2027", "FC", "+243")));
+    }
+    finally { ShellViewModel.MinimumOpening = opening; }
+    shell.Sync.Stop();
+    void Layout()
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+    foreach (var (width, height) in new[] { (320, 640), (390, 844), (412, 892) })
+    foreach (var theme in new[] { "light", "dark" })
+    {
+        window.Width = width; window.Height = height;
+        prefs.Theme = theme;
+        var previousSchoolReads = local.SchoolReads;
+        var settings = new SettingsPage(shell);
+        Wait(shell.Open(() => settings));
+        Layout();
+        if (local.SchoolReads != previousSchoolReads) throw new InvalidOperationException("La liste de rubriques a demandé une fiche cachée.");
+        if (!settings.MobileCategoriesVisible) throw new InvalidOperationException("Rubriques mobiles absentes.");
+        var categories = window.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("settingsentry") && b.CommandParameter is BackstageItemVm).ToList();
+        if (categories.Count != settings.SchoolSections.Count + settings.PosteSections.Count ||
+            categories.Any(c => c.Bounds.Height < 48 || c.Bounds.Width > width))
+            throw new InvalidOperationException("Rubriques manquantes ou cibles inadaptées.");
+        Save(window, $"android16-parametres-{width}-{theme}.png");
+        var appearance = categories.Single(c => ((BackstageItemVm)c.CommandParameter!).Value == "apparence");
+        appearance.Command!.Execute(appearance.CommandParameter);
+        Layout();
+        if (!settings.SettingsDetailVisible || !settings.IsAppearance)
+            throw new InvalidOperationException("La rubrique Thème et couleurs ne s'ouvre pas.");
+        var radios = window.GetVisualDescendants().OfType<RadioButton>().Where(c => c.IsEffectivelyVisible && c.Classes.Contains("themecard")).ToList();
+        if (radios.Count != 3 || radios.Count(c => c.IsChecked == true) != 1)
+            throw new InvalidOperationException("Les trois choix de thème doivent rester exclusifs.");
+        Save(window, $"android16-apparence-{width}-{theme}.png");
+        // Faire défiler jusqu’à la commande réelle : contrôle des bascules, pas seulement du choix de thème.
+        var scroll = window.GetVisualDescendants().OfType<ScrollViewer>().First(c => c.IsEffectivelyVisible && c.GetVisualDescendants().OfType<ToggleSwitch>().Any(t => t.IsEffectivelyVisible));
+        scroll.Offset = new Vector(0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+        Layout();
+        Save(window, $"android16-commandes-{width}-{theme}.png");
+        var toggle = window.GetVisualDescendants().OfType<ToggleSwitch>().Single(c => c.IsEffectivelyVisible);
+        var previous = prefs.Grid;
+        toggle.IsChecked = !previous;
+        Layout();
+        if (prefs.Grid == previous) throw new InvalidOperationException("La bascule ne modifie pas le réglage.");
+        toggle.IsChecked = previous;
+        settings.BackToMobileSections.Execute(null);
+        Layout();
+        if (!settings.MobileCategoriesVisible) throw new InvalidOperationException("Retour aux rubriques impossible.");
+        Console.WriteLine($"OK Android 16 : {width}x{height}, {theme}, rubriques, thème et bascule.");
+    }
+    shell.Sync.Stop();
+    window.Close();
+    return;
+}
+
 // Vérification du parcours mobile sur petit écran et quand le clavier réduit la hauteur.
 // SCOLIA_MOBILE=1 dotnet run -- <sortie> http://localhost:1/ inutilise fluidite
 // Les appels accessoires (logo, direct) vont au serveur HTTP fictif local, jamais à un établissement.
@@ -2316,11 +2385,23 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
     }
     finally { ShellViewModel.MinimumOpening = opening; }
     shell.Sync.Stop();
-    if (shell.Current is not StartPage start || start.NewActions.Count != 2)
-        throw new InvalidOperationException("La session doit ouvrir Démarrer avec les deux commandes métier autorisées.");
-    Save(window, "demarrer-clair.png");
-    if (!Preferences.MobileLayout)
+    if (Preferences.MobileLayout)
     {
+        if (shell.Current is not HomePage home || home.QuickActions.Count < 2 ||
+            shell.Navigation.SelectMany(g => g.Items).Any(i => i.PageType == typeof(StartPage)))
+            throw new InvalidOperationException("Le téléphone doit ouvrir Accueil, conserver les actions et retirer Démarrer.");
+        var tabs = shell.PhoneTabs.Select(t => t.TabLabel).ToArray();
+        if (!tabs.SequenceEqual(new[] { "Accueil", "Dossiers", "Paiement" }))
+            throw new InvalidOperationException("Les trois destinations mobiles avant Menu doivent être Accueil, Dossiers, Paiement.");
+        if (!shell.PhoneTabs[0].IsSelected)
+            throw new InvalidOperationException("Accueil doit être sélectionné dès l'ouverture de session.");
+        Save(window, "accueil-direct-mobile-clair.png");
+    }
+    else
+    {
+        if (shell.Current is not StartPage start || start.NewActions.Count != 2)
+            throw new InvalidOperationException("Windows doit ouvrir Démarrer avec les deux commandes métier autorisées.");
+        Save(window, "demarrer-clair.png");
         var entries = window.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("startentry")).ToList();
         if (entries.Count != 3 || entries.Any(b => Math.Abs(b.Bounds.Width - entries[0].Bounds.Width) > 1 ||
@@ -2328,11 +2409,11 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
             throw new InvalidOperationException("Démarrer : Accueil, Inscrire et Encaisser doivent avoir le même gabarit.");
     }
     prefs.Theme = "dark";
-    Save(window, "demarrer-sombre.png");
+    Save(window, Preferences.MobileLayout ? "accueil-direct-mobile-sombre.png" : "demarrer-sombre.png");
     prefs.Theme = "light";
     window.Width = Preferences.MobileLayout ? 320 : 760;
     window.Height = Preferences.MobileLayout ? 568 : 520;
-    Save(window, "demarrer-compact.png");
+    Save(window, Preferences.MobileLayout ? "accueil-direct-mobile-compact.png" : "demarrer-compact.png");
     var homeSizes = Preferences.MobileLayout
         ? new[] { (320, 568), (360, 740), (412, 892) }
         : new[] { (760, 520), (1024, 720), (1366, 768), (1600, 900), (1920, 1080) };
@@ -3651,6 +3732,11 @@ void Smoke(ShellViewModel shell, ScoliaClient api, Window window, string passwor
 
     var settings = new SettingsPage(shell);
     Wait(shell.Open(() => settings));
+    if (settings.MobileCategoriesVisible)
+    {
+        settings.OpenMobileSection.Execute(settings.SchoolSections[0]);
+        for (var waited = 0; waited < 5000 && settings.SchoolForm is null; waited += 100) Wait(Task.Delay(100));
+    }
     Check("établissement", settings.SchoolForm is not null);
     var years = new SettingsPage(shell);
     Wait(shell.Open(() => years));
@@ -4321,6 +4407,7 @@ sealed class LayoutServer : IDisposable
     public TaskCompletionSource? HoldPayment { get; set; }
     public TaskCompletionSource? HoldStudents { get; set; }
     public int StudentReads { get; private set; }
+    public int SchoolReads { get; private set; }
 
     public LayoutServer()
     {
@@ -4351,6 +4438,7 @@ sealed class LayoutServer : IDisposable
         try
         {
             var path = context.Request.Url?.AbsolutePath;
+            if (path == "/api/etablissement") SchoolReads++;
             // Un serveur de test disponible doit répondre à la sonde réelle.
             // Sinon la détection accélérée signale à tort une panne réseau
             // et empêche le chargement du compte pendant les captures.

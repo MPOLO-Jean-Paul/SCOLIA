@@ -26,6 +26,7 @@ internal static class MobileArtworkCapture
             Check($"{kind} : géométrie sur sa grille de 24 points", bounds.X >= -.01 && bounds.Y >= -.01 && bounds.Right <= 24.01 && bounds.Bottom <= 24.01);
             Check($"{kind} : carré de 32 points", MobileArtwork.For(kind).Size == new Size(32, 32));
         }
+        Check("Familles chromatiques distinctes", FeatureVisuals.PageIcons.Values.Select(MobileArtwork.ColorsFor).Distinct().Count() >= 5);
         foreach (var size in new[] { 16, 24, 32, 48 })
         {
             var hashes = new HashSet<string>();
@@ -42,8 +43,8 @@ internal static class MobileArtworkCapture
         {
             Application.Current!.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
             var ink = new SolidColorBrush(Color.Parse(dark ? "#F3F6FF" : "#15253F"));
-            var background = new SolidColorBrush(Color.Parse(dark ? "#111A28" : "#F4F7FC"));
-            var surface = new SolidColorBrush(Color.Parse(dark ? "#1C293B" : "#FFFFFF"));
+            var background = new SolidColorBrush(Color.Parse(dark ? "#000000" : "#F4F4F5"));
+            var surface = new SolidColorBrush(Color.Parse(dark ? "#1B1B1B" : "#FFFFFF"));
             var grid = new UniformGrid { Columns = 4 };
             foreach (var (page, kind) in FeatureVisuals.PageIcons)
             {
@@ -57,7 +58,7 @@ internal static class MobileArtworkCapture
             }
             var content = new StackPanel { Spacing = 16 };
             content.Children.Add(new TextBlock { Text = "SCOLIA · Icônes mobiles", FontSize = 25, Foreground = ink, FontWeight = FontWeight.SemiBold });
-            content.Children.Add(new TextBlock { Text = "Symboles arrondis · Carrés bleus et verts · Reflets fixes · Vecteurs natifs", Foreground = ink, FontSize = 14 });
+            content.Children.Add(new TextBlock { Text = "Symboles arrondis · Tuiles multicolores · Reflets discrets · Vecteurs natifs", Foreground = ink, FontSize = 14 });
             content.Children.Add(grid);
             var window = new Window { Width = 1100, Height = 1660, Content = new Border { Padding = new Thickness(22), Child = content }, Background = background };
             window.Show();

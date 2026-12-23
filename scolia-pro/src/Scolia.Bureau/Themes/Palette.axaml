@@ -26,6 +26,7 @@
       <SolidColorBrush x:Key="PhoneSurfaceBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="PhoneDividerBrush" Color="#E4E4E7" />
       <SolidColorBrush x:Key="PhoneCapsuleBrush" Color="#E8E8EB" />
+      <SolidColorBrush x:Key="PhoneSwitchOffBrush" Color="#9C9CA1" />
       <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="Surface2Brush" Color="#EAEFF6" />
       <SolidColorBrush x:Key="GroupBrush" Color="#FFFFFF" />
@@ -113,6 +114,7 @@
       <SolidColorBrush x:Key="PhoneSurfaceBrush" Color="#1B1B1B" />
       <SolidColorBrush x:Key="PhoneDividerBrush" Color="#383838" />
       <SolidColorBrush x:Key="PhoneCapsuleBrush" Color="#292929" />
+      <SolidColorBrush x:Key="PhoneSwitchOffBrush" Color="#454545" />
       <SolidColorBrush x:Key="SurfaceBrush" Color="#1C1C21" />
       <SolidColorBrush x:Key="Surface2Brush" Color="#2E2E34" />
       <SolidColorBrush x:Key="GroupBrush" Color="#212126" />
