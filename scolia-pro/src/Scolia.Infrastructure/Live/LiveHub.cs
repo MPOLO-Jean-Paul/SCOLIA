@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
+using System.Text.Json.Serialization;
 using Scolia.Domain.Common;
 
 namespace Scolia.Infrastructure.Live;
@@ -16,13 +17,15 @@ public sealed record LiveEvent(
     DateTime AtUtc);
 
 /// <summary>Poste connecté : qui l'utilise, sur quelle page, et ce qu'il est en train de faire.</summary>
-public sealed record PresenceEntry(string DeviceId, string Device, string User, string? Page, string? Activity, DateTime SeenUtc);
+public sealed record PresenceEntry(string DeviceId, string Device, string User, string? Page, string? Activity, DateTime SeenUtc,
+    [property: JsonIgnore] string? OwnerId = null);
 
 /// <summary>
 /// Action réservée par un poste : encaissement d'un apprenant, modification d'un dossier, arrêté de caisse.
 /// Le verrou expire seul si le poste disparaît sans le rendre (coupure, téléphone éteint).
 /// </summary>
-public sealed record LockEntry(string Key, string Label, string DeviceId, string Device, string User, DateTime ExpiresUtc);
+public sealed record LockEntry(string Key, string Label, string DeviceId, string Device, string User, DateTime ExpiresUtc,
+    [property: JsonIgnore] string? OwnerId = null);
 
 /// <summary>Photographie du direct : les postes présents et les actions réservées.</summary>
 public sealed record LiveSnapshot(long Revision, IReadOnlyList<PresenceEntry> Presence, IReadOnlyList<LockEntry> Locks);
@@ -73,17 +76,21 @@ public sealed class LiveHub(IClock clock)
     /// Annonce d'un poste : il est présent, sur telle page. Les verrous qu'il tient sont prolongés.
     /// Un changement de page ou d'activité est diffusé aux autres postes.
     /// </summary>
-    public LiveSnapshot Touch(string deviceId, string device, string user, string? page, string? activity, IEnumerable<string> heldKeys)
+    public LiveSnapshot Touch(string deviceId, string device, string user, string? page, string? activity, IEnumerable<string> heldKeys, string? ownerId = null)
     {
         var now = clock.UtcNow;
         Sweep(now);
-        var entry = new PresenceEntry(deviceId, device, user, page, activity, now);
-        var previous = presence.TryGetValue(deviceId, out var known) ? known : null;
-        presence[deviceId] = entry;
+        var entry = new PresenceEntry(deviceId, device, user, page, activity, now, ownerId);
+        PresenceEntry? previous;
         lock (gate)
         {
+            previous = presence.TryGetValue(deviceId, out var known) ? known : null;
+            // L'identifiant du poste provient d'un en-tête modifiable : il ne suffit
+            // jamais à usurper la présence ni à prolonger les verrous d'un autre compte.
+            if (previous is not null && previous.OwnerId != ownerId) return Snapshot();
+            presence[deviceId] = entry;
             foreach (var key in heldKeys)
-                if (locks.TryGetValue(key, out var held) && held.DeviceId == deviceId)
+                if (locks.TryGetValue(key, out var held) && held.DeviceId == deviceId && held.OwnerId == ownerId)
                     locks[key] = held with { ExpiresUtc = now + LockTimeout };
         }
         if (previous is null || previous.Page != page || previous.Activity != activity || previous.User != user)
@@ -92,11 +99,18 @@ public sealed class LiveHub(IClock clock)
     }
 
     /// <summary>Le poste se retire du direct : il quitte l'application ou se déconnecte. Ses verrous sont rendus.</summary>
-    public void Leave(string deviceId)
+    public void Leave(string deviceId, string? ownerId = null)
     {
         var now = clock.UtcNow;
-        var left = presence.TryRemove(deviceId, out var entry);
-        var released = ReleaseAll(deviceId);
+        PresenceEntry? entry = null;
+        bool left;
+        bool released;
+        lock (gate)
+        {
+            left = presence.TryGetValue(deviceId, out var existing) && existing.OwnerId == ownerId
+                && presence.TryRemove(deviceId, out entry);
+            released = ReleaseAll(deviceId, ownerId);
+        }
         if (left || released) Publish(new LiveEvent("presence", Revision, deviceId, entry?.Device, entry?.User, null, [], now));
     }
 
@@ -104,21 +118,21 @@ public sealed class LiveHub(IClock clock)
     /// Réserve une action. Accordée si personne ne la tient, ou si c'est déjà ce poste ;
     /// refusée avec le nom du poste qui la tient sinon.
     /// </summary>
-    public (bool Granted, LockEntry Holder) TryLock(string key, string label, string deviceId, string device, string user)
+    public (bool Granted, LockEntry Holder) TryLock(string key, string label, string deviceId, string device, string user, string? ownerId = null)
     {
         var now = clock.UtcNow;
         LockEntry result;
         bool granted;
         lock (gate)
         {
-            if (locks.TryGetValue(key, out var held) && held.ExpiresUtc > now && held.DeviceId != deviceId)
+            if (locks.TryGetValue(key, out var held) && held.ExpiresUtc > now && (held.DeviceId != deviceId || held.OwnerId != ownerId))
             {
                 result = held;
                 granted = false;
             }
             else
             {
-                result = new LockEntry(key, label, deviceId, device, user, now + LockTimeout);
+                result = new LockEntry(key, label, deviceId, device, user, now + LockTimeout, ownerId);
                 locks[key] = result;
                 granted = true;
             }
@@ -128,21 +142,21 @@ public sealed class LiveHub(IClock clock)
     }
 
     /// <summary>Rend une action réservée par ce poste ; sans effet si un autre poste la tient.</summary>
-    public void Release(string key, string deviceId)
+    public void Release(string key, string deviceId, string? ownerId = null)
     {
         LockEntry? removed = null;
         lock (gate)
         {
-            if (locks.TryGetValue(key, out var held) && held.DeviceId == deviceId && locks.TryRemove(key, out var gone)) removed = gone;
+            if (locks.TryGetValue(key, out var held) && held.DeviceId == deviceId && held.OwnerId == ownerId && locks.TryRemove(key, out var gone)) removed = gone;
         }
         if (removed is not null) Publish(new LiveEvent("verrou", Revision, deviceId, removed.Device, removed.User, null, [key], clock.UtcNow));
     }
 
     /// <summary>Poste qui tient cette action, s'il en est un autre que celui qui demande.</summary>
-    public LockEntry? HeldByOther(string key, string? deviceId)
+    public LockEntry? HeldByOther(string key, string? deviceId, string? ownerId = null)
     {
         var now = clock.UtcNow;
-        return locks.TryGetValue(key, out var held) && held.ExpiresUtc > now && held.DeviceId != deviceId ? held : null;
+        return locks.TryGetValue(key, out var held) && held.ExpiresUtc > now && (held.DeviceId != deviceId || held.OwnerId != ownerId) ? held : null;
     }
 
     public LiveSnapshot Snapshot()
@@ -156,12 +170,12 @@ public sealed class LiveHub(IClock clock)
 
     public long Revision => Interlocked.Read(ref revision);
 
-    private bool ReleaseAll(string deviceId)
+    private bool ReleaseAll(string deviceId, string? ownerId)
     {
         var any = false;
         lock (gate)
         {
-            foreach (var held in locks.Values.Where(l => l.DeviceId == deviceId).ToList())
+            foreach (var held in locks.Values.Where(l => l.DeviceId == deviceId && l.OwnerId == ownerId).ToList())
                 any |= locks.TryRemove(held.Key, out _);
         }
         return any;
@@ -172,11 +186,18 @@ public sealed class LiveHub(IClock clock)
     {
         var gone = presence.Values.Where(p => now - p.SeenUtc > PresenceTimeout).ToList();
         foreach (var entry in gone)
-            if (presence.TryRemove(entry.DeviceId, out _))
+        {
+            lock (gate)
             {
-                ReleaseAll(entry.DeviceId);
-                Publish(new LiveEvent("presence", Revision, entry.DeviceId, entry.Device, entry.User, null, [], now));
+                // Ne pas supprimer une annonce plus récente arrivée entre la sélection et la suppression.
+                if (presence.TryGetValue(entry.DeviceId, out var current) && current == entry
+                    && presence.TryRemove(entry.DeviceId, out _))
+                {
+                    ReleaseAll(entry.DeviceId, entry.OwnerId);
+                    Publish(new LiveEvent("presence", Revision, entry.DeviceId, entry.Device, entry.User, null, [], now));
+                }
             }
+        }
         lock (gate)
         {
             foreach (var expired in locks.Values.Where(l => l.ExpiresUtc <= now).ToList()) locks.TryRemove(expired.Key, out _);

@@ -35,6 +35,10 @@ public sealed class EpstBulletinLayout
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
     public const string DefaultMinistry = "Ministère de l'Éducation nationale et de la Nouvelle citoyenneté";
     public const int CodeBoxes = 10;
+    public const string ItmMinistry = "MINISTERE DE LA SANTE PUBLIQUE";
+    public const string ItmEducation = "ENSEIGNEMENT DE SCIENCE DE SANTE";
+    public string? ItmProvinceLine { get; init; }
+    public string StudentCode { get; init; } = string.Empty;
     public const int PermanentBoxes = 14;
     public const int IdentifierBoxes = 32;
     public string SchoolIdentifier { get; init; } = string.Empty;
@@ -351,21 +355,32 @@ public sealed class EpstBulletinLayout
         if (rows.Count == 0)
             rows.Add(new(BulletinRowKind.Summary, "AUCUN COURS", indices.Select(_ => new BulletinCell("")).ToList()));
         string Or(string? value) => string.IsNullOrWhiteSpace(value) ? "………………" : value.Trim();
+        // Lubumbashi appartient au Haut-Katanga : si la province n'a pas encore été
+        // renseignée, on peut restituer l'en-tête fourni sans supposer la commune.
+        var province = string.IsNullOrWhiteSpace(id.Province)
+            ? (string.Equals(id.City?.Trim(), "Lubumbashi", StringComparison.OrdinalIgnoreCase) ? "Haut-Katanga" : null)
+            : id.Province.Trim();
+        var katanga = string.Equals(province, "Haut-Katanga", StringComparison.OrdinalIgnoreCase);
+        var division = katanga ? "KATANGA" : string.IsNullOrWhiteSpace(id.Division) ? province : id.Division.Trim();
         return new EpstBulletinLayout
         {
             IsItm = true,
-            Ministry = string.IsNullOrWhiteSpace(id.Ministry) ? "INSTITUT TECHNIQUE MÉDICAL" : id.Ministry,
+            Ministry = ItmMinistry,
+            ItmProvinceLine = katanga ? "PROVINCE DU HAUT-KATANGA" : $"PROVINCE : {Or(province).ToUpper(Fr)}",
             Division = id.Division,
-            SchoolFields = [("PROVINCE", Or(id.Province)), ("VILLE", Or(id.City)),
-                ("COMM./TERRITOIRE", Or(id.Commune)), ("ECOLE", d.School.Name)],
+            SchoolFields = [("DPS", Or(division)),
+                ("COMM./TERRITOIRE", Or(id.Commune)), ("ITM/IEM", d.School.Name),
+                ("SECTION", Or(id.Section)), ("CODE ÉCOLE", Or(id.SchoolCode))],
             SchoolCode = id.SchoolCode ?? "",
             SchoolIdentifier = id.SchoolIdentifier ?? "",
-            PupilFields = [("ÉLÈVE", id.StudentName), ("SEXE", Or(id.Sex)), ("NÉ(E) À", Or(id.BirthPlace)),
-                ("LE", id.BirthDate is { } born ? born.ToString("dd/MM/yyyy", Fr) : Or(null)), ("CLASSE", id.Promotion)],
+            StudentCode = string.IsNullOrWhiteSpace(id.AnonymousCode) || id.AnonymousCode == "À ATTRIBUER" ? "" : id.AnonymousCode.Trim(),
+            PupilFields = [("ÉLÈVE", id.StudentName), ("SEXE", Or(id.Sex)), ("MATRICULE", Or(id.SchoolIdentifier)),
+                ("NÉ(E) À", $"{Or(id.BirthPlace)}  LE { (id.BirthDate is { } born ? born.ToString("dd/MM/yyyy", Fr) : Or(null)) }"),
+                ("ANNÉE SCOLAIRE", id.AcademicYear), ("N° PERMANENT", Or(id.PermanentNumber))],
             PermanentNumber = id.PermanentNumber ?? "",
             Title = d.Title.ToUpper(Fr),
-            Subtitle = $"ANNÉE SCOLAIRE {id.AcademicYear}",
-            ContextNote = $"{id.Period ?? "Année entière"} · Code anonyme : {Or(id.AnonymousCode)}{(id.Provisional ? " · PROVISOIRE" : "")}",
+            Subtitle = id.Promotion,
+            ContextNote = $"{id.Period ?? "Année entière"}{(id.Provisional ? " · PROVISOIRE" : "")}",
             Columns = columns,
             Head = head,
             Rows = rows,
@@ -374,7 +389,7 @@ public sealed class EpstBulletinLayout
             PlaceAndDate = $"Fait à {Or(id.City)}, le ……/……/………",
             AdditionalNote = d.Note,
             VerificationUrl = d.VerificationUrl,
-            SystemNote = "N° ID interne : référence du registre scolaire, distincte du N° permanent. Cotes et décisions issues du règlement de l'établissement."
+            SystemNote = "MATRICULE : référence interne ; CODE : code anonyme de l’année. Cotes et décisions issues du règlement de l’établissement."
         };
     }
 

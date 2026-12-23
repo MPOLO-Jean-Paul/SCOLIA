@@ -679,7 +679,7 @@ public sealed class SearchViewModel : Observable
                 or "Texte et polices" or "Fenêtres et affichage" or "Animations et fluidité"
                 or "Sons" or "Sécurité du compte" or "Poste et réseau" or "À propos et mises à jour"
                 or "Établissement" or "Années scolaires" or "Sections"
-                or "Promotions et frais" or "Catégories de frais" or "Nouvelle promotion" or "Nouvelle année"
+                or "Promotions et frais" or "Catégories de frais" or "Administrer les présences" or "Nouvelle promotion" or "Nouvelle année"
                 or "Utilisateurs";
             // Un filtre de catégorie seul ne suffit pas : « Administration » contient
             // aussi bien les réglages que le pointage des enseignants.

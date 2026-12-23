@@ -318,6 +318,17 @@ aux dossiers en lecture et aux exports ; les modifications sont suspendues sur t
           </StackPanel>
         </Border>
 
+        <Border Classes="card" IsVisible="{Binding IsAttendanceAdministration}">
+          <StackPanel Spacing="12">
+            <TextBlock Text="Zone de présence des travailleurs" Classes="heading" TextWrapping="Wrap"/>
+            <TextBlock Text="Placez le téléphone du secrétariat au point de référence de l’établissement. Définissez ensuite le rayon autorisé (15 à 50 mètres)." TextWrapping="Wrap"/>
+            <TextBlock Text="L’enregistrement vérifie le compte administrateur central, le mot de passe et une mesure GPS récente. Les travailleurs pointent ensuite dans l’application mobile." Classes="muted" TextWrapping="Wrap"/>
+            <Button Classes="primary" Command="{Binding OpenAttendanceAdministration}" AutomationProperties.Name="Configurer la zone de présence" HorizontalAlignment="Stretch" MinHeight="48">
+              <TextBlock Text="Configurer la zone de présence" TextWrapping="Wrap" TextAlignment="Center"/>
+            </Button>
+          </StackPanel>
+        </Border>
+
         <Border Classes="card" IsVisible="{Binding IsBackupSchedule}">
           <StackPanel Spacing="{DynamicResource ContentGap16}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">

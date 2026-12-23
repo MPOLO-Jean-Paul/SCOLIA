@@ -50,6 +50,12 @@ public static class EpstBulletinPdf
     private static void Fields(ColumnDescriptor column, IReadOnlyList<(string Label, string Value)> fields)
     {
         foreach (var (label, value) in fields)
+        {
+            if (label == "DPS")
+            {
+                column.Item().Height(11.5f).AlignMiddle().ScaleToFit().Text($"DPS/{value}").FontSize(7.5f);
+                continue;
+            }
             column.Item().Height(11.5f).Row(row =>
             {
                 row.ConstantItem(76).AlignMiddle().Text(label).FontSize(6.9f);
@@ -57,6 +63,7 @@ public static class EpstBulletinPdf
                 row.RelativeItem().BorderBottom(0.35f).BorderColor(Rule).AlignMiddle()
                     .ScaleToFit().Text(value).FontSize(7.5f);
             });
+        }
     }
 
     private static void GradeRow(RowDescriptor row, EpstBulletinLayout l, BulletinRow r, int columnCount)
@@ -105,52 +112,82 @@ public static class EpstBulletinPdf
                 row.RelativeItem().AlignCenter().AlignMiddle().Column(mid =>
                 {
                     mid.Item().AlignCenter().Text("REPUBLIQUE DEMOCRATIQUE DU CONGO").Bold().FontSize(10);
-                    mid.Item().PaddingTop(3).AlignCenter().Text(l.Ministry.ToUpper(CultureInfo.GetCultureInfo("fr-FR"))).FontSize(8.3f);
-                    if (l.Division is { } division)
-                        mid.Item().AlignCenter().Text(division).FontSize(7);
+                    if (l.IsItm)
+                    {
+                        mid.Item().AlignCenter().Text(l.Ministry).Bold().FontSize(9);
+                        mid.Item().AlignCenter().Text(EpstBulletinLayout.ItmEducation).Bold().FontSize(9);
+                        mid.Item().AlignCenter().Text(l.ItmProvinceLine ?? "").Bold().FontSize(9);
+                    }
+                    else
+                    {
+                        mid.Item().PaddingTop(3).AlignCenter().Text(l.Ministry.ToUpper(CultureInfo.GetCultureInfo("fr-FR"))).FontSize(8.3f);
+                        if (l.Division is { } division)
+                            mid.Item().AlignCenter().Text(division).FontSize(7);
+                    }
                 });
                 row.ConstantItem(75).AlignMiddle().Image(RdcBulletinEmblems.Arms).FitArea();
             });
-            // N° ID est la référence interne persistée par l'établissement,
-            // jamais le N° permanent ministériel ni un code anonyme de copie.
-            header.Item().BorderBottom(0.8f).BorderColor(Rule).Row(row =>
+            if (l.IsItm)
             {
-                row.ConstantItem(55).AlignMiddle().Text("N° ID interne").FontSize(7.1f).Bold();
-                BoxRow(row, l.SchoolIdentifier, EpstBulletinLayout.IdentifierBoxes);
-            });
-            header.Item().BorderBottom(0.8f).BorderColor(Rule).Padding(5).Row(row =>
-            {
-                row.RelativeItem().PaddingRight(8).Column(left =>
+                // Haut du bulletin ITM/IEM : identité de l'institut à gauche,
+                // identité réelle de l'élève à droite. CODE porte son code anonyme.
+                header.Item().BorderBottom(0.8f).BorderColor(Rule).Row(row =>
                 {
-                    Fields(left, l.SchoolFields);
-                    left.Item().PaddingTop(2).Row(code =>
+                    row.RelativeItem().Padding(5).Column(left =>
                     {
-                        code.ConstantItem(42).AlignMiddle().Text("CODE :").FontSize(7);
-                        BoxRow(code, l.SchoolCode, EpstBulletinLayout.CodeBoxes);
+                        Fields(left, l.SchoolFields);
+                        left.Item().PaddingTop(2).Row(code =>
+                        {
+                            code.ConstantItem(42).AlignMiddle().Text("CODE :").FontSize(7.5f).Bold();
+                            BoxRow(code, l.StudentCode, EpstBulletinLayout.CodeBoxes);
+                        });
+                    });
+                    row.RelativeItem().BorderLeft(0.6f).BorderColor(Rule).Padding(5).Column(right => Fields(right, l.PupilFields));
+                });
+            }
+            else
+            {
+                // N° ID est la référence interne persistée par l'établissement,
+                // jamais le N° permanent ministériel ni un code anonyme de copie.
+                header.Item().BorderBottom(0.8f).BorderColor(Rule).Row(row =>
+                {
+                    row.ConstantItem(55).AlignMiddle().Text("N° ID interne").FontSize(7.1f).Bold();
+                    BoxRow(row, l.SchoolIdentifier, EpstBulletinLayout.IdentifierBoxes);
+                });
+                header.Item().BorderBottom(0.8f).BorderColor(Rule).Padding(5).Row(row =>
+                {
+                    row.RelativeItem().PaddingRight(8).Column(left =>
+                    {
+                        Fields(left, l.SchoolFields);
+                        left.Item().PaddingTop(2).Row(code =>
+                        {
+                            code.ConstantItem(42).AlignMiddle().Text("CODE :").FontSize(7);
+                            BoxRow(code, l.SchoolCode, EpstBulletinLayout.CodeBoxes);
+                        });
+                    });
+                    row.RelativeItem().PaddingLeft(8).Column(right =>
+                    {
+                        // Dans le modèle, sexe et lieu/date sont sur les mêmes lignes.
+                        var fields = l.PupilFields.ToDictionary(f => f.Label, f => f.Value);
+                        right.Item().Height(11.5f).Row(r =>
+                        {
+                            r.RelativeItem(2).ScaleToFit().Text("ELEVE : " + fields["ÉLÈVE"]).FontSize(7.5f);
+                            r.RelativeItem().ScaleToFit().Text("SEXE : " + fields["SEXE"]).FontSize(7.5f);
+                        });
+                        right.Item().Height(11.5f).Row(r =>
+                        {
+                            r.RelativeItem(2).ScaleToFit().Text("NE(E) A : " + fields["NÉ(E) À"]).FontSize(7.5f);
+                            r.RelativeItem().ScaleToFit().Text("LE : " + fields["LE"]).FontSize(7.5f);
+                        });
+                        right.Item().Height(11.5f).ScaleToFit().Text("CLASSE : " + fields["CLASSE"]).FontSize(7.5f);
+                        right.Item().PaddingTop(2).Row(perm =>
+                        {
+                            perm.ConstantItem(48).AlignMiddle().Text("N° PERM. :").FontSize(7);
+                            BoxRow(perm, l.PermanentNumber, EpstBulletinLayout.PermanentBoxes);
+                        });
                     });
                 });
-                row.RelativeItem().PaddingLeft(8).Column(right =>
-                {
-                    // Dans le modèle, sexe et lieu/date sont sur les mêmes lignes.
-                    var fields = l.PupilFields.ToDictionary(f => f.Label, f => f.Value);
-                    right.Item().Height(11.5f).Row(r =>
-                    {
-                        r.RelativeItem(2).ScaleToFit().Text("ELEVE : " + fields["ÉLÈVE"]).FontSize(7.5f);
-                        r.RelativeItem().ScaleToFit().Text("SEXE : " + fields["SEXE"]).FontSize(7.5f);
-                    });
-                    right.Item().Height(11.5f).Row(r =>
-                    {
-                        r.RelativeItem(2).ScaleToFit().Text("NE(E) A : " + fields["NÉ(E) À"]).FontSize(7.5f);
-                        r.RelativeItem().ScaleToFit().Text("LE : " + fields["LE"]).FontSize(7.5f);
-                    });
-                    right.Item().Height(11.5f).ScaleToFit().Text("CLASSE : " + fields["CLASSE"]).FontSize(7.5f);
-                    right.Item().PaddingTop(2).Row(perm =>
-                    {
-                        perm.ConstantItem(48).AlignMiddle().Text("N° PERM. :").FontSize(7);
-                        BoxRow(perm, l.PermanentNumber, EpstBulletinLayout.PermanentBoxes);
-                    });
-                });
-            });
+            }
             if (l.ContextNote is { } context)
                 header.Item().Height(13).BorderBottom(0.8f).BorderColor(Rule).AlignCenter().AlignMiddle().ScaleToFit().Text(context).FontSize(7.5f);
             header.Item().Height(15).BorderBottom(0.8f).BorderColor(Rule).Row(row =>

@@ -95,7 +95,11 @@ public partial class MainView : UserControl
     private void OnAppResumed()
     {
         if (Platform.IsMobile)
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => Keyboard.Update(reveal: false), Avalonia.Threading.DispatcherPriority.Loaded);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                subscribedShell?.Prefs.RefreshEffectiveAnimations();
+                Keyboard.Update(reveal: false);
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void ReleaseBackHost()
@@ -165,7 +169,7 @@ public partial class MainView : UserControl
     private void OnPreferencesChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (subscribedShell is not { } shell) return;
-        if (args.PropertyName is nameof(Preferences.Animations) or nameof(Preferences.PageTransitions) or nameof(Preferences.Speed))
+        if (args.PropertyName is nameof(Preferences.EffectiveAnimations) or nameof(Preferences.PageTransitions) or nameof(Preferences.Speed))
             ApplyPageTransition(shell.Prefs);
         if (args.PropertyName == nameof(Preferences.Scale)) UpdateZoomControls(shell.Prefs);
         // Ne pas mesurer de nouveau l'en-tête quand un son, une animation ou
@@ -232,7 +236,7 @@ public partial class MainView : UserControl
     /// </summary>
     private static void PlayIntro(Controls.LogoAssembly logo, Panel content, ShellViewModel shell, bool assemble = true)
     {
-        var animate = shell.Prefs.Animations;
+        var animate = shell.Prefs.EffectiveAnimations;
         var followers = content.Children.Where(c => !c.GetVisualDescendants().Contains(logo)).ToList();
         foreach (var follower in followers)
         {
@@ -437,7 +441,7 @@ public partial class MainView : UserControl
         var size = Scaler.Bounds.Size;
         // Une capture bitmap du plein écran est coûteuse sur Android : la plateforme
         // applique le thème directement, sans surcharge GPU ni gel de la saisie.
-        if (OperatingSystem.IsWindows() || shell.Phone || Platform.IsMobile || !shell.Prefs.Animations || size.Width <= 0 || size.Height <= 0)
+        if (OperatingSystem.IsWindows() || shell.Phone || Platform.IsMobile || !shell.Prefs.EffectiveAnimations || size.Width <= 0 || size.Height <= 0)
         {
             shell.Prefs.Theme = next;
             return;
@@ -616,13 +620,13 @@ public partial class MainView : UserControl
     /// <summary>Fondu entre les pages, désactivé par la préférence « Animations ».</summary>
     private void ApplyPageTransition(Preferences prefs)
     {
-        PageHost.PageTransition = prefs.Animations && prefs.PageTransitions
+        PageHost.PageTransition = prefs.EffectiveAnimations && prefs.PageTransitions
             ? new SharedAxisTransition(TimeSpan.FromMilliseconds(Math.Clamp(200 * prefs.SpeedFactor, 140, 280)),
                 Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true, initialOpacity: 0.76)
             : null;
-        CenteredDialogPresenter.PageTransition = prefs.Animations
+        CenteredDialogPresenter.PageTransition = prefs.EffectiveAnimations
             ? new SharedAxisTransition(TimeSpan.FromMilliseconds(190), 0, lightweight: true, initialOpacity: 0.76) : null;
-        FullDialogPresenter.PageTransition = prefs.Animations
+        FullDialogPresenter.PageTransition = prefs.EffectiveAnimations
             ? new SharedAxisTransition(TimeSpan.FromMilliseconds(180), 0, lightweight: true, initialOpacity: 0.76) : null;
     }
 

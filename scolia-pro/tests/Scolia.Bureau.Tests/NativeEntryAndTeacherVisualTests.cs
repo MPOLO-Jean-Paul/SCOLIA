@@ -115,4 +115,21 @@ public sealed class NativeEntryAndTeacherVisualTests
             ((string?)x.Attribute("Classes"))?.Split(' ').Contains("w11") == true &&
             x.Attribute("PlaceholderText") is not null);
     }
+    [Fact]
+    public void Le_pointage_et_les_feuilles_de_presence_restent_dans_les_vues_natives()
+    {
+        var teacher = Load("Views/Phone/TeacherHomeView.axaml");
+        Assert.Contains(teacher.Descendants(), x => (string?)x.Attribute("Command") == "{Binding Pointage}");
+        Assert.DoesNotContain(teacher.Descendants(), x => ((string?)x.Attribute("Text"))?.Contains("pointage web", StringComparison.OrdinalIgnoreCase) == true);
+        var phone = Load("Views/PhoneFrame.axaml");
+        Assert.Single(phone.Descendants(), x => (string?)x.Attribute("Click") == "OnPersonalAttendanceClick");
+        foreach (var path in new[] { "Views/AttendanceView.axaml", "Views/StaffAttendanceView.axaml" })
+        {
+            var view = Load(path);
+            Assert.Contains(view.Descendants(), x => (string?)x.Attribute("IsVisible") == "{Binding Phone}");
+            Assert.Contains(view.Descendants(), x => (string?)x.Attribute("IsVisible") == "{Binding NotPhone}");
+            Assert.Contains(view.Descendants(), x => (string?)x.Attribute("Classes") == "mobilecard");
+        }
+    }
+
 }

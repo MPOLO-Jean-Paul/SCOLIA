@@ -55,14 +55,14 @@
     </Border>
 
     <Border Classes="mobilecard" IsVisible="{Binding !IsBlocked}">
-      <Button Classes="mobileactionrow" Command="{Binding Pointage}" AutomationProperties.Name="Mon pointage web">
+      <Button Classes="mobileactionrow" Command="{Binding Pointage}" AutomationProperties.Name="Mon pointage">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
             <mi:MaterialIcon Kind="ClockCheckOutline" />
           </Border>
           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-            <TextBlock Text="Mon pointage web" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="Déclarer ma présence avec mon compte et ma position." Classes="mobiledetail" TextWrapping="Wrap" />
+            <TextBlock Text="Mon pointage" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Déclarer ma présence ici, avec mon compte et ma position GPS." Classes="mobiledetail" TextWrapping="Wrap" />
           </StackPanel>
           <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18"
                            Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />

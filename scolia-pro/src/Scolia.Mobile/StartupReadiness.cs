@@ -3,16 +3,36 @@ namespace Scolia.Mobile;
 /// <summary>Le lancement n'est terminé qu'après l'initialisation et la première image de sa destination.</summary>
 internal static class StartupReadiness
 {
+    private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(15);
+
     public static async Task WaitAsync(Task startup, TimeSpan minimum,
         Func<CancellationToken, Task> firstFrame, CancellationToken cancellationToken,
-        Task? presentationFrame = null)
+        Task? presentationFrame = null, TimeSpan? frameTimeout = null)
     {
-        var presentation = HoldPresentationAsync(presentationFrame, minimum, cancellationToken);
-        // Annuler l'attente d'une activité détruite ne coupe pas la préparation de l'application partagée.
-        await startup.WaitAsync(cancellationToken).ConfigureAwait(false);
-        await presentation.ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        await firstFrame(cancellationToken).ConfigureAwait(false);
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var token = attempt.Token;
+        var presentation = HoldPresentationAsync(presentationFrame, minimum, token);
+        try
+        {
+            // Annuler une attente d'activité ne coupe pas la préparation partagée.
+            await startup.WaitAsync(token).ConfigureAwait(false);
+            // Après la préparation métier, un moteur graphique qui n'annonce jamais
+            // sa première image ne doit pas laisser un logo bloqué indéfiniment.
+            // Le bouton Réessayer relance alors uniquement l'attente de cette image.
+            attempt.CancelAfter(frameTimeout ?? FrameTimeout);
+            await presentation.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            await firstFrame(token).WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && token.IsCancellationRequested)
+        {
+            throw new TimeoutException("La première image de SCOLIA n'est pas encore disponible.");
+        }
+        finally
+        {
+            // Libérer aussi l'attente de présentation en cas d'échec initial.
+            await attempt.CancelAsync().ConfigureAwait(false);
+        }
     }
 
     private static async Task HoldPresentationAsync(Task? firstFrame, TimeSpan minimum, CancellationToken cancellationToken)

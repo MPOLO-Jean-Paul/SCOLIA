@@ -53,7 +53,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         // Une reprise d'activité déjà prête ne rejoue pas le lancement. Une rotation pendant la préparation le garde.
         if (!launchPresented || ScoliaPlatform.StartupTask is { IsCompletedSuccessfully: false })
         {
-            var minimum = launchPresented ? TimeSpan.Zero : TimeSpan.FromMilliseconds(900);
+            var minimum = launchPresented ? TimeSpan.Zero : TimeSpan.FromMilliseconds(500);
             launchPresented = true;
             startup = new StartupScreen(this);
             startup.Ready += () => AndroidAppUpdates.ShowValidationBar(this, Intent?.GetStringExtra("scolia-validation-update"));

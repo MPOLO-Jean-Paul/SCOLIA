@@ -280,8 +280,12 @@ public sealed class ProfessionalAccessPagesTests
         var desktop = File.ReadAllText(Source("Views/MainView.axaml.cs"));
         Assert.Contains("200 * prefs.SpeedFactor, 140, 280", desktop, StringComparison.Ordinal);
         Assert.Contains("Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true", desktop, StringComparison.Ordinal);
-        Assert.Contains("CenteredDialogPresenter.PageTransition = prefs.Animations", desktop, StringComparison.Ordinal);
-        Assert.Contains("FullDialogPresenter.PageTransition = prefs.Animations", desktop, StringComparison.Ordinal);
+        Assert.Contains("CenteredDialogPresenter.PageTransition = prefs.EffectiveAnimations", desktop, StringComparison.Ordinal);
+        Assert.Contains("FullDialogPresenter.PageTransition = prefs.EffectiveAnimations", desktop, StringComparison.Ordinal);
+        Assert.Contains("prefs.EffectiveAnimations && prefs.PageTransitions", desktop, StringComparison.Ordinal);
+        Assert.Contains("Prefs.RefreshEffectiveAnimations();", desktop, StringComparison.Ordinal);
+        Assert.Contains("EffectiveAnimations => Animations && Platform.SystemAnimationsEnabled()",
+            File.ReadAllText(Source("Infrastructure/Preferences.cs")), StringComparison.Ordinal);
         Assert.Contains("if (resizeQueued) return;", desktop, StringComparison.Ordinal);
         var startPhone = File.ReadAllText(Source("Views/Phone/StartView.axaml"));
         Assert.DoesNotContain("<ScrollViewer", startPhone, StringComparison.Ordinal);

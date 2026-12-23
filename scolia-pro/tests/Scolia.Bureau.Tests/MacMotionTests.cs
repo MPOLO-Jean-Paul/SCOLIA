@@ -15,6 +15,38 @@ public sealed class MacMotionTests
         return Path.Combine(dir?.FullName ?? throw new DirectoryNotFoundException(), "src", "Scolia.Bureau", relative);
     }
 
+    [Theory]
+    [InlineData(false, false, true, false, 3, 0)]
+    [InlineData(false, false, false, false, 3, 0)]
+    [InlineData(true, true, true, false, 3, 0)]
+    [InlineData(true, false, false, false, 3, 120)]
+    [InlineData(true, false, true, true, 3, 320)]
+    [InlineData(true, false, true, false, 1, 1000)]
+    [InlineData(true, false, true, false, 3, 3000)]
+    public void Ouverture_ne_retarde_pas_le_mode_sans_mouvement_et_respecte_la_duree_choisie(
+        bool animate, bool refresh, bool online, bool setup, int seconds, int expectedMilliseconds)
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(expectedMilliseconds), Motion.OpeningPresentation(
+            animate, refresh, online, setup, seconds, TimeSpan.FromSeconds(2)));
+        Assert.Equal(TimeSpan.FromMilliseconds(1400), Motion.OpeningPresentation(
+            false, false, true, false, 3, TimeSpan.FromMilliseconds(1400)));
+        Assert.True(Motion.LaunchPresentation <= TimeSpan.FromMilliseconds(700));
+        Assert.True(Motion.LogoAssemblyTime + Motion.LogoDescentTime
+            <= Motion.LaunchPresentation);
+    }
+
+    [Fact]
+    public void Le_logo_utilise_les_durees_de_mouvement_verifiees_sans_moteur_graphique()
+    {
+        var control = File.ReadAllText(Source("Controls/LogoAssembly.cs"));
+        Assert.Contains("AssemblyTime = Motion.LogoAssemblyTime;", control, StringComparison.Ordinal);
+        Assert.Contains("DescentTime = Motion.LogoDescentTime;", control, StringComparison.Ordinal);
+        Assert.Contains("var total = assembly + DescentTime;", control, StringComparison.Ordinal);
+        Assert.True(Motion.LogoAssemblyTime > TimeSpan.Zero);
+        Assert.True(Motion.LogoDescentTime > TimeSpan.Zero);
+        Assert.True(Motion.LogoAssemblyTime + Motion.LogoDescentTime <= Motion.LaunchPresentation);
+    }
+
     [Fact]
     public void Le_ressort_part_vite_se_pose_sans_rebond_visible_et_finit_exactement()
     {
