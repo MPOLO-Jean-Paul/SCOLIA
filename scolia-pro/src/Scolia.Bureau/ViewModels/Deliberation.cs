@@ -1490,30 +1490,66 @@ public sealed class DeliberationPage : PageViewModel
     private async Task CloseAsync()
     {
         if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
-        if (IsClosed)
+        if (IsClosed) { Shell.Notify("Cette délibération est déjà clôturée."); return; }
+        var requestedPeriod = PeriodValue;
+        var query = ScoliaClient.Query(("promotionId", pid), ("periode", requestedPeriod));
+        // Un contrôle de clôture doit provenir du serveur, jamais d'une copie hors ligne.
+        var boardTask = Shell.Api.GetFreshAsync<DeliberationBoardDto>("api/deliberation/resultats" + query);
+        var progressTask = Shell.Api.GetFreshAsync<EncodingProgressDto>("api/deliberation/suivi" + query);
+        var authoritiesTask = Shell.Api.GetFreshAsync<AuthoritiesDto>("api/deliberation/autorites");
+        await Task.WhenAll(boardTask, progressTask, authoritiesTask);
+        var board = await boardTask;
+        var progress = await progressTask;
+        var authorities = await authoritiesTask;
+        if (PromotionId != pid || PeriodValue != requestedPeriod) { Shell.Notify("La sélection a changé. Relancez le contrôle."); return; }
+        if (board.Status == "Clôturée") { await RefreshAsync(); Shell.Notify("Cette délibération est déjà clôturée."); return; }
+        if (board.Rows.Count == 0 || board.Courses.Count == 0)
         {
-            Shell.Notify("Cette délibération est déjà clôturée.");
+            Shell.Notify("Il faut au moins un apprenant et un cours actif pour clôturer.");
             return;
         }
-        var incomplete = all.Count(r => r.Computed == "Incomplet" && r.Source.JuryOutcome is null);
-        var form = new FormViewModel("Clôturer la délibération", $"{Promotion?.Label} · {Period?.Label}. Les résultats sont figés et les cotes de la période verrouillées.", async f =>
+        if (string.IsNullOrWhiteSpace(board.ReviewKey))
         {
+            Shell.Notify("Le serveur ne prend pas encore en charge le contrôle de clôture. Mettez-le à jour.");
+            return;
+        }
+        var incomplete = board.Rows.Count(r => r.Missing > 0 && r.JuryOutcome is null);
+        var missing = board.Rows.Sum(r => r.Missing);
+        var unsubmitted = progress.Rows.Count(r => r.Students > 0 && !r.Locked && r.SubmittedAtUtc is null);
+        var description = $"{board.Promotion} · {board.PeriodLabel} · {board.AcademicYear}. Les résultats seront figés et les cotes verrouillées.";
+        var form = new FormViewModel("Contrôle avant clôture", description, async f =>
+        {
+            if (PromotionId != pid || PeriodValue != requestedPeriod) throw new InvalidOperationException("La sélection a changé. Relancez le contrôle.");
+            if (!f.Flag("verification")) throw new InvalidOperationException("Confirmez avoir relu les résultats et les feuilles.");
+            var reason = incomplete > 0 ? f.Text("motifIncomplets") : null;
+            if (incomplete > 0 && (reason is null || reason.Length is < 10 or > 500))
+                throw new InvalidOperationException("Justifiez la clôture exceptionnelle des dossiers incomplets (10 à 500 caractères).");
             await Shell.Api.SendAsync(HttpMethod.Post, "api/deliberation/cloture", new
             {
-                promotionId = pid, period = PeriodValue, password = f.Text("motdepasse"), president = f.Text("president"), members = f.OptionalText("membres"), notes = f.OptionalText("notes"),
+                promotionId = pid, period = requestedPeriod, password = f.Text("motdepasse"), president = f.Text("president"),
+                members = f.OptionalText("membres"), notes = f.OptionalText("notes"), reviewKey = board.ReviewKey, incompleteReason = reason,
             });
             Shell.Notify("Délibération clôturée. Le procès-verbal est disponible.");
             return true;
         })
         {
-            Message = incomplete == 0 ? "Tous les dossiers sont complets." : $"Attention : {incomplete} dossier(s) incomplet(s) sans décision du jury seront ajournés.",
+            Message = $"{board.Students} apprenant(s) · {board.Courses.Count} cours · {missing} cote(s) manquante(s) · {unsubmitted} feuille(s) non remises. " +
+                (incomplete > 0 ? $"{incomplete} dossier(s) sans décision seront ajournés si vous clôturez exceptionnellement." : "Toutes les décisions nécessaires ont été prises."),
             SubmitText = "Clôturer",
         };
-        var authorities = await Shell.Api.GetAsync<AuthoritiesDto>("api/deliberation/autorites");
+        if (missing > 0)
+        {
+            var courses = board.Courses.Where(c => c.Missing > 0).OrderByDescending(c => c.Missing).ToList();
+            var sample = string.Join(" · ", courses.Take(5).Select(c => $"{c.Course} : {c.Missing}"));
+            form.AddHeader("Cotes à vérifier", sample + (courses.Count > 5 ? $" · et {courses.Count - 5} autre(s) cours" : string.Empty) + ". Une cote de zéro est une cote saisie.");
+        }
+        if (unsubmitted > 0) form.AddHeader("Feuilles non remises", "Consultez le suivi de l’encodage. Les cotes saisies directement par le jury peuvent être valides sans remise de l’enseignant.");
+        if (incomplete > 0) form.Add("motifIncomplets", "Motif de clôture exceptionnelle", FieldKind.Multiline, required: true);
+        form.AddFlag("verification", "J’ai vérifié les cotes, les feuilles et les décisions du jury", false);
         form.Add("president", "Président du jury", value: authorities.JuryPresident, required: true);
         form.Add("membres", "Membres présents", FieldKind.Multiline,
             value: authorities.JuryMembers is { Count: > 0 } m ? string.Join(Environment.NewLine, m) : null,
-            hint: "Vide : les membres enregistrés dans « Autorités et jury »."); 
+            hint: "Vide : les membres enregistrés dans « Autorités et jury ».");
         form.Add("notes", "Observations", FieldKind.Multiline);
         form.Add("motdepasse", "Votre mot de passe (confirmation)", FieldKind.Secret, required: true);
         if (await Shell.Ask(form)) await RefreshAsync();

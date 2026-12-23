@@ -326,6 +326,64 @@ public sealed class DeliberationApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Closure_preflight_distinguishes_zero_missing_and_requires_exception_reason()
+    {
+        var admin = await app.InstalledAdmin();
+        var setup = await SetupAsync(admin, "MUKENDI");
+        var student = setup.Enrollments[0];
+        // Zéro est une cote encodée. La deuxième cote est volontairement absente.
+        await admin.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = student, value = (decimal?)0m } }).Ok();
+        var before = await admin.GetAsync($"{D}/resultats?promotionId={setup.PromotionId}&periode=S1").Ok();
+        Assert.Equal(1, Row(before, student).GetProperty("missing").GetInt32());
+        var key = before.GetProperty("reviewKey").GetString();
+        Assert.Equal(64, key!.Length);
+        var (refused, _) = await admin.Post($"{D}/cloture", new
+        {
+            promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!",
+            president = "Dr MUKENGE", reviewKey = key,
+        }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, refused);
+        var stillOpen = await admin.GetAsync($"{D}/resultats?promotionId={setup.PromotionId}&periode=S1").Ok();
+        Assert.Equal("Ouverte", stillOpen.GetProperty("status").GetString());
+        Assert.Equal(key, stillOpen.GetProperty("reviewKey").GetString());
+        var closed = await admin.Post($"{D}/cloture", new
+        {
+            promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!",
+            president = "Dr MUKENGE", reviewKey = key,
+            incompleteReason = "Le jury a constaté une absence de la seconde épreuve."
+        }).Ok();
+        Assert.Equal("Clôturée", closed.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Closure_refuses_an_old_review_even_if_missing_count_unchanged()
+    {
+        var admin = await app.InstalledAdmin();
+        var setup = await SetupAsync(admin, "MUKENDI");
+        var student = setup.Enrollments[0];
+        await admin.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = student, value = (decimal?)70m } }).Ok();
+        await admin.Put($"{D}/feuille?coursId={setup.AnnualCourse}&nature=S1", new[] { new { enrollmentId = student, value = (decimal?)30m } }).Ok();
+        var before = await admin.GetAsync($"{D}/resultats?promotionId={setup.PromotionId}&periode=S1").Ok();
+        var key = before.GetProperty("reviewKey").GetString();
+        await admin.Put($"{D}/feuille?coursId={setup.S1Course}&nature=S1", new[] { new { enrollmentId = student, value = (decimal?)80m } }).Ok();
+        var (refused, _) = await admin.Post($"{D}/cloture", new
+        {
+            promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!",
+            president = "Dr MUKENGE", reviewKey = key,
+        }).Fail();
+        Assert.Equal(HttpStatusCode.Conflict, refused);
+        var latest = await admin.GetAsync($"{D}/resultats?promotionId={setup.PromotionId}&periode=S1").Ok();
+        Assert.Equal("Ouverte", latest.GetProperty("status").GetString());
+        Assert.NotEqual(key, latest.GetProperty("reviewKey").GetString());
+        var closed = await admin.Post($"{D}/cloture", new
+        {
+            promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!",
+            president = "Dr MUKENGE", reviewKey = latest.GetProperty("reviewKey").GetString(),
+        }).Ok();
+        Assert.Equal("Clôturée", closed.GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task Closing_freezes_results_locks_marks_and_reopening_requires_a_reason()
     {
         var admin = await app.InstalledAdmin();
@@ -890,7 +948,7 @@ public sealed class DeliberationApiTests : IDisposable
         await admin.Post($"{D}/cloture", new
         {
             promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!",
-            president = "Dr MUKENGE", members = "", notes = "",
+            president = "Dr MUKENGE", members = "", notes = "", incompleteReason = "Décision exceptionnelle du jury sur dossier incomplet",
         }).Ok();
         var before = await admin.GetAsync($"{D}/resultats?promotionId={setup.PromotionId}&periode=S1").Ok();
         Assert.Equal(2, before.GetProperty("students").GetInt32());
@@ -916,7 +974,7 @@ public sealed class DeliberationApiTests : IDisposable
         await admin.Post($"{D}/cloture", new
         {
             promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!",
-            president = "Dr MUKENGE", members = "", notes = "",
+            president = "Dr MUKENGE", members = "", notes = "", incompleteReason = "Décision exceptionnelle du jury sur dossier incomplet",
         }).Ok();
 
         var (ruleStatus, _) = await admin.Put($"{D}/reglages", new
@@ -959,7 +1017,7 @@ public sealed class DeliberationApiTests : IDisposable
         await admin.Post($"{D}/cloture", new
         {
             promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!",
-            president = "Dr MUKENGE", members = "", notes = "",
+            president = "Dr MUKENGE", members = "", notes = "", incompleteReason = "Décision exceptionnelle du jury sur dossier incomplet",
         }).Ok();
 
         Guid studentId;
