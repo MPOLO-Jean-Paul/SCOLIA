@@ -570,6 +570,7 @@ public sealed class StudentDetailPage : PageViewModel
         if (Shell.Can(Perm.StudentsWrite)) Action("Renommer", MaterialIconKind.Rename, RenameAsync);
         if (Shell.Can(Perm.StudentFinanceRead)) Action("Relevé de compte", MaterialIconKind.FileDocument, StatementAsync);
         if (Shell.Can(Perm.StudentsWrite)) Action("Documents officiels", MaterialIconKind.FileDocumentOutline, OfficialDocumentsAsync);
+        if (Shell.Can(Perm.UsersManage)) Action("Accès parental", MaterialIconKind.AccountKeyOutline, () => ParentAccessDialog.OpenAsync(Shell, studentId));
         // Les anciens établissements ITM conservent leurs bulletins existants.
         // L'action n'apparaît que pour les nouveaux profils scolaires APRÈS
         // leur activation officielle ; elle n'écrit aucune note.

@@ -650,6 +650,8 @@ public sealed partial class ScoliaClient : IDisposable
         && !path.StartsWith("api/revision", StringComparison.Ordinal)
         && !path.StartsWith("api/sante", StringComparison.Ordinal)
         && !path.StartsWith("api/session", StringComparison.Ordinal)
+        && !path.StartsWith("api/parent/", StringComparison.Ordinal)
+        && !path.StartsWith("api/comptes-parents/", StringComparison.Ordinal)
         && !path.StartsWith("api/organisation", StringComparison.Ordinal)
         // Les motifs personnels de justification ne sont consultables que sur le serveur.
         && !(path.StartsWith("api/personnel/", StringComparison.Ordinal) && path.Contains("/justifications", StringComparison.Ordinal))

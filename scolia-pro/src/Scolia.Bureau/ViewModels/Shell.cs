@@ -547,7 +547,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public bool TeacherOnly => (Can(Perm.MarksEncode) || Can(Perm.JuryEncode)) && !Can(Perm.AcademicsRead);
 
     /// <summary>Compte étudiant : consultation de ses résultats publiés seulement, sans synchronisation ni direct.</summary>
-    public bool StudentOnly => Can(Perm.OwnResultsRead);
+    public bool ParentOnly => Can(Perm.ParentRead);
+    public bool StudentOnly => Can(Perm.OwnResultsRead) || ParentOnly;
 
     /// <summary>Plein écran : la fenêtre gère l'affichage réel, le shell garde l'état pour le ruban.</summary>
     public bool IsFullscreen { get; private set; }
@@ -1190,13 +1191,13 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // Autoriser la reprise centrale uniquement après ouverture effective
         // de la session locale. Une déconnexion la désactive par compte.
         api.Offline.SetCentralBackgroundAllowedFor(
-            s.UserName, !s.MustChangePassword);
+            s.UserName, !s.MustChangePassword && !s.Permissions.Contains(Perm.ParentRead));
         nextCentralSyncUtc = DateTime.MinValue;
         nextCentralCatalogSyncUtc = DateTime.MinValue;
         api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
         Login.RememberAccount(s.UserName);
         // Un étudiant ne lit que ses résultats : ni données gardées des autres, ni direct, ni licence.
-        var student = s.Permissions.Contains(Perm.OwnResultsRead);
+        var student = s.Permissions.Contains(Perm.OwnResultsRead) || s.Permissions.Contains(Perm.ParentRead);
         if (!student)
         {
             Sync.Start();
@@ -1253,7 +1254,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             // L'enseignant d'une école ou d'une université ouvre ses branches et ses EC ; celui d'un ITM, son espace habituel.
             var teacherOnly = (s.Permissions.Contains(Perm.MarksEncode) || s.Permissions.Contains(Perm.JuryEncode)) && !s.Permissions.Contains(Perm.AcademicsRead);
             var itmTeacher = Scolia.Domain.School.InstitutionProfiles.Canonicalize(s.InstitutionType) == Scolia.Domain.School.InstitutionProfiles.ItmIm;
-            await Open(() => s.Permissions.Contains(Perm.OwnResultsRead) ? new StudentResultsPage(this)
+            await Open(() => s.Permissions.Contains(Perm.ParentRead) ? new ParentPortalPage(this)
+                : s.Permissions.Contains(Perm.OwnResultsRead) ? new StudentResultsPage(this)
                 : teacherOnly && !itmTeacher ? new TeacherCurriculumPage(this)
                 : teacherOnly
                 ? new TeacherHomePage(this)
@@ -2200,7 +2202,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public IReadOnlyList<NavItemVm> PhoneTabs { get; private set; } = [];
 
     private static readonly Type[] PhoneTabOrder =
-        [typeof(StartPage), typeof(HomePage), typeof(PromoterDashboardPage), typeof(TeacherHomePage), typeof(TeacherCurriculumPage), typeof(StudentResultsPage), typeof(StudentsPage), typeof(ReceiptsPage),
+        [typeof(StartPage), typeof(HomePage), typeof(PromoterDashboardPage), typeof(TeacherHomePage), typeof(TeacherCurriculumPage), typeof(StudentResultsPage), typeof(ParentPortalPage), typeof(StudentsPage), typeof(ReceiptsPage),
             typeof(MonthlyPage), typeof(DebtorsPage), typeof(CashPage), typeof(MarksPage)];
 
     private void RebuildPhoneTabs()
