@@ -28,7 +28,7 @@
          Evite que les boutons de pagination recouvrent les champs aux petites largeurs. -->
     <Border Grid.Row="0" Classes="registrycommands" Margin="0,0,0,12" Padding="12">
       <StackPanel Spacing="{DynamicResource ContentGap10}">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="230">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="320">
           <Grid ColumnDefinitions="3,*" ColumnSpacing="9" VerticalAlignment="Center">
             <Border Background="{DynamicResource AccentBrush}" CornerRadius="1.5" />
             <TextBlock Grid.Column="1" Text="{Binding EffectifText}" FontSize="{DynamicResource FsPageHeading}"
@@ -98,7 +98,9 @@
             </StackPanel>
           </Button>
         </WrapPanel>
-        <Grid x:Name="PrimaryRegistryFilters" ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding Phone}"
+        <Expander Header="Filtrer les apprenants" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
+        <Grid x:Name="PrimaryRegistryFilters" ColumnDefinitions="*,*" ColumnSpacing="8"
               infra:Adaptive.StackBelow="300">
           <StackPanel Spacing="4">
             <TextBlock Text="Promotion" Classes="fieldlabel" />
@@ -111,7 +113,7 @@
                       HorizontalAlignment="Stretch" AutomationProperties.Name="Mois d’inscription" MinHeight="44" />
           </StackPanel>
         </Grid>
-        <Expander Header="Paiements et autres filtres" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <Expander Header="Paiements et autres filtres" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
               <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasSections}">
                 <TextBlock Text="Section" Classes="fieldlabel" />
@@ -135,6 +137,8 @@
                 <TextBlock Text="Mois de l’échéance portée sur le reçu." Classes="muted" TextWrapping="Wrap" />
               </StackPanel>
               <Button Classes="ghost" Command="{Binding ClearFilters}" HorizontalAlignment="Stretch" Content="Effacer les filtres" />
+          </StackPanel>
+        </Expander>
           </StackPanel>
         </Expander>
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center" Margin="0,0,0,2">
