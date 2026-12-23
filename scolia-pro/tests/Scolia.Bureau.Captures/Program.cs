@@ -2168,9 +2168,11 @@ if (args.Length > 3 && args[3] == "android16-design")
     {
         window.Width = width; window.Height = height;
         prefs.Theme = theme;
+        var previousSchoolReads = local.SchoolReads;
         var settings = new SettingsPage(shell);
         Wait(shell.Open(() => settings));
         Layout();
+        if (local.SchoolReads != previousSchoolReads) throw new InvalidOperationException("La liste de rubriques a demandé une fiche cachée.");
         if (!settings.MobileCategoriesVisible) throw new InvalidOperationException("Rubriques mobiles absentes.");
         var categories = window.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("settingsentry") && b.CommandParameter is BackstageItemVm).ToList();
@@ -2187,6 +2189,11 @@ if (args.Length > 3 && args[3] == "android16-design")
         if (radios.Count != 3 || radios.Count(c => c.IsChecked == true) != 1)
             throw new InvalidOperationException("Les trois choix de thème doivent rester exclusifs.");
         Save(window, $"android16-apparence-{width}-{theme}.png");
+        // Faire défiler jusqu’à la commande réelle : contrôle des bascules, pas seulement du choix de thème.
+        var scroll = window.GetVisualDescendants().OfType<ScrollViewer>().First(c => c.IsEffectivelyVisible && c.GetVisualDescendants().OfType<ToggleSwitch>().Any(t => t.IsEffectivelyVisible));
+        scroll.Offset = new Vector(0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+        Layout();
+        Save(window, $"android16-commandes-{width}-{theme}.png");
         var toggle = window.GetVisualDescendants().OfType<ToggleSwitch>().Single(c => c.IsEffectivelyVisible);
         var previous = prefs.Grid;
         toggle.IsChecked = !previous;
@@ -3713,6 +3720,11 @@ void Smoke(ShellViewModel shell, ScoliaClient api, Window window, string passwor
 
     var settings = new SettingsPage(shell);
     Wait(shell.Open(() => settings));
+    if (settings.MobileCategoriesVisible)
+    {
+        settings.OpenMobileSection.Execute(settings.SchoolSections[0]);
+        for (var waited = 0; waited < 5000 && settings.SchoolForm is null; waited += 100) Wait(Task.Delay(100));
+    }
     Check("établissement", settings.SchoolForm is not null);
     var years = new SettingsPage(shell);
     Wait(shell.Open(() => years));
@@ -4383,6 +4395,7 @@ sealed class LayoutServer : IDisposable
     public TaskCompletionSource? HoldPayment { get; set; }
     public TaskCompletionSource? HoldStudents { get; set; }
     public int StudentReads { get; private set; }
+    public int SchoolReads { get; private set; }
 
     public LayoutServer()
     {
@@ -4413,6 +4426,7 @@ sealed class LayoutServer : IDisposable
         try
         {
             var path = context.Request.Url?.AbsolutePath;
+            if (path == "/api/etablissement") SchoolReads++;
             // Un serveur de test disponible doit répondre à la sonde réelle.
             // Sinon la détection accélérée signale à tort une panne réseau
             // et empêche le chargement du compte pendant les captures.

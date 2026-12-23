@@ -159,7 +159,7 @@
           <Image Source="{DynamicResource ScoliaMark}" Width="26" Height="26" />
         </Panel>
         <TextBlock x:Name="PhonePageHeading" Text="{Binding PhonePage.Heading}"
-                   FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
+                   TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
         <!-- Présence : les autres postes connectés ; le point vert bat quand l'un d'eux enregistre quelque chose -->
         <Button x:Name="PhoneNetwork" Grid.Column="2" Classes="phoneicon" Command="{Binding NetworkCommand}" ToolTip.Tip="Réseau et activité" AutomationProperties.Name="{Binding Sync.StatusText}">
           <Panel>

@@ -66,9 +66,9 @@
     <Setter Property="Margin" Value="16,14,16,120" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Border.phonebar">
-    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PhoneBgBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
-    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="4,2,4,6" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.phoneicon">
@@ -85,9 +85,9 @@
     <Setter Property="Grid.Column" Value="0" />
     <Setter Property="Grid.ColumnSpan" Value="6" />
     <Setter Property="Margin" Value="12,4,12,0" />
-    <Setter Property="FontSize" Value="{DynamicResource FsTitle}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LineHeight" Value="{DynamicResource LhPhoneHeading}" />
+    <Setter Property="FontSize" Value="{DynamicResource FsDisplay}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="LineHeight" Value="{DynamicResource LhPhoneDisplay}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone :is(UserControl).shortphone TextBlock#PhonePageHeading">
     <Setter Property="Grid.Row" Value="0" />
@@ -244,6 +244,9 @@
        Les couleurs métier et les animations existantes restent intactes. -->
   <Style Selector="LayoutTransformControl.phone Button#PhoneBack">
     <Setter Property="Background" Value="{DynamicResource PhoneCapsuleBrush}" />
+    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Border.phonetabs">
     <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
@@ -342,15 +345,6 @@
   </Style>
   <!-- Langage Android 16 : les commandes appartiennent à SCOLIA, pas au système.
        Pas de faux statut système, d'icône de réseau ou de commande inopérante. -->
-  <Style Selector="LayoutTransformControl.phone Border.phonebar">
-    <Setter Property="Background" Value="{DynamicResource PhoneBgBrush}" />
-    <Setter Property="BorderThickness" Value="0" />
-  </Style>
-  <Style Selector="LayoutTransformControl.phone Button#PhoneBack">
-    <Setter Property="CornerRadius" Value="24" />
-    <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-  </Style>
   <Style Selector="LayoutTransformControl.phone Button.settingsentry, LayoutTransformControl.phone Button.phonerow, LayoutTransformControl.phone Button.phonecategory">
     <Setter Property="CornerRadius" Value="0" />
     <Setter Property="MinHeight" Value="62" />
@@ -389,16 +383,8 @@
   </Style>
   <Style Selector="LayoutTransformControl.phone TextBlock.phoneprimarylabel">
     <Setter Property="FontSize" Value="{DynamicResource FsHeading}" />
+    <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="TextWrapping" Value="Wrap" />
-    <Setter Property="LineHeight" Value="{DynamicResource LhPhoneBody}" />
-  </Style>
-  <Style Selector="LayoutTransformControl.phone TextBlock#PhonePageHeading">
-    <Setter Property="FontSize" Value="{DynamicResource FsDisplay}" />
-    <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="LineHeight" Value="{DynamicResource LhPhoneDisplay}" />
-  </Style>
-  <Style Selector="LayoutTransformControl.phone :is(UserControl).shortphone TextBlock#PhonePageHeading">
-    <Setter Property="FontSize" Value="{DynamicResource FsHeading}" />
     <Setter Property="LineHeight" Value="{DynamicResource LhPhoneBody}" />
   </Style>
 </Styles>
