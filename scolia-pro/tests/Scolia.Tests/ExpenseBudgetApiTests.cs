@@ -36,7 +36,8 @@ public sealed class ExpenseBudgetApiTests
         var cancelled = Line(await admin.GetAsync("/api/depenses/budgets").Ok(), "Fournitures");
         Assert.Equal(0m, cancelled.GetProperty("actual").GetDecimal());
         Assert.Equal(0m, cancelled.GetProperty("budget").GetDecimal());
-        Assert.Contains("Révision du budget", (await admin.GetAsync("/api/audit?q=depense.budget.defini").Ok()).GetRawText());
+        var journal = (await admin.GetAsync("/api/audit?q=depense.budget.defini").Ok()).GetProperty("items").EnumerateArray();
+        Assert.Contains(journal, e => (e.GetProperty("summary").GetString() ?? "").Contains("Révision du budget"));
     }
 
     [Fact]
