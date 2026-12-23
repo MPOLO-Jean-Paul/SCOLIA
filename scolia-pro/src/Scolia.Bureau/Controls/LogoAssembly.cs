@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Scolia.Bureau.Infrastructure;
 
 namespace Scolia.Bureau.Controls;
 
@@ -23,8 +24,8 @@ public sealed class LogoAssembly : Control
         AvaloniaProperty.Register<LogoAssembly, IBrush?>(nameof(Secondary));
 
     /// <summary>Durée de l'assemblage, puis de la descente.</summary>
-    public static readonly TimeSpan AssemblyTime = TimeSpan.FromMilliseconds(400);
-    public static readonly TimeSpan DescentTime = TimeSpan.FromMilliseconds(180);
+    public static readonly TimeSpan AssemblyTime = Motion.LogoAssemblyTime;
+    public static readonly TimeSpan DescentTime = Motion.LogoDescentTime;
 
     private const double Grid = 512;
     private static readonly Geometry Upper = Geometry.Parse("M330,118 H206 Q148,118 148,176 Q148,234 206,234 H226");

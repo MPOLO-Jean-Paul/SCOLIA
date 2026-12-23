@@ -31,8 +31,20 @@ public sealed class MacMotionTests
         Assert.Equal(TimeSpan.FromMilliseconds(1400), Motion.OpeningPresentation(
             false, false, true, false, 3, TimeSpan.FromMilliseconds(1400)));
         Assert.True(Motion.LaunchPresentation <= TimeSpan.FromMilliseconds(700));
-        Assert.True(Scolia.Bureau.Controls.LogoAssembly.AssemblyTime + Scolia.Bureau.Controls.LogoAssembly.DescentTime
+        Assert.True(Motion.LogoAssemblyTime + Motion.LogoDescentTime
             <= Motion.LaunchPresentation);
+    }
+
+    [Fact]
+    public void Le_logo_utilise_les_durees_de_mouvement_verifiees_sans_moteur_graphique()
+    {
+        var control = File.ReadAllText(Source("Controls/LogoAssembly.cs"));
+        Assert.Contains("AssemblyTime = Motion.LogoAssemblyTime;", control, StringComparison.Ordinal);
+        Assert.Contains("DescentTime = Motion.LogoDescentTime;", control, StringComparison.Ordinal);
+        Assert.Contains("var total = assembly + DescentTime;", control, StringComparison.Ordinal);
+        Assert.True(Motion.LogoAssemblyTime > TimeSpan.Zero);
+        Assert.True(Motion.LogoDescentTime > TimeSpan.Zero);
+        Assert.True(Motion.LogoAssemblyTime + Motion.LogoDescentTime <= Motion.LaunchPresentation);
     }
 
     [Fact]
