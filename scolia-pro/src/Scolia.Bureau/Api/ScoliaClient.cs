@@ -161,10 +161,20 @@ public sealed partial class ScoliaClient : IDisposable
     public async Task<SessionDto> LoginAsync(string userName, string password, CancellationToken ct = default)
     {
         var store = Offline;
+        var generation = store?.ReadGeneration;
+        var loginHttp = http;
+        var loginCookies = cookies;
         var session = await SendAsync<SessionDto>(HttpMethod.Post, "api/session", new { userName, password }, ct);
-        if (store is not null && ReferenceEquals(store, Offline) && !store.MatchesSchoolSession(session))
+        if (!ReferenceEquals(loginHttp, http) || !ReferenceEquals(store, Offline) || generation != store?.ReadGeneration)
+            throw new ApiException("La liaison a changé pendant la connexion. Connectez-vous à nouveau.", 409);
+        if (store is not null && !store.MatchesSchoolSession(session))
         {
-            await LogoutAsync(ct);
+            // Fermer uniquement le cookie nouvellement émis sur le transport
+            // d'origine ; ne jamais effacer le compte historique ni celui
+            // d'une autre école sélectionnée pendant la réponse.
+            try { using var response = await loginHttp.DeleteAsync("api/session", ct); }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException) { }
+            finally { loginCookies.GetAllCookies().Cast<Cookie>().ToList().ForEach(c => c.Expired = true); }
             throw new ApiException("Cet établissement ou compte diffère de celui enregistré. Les données et envois locaux sont conservés ; choisissez une autre adresse vérifiée.", 409);
         }
         return session;
