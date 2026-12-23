@@ -31,10 +31,22 @@ public sealed class SchoolScopeTests
             Assert.Throws<ApiException>(() => reopened.SaveCredential("promoteur", "synthetic-password", Session(Guid.NewGuid(), account)));
             Assert.Equal(school, reopened.OfflineLogin("promoteur", "synthetic-password")!.SchoolId);
             Assert.Single(reopened.Outbox());
+            Assert.True(reopened.RequiresVerifiedReplay("promoteur"));
+            Assert.True(reopened.MatchesReplaySession(first));
+            Assert.False(reopened.MatchesReplaySession(Session(Guid.NewGuid(), account)));
+            Assert.True(reopened.RequiresVerifiedReplay("inconnu")); // magasin lié même sans fiche compte
+            Assert.False(reopened.MatchesReplaySession(Session(school, Guid.NewGuid(), "inconnu")));
             var other = new OfflineStore(new Uri("http://192.0.2.2:5000/"), root.FullName) { User = "promoteur" };
             var second = Session(Guid.NewGuid(), Guid.NewGuid());
             other.SaveCredential("promoteur", "other-password", second);
             Assert.Empty(other.Outbox());
+            var legacy = new OfflineStore(new Uri("http://192.0.2.3:5000/"), root.FullName) { User = "prof" };
+            legacy.RememberAccount("prof");
+            legacy.Enqueue(new OutboxItem { Key = "old", Path = "api/apprenants", User = "prof" });
+            Assert.True(legacy.RequiresVerifiedReplay("prof"));
+            Assert.False(legacy.MatchesReplaySession(Session(school, account, "prof")));
+            Assert.False(legacy.MatchesSchoolSession(Session(school, account, "prof")));
+            Assert.Single(legacy.Outbox());
             Assert.False(other.MatchesSchoolSession(first));
         }
         finally

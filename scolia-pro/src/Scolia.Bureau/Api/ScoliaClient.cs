@@ -589,11 +589,11 @@ public sealed partial class ScoliaClient : IDisposable
         var flushingGeneration = flushingStore.ReadGeneration;
         var flushingHttp = http;
         var pending = flushingStore.OutboxFor(flushingUser);
-        if (pending.Count > 0 && flushingStore.ReadCentralLoginCandidate(flushingUser) is not null)
+        if (pending.Count > 0 && flushingStore.RequiresVerifiedReplay(flushingUser))
         {
             var current = await CurrentSessionAsync(ct);
             if (current is null || !string.Equals(current.UserName, flushingUser, StringComparison.OrdinalIgnoreCase) ||
-                !flushingStore.MatchesSchoolSession(current) || !ReferenceEquals(Offline, flushingStore) ||
+                !flushingStore.MatchesReplaySession(current) || !ReferenceEquals(Offline, flushingStore) ||
                 flushingStore.ReadGeneration != flushingGeneration || !ReferenceEquals(http, flushingHttp)) return (0, 0);
         }
         foreach (var item in pending)

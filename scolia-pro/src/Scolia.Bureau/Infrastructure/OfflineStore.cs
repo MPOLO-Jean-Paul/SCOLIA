@@ -614,6 +614,16 @@ public sealed class OfflineStore
 
     internal bool IsBoundToSchool(Guid id) => id != Guid.Empty && Guid.TryParse(database.Read(SchoolIdentityKey), out var bound) && bound == id;
 
+    // Les files réelles sont créées pour un compte mémorisé ou authentifié.
+    // Les magasins de transport de recette sans session ni compte ne sont pas
+    // des profils scolaires ; leur validation protocolaire reste indépendante.
+    internal bool RequiresVerifiedReplay(string user) =>
+        Guid.TryParse(database.Read(SchoolIdentityKey), out _) || ReadCredentialFor(user) is not null ||
+        KnownAccounts.Contains(user, StringComparer.OrdinalIgnoreCase);
+
+    internal bool MatchesReplaySession(SessionDto session) =>
+        ReadCredentialFor(session.UserName) is not null && MatchesSchoolSession(session);
+
     public bool MatchesSchoolSession(SessionDto session)
     {
         var bound = database.Read(SchoolIdentityKey);
@@ -621,6 +631,8 @@ public sealed class OfflineStore
         var prior = ReadCredentialFor(session.UserName);
         if (prior is null)
         {
+            if (KnownAccounts.Contains(session.UserName, StringComparer.OrdinalIgnoreCase) && OutboxFor(session.UserName).Count > 0)
+                return false; // File historique sans identité démontrable : conserver, ne pas réattribuer.
             // Migration de l'ancien cache non identifié : seul un compte déjà
             // enregistré peut établir la première identité, sans renommer le dossier.
             if (bound is null && session.SchoolId is not null && SavedCredential is { } old)
