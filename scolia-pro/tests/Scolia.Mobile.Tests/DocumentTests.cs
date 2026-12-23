@@ -3,6 +3,7 @@ using Scolia.Application.Abstractions;
 using Scolia.Application.Dtos;
 using Scolia.Infrastructure.Documents;
 using Scolia.Domain.Students;
+using Scolia.Domain.School;
 using Scolia.Mobile.Server;
 
 namespace Scolia.Mobile.Tests;
@@ -95,22 +96,27 @@ public sealed class DocumentTests
     }
 
     [Theory]
-    [InlineData("Attestation d'inscription")]
-    [InlineData("Certificat de scolarité")]
-    public void Documents_administratifs_avec_reference_qr_sont_pdf_une_page_sur_les_deux_moteurs(string title)
+    [InlineData("Attestation d'inscription", InstitutionProfiles.ItmIm, "Année scolaire", "Promotion")]
+    [InlineData("Certificat de scolarité", InstitutionProfiles.Primaire, "Année scolaire", "Classe")]
+    [InlineData("Attestation d'inscription", InstitutionProfiles.SuperieurLmd, "Année académique", "Promotion")]
+    public void Documents_administratifs_avec_reference_qr_sont_pdf_une_page_sur_les_deux_moteurs(string title, string profile, string yearLabel, string classLabel)
     {
+        Assert.Equal(yearLabel, SchoolDocumentPresentation.YearLabel(profile));
+        Assert.Equal(classLabel, SchoolDocumentPresentation.ClassLabel(profile));
         var doc = new ReportDocument(School, title, "Document administratif", [],
             [new ReportSection("Identification et inscription", ["Rubrique", "Information"],
-                [["Nom complet", "MODELE FICTIF Marie-Josée Élisabeth"], ["Année scolaire", "2026-2027"],
-                 ["Promotion", "INF1 — Première infirmière"], ["Inscription enregistrée le", "01/09/2026"],
-                 ["Statut au dossier", "Actif"], ["Numéro permanent", "00123456789012"]])],
-            Note: "Document fictif. Nom, signature du responsable et cachet à apposer. Le QR vérifie l'émission.",
+                [["Nom complet", "MODELE FICTIF Marie-Josée Élisabeth"], [yearLabel, "2026-2027"],
+                 [classLabel, "INF1 — Première année"], ["Inscription enregistrée le", "01/09/2026"],
+                 ["Statut au dossier", "Actif"], ["Numéro permanent", "00123456789012"],
+                 ["Destination du document", SchoolDocumentPresentation.Purpose("bourse")], ["Code officiel de l’établissement", "TEST01"]])],
+            Note: $"Document fictif. {SchoolDocumentPresentation.Signatory(profile, "direction")} : nom, signature et cachet à apposer. Le QR vérifie l'émission.",
             OnePage: true, VerificationUrl: "https://scolia.example/api/verifier-document/00112233445566778899AABBCCDDEEFF");
         var mobile = phone.Report(doc);
         var desktop = new DocumentService().Report(doc);
         AssertPdf(mobile, 1);
         Assert.StartsWith("%PDF", Encoding.ASCII.GetString(desktop, 0, 4));
-        Keep(title.StartsWith("Attestation", StringComparison.Ordinal) ? "attestation-modele" : "certificat-modele",
+        AssertPdf(desktop, 1);
+        Keep((title.StartsWith("Attestation", StringComparison.Ordinal) ? "attestation-modele" : "certificat-modele") + "-" + profile,
             mobile, () => desktop);
     }
 

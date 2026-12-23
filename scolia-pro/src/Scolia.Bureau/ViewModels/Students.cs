@@ -643,7 +643,7 @@ public sealed class StudentDetailPage : PageViewModel
                 throw new InvalidOperationException("Choisissez une inscription autorisée.");
             var kind = f.ChoiceValue("type");
             if (kind is not ("attestation" or "certificat")) throw new InvalidOperationException("Choisissez le document.");
-            var (data, _) = await Shell.Api.PostDocumentAsync($"api/inscriptions/{id}/documents/{kind}", new { });
+            var (data, _) = await Shell.Api.PostDocumentAsync($"api/inscriptions/{id}/documents/{kind}", new { signatory = f.ChoiceValue("signataire"), purpose = f.ChoiceValue("destination") });
             var location = Files.Save(data, kind == "certificat" ? "certificat-scolarite.pdf" : "attestation-inscription.pdf");
             Shell.Notify($"Document enregistré : {location}");
             return true;
@@ -653,6 +653,10 @@ public sealed class StudentDetailPage : PageViewModel
             new ChoiceItem("attestation", "Attestation d'inscription"),
             new ChoiceItem("certificat", "Certificat de scolarité (année courante active)"),
         ], "attestation", required: true);
+        form.AddChoice("signataire", "Fonction du signataire (signature à apposer)", SchoolDocumentPresentation.Signatories(Shell.Session?.InstitutionType)
+            .Select(x => new ChoiceItem(x.Code, x.Label)).ToList(), "responsable", required: true);
+        form.AddChoice("destination", "Destination administrative", SchoolDocumentPresentation.Purposes
+            .Select(x => new ChoiceItem(x.Code, x.Label)).ToList(), "general", required: true);
         await Shell.Ask(form);
     }
 
