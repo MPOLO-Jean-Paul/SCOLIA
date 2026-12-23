@@ -40,6 +40,8 @@ public sealed class RoadmapNavigationTests
         SetRole(shell, "Secrétaire", Perm.StudentsRead, Perm.UsersManage, Perm.AcademicsRead, Perm.PaymentsRead);
         var finder = new PhoneSettingsSearchVm(shell) { Query = "accès parental" };
         Assert.Single(finder.Results, r => r.Title == shell.StudentTerms.PluralTitle);
+        finder.Query = "documents officiels";
+        Assert.Empty(finder.Results); // lecture seule ne permet pas d'émettre un document
         finder.Query = "cahier de matières";
         Assert.Single(finder.Results, r => r.Title == "Attribution des cours");
         finder.Query = "inventaire du matériel";

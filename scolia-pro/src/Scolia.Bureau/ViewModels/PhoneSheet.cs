@@ -137,8 +137,9 @@ public sealed class PhoneSettingsSearchVm : Observable
     internal static string NavigationKeywords(NavItemVm item, ShellViewModel shell)
     {
         var extra = item.PageType == typeof(StudentsPage)
-            ? (shell.Can(Perm.UsersManage) ? "accès parental responsable parent compte parent " : "") +
-                "dossier inscription certificat attestation documents officiels"
+            ? "dossier inscription " +
+                (shell.Can(Perm.UsersManage) ? "accès parental responsable parent compte parent " : "") +
+                (shell.Can(Perm.StudentsWrite) ? "certificat attestation documents officiels" : "")
             : item.PageType == typeof(TeachingPage) ? "cahier de matières emploi du temps horaire créneaux progression cours"
             : item.PageType == typeof(MarksPage) && shell.TeacherOnly ? "cahier de matières progression cours encodage des cotes"
             : item.PageType == typeof(ParentPortalPage) ? "enfant résultats publiés solde présence"
