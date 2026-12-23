@@ -623,6 +623,9 @@ public static class ScoliaEndpoints
         d.MapGet("", (DateOnly? du, DateOnly? au, string? categorie, string? q, int? page, int? taille, CashService c, CancellationToken ct) =>
             c.ExpensesAsync(du, au, categorie, q, page ?? 1, taille ?? 50, ct));
         d.MapGet("/categories", (CashService c, CancellationToken ct) => c.CategoriesAsync(ct));
+        d.MapGet("/budgets", (Guid? anneeId, ExpenseBudgetService budgets, CancellationToken ct) => budgets.ReadAsync(anneeId, ct));
+        d.MapPut("/budgets", (ExpenseBudgetInput input, ExpenseBudgetService budgets, CancellationToken ct) => budgets.SaveAsync(input, ct))
+            .RequireAuthorization(Permissions.ExpensesWrite);
         d.MapGet("/export", async (DateOnly? du, DateOnly? au, string? format, ReportService r, CancellationToken ct) =>
             Table(await r.ExpensesTableAsync(du, au, ct), format, "registre-des-depenses", r));
         d.MapPost("", (ExpenseCreate input, CashService c, CancellationToken ct) => c.CreateExpenseAsync(input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
