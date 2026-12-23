@@ -135,7 +135,7 @@ public static class Sidebar
         var groups = new[]
         {
             Group(string.Empty,
-                !Platform.IsMobile && !Preferences.MobileLayout && !shell.TeacherOnly && !(shell.Can(Perm.PilotageRead) && !shell.Can(Perm.ReportsRead))
+                !Platform.IsMobile && !Preferences.MobileLayout && !shell.Phone && !shell.TeacherOnly && !(shell.Can(Perm.PilotageRead) && !shell.Can(Perm.ReportsRead))
                     ? Item("Démarrer", MaterialIconKind.ViewDashboard, "ToneBlue", null, typeof(StartPage), () => new StartPage(shell)) : null,
                 // L'enseignant a son propre accueil : ses cours, ses annonces et les règles de l'encodage.
                 shell.TeacherOnly && !itm
@@ -224,8 +224,6 @@ public static class Sidebar
                     typeof(ConnectivityPage), () => new ConnectivityPage(shell))),
             Group("Paramètres",
                 Item("Configuration", MaterialIconKind.Cog, "TonePurple", null, typeof(SettingsPage), () => new SettingsPage(shell)),
-                shell.TeacherOnly && itm ? Item("Encodage des cotes", MaterialIconKind.Pen, "TonePurple",
-                    null, typeof(MarksPage), () => new MarksPage(shell)) : null,
                 Item("Utilisateurs", MaterialIconKind.AccountCog, "ToneBlue", Perm.UsersManage, typeof(UsersPage), () => new UsersPage(shell))),
             // Données : protéger, contrôler et, si besoin, effacer.
             Group("Données",

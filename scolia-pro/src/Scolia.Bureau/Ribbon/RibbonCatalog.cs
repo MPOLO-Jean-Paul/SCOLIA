@@ -129,6 +129,7 @@ public static class RibbonCatalog
                 Group("Caisse",
                     Large(shell, "Caisse", FeatureVisuals.ForPage<CashPage>(), "Mouvements de la période et situation de la caisse.", () => shell.Open(() => new CashPage(shell)), Green, perm: Perm.PaymentsRead),
                     Large(shell, "Dépenses", FeatureVisuals.ForPage<ExpensesPage>(), "Sorties de caisse et de banque, numérotées et justifiées.", () => shell.Open(() => new ExpensesPage(shell)), Red, perm: Perm.PaymentsRead),
+                    Small(shell, "Inventaire du matériel", Archive, "Consulte les stocks et gère les mouvements selon vos droits.", () => InventoryDialog.OpenAsync(shell), Neutral, perm: Perm.PaymentsRead),
                     Small(shell, "Nouvelle dépense", WalletPlusOutline, "Ouvre le formulaire d'une nouvelle dépense.", () => ExpensesPage.NewExpenseAsync(shell), Neutral, perm: Perm.ExpensesWrite),
                     Small(shell, "Arrêter la caisse", LockOutline, "Compte les espèces et verrouille la période.", () => CashPage.ClosingAsync(shell), Neutral, perm: Perm.CashClose)),
             ]),
@@ -184,7 +185,8 @@ public static class RibbonCatalog
             [
                 Group("Espace enseignant",
                     Large(shell, "Mon espace", FeatureVisuals.ForPage<TeacherHomePage>(), "Mes cours, leur avancement, les annonces et les règles de l'encodage.", () => shell.Open(() => new TeacherHomePage(shell)), Purple, perm: Perm.MarksEncode),
-                    Large(shell, "Mes cours et cotes", FeatureVisuals.ForPage<MarksPage>(), "Feuilles anonymes de mes cours : encoder, reprendre un fichier, remettre.", () => shell.Open(() => new MarksPage(shell)), Purple, perm: Perm.MarksEncode)),
+                    Large(shell, "Mes cours et cotes", FeatureVisuals.ForPage<MarksPage>(), "Feuilles anonymes de mes cours : encoder, reprendre un fichier, remettre.", () => shell.Open(() => new MarksPage(shell)), Purple, perm: Perm.MarksEncode),
+                    shell.TeacherOnly ? Small(shell, "Mon emploi du temps", CalendarRange, "Consulte les créneaux de mes cours.", () => WeeklyTimetableDialog.OpenAsync(shell), Neutral, perm: Perm.MarksEncode) : null),
             ]),
             new("personnel", "Personnel",
             [

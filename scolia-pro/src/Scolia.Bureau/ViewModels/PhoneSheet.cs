@@ -134,14 +134,34 @@ public sealed class PhoneSettingsSearchVm : Observable
         return words.Length > 0 && words.All(word => haystack.Contains(word, StringComparison.Ordinal));
     }
 
+    internal static string NavigationKeywords(NavItemVm item, ShellViewModel shell)
+    {
+        var extra = item.PageType == typeof(StudentsPage)
+            ? (shell.Can(Perm.UsersManage) ? "accès parental responsable parent compte parent " : "") +
+                "dossier inscription certificat attestation documents officiels"
+            : item.PageType == typeof(TeachingPage) ? "cahier de matières emploi du temps horaire créneaux progression cours"
+            : item.PageType == typeof(MarksPage) && shell.TeacherOnly ? "cahier de matières progression cours encodage des cotes"
+            : item.PageType == typeof(ParentPortalPage) ? "enfant résultats publiés solde présence"
+            : item.PageType == typeof(ReceiptsPage) ? "journal des reçus encaissements payés paiement"
+            : item.PageType == typeof(DeliberationPage) ? "jury bulletins de cotes résultats délibération"
+            : string.Empty;
+        return item.TabLabel + " " + extra;
+    }
+
     private void Refresh()
     {
         Raise(nameof(HasQuery));
         if (!HasQuery) { Results = []; return; }
         var catalog = new List<PhoneSettingsResultVm>();
+        var session = shell.Session;
+        bool Current() => ReferenceEquals(session, shell.Session) && !shell.IsLocked;
+        ICommand Guard(ICommand command) => new RelayCommand(() =>
+        {
+            if (Current() && command.CanExecute(null)) command.Execute(null);
+        });
 
         void Add(string name, string section, MaterialIconKind icon, string tone, string keywords, ICommand command)
-            => catalog.Add(new PhoneSettingsResultVm(name, section, icon, ThemeBrush.Get(tone), keywords, command));
+            => catalog.Add(new PhoneSettingsResultVm(name, section, icon, ThemeBrush.Get(tone), keywords, Guard(command)));
 
         // Naviguer d'abord : Shell.Current ferme lui-même le menu après avoir choisi
         // le nouvel écran. Effacer les résultats avant de naviguer pouvait retirer
@@ -191,12 +211,15 @@ public sealed class PhoneSettingsSearchVm : Observable
         if (ManagementModePage.CanAccess(shell))
             Add("Type de gestion", "Mon compte", MaterialIconKind.AccountSwitch, "ToneBlue",
                 "gestion mixte separee separation roles secretariat comptabilite organisation", OpenPage(() => new ManagementModePage(shell)));
-        Add("Connectivité", "Connectivité", MaterialIconKind.LanConnect, "ToneGreen",
-            "reseau wifi internet serveur console administrateur jp-services acces connexions",
-            OpenPage(() => new ConnectivityPage(shell)));
-        Add("Accès client", "Connectivité", MaterialIconKind.ShieldAccountOutline, "ToneBlue",
-            "invitation code parametres client liaison jp-services console ecoles etablissements",
-            OpenPage(() => new ClientAccessPage(shell)));
+        if (!shell.StudentOnly)
+        {
+            Add("Connectivité", "Connectivité", MaterialIconKind.LanConnect, "ToneGreen",
+                "reseau wifi internet serveur console administrateur jp-services acces connexions",
+                OpenPage(() => new ConnectivityPage(shell)));
+            Add("Accès client", "Connectivité", MaterialIconKind.ShieldAccountOutline, "ToneBlue",
+                "invitation code parametres client liaison jp-services console ecoles etablissements",
+                OpenPage(() => new ClientAccessPage(shell)));
+        }
         Add("Réseau", shell.Phone || Platform.IsMobile ? "Mon compte" : "Connectivité",
             MaterialIconKind.LanConnect, "ToneGreen",
             "tailscale vpn wifi internet serveur partage reseaux connexion poste magicdns",
@@ -243,11 +266,11 @@ public sealed class PhoneSettingsSearchVm : Observable
                 var destination = item;
                 var category = string.IsNullOrWhiteSpace(group.Title) ? "Navigation" : group.Title;
                 catalog.Add(new PhoneSettingsResultVm(destination.Label, category, destination.Icon,
-                    destination.Brush, destination.TabLabel,
+                    destination.Brush, NavigationKeywords(destination, shell),
                     new RelayCommand(() =>
                     {
                         // Même commande que dans le volet natif, sans retour intermédiaire à Accueil.
-                        if (destination.Open.CanExecute(null)) destination.Open.Execute(null);
+                        if (Current() && destination.Open.CanExecute(null)) destination.Open.Execute(null);
                     })));
             }
         }
@@ -263,7 +286,7 @@ public sealed class PhoneSettingsSearchVm : Observable
                 catalog.Add(new PhoneSettingsResultVm(action.Label, group.Title, action.Icon,
                     action.Brush, action.Label, new RelayCommand(() =>
                     {
-                        if (!action.Command.CanExecute(null)) return;
+                        if (!Current() || !action.Command.CanExecute(null)) return;
                         action.Command.Execute(null);
                         // Une commande non navigante (formulaire/export) doit aussi fermer le menu.
                         if (shell.PhoneMenuOpen) shell.PhoneMenuOpen = false;
