@@ -1007,22 +1007,41 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
                           join c in db.Courses.AsNoTracking() on a.CourseId equals c.Id
                           join p in db.Promotions.AsNoTracking() on c.PromotionId equals p.Id
                           where a.TeacherId == staffId && a.EndedOn == null && c.AcademicYearId == year.Id && c.IsActive
-                          select new { c.Id, c.PromotionId, p.Code, p.Name }).ToListAsync(ct);
+                          select new { c.Id, c.PromotionId, p.Code, p.Name, p.SchoolCycleId, c.Hours }).ToListAsync(ct);
+        var assigned = mine.DistinctBy(m => m.Id).ToDictionary(m => m.Id, m => m.Hours);
         if (user.HasPermission(Permissions.JuryEncode))
         {
             var jury = await (from c in db.Courses.AsNoTracking()
                               join p in db.Promotions.AsNoTracking() on c.PromotionId equals p.Id
                               where c.AcademicYearId == year.Id && c.IsActive
                                   && (c.Semester == CourseSemester.JuryEpreuve || c.Semester == CourseSemester.JuryBloc)
-                              select new { c.Id, c.PromotionId, p.Code, p.Name }).ToListAsync(ct);
+                              select new { c.Id, c.PromotionId, p.Code, p.Name, p.SchoolCycleId, c.Hours }).ToListAsync(ct);
             mine = mine.Concat(jury).DistinctBy(m => m.Id).ToList();
         }
+        var cycles = mine.Where(m => m.SchoolCycleId.HasValue).Select(m => m.SchoolCycleId!.Value).Distinct().ToList();
+        var cyclePeriods = await db.SchoolCyclePeriods.AsNoTracking().Where(p => p.AcademicYearId == year.Id &&
+            cycles.Contains(p.SchoolCycleId)).OrderBy(p => p.Order).ToListAsync(ct);
+        var periods = await db.PedagogicalPeriods.AsNoTracking().Where(p => p.AcademicYearId == year.Id)
+            .OrderBy(p => p.Order).ToListAsync(ct);
         var result = new List<TeacherCourseDto>();
-        foreach (var promotion in mine.GroupBy(m => new { m.PromotionId, m.Code, m.Name }).OrderBy(g => g.Key.Code, StringComparer.CurrentCulture))
+        foreach (var promotion in mine.GroupBy(m => new { m.PromotionId, m.Code, m.Name, m.SchoolCycleId }).OrderBy(g => g.Key.Code, StringComparer.CurrentCulture))
         {
             var ids = promotion.Select(m => m.Id).ToHashSet();
             foreach (var course in (await CoursesCoreAsync(year.Id, promotion.Key.PromotionId, ct)).Where(c => ids.Contains(c.Id)))
-                result.Add(new TeacherCourseDto(promotion.Key.PromotionId, $"{promotion.Key.Code} — {promotion.Key.Name}", course));
+            {
+                IReadOnlyList<TeacherCalendarPeriodDto>? calendar = null;
+                decimal? hours = null;
+                if (assigned.TryGetValue(course.Id, out var planned))
+                {
+                    hours = planned;
+                    calendar = promotion.Key.SchoolCycleId is { } cycleId
+                        ? cyclePeriods.Where(p => p.SchoolCycleId == cycleId)
+                            .Select(p => new TeacherCalendarPeriodDto(p.Code, p.Name, p.StartDate, p.EndDate, p.IsExam)).ToList()
+                        : periods.Where(p => course.Semester == "Annuel" || p.Code == course.Semester)
+                            .Select(p => new TeacherCalendarPeriodDto(p.Code, p.Name, p.StartDate, p.EndDate)).ToList();
+                }
+                result.Add(new TeacherCourseDto(promotion.Key.PromotionId, $"{promotion.Key.Code} — {promotion.Key.Name}", course, hours, calendar));
+            }
         }
         return result;
     }

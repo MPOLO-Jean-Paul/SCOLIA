@@ -126,7 +126,7 @@
             <StackPanel Spacing="{DynamicResource ContentGap8}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <mi:MaterialIcon Kind="BellOutline" Width="20" Height="20" Foreground="{DynamicResource ToneOrange}" VerticalAlignment="Center" />
-                <TextBlock Text="Annonces" Classes="heading" VerticalAlignment="Center" />
+                <TextBlock Text="Calendrier, rappels et annonces" Classes="heading" VerticalAlignment="Center" />
               </StackPanel>
               <TextBlock Text="Aucune annonce récente." Classes="muted" IsVisible="{Binding !HasNotices}" />
               <ItemsControl ItemsSource="{Binding Notices}">
@@ -309,7 +309,7 @@
       </StackPanel>
 
       <StackPanel Spacing="{DynamicResource ContentGap5}" IsVisible="{Binding HasNotices}">
-        <TextBlock Text="Annonces" Classes="phoneblocktitle" />
+        <TextBlock Text="Calendrier, rappels et annonces" Classes="phoneblocktitle" />
         <Border Classes="phonegroup" Padding="14">
           <ItemsControl ItemsSource="{Binding Notices}">
             <ItemsControl.ItemTemplate>
