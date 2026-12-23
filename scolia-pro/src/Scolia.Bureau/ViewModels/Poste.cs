@@ -262,16 +262,9 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
 
     private async Task RevokeAsync(AuthorizedDeviceDto device)
     {
-        if (!await shell.Confirm("Retirer l'accès de cet appareil ?",
-                $"« {device.Name} » ne pourra plus ouvrir SCOLIA avec votre compte, ni par le Wi-Fi ni par Internet. Ses opérations déjà envoyées sont conservées.",
-                "Retirer l'accès", danger: true))
-            return;
-        await shell.Run(async () =>
-        {
-            await shell.Api.SendAsync(HttpMethod.Post, $"api/jumelage/appareils/{device.Id}/revoquer", new { });
-            shell.Notify($"Accès retiré pour « {device.Name} ».");
-            await LoadDevicesAsync();
-        });
+        if (!await DeviceRevocationForm.AskAsync(shell, device.Id, device.Name)) return;
+        shell.Notify($"Accès retiré pour « {device.Name} ».");
+        await LoadDevicesAsync();
     }
 
     /// <summary>État du relais rafraîchi en direct pendant l'affichage (connexion établie, perdue, nouvel essai).</summary>

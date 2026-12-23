@@ -100,37 +100,16 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
         if (input.CopyPromotionsFromCurrent && previous is not null)
         {
             var promotions = await db.Promotions.AsNoTracking().Include(p => p.Fees).Where(p => p.AcademicYearId == previous.Id).ToListAsync(ct);
-            var recurring = (await db.FeeCategories.AsNoTracking().Where(c =>
-                c.Frequency == FeeFrequency.Monthly || c.InstallmentCount > 1).ToListAsync(ct)).ToDictionary(c => c.Id);
+            var categories = await db.FeeCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
             foreach (var old in promotions)
             {
-                var monthly = old.Fees.Where(f => f.Kind == FeeKind.Mensualite).Select(f => f.Amount).DefaultIfEmpty(0).Max();
                 var copy = new Promotion
                 {
                     AcademicYearId = year.Id, Code = old.Code, Name = old.Name, SectionId = old.SectionId, SchoolCycleId = old.SchoolCycleId,
                     Level = old.Level, Capacity = old.Capacity,
                     IsActive = old.IsActive, NextPromotionCode = old.NextPromotionCode,
                 };
-                // Un cycle privé peut opter pour une facturation non mensuelle.
-                // Ne pas créer de dix échéances à zéro dans ce cas.
-                if (monthly > 0) copy.Fees.AddRange(MonthlyFees(copy.Id, year, monthly));
-                var shift = year.FirstCalendarYear - previous.FirstCalendarYear;
-                var order = 100;
-                var other = old.Fees.Where(f => f.Kind != FeeKind.Mensualite).OrderBy(f => f.Order).ToList();
-                foreach (var f in other.Where(f => f.CategoryId is not { } categoryId || !recurring.ContainsKey(categoryId)))
-                    copy.Fees.Add(new FeeItem { PromotionId = copy.Id, Kind = f.Kind, CategoryId = f.CategoryId, Label = f.Label, Amount = f.Amount, DueDate = f.DueDate.AddYears(shift), Order = order++ });
-                foreach (var group in other.Where(f => f.CategoryId is { } categoryId && recurring.ContainsKey(categoryId))
-                             .GroupBy(f => f.CategoryId!.Value))
-                {
-                    var category = recurring[group.Key];
-                    var first = group.OrderBy(f => f.DueDate).First();
-                    DateOnly? proposed = category.Frequency == FeeFrequency.Monthly ? null : first.DueDate.AddYears(shift);
-                    if (proposed is { } d && (d < year.StartDate || year.EndDate.DayNumber - d.DayNumber < category.InstallmentCount - 1))
-                        proposed = year.StartDate;
-                    foreach (var slot in FeeCategoryService.Schedule(category, year, proposed))
-                        copy.Fees.Add(new FeeItem { PromotionId = copy.Id, Kind = first.Kind, CategoryId = category.Id,
-                            Label = slot.Label, Amount = first.Amount, DueDate = slot.Due, Order = order++ });
-                }
+                PromotionFeeCopy.Into(old, previous, copy, year, categories);
                 db.Promotions.Add(copy);
             }
         }

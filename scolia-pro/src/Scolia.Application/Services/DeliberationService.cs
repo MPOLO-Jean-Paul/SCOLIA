@@ -1007,22 +1007,41 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
                           join c in db.Courses.AsNoTracking() on a.CourseId equals c.Id
                           join p in db.Promotions.AsNoTracking() on c.PromotionId equals p.Id
                           where a.TeacherId == staffId && a.EndedOn == null && c.AcademicYearId == year.Id && c.IsActive
-                          select new { c.Id, c.PromotionId, p.Code, p.Name }).ToListAsync(ct);
+                          select new { c.Id, c.PromotionId, p.Code, p.Name, p.SchoolCycleId, c.Hours }).ToListAsync(ct);
+        var assigned = mine.DistinctBy(m => m.Id).ToDictionary(m => m.Id, m => m.Hours);
         if (user.HasPermission(Permissions.JuryEncode))
         {
             var jury = await (from c in db.Courses.AsNoTracking()
                               join p in db.Promotions.AsNoTracking() on c.PromotionId equals p.Id
                               where c.AcademicYearId == year.Id && c.IsActive
                                   && (c.Semester == CourseSemester.JuryEpreuve || c.Semester == CourseSemester.JuryBloc)
-                              select new { c.Id, c.PromotionId, p.Code, p.Name }).ToListAsync(ct);
+                              select new { c.Id, c.PromotionId, p.Code, p.Name, p.SchoolCycleId, c.Hours }).ToListAsync(ct);
             mine = mine.Concat(jury).DistinctBy(m => m.Id).ToList();
         }
+        var cycles = mine.Where(m => m.SchoolCycleId.HasValue).Select(m => m.SchoolCycleId!.Value).Distinct().ToList();
+        var cyclePeriods = await db.SchoolCyclePeriods.AsNoTracking().Where(p => p.AcademicYearId == year.Id &&
+            cycles.Contains(p.SchoolCycleId)).OrderBy(p => p.Order).ToListAsync(ct);
+        var periods = await db.PedagogicalPeriods.AsNoTracking().Where(p => p.AcademicYearId == year.Id)
+            .OrderBy(p => p.Order).ToListAsync(ct);
         var result = new List<TeacherCourseDto>();
-        foreach (var promotion in mine.GroupBy(m => new { m.PromotionId, m.Code, m.Name }).OrderBy(g => g.Key.Code, StringComparer.CurrentCulture))
+        foreach (var promotion in mine.GroupBy(m => new { m.PromotionId, m.Code, m.Name, m.SchoolCycleId }).OrderBy(g => g.Key.Code, StringComparer.CurrentCulture))
         {
             var ids = promotion.Select(m => m.Id).ToHashSet();
             foreach (var course in (await CoursesCoreAsync(year.Id, promotion.Key.PromotionId, ct)).Where(c => ids.Contains(c.Id)))
-                result.Add(new TeacherCourseDto(promotion.Key.PromotionId, $"{promotion.Key.Code} — {promotion.Key.Name}", course));
+            {
+                IReadOnlyList<TeacherCalendarPeriodDto>? calendar = null;
+                decimal? hours = null;
+                if (assigned.TryGetValue(course.Id, out var planned))
+                {
+                    hours = planned;
+                    calendar = promotion.Key.SchoolCycleId is { } cycleId
+                        ? cyclePeriods.Where(p => p.SchoolCycleId == cycleId)
+                            .Select(p => new TeacherCalendarPeriodDto(p.Code, p.Name, p.StartDate, p.EndDate, p.IsExam)).ToList()
+                        : periods.Where(p => course.Semester == "Annuel" || p.Code == course.Semester)
+                            .Select(p => new TeacherCalendarPeriodDto(p.Code, p.Name, p.StartDate, p.EndDate)).ToList();
+                }
+                result.Add(new TeacherCourseDto(promotion.Key.PromotionId, $"{promotion.Key.Code} — {promotion.Key.Name}", course, hours, calendar));
+            }
         }
         return result;
     }
@@ -1102,13 +1121,20 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             : input.Members;
         if (president.Length is < 3 or > 120) throw new DomainException("president", "Indiquez le président du jury (3 à 120 caractères).");
         if (members?.Length > 1000 || input.Notes?.Length > 2000) throw new DomainException("membres", "Liste des membres ou observations trop longue.");
+        var computation = await ComputeAsync(year, input.PromotionId, period, closing: true, ct);
+        if (computation.Board.Status == "Clôturée") throw new ConflictException("Cette délibération est déjà clôturée.");
+        if (computation.Board.Rows.Count == 0) throw new DomainException("deliberation", "Aucun apprenant inscrit dans cette promotion : rien à délibérer.");
+        if (computation.Board.Courses.Count == 0) throw new DomainException("deliberation", "Aucun cours actif pour cette période : ajoutez les cours avant de clôturer la délibération.");
+        if (input.ReviewKey is not null && !string.Equals(input.ReviewKey, computation.Board.ReviewKey, StringComparison.Ordinal))
+            throw new ConflictException("Les cotes, les inscriptions ou les décisions du jury ont changé depuis le contrôle. Actualisez puis vérifiez à nouveau.");
+        var unresolved = computation.Board.Rows.Count(r => r.Missing > 0 && r.JuryOutcome is null);
+        var incompleteReason = input.IncompleteReason?.Trim();
+        if (unresolved > 0 && (string.IsNullOrWhiteSpace(incompleteReason) || incompleteReason.Length is < 10 or > MaxReasonLength))
+            throw new DomainException("motifIncomplets", $"Il reste {unresolved} dossier(s) avec des cotes manquantes sans décision du jury. Vérifiez les feuilles ou justifiez explicitement la clôture exceptionnelle (10 à 500 caractères).");
+        // Ne créer la session qu'après le contrôle, sans modifier une base lorsque la clôture est refusée.
         var session = await SessionAsync(year.Id, input.PromotionId, period, create: true, ct);
         if (session.IsClosed) throw new ConflictException("Cette délibération est déjà clôturée.");
         await db.SaveChangesAsync(ct);
-
-        var computation = await ComputeAsync(year, input.PromotionId, period, closing: true, ct);
-        if (computation.Board.Rows.Count == 0) throw new DomainException("deliberation", "Aucun apprenant inscrit dans cette promotion : rien à délibérer.");
-        if (computation.Board.Courses.Count == 0) throw new DomainException("deliberation", "Aucun cours actif pour cette période : ajoutez les cours avant de clôturer la délibération.");
         foreach (var r in computation.Board.Rows)
             db.DeliberationResults.Add(new DeliberationResult
             {
@@ -1125,7 +1151,8 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         session.ClosedByName = user.Name;
         var admitted = computation.Finals.Values.Count(o => o == Outcome.Admis);
         audit.Record("deliberation.cloturee", "SessionDeliberation", session.Id.ToString(),
-            $"Délibération clôturée : {computation.Board.Promotion}, {DeliberationEngine.PeriodLabel(period)}, {admitted} admis sur {computation.Board.Rows.Count}. Président : {president}.",
+            $"Délibération clôturée : {computation.Board.Promotion}, {DeliberationEngine.PeriodLabel(period)}, {admitted} admis sur {computation.Board.Rows.Count}. Président : {president}."
+            + (unresolved > 0 ? $" Clôture exceptionnelle de {unresolved} dossier(s) incomplet(s) : {incompleteReason}." : string.Empty),
             computation.Board.Rows.Select(r => new { r.EnrollmentId, r.Code, r.Percent, decision = computation.Finals[r.EnrollmentId].ToString() }));
         await db.SaveChangesAsync(ct);
         return (await ComputeAsync(year, input.PromotionId, period, closing: false, ct)).Board;
@@ -1502,10 +1529,28 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
 
         var finalOutcomes = rows.Select(r => finals[r.EnrollmentId]).ToList();
         var admitted = finalOutcomes.Count(o => o == Outcome.Admis);
+        // Empreinte déterministe de ce qui a été relu par le jury (y compris les cotes 0 et
+        // les cotes absentes, qui ne sont pas synonymes). Les données elles-mêmes ne sont pas
+        // ajoutées à la réponse, et le calcul ne dépend pas du statut final de clôture.
+        string? reviewKey = null;
+        if (user.HasPermission(Permissions.DeliberationManage) && session is not { IsClosed: true })
+        {
+            var snapshot = new
+            {
+                YearId = year.Id, PromotionId = promotion.Id, period, settings.PassPercent, settings.SupportEnabled,
+                Students = students.OrderBy(a => a.EnrollmentId).Select(a => new { a.EnrollmentId, a.FullName, a.Matricule, Code = codes.GetValueOrDefault(a.EnrollmentId) }).ToArray(),
+                Courses = courses.OrderBy(c => c.Id).Select(c => new { c.Id, c.Number, c.Name, c.MaxScore, c.Semester }).ToArray(),
+                Marks = marks.OrderBy(m => m.Key.EnrollmentId).ThenBy(m => m.Key.CourseId).ThenBy(m => m.Key.Kind)
+                    .Select(m => new { m.Key.EnrollmentId, m.Key.CourseId, m.Key.Kind, m.Value }).ToArray(),
+                Decisions = decisions.OrderBy(d => d.Key).Select(d => new { EnrollmentId = d.Key, d.Value.Outcome, d.Value.Reason }).ToArray(),
+            };
+            reviewKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(snapshot)));
+        }
         var board = new DeliberationBoardDto(promotion.Id, $"{promotion.Code} — {promotion.Name}", DeliberationText.Period(period), DeliberationEngine.PeriodLabel(period), year.Label,
             session is { IsClosed: true } ? "Clôturée" : "Ouverte", session?.ClosedAtUtc, session?.ClosedByName, session?.President, session?.Members,
             session?.ReopenCount ?? 0, session?.LastReopenReason, rows.Count, admitted, finalOutcomes.Count(o => o == Outcome.Ajourne), finalOutcomes.Count(o => o == Outcome.Incomplet),
-            rows.Count == 0 ? 0 : Math.Round(admitted * 100m / rows.Count, 2, MidpointRounding.AwayFromZero), settings.PassPercent, courseStats, rows);
+            rows.Count == 0 ? 0 : Math.Round(admitted * 100m / rows.Count, 2, MidpointRounding.AwayFromZero), settings.PassPercent, courseStats, rows, reviewKey);
         return new Computation(board, details, computed, finals,
             frozen.Where(f => f.Value.VerificationCode.Length > 0).ToDictionary(f => f.Key, f => f.Value.VerificationCode), promotion.Section?.Name);
     }

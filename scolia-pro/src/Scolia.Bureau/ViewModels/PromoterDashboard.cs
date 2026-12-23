@@ -34,6 +34,7 @@ public sealed class PromoterDashboardPage : PageViewModel
     private string selectionTotal = "Chargement de la sélection…";
     private string? loadedQuery, selectionKey;
     public DashboardFiltersVm Filters { get; } = new();
+    public ReceivableForecastVm Forecast { get; } = new();
     public string SelectionTotal { get => selectionTotal; private set => Set(ref selectionTotal, value); }
 
     public PromoterDashboardPage(ShellViewModel shell) : base(shell)
@@ -81,6 +82,7 @@ public sealed class PromoterDashboardPage : PageViewModel
         if (query != Filters.Query) return;
         loadedQuery = query;
         selectionKey = data.SelectionKey;
+        Forecast.Load(data.ReceivableForecast, Shell.Session?.CurrencySymbol ?? "FC");
         var currency = Shell.Session?.CurrencySymbol ?? "FC";
         string Money(decimal amount) => Format.Money(amount, currency);
         string Count(int count) => count.ToString("N0", French);
@@ -142,7 +144,7 @@ public sealed class PromoterDashboardPage : PageViewModel
         var worst = data.Promotions.Where(p => p.Overdue > 0).OrderByDescending(p => p.Overdue).FirstOrDefault();
         Attention = worst is null
             ? string.Empty
-            : $"{Money(data.Overdue)} déjà exigibles ne sont pas réglés. La promotion {worst.Code} en porte le plus : {Money(worst.Overdue)}.";
+            : $"{Money(data.Overdue)} déjà exigibles ne sont pas réglés. La promotion {worst.Code} en porte le plus : {Money(worst.Overdue)}. Filtrez cette promotion pour consulter les échéances.";
 
         CollectionSync.Apply(Kpis, nextKpis);
         CollectionSync.Apply(Promotions, nextPromotions,
@@ -151,13 +153,16 @@ public sealed class PromoterDashboardPage : PageViewModel
         Raise(nameof(HasPromotions));
         subtitle = $"Année {data.AcademicYear}";
         Raise(nameof(Subtitle));
-        AsOf = $"Situation au {data.AsOf:dd/MM/yyyy} à {DateTime.Now:HH:mm} · mise à jour automatique";
+        AsOf = $"Situation au {data.AsOf:dd/MM/yyyy}" + (Shell.Api.IsOnline
+            ? " · utilisez Actualiser pour vérifier la situation"
+            : " · dernière copie locale");
     }
 
     private void ClearSelection(string message)
     {
         loadedQuery = selectionKey = null;
         SelectionTotal = message;
+        Forecast.Load(null, Shell.Session?.CurrencySymbol ?? "FC");
         Kpis.Clear(); Promotions.Clear(); SchoolPeriods.Clear();
         Attention = AsOf = string.Empty;
         Raise(nameof(HasPromotions));

@@ -4,11 +4,11 @@ using Scolia.Bureau.Infrastructure;
 namespace Scolia.Bureau.ViewModels;
 
 /// <summary>Serveur proposé dans la liste, avec son bouton « Rejoindre ».</summary>
-public sealed class ServerRowVm(DiscoveredServer server, Func<DiscoveredServer, Task> join)
+public sealed class ServerRowVm(DiscoveredServer server, Func<DiscoveredServer, Task> join, bool remembered = false)
 {
     public DiscoveredServer Server { get; } = server;
     public string School => Server.School;
-    public string Detail => Server.Detail;
+    public string Detail => remembered ? "Établissement mémorisé · " + Server.Detail : Server.Detail;
     public Material.Icons.MaterialIconKind Icon => Server.IsPhone ? Material.Icons.MaterialIconKind.Cellphone : Material.Icons.MaterialIconKind.DesktopTowerMonitor;
     public AsyncCommand Join { get; } = new(() => join(server));
 }
@@ -235,7 +235,16 @@ public sealed class ConnectionViewModel : Observable
     public void Show(IReadOnlyList<DiscoveredServer> servers, string text)
     {
         Servers.Clear();
-        foreach (var server in servers) Servers.Add(new ServerRowVm(server, shell.JoinAsync));
+        IReadOnlyList<ConnectionSettings> remembered = shell.IsServerComputer ? [] : ConnectionStore.RememberedSchools();
+        foreach (var profile in remembered)
+        {
+            var address = new Uri(profile.Url!);
+            var row = new DiscoveredServer(address.Host, profile.School ?? "Établissement",
+                profile.Machine ?? address.Host, profile.SchoolId!, address);
+            Servers.Add(new ServerRowVm(row, _ => shell.JoinRememberedSchoolAsync(profile), remembered: true));
+        }
+        foreach (var server in servers.Where(s => !remembered.Any(p => p.Url == s.Address.ToString())))
+            Servers.Add(new ServerRowVm(server, shell.JoinAsync));
         SelectedServer = Servers.FirstOrDefault();
         Raise(nameof(HasServers));
         Message = text;

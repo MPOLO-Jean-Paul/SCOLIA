@@ -26,7 +26,7 @@ public sealed record DisciplineRowDto(Guid Id, Guid EnrollmentId, string Matricu
 public sealed record SessionDto(
     Guid Id, string UserName, string DisplayName, string Role, string RoleLabel, string[] Permissions, bool MustChangePassword,
     string SchoolName, string? SchoolShortName, string? CurrentYear, string CurrencySymbol, string PhoneCountryCode,
-    string InstitutionType = "ItmIm", string ManagementMode = "Mixte", int PermissionPolicyVersion = 0);
+    string InstitutionType = "ItmIm", string ManagementMode = "Mixte", int PermissionPolicyVersion = 0, Guid? SchoolId = null);
 
 public sealed record ManagementModeStatusDto(string Mode, int ActiveAccountants, int Version = 0);
 
@@ -133,12 +133,17 @@ public sealed record DashboardDto(
     decimal ExpensesThisMonth, IReadOnlyList<SeriesPoint> MonthlyCollections, IReadOnlyList<PromotionStat> Promotions,
     IReadOnlyList<SeriesPoint> Aging, IReadOnlyList<ReceiptSummaryDto> LatestReceipts, int GenderMale, int GenderFemale,
     int PayingStudents = 0, int SponsoredStudents = 0, int PartiallySponsoredStudents = 0, decimal SponsoredAmount = 0m,
-    string? SelectionKey = null);
+    string? SelectionKey = null, ReceivableForecastDto? ReceivableForecast = null);
 
 public sealed record DashboardSectionOption(Guid Id, string Label);
 public sealed record DashboardPromotionOption(Guid Id, string Code, string Name, Guid? SectionId);
 public sealed record DashboardFilterOptions(IReadOnlyList<DashboardSectionOption>? Sections,
     IReadOnlyList<DashboardPromotionOption>? Promotions, int Version = 0);
+
+/// <summary>Échéances contractuelles nettes : ni encaissement réel, ni estimation de probabilité.</summary>
+public sealed record ReceivableMonthDto(DateOnly Month, decimal NetDue, decimal PaidAgainstDue,
+    decimal DueRemaining, decimal FutureRemaining);
+public sealed record ReceivableForecastDto(DateOnly AsOf, IReadOnlyList<ReceivableMonthDto> Months);
 
 public sealed record SeriesPoint(string Label, decimal Value, decimal? Secondary);
 
@@ -152,7 +157,7 @@ public sealed record PromoterDashboardDto(string AcademicYear, DateOnly AsOf, in
     int StudentsWithBalance, int StudentsOverdue, decimal CollectedToday, decimal CollectedThisMonth,
     decimal CollectedTotal, decimal Outstanding, decimal Overdue, IReadOnlyList<PromoterPromotionDto> Promotions,
     int PayingStudents = 0, int SponsoredStudents = 0, int PartiallySponsoredStudents = 0, decimal SponsoredAmount = 0m, int StudentsUpToDate = 0,
-    string? SelectionKey = null);
+    string? SelectionKey = null, ReceivableForecastDto? ReceivableForecast = null);
 
 public sealed record PeriodChoiceDto(Guid Id, string Name, bool IsCurrent);
 
@@ -245,11 +250,13 @@ public sealed record ExpenseDto(
     Guid Id, string Number, DateOnly Date, string Category, string Beneficiary, string Description, decimal Amount, string Method,
     string? Reference, string RecordedBy, string Status, string? CancellationReason);
 
+public sealed record CashMethodDto(string Method, decimal Receipts, decimal Expenses, decimal NetMovements);
+
 public sealed record CashMovementDto(DateOnly Date, string Type, string Number, string Label, string Method, decimal In, decimal Out);
 
 public sealed record CashSituationDto(
     DateOnly PeriodStart, DateOnly Date, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses, decimal ExpectedCash,
-    decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements);
+    decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements, IReadOnlyList<CashMethodDto>? Methods = null, string? ReviewKey = null);
 
 public sealed record CashClosingDto(
     Guid Id, DateOnly Date, DateOnly PeriodStart, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses, decimal ExpectedCash,
@@ -303,7 +310,7 @@ public sealed record PayrollDto(
     Guid Id, Guid StaffMemberId, string Number, string FullName, string Function, string Period, decimal BaseSalary, decimal Allowances,
     decimal Deductions, decimal Advances, decimal Net, string Status, DateOnly? PaidOn, string? Note);
 
-public sealed record BackupDto(string Name, DateTime CreatedUtc, long SizeBytes);
+public sealed record BackupDto(string Name, DateTime CreatedUtc, long SizeBytes, bool? LocalKeyAvailable = null);
 public sealed record BackupScheduleDto(bool Enabled = true, int LocalIntervalHours = 24,
     int CloudIntervalHours = 1, int CleanupAfterDays = 30, int KeepLatest = 5)
 {

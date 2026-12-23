@@ -8,6 +8,27 @@ namespace Scolia.Bureau.Tests;
 public sealed class NativeFormUsabilityTests
 {
     [Fact]
+    public void Inventaire_affiche_uniquement_les_champs_utiles_a_l_action()
+    {
+        var form = new FormViewModel("Inventaire");
+        InventoryDialog.ConfigureSelection(form, "", [new("search", "Rechercher"), new("history", "Historique"), new("create", "Créer"), new("move", "Mouvement")], [new("a", "Article A"), new("b", "Article B")]);
+        var action = form.Find("operation");
+        Assert.Equal("search", action.Choice?.Value);
+        Assert.True(form.Find("q").Visible);
+        Assert.False(form.Find("article").Visible);
+        Assert.True(form.Validate());
+        action.Choice = action.Options[1];
+        Assert.False(form.Find("q").Visible);
+        Assert.True(form.Find("article").Visible);
+        Assert.False(form.Validate());
+        form.Find("article").Choice = form.Find("article").Options[0];
+        Assert.True(form.Validate());
+        action.Choice = action.Options[2];
+        Assert.False(form.Find("article").Visible);
+        Assert.True(form.Validate());
+    }
+
+    [Fact]
     public void Inscription_sans_promotion_explicitement_choisie_est_refusee()
     {
         var form = new FormViewModel("Inscription");

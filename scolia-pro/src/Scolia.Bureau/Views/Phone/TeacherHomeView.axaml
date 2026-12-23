@@ -12,6 +12,7 @@
         </Border>
         <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap6}">
           <TextBlock Text="{Binding Greeting}" Classes="mobilewelcome" />
+          <TextBlock Text="{Binding TeacherName}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Role}" Classes="mobiledetail" />
         </StackPanel>
       </Grid>
@@ -19,12 +20,12 @@
 
     <Border Classes="phonegroup" Padding="4">
       <StackPanel>
-        <Button Classes="mobileactionrow" Command="{Binding EncodeByCode}" AutomationProperties.Name="Encoder mes cotes">
+        <Button Classes="mobileactionrow" Command="{Binding EncodeByCode}" IsVisible="{Binding !IsBlocked}" AutomationProperties.Name="Encoder mes cotes">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="Pen" /></Border>
             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
               <TextBlock Text="Encoder mes cotes" Classes="mobilebody" FontWeight="SemiBold" />
-              <TextBlock Text="Ouvrir une feuille avec son code." Classes="mobiledetail" />
+              <TextBlock Text="Ouvrir une feuille de cotes." Classes="mobiledetail" />
             </StackPanel>
             <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
           </Grid>
@@ -66,6 +67,21 @@
           </StackPanel>
           <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18"
                            Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+        </Grid>
+      </Button>
+    </Border>
+
+    <Border Classes="mobilecard" IsVisible="{Binding !IsBlocked}">
+      <Button Classes="mobileactionrow" Command="{Binding OpenTimetable}" AutomationProperties.Name="Mon emploi du temps">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">
+            <mi:MaterialIcon Kind="CalendarRange" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Mon emploi du temps" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Voir mes créneaux hebdomadaires." Classes="mobiledetail" TextWrapping="Wrap" />
+          </StackPanel>
+          <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
         </Grid>
       </Button>
     </Border>
@@ -116,14 +132,14 @@
     </StackPanel>
 
     <StackPanel Spacing="{DynamicResource ContentGap10}" IsVisible="{Binding HasNotices}">
-      <TextBlock Text="Annonces" Classes="mobilesection" />
+      <TextBlock Text="Calendrier, rappels et annonces" Classes="mobilesection" />
       <Border Classes="mobilecard">
         <ItemsControl ItemsSource="{Binding Notices}">
           <ItemsControl.ItemTemplate><DataTemplate>
             <StackPanel Spacing="{DynamicResource ContentGap6}" Margin="0,0,0,16">
-              <TextBlock Text="{Binding Title}" Classes="mobilebody" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Title}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding When}" Classes="mobiledetail" />
-              <TextBlock Text="{Binding Text}" Classes="mobilebody" />
+              <TextBlock Text="{Binding Text}" Classes="mobilebody" TextWrapping="Wrap" />
             </StackPanel>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>

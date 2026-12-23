@@ -44,12 +44,17 @@ public interface IAppDbContext
     DbSet<Receipt> Receipts { get; }
     DbSet<ReceiptAllocation> ReceiptAllocations { get; }
     DbSet<Expense> Expenses { get; }
+    DbSet<ExpenseBudget> ExpenseBudgets { get; }
+    DbSet<StockItem> StockItems { get; }
+    DbSet<StockMovement> StockMovements { get; }
     DbSet<CashClosing> CashClosings { get; }
     DbSet<Counter> Counters { get; }
     DbSet<AppUser> Users { get; }
     DbSet<AuditEntry> AuditEntries { get; }
     DbSet<Course> Courses { get; }
     DbSet<CourseAssignment> CourseAssignments { get; }
+    DbSet<LessonLog> LessonLogs { get; }
+    DbSet<WeeklySlot> WeeklySlots { get; }
     DbSet<CourseDay> CourseDays { get; }
     DbSet<CardBatch> CardBatches { get; }
     DbSet<Assessment> Assessments { get; }

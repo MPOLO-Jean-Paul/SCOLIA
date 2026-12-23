@@ -35,6 +35,20 @@ internal static class StartupReadiness
         }
     }
 
+    // Android peut perdre une demande d'image pendant la reprise ou le changement du thème.
+    // Réinscrire la demande sans déclarer la page prête tant qu'aucun callback réel n'a répondu.
+    internal static async Task RequestFrameUntilReadyAsync(Task frame, Action requestFrame,
+        TimeSpan retryInterval, CancellationToken token)
+    {
+        while (!frame.IsCompleted)
+        {
+            token.ThrowIfCancellationRequested();
+            requestFrame();
+            await Task.WhenAny(frame, Task.Delay(retryInterval, token)).ConfigureAwait(false);
+        }
+        await frame.WaitAsync(token).ConfigureAwait(false);
+    }
+
     private static async Task HoldPresentationAsync(Task? firstFrame, TimeSpan minimum, CancellationToken cancellationToken)
     {
         if (firstFrame is not null) await firstFrame.WaitAsync(cancellationToken).ConfigureAwait(false);

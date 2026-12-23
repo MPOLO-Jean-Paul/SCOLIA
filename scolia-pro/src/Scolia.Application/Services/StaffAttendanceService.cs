@@ -57,16 +57,32 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
     public Task<StaffJustificationDto> JustifyAsync(Guid staffId, DateOnly date, string reason, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
         var member = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Membre du personnel introuvable.");
-        if (date > clock.Today) throw new DomainException("pointage", "Une absence future ne se justifie pas.");
+        if (date >= clock.Today) throw new DomainException("pointage", "Attendez la clôture de la journée pour justifier une absence.");
         var motif = StaffAttendanceRules.Reason(reason);
         if (await db.StaffJustifications.AnyAsync(j => j.StaffMemberId == staffId && j.Date == date && j.CancelReason == null, ct))
             throw new ConflictException("Cette journée est déjà justifiée.");
+        var day = (await DaysAsync(member.Id, date, date, ct))[0];
+        if (day.Status != "Absent" && !day.Conversion)
+            throw new DomainException("pointage", "Seule une absence constatée ou une conversion de retards peut être justifiée.");
         var justification = new StaffDayJustification { StaffMemberId = staffId, Date = date, Reason = motif, AccountName = user.Name };
         db.StaffJustifications.Add(justification);
         audit.Record("pointage.justification", "Personnel", staffId.ToString(), $"Journée du {date:dd/MM/yyyy} justifiée : {motif}");
         await db.SaveChangesAsync(ct);
         return new StaffJustificationDto(justification.Id, date, motif, justification.AccountName, null);
     }, ct);
+
+    /// <summary>Historique des justificatifs, y compris ceux annulés, pour la gestion du personnel.</summary>
+    public async Task<IReadOnlyList<StaffJustificationDto>> JustificationsAsync(Guid staffId, DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        CheckRange(from, to);
+        if (!await db.Staff.AnyAsync(s => s.Id == staffId, ct))
+            throw new NotFoundException("Membre du personnel introuvable.");
+        return await db.StaffJustifications.AsNoTracking()
+            .Where(j => j.StaffMemberId == staffId && j.Date >= from && j.Date <= to)
+            .OrderByDescending(j => j.Date).ThenBy(j => j.Id)
+            .Select(j => new StaffJustificationDto(j.Id, j.Date, j.Reason, j.AccountName, j.CancelReason))
+            .ToListAsync(ct);
+    }
 
     /// <summary>Annule une justification. Le motif initial reste dans le registre, avec le motif d'annulation.</summary>
     public Task<StaffJustificationDto> CancelJustificationAsync(Guid id, string reason, CancellationToken ct = default) => gate.RunAsync(async () =>

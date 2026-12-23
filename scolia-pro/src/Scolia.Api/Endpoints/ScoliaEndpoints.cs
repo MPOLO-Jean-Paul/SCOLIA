@@ -218,15 +218,32 @@ public static class ScoliaEndpoints
         api.MapGet("/jumelage/appareils", (DevicePairingRegistry registry) =>
             Results.Ok(registry.ListAll())).RequireAuthorization(Permissions.UsersManage);
 
-        api.MapPost("/jumelage/appareils/{grantId:guid}/revoquer", (Guid grantId,
-            DevicePairingRegistry registry) =>
-            registry.RevokeAny(grantId) ? Results.NoContent() : Results.NotFound())
-            .RequireAuthorization(Permissions.UsersManage);
+        api.MapPost("/jumelage/appareils/{grantId:guid}/revoquer", async Task<IResult> (Guid grantId,
+            DeviceRevocationRequest request, DevicePairingRegistry registry, ICurrentUser current,
+            IPasswordService passwords, IAuditLog audit, ScoliaDbContext db, CancellationToken ct) =>
+        {
+            var reason = request.Reason?.Trim() ?? string.Empty;
+            if (reason.Length is < 5 or > 250)
+                throw new DomainException("motif", "Indiquez un motif de retrait (5 à 250 caractères).");
+            var account = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == current.Id && u.IsActive, ct);
+            if (account is null || string.IsNullOrEmpty(request.Password) || request.Password.Length > 512 ||
+                !passwords.Verify(account.PasswordHash, request.Password, out _))
+                throw new DomainException("motDePasse", "Mot de passe incorrect. Aucun appareil retiré.");
+            if (!registry.RevokeAny(grantId)) return Results.NotFound();
+            audit.Record("appareil.revoque", "Appareil", grantId.ToString(), $"Autorisation d'appareil retirée. Motif : {reason}.");
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Permissions.UsersManage).RequireRateLimiting("connexion");
 
         // ---------- Vérification publique des reçus (QR code) ----------
         api.MapGet("/verifier/{code}", (string code, PaymentService payments, CancellationToken ct) => payments.VerifyAsync(code, ct)).RequireRateLimiting("connexion");
         // Vérification publique des bulletins de délibération officiels (QR code) : nom masqué, résultat figé.
         api.MapGet("/verifier-bulletin/{code}", (string code, DeliberationService s, CancellationToken ct) => s.VerifyBulletinAsync(code, ct)).RequireRateLimiting("connexion");
+        api.MapGet("/verifier-document/{code}", async (string code, EnrollmentDocumentService s, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await s.VerifyAsync(code, ct));
+        }).RequireRateLimiting("connexion");
 
         var secured = api.MapGroup("").RequireAuthorization();
         secured.MapGet("/recherche", (string? q, SearchService search, ICurrentUser current, CancellationToken ct) =>
@@ -551,6 +568,13 @@ public static class ScoliaEndpoints
         g.MapPost("/{id:guid}/inscriptions", (Guid id, EnrollRequest input, StudentService s, CancellationToken ct) => s.EnrollAsync(id, input, ct)).RequireAuthorization(Permissions.StudentsWrite);
 
         var e = api.MapGroup("/inscriptions").RequireAuthorization(Permissions.StudentsRead);
+        e.MapPost("/{id:guid}/documents/{kind}", async (Guid id, string kind, [FromBody] DocumentIssueOptions? options, EnrollmentDocumentService s, HttpContext http, IConfiguration config, CancellationToken ct) =>
+        {
+            var issued = await s.IssueAsync(id, kind, PublicBase(http, config), options, ct);
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers["X-Scolia-Document-Reference"] = issued.Reference;
+            return Results.File(issued.Pdf, Pdf, issued.FileName);
+        }).RequireAuthorization(Permissions.StudentsWrite);
         e.MapPut("/{id:guid}/statut", async (Guid id, StatusChange input, StudentService s, CancellationToken ct) => { await s.ChangeStatusAsync(id, input, ct); return Results.NoContent(); })
             .RequireAuthorization(Permissions.StudentsWrite);
         e.MapPut("/{id:guid}/promotion", async (Guid id, [FromBody] EnrollRequest input, StudentService s, CancellationToken ct) => { await s.ChangePromotionAsync(id, input.PromotionId, ct); return Results.NoContent(); })
@@ -599,6 +623,14 @@ public static class ScoliaEndpoints
         d.MapGet("", (DateOnly? du, DateOnly? au, string? categorie, string? q, int? page, int? taille, CashService c, CancellationToken ct) =>
             c.ExpensesAsync(du, au, categorie, q, page ?? 1, taille ?? 50, ct));
         d.MapGet("/categories", (CashService c, CancellationToken ct) => c.CategoriesAsync(ct));
+        d.MapGet("/inventaire", (string? q, InventoryService s, CancellationToken ct) => s.SearchAsync(q, ct));
+        d.MapPost("/inventaire", (StockItemCreate input, InventoryService s, CancellationToken ct) => s.CreateAsync(input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
+        d.MapGet("/inventaire/{id:guid}/mouvements", (Guid id, DateOnly? du, DateOnly? au, InventoryService s, CancellationToken ct) => s.HistoryAsync(id, du, au, ct));
+        d.MapPost("/inventaire/{id:guid}/mouvements", (Guid id, StockMovementInput input, InventoryService s, CancellationToken ct) =>
+            s.MoveAsync(id, input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
+        d.MapGet("/budgets", (Guid? anneeId, ExpenseBudgetService budgets, CancellationToken ct) => budgets.ReadAsync(anneeId, ct));
+        d.MapPut("/budgets", (ExpenseBudgetInput input, ExpenseBudgetService budgets, CancellationToken ct) => budgets.SaveAsync(input, ct))
+            .RequireAuthorization(Permissions.ExpensesWrite);
         d.MapGet("/export", async (DateOnly? du, DateOnly? au, string? format, ReportService r, CancellationToken ct) =>
             Table(await r.ExpensesTableAsync(du, au, ct), format, "registre-des-depenses", r));
         d.MapPost("", (ExpenseCreate input, CashService c, CancellationToken ct) => c.CreateExpenseAsync(input, ct)).RequireAuthorization(Permissions.ExpensesWrite);
@@ -819,6 +851,15 @@ public static class ScoliaEndpoints
             s.ResetAsync(userId, ct));
         studentAccounts.MapPut("/acces/{userId:guid}/statut", (Guid userId, StudentAccountStatusInput input, StudentAccountService s, CancellationToken ct) =>
             s.SetActiveAsync(userId, input, ct));
+        var parentAccounts = api.MapGroup("/comptes-parents").RequireAuthorization(Permissions.UsersManage);
+        parentAccounts.MapGet("/{studentId:guid}", (Guid studentId, ParentPortalService s, CancellationToken ct) => s.ListAsync(studentId, ct));
+        parentAccounts.MapPost("/{studentId:guid}", (Guid studentId, ParentAuthorizationInput input, ParentPortalService s, CancellationToken ct) => s.IssueAsync(studentId, input, ct));
+        parentAccounts.MapPost("/{studentId:guid}/{userId:guid}/revoquer", (Guid studentId, Guid userId, ParentRevocationInput input, ParentPortalService s, CancellationToken ct) => s.RevokeAsync(studentId, userId, input, ct));
+        api.MapGet("/parent/mon-enfant", async (ParentPortalService s, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store, max-age=0";
+            return await s.MineAsync(ct);
+        }).RequireAuthorization(Permissions.ParentRead);
         var portal = api.MapGroup("/etudiant").RequireAuthorization(Permissions.OwnResultsRead);
         portal.MapGet("/mes-resultats", (StudentPortalService s, CancellationToken ct) => s.MineAsync(ct));
         portal.MapGet("/releve.pdf", async (Guid inscription, StudentPortalService s, IAcademicDocumentService docs, HttpContext http, CancellationToken ct) =>
@@ -830,6 +871,14 @@ public static class ScoliaEndpoints
 
         // Enseignants des écoles et universités : seulement les branches et EC qui leur sont attribués.
         var teacher = api.MapGroup("/enseignant").RequireAuthorization();
+        teacher.MapGet("/horaire", (Guid? courseId, WeeklySlotService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
+        teacher.MapPost("/horaire", (WeeklySlotInput input, WeeklySlotService s, CancellationToken ct) => s.AddAsync(input, ct))
+            .RequireAuthorization(Permissions.AcademicsWrite);
+        teacher.MapPost("/horaire/{id:guid}/annulation", (Guid id, WeeklySlotCancel input, WeeklySlotService s, CancellationToken ct) => s.CancelAsync(id, input, ct))
+            .RequireAuthorization(Permissions.AcademicsWrite);
+        teacher.MapGet("/cours/{courseId:guid}/cahier", (Guid courseId, LessonLogService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
+        teacher.MapPost("/cours/{courseId:guid}/cahier", (Guid courseId, LessonLogInput input, LessonLogService s, CancellationToken ct) => s.AddAsync(courseId, input, ct))
+            .RequireAuthorization(Permissions.MarksEncode);
         teacher.MapGet("/mes-elements", (CurriculumTeachingService s, CancellationToken ct) => s.MineAsync(ct))
             .RequireAuthorization(Permissions.MarksEncode);
         teacher.MapGet("/branches/{subjectId:guid}/periodes",
@@ -946,6 +995,7 @@ public static class ScoliaEndpoints
         // Pointage : signatures d'entrée et de sortie, justifications, statut des journées et bilan pour la paie.
         g.MapPost("/{id:guid}/signature/{kind}", (Guid id, string kind, StaffAttendanceService s, CancellationToken ct) => s.MarkAsync(id, kind, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/{id:guid}/pointage", (Guid id, DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.DaysAsync(id, du, au, ct));
+        g.MapGet("/{id:guid}/justifications", (Guid id, DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.JustificationsAsync(id, du, au, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapPost("/{id:guid}/justifications", (Guid id, StaffJustifyRequest input, StaffAttendanceService s, CancellationToken ct) => s.JustifyAsync(id, input.Date, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapPost("/justifications/{id:guid}/annulation", (Guid id, StaffCancelRequest input, StaffAttendanceService s, CancellationToken ct) => s.CancelJustificationAsync(id, input.Reason, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/pointage/bilan", (DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.BilanAsync(du, au, ct));
@@ -989,7 +1039,7 @@ public static class ScoliaEndpoints
 
         var audit = api.MapGroup("/audit").RequireAuthorization(Permissions.AuditRead);
         audit.MapGet("", (string? q, string? type, DateOnly? du, DateOnly? au, int? page, int? taille, AuditService a, CancellationToken ct) => a.ListAsync(q, type, du, au, page ?? 1, taille ?? 100, ct));
-        audit.MapGet("/verification", (AuditService a, CancellationToken ct) => a.VerifyAsync(ct));
+        audit.MapGet("/verification", (AuditService a, CancellationToken ct) => a.VerifyAsync(ct)).RequireAuthorization(Permissions.UsersManage);
         // Export CSV du journal : l'export lui-même est tracé (consulter le journal est une action sensible).
         audit.MapGet("/export", async (string? q, string? type, DateOnly? du, DateOnly? au, AuditService a, IAuditLog log, ScoliaDbContext db, CancellationToken ct) =>
         {
@@ -1023,7 +1073,10 @@ public static class ScoliaEndpoints
             live.Changed(revision.Value, user.DeviceId, user.Device, user.Name, "Sauvegarde manuelle enregistrée et vérifiée.", ["Sauvegarde"]);
             return info;
         });
-        backups.MapGet("/{name}", (string name, BackupService b) => Results.File(b.PathOf(name), "application/vnd.sqlite3", name));
+        backups.MapGet("/{name}", (string name, BackupService b) =>
+            name.EndsWith(".scolia-local", StringComparison.Ordinal)
+                ? Results.BadRequest(new { message = "Copie locale protégée : choisissez Exporter chiffré pour un fichier portable." })
+                : Results.File(b.PathOf(name), "application/vnd.sqlite3", name));
         // Export portable chiffré, réservé à une liaison HTTPS vérifiée ou au serveur lui-même.
         backups.MapPost("/{name}/export-chiffre", async Task<IResult> (
             string name, EncryptedBackupRequest input, BackupService b, HttpContext http,
@@ -1033,7 +1086,7 @@ public static class ScoliaEndpoints
             var data = await b.ExportEncryptedAsync(name, input.Passphrase, ct);
             log.Record("sauvegarde.export-chiffre", "Sauvegarde", name, $"Export protégé de {name}.");
             await db.SaveChangesAsync(ct);
-            return Results.File(data, "application/octet-stream", name + ".scolia-enc");
+            return Results.File(data, "application/octet-stream", name.Replace(".scolia-local", string.Empty, StringComparison.Ordinal) + ".scolia-enc");
         });
         // Déchiffrement dans une NOUVELLE copie contrôlée : aucune restauration immédiate.
         backups.MapPost("/import-chiffre", async Task<IResult> (

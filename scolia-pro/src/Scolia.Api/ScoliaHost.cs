@@ -239,6 +239,18 @@ public static class ScoliaHost
                 await http.Response.WriteAsJsonAsync(new { title = "Un accès étudiant ne consulte que ses propres résultats publiés.", code = "acces-etudiant" });
                 return;
             }
+            // Le parent ne peut pas utiliser une route autorisée à tout compte connecté.
+            if (http.User.Identity?.IsAuthenticated == true &&
+                http.User.HasClaim(ScoliaClaims.Permission, Permissions.ParentRead) &&
+                http.Request.Path.StartsWithSegments("/api") &&
+                !(http.Request.Path == "/api/parent/mon-enfant" && HttpMethods.IsGet(http.Request.Method)) &&
+                !http.Request.Path.StartsWithSegments("/api/session") &&
+                !http.Request.Path.StartsWithSegments("/api/sante"))
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await http.Response.WriteAsJsonAsync(new { title = "Un accès parental ne consulte que son enfant autorisé.", code = "acces-parent" });
+                return;
+            }
             await next();
         });
         app.UseAuthorization();

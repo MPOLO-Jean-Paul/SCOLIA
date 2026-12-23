@@ -173,12 +173,9 @@ public sealed class RemoteConnectionViewModel : Observable
         if (!CanManage) return;
         var item = Devices.FirstOrDefault(x => x.Id == id);
         if (item is null) return;
-        if (!await shell.Confirm("Retirer cet appareil ?",
-            $"L'appareil « {item.Name} » perdra immédiatement son accès Internet au serveur. Il faudra un nouveau QR pour le réautoriser.",
-            "Retirer l'appareil")) return;
+        if (!await DeviceRevocationForm.AskAsync(shell, id, item.Name)) return;
         try
         {
-            await shell.Api.SendAsync(HttpMethod.Post, $"api/jumelage/appareils/{id}/revoquer", new { });
             Devices.Remove(item);
             Raise(nameof(NoDevices));
             DeviceStatus = $"{Devices.Count} appareil(s) toujours autorisé(s).";

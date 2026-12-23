@@ -161,11 +161,13 @@ public sealed record ExpenseDto(Guid Id, string Number, DateOnly Date, string Ca
 public sealed record ExpenseCreate(DateOnly? Date, string Category, string Beneficiary, string Description, decimal Amount, string Method, string? Reference);
 
 public sealed record CashSituationDto(DateOnly PeriodStart, DateOnly Date, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses,
-    decimal ExpectedCash, decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements);
+    decimal ExpectedCash, decimal OtherReceipts, DateOnly? LastClosingDate, IReadOnlyList<CashMovementDto> Movements, IReadOnlyList<CashMethodDto>? Methods = null, string? ReviewKey = null);
+
+public sealed record CashMethodDto(string Method, decimal Receipts, decimal Expenses, decimal NetMovements);
 
 public sealed record CashMovementDto(DateOnly Date, string Type, string Number, string Label, string Method, decimal In, decimal Out);
 
-public sealed record CashClosingRequest(DateOnly Date, decimal CountedCash, string? Note);
+public sealed record CashClosingRequest(DateOnly Date, decimal CountedCash, string? Note, string? ReviewKey = null);
 
 public sealed record CashClosingDto(Guid Id, DateOnly Date, DateOnly PeriodStart, decimal OpeningBalance, decimal CashReceipts, decimal CashExpenses,
     decimal ExpectedCash, decimal CountedCash, decimal Difference, string? Note, string ClosedBy, DateTime ClosedAtUtc);
@@ -183,7 +185,12 @@ public sealed record DashboardDto(string AcademicYear, int ActiveStudents, int N
     int StudentsLate, decimal ExpensesThisMonth, IReadOnlyList<SeriesPoint> MonthlyCollections, IReadOnlyList<PromotionStat> Promotions,
     IReadOnlyList<SeriesPoint> Aging, IReadOnlyList<ReceiptSummaryDto> LatestReceipts, int GenderMale, int GenderFemale,
     int PayingStudents = 0, int SponsoredStudents = 0, int PartiallySponsoredStudents = 0, decimal SponsoredAmount = 0m,
-    string? SelectionKey = null);
+    string? SelectionKey = null, ReceivableForecastDto? ReceivableForecast = null);
+
+/// <summary>Échéances contractuelles nettes : ni encaissement réel, ni estimation de probabilité.</summary>
+public sealed record ReceivableMonthDto(DateOnly Month, decimal NetDue, decimal PaidAgainstDue,
+    decimal DueRemaining, decimal FutureRemaining);
+public sealed record ReceivableForecastDto(DateOnly AsOf, IReadOnlyList<ReceivableMonthDto> Months);
 
 public sealed record SeriesPoint(string Label, decimal Value, decimal? Secondary = null);
 
@@ -200,7 +207,7 @@ public sealed record PromoterDashboardDto(string AcademicYear, DateOnly AsOf, in
     int StudentsWithBalance, int StudentsOverdue, decimal CollectedToday, decimal CollectedThisMonth,
     decimal CollectedTotal, decimal Outstanding, decimal Overdue, IReadOnlyList<PromoterPromotionDto> Promotions,
     int PayingStudents = 0, int SponsoredStudents = 0, int PartiallySponsoredStudents = 0, decimal SponsoredAmount = 0m, int StudentsUpToDate = 0,
-    string? SelectionKey = null);
+    string? SelectionKey = null, ReceivableForecastDto? ReceivableForecast = null);
 
 // ---------- Suivi des paiements par mois ----------
 /// <summary>Filtres du suivi mensuel : le mois, la promotion (toutes si absente), l'état et une recherche.</summary>
@@ -251,7 +258,7 @@ public sealed record PasswordChange(string CurrentPassword, string NewPassword);
 public sealed record SessionDto(Guid Id, string UserName, string DisplayName, string Role, string RoleLabel, IReadOnlyCollection<string> Permissions,
     bool MustChangePassword, string SchoolName, string? SchoolShortName, string? CurrentYear, string CurrencySymbol, string PhoneCountryCode,
     string InstitutionType = "ItmIm", Scolia.Domain.School.SchoolManagementMode ManagementMode = Scolia.Domain.School.SchoolManagementMode.Mixte,
-    int PermissionPolicyVersion = 2);
+    int PermissionPolicyVersion = 2, Guid? SchoolId = null);
 
 public sealed record ManagementModeStatus(Scolia.Domain.School.SchoolManagementMode Mode, int ActiveAccountants, int Version = 1);
 public sealed record ManagementModeChange(Scolia.Domain.School.SchoolManagementMode Mode, string CurrentPassword);

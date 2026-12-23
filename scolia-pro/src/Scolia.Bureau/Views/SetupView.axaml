@@ -460,7 +460,7 @@
             </StackPanel>
 
             <!-- Étape 2 : les deux comptes, côte à côte -->
-            <Grid IsVisible="{Binding IsStepTwo}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="{DynamicResource ContentGap16}" Margin="0,0,12,8" VerticalAlignment="Top" infra:Adaptive.StackBelow="640">
+            <Grid IsVisible="{Binding IsStepTwo}" IsEnabled="{Binding !Busy}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="{DynamicResource ContentGap16}" Margin="0,0,12,8" VerticalAlignment="Top" infra:Adaptive.StackBelow="640">
               <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4" Padding="18,16">
                 <StackPanel Spacing="{DynamicResource ContentGap10}">
                   <StackPanel Orientation="Horizontal" Spacing="10">
@@ -512,6 +512,13 @@
                              Text="{x:Static infra:AboutInfo.RegistrationNoticeShort}" />
                 </DockPanel>
               </Grid>
+              <Border Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="12">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Vérifiez votre configuration" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding InstallationReview}" TextWrapping="Wrap" />
+                  <TextBlock Text="Retour permet de modifier ces choix. Terminer crée l'établissement et les comptes sélectionnés ; conservez vos mots de passe en lieu sûr." Classes="muted" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
             </Grid>
 
               </Panel>

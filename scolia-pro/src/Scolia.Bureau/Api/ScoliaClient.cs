@@ -158,8 +158,27 @@ public sealed partial class ScoliaClient : IDisposable
             : OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "Linux");
     }
 
-    public async Task<SessionDto> LoginAsync(string userName, string password, CancellationToken ct = default) =>
-        await SendAsync<SessionDto>(HttpMethod.Post, "api/session", new { userName, password }, ct);
+    public async Task<SessionDto> LoginAsync(string userName, string password, CancellationToken ct = default)
+    {
+        var store = Offline;
+        var generation = store?.ReadGeneration;
+        var loginHttp = http;
+        var loginCookies = cookies;
+        var session = await SendAsync<SessionDto>(HttpMethod.Post, "api/session", new { userName, password }, ct);
+        if (!ReferenceEquals(loginHttp, http) || !ReferenceEquals(store, Offline) || generation != store?.ReadGeneration)
+            throw new ApiException("La liaison a changé pendant la connexion. Connectez-vous à nouveau.", 409);
+        if (store is not null && !store.MatchesSchoolSession(session))
+        {
+            // Fermer uniquement le cookie nouvellement émis sur le transport
+            // d'origine ; ne jamais effacer le compte historique ni celui
+            // d'une autre école sélectionnée pendant la réponse.
+            try { using var response = await loginHttp.DeleteAsync("api/session", ct); }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException) { }
+            finally { loginCookies.GetAllCookies().Cast<Cookie>().ToList().ForEach(c => c.Expired = true); }
+            throw new ApiException("Cet établissement ou compte diffère de celui enregistré. Les données et envois locaux sont conservés ; choisissez une autre adresse vérifiée.", 409);
+        }
+        return session;
+    }
 
     /// <summary>Autorisation du poste et identité scolaire uniquement, sans compte utilisateur.</summary>
     public sealed record PairedDevice(Guid GrantId, string DeviceSecret, DateTime ExpiresUtc, string SchoolName,
@@ -577,9 +596,20 @@ public sealed partial class ScoliaClient : IDisposable
         if (flushingStore is null) return (0, 0);
         var flushingUser = flushingStore.User;
         if (string.IsNullOrWhiteSpace(flushingUser)) return (0, 0);
-        foreach (var item in flushingStore.OutboxFor(flushingUser))
+        var flushingGeneration = flushingStore.ReadGeneration;
+        var flushingHttp = http;
+        var pending = flushingStore.OutboxFor(flushingUser);
+        if (pending.Count > 0 && flushingStore.RequiresVerifiedReplay(flushingUser))
         {
-            if (!ReferenceEquals(Offline, flushingStore) ||
+            var current = await CurrentSessionAsync(ct);
+            if (current is null || !string.Equals(current.UserName, flushingUser, StringComparison.OrdinalIgnoreCase) ||
+                !flushingStore.MatchesReplaySession(current) || !ReferenceEquals(Offline, flushingStore) ||
+                flushingStore.ReadGeneration != flushingGeneration || !ReferenceEquals(http, flushingHttp)) return (0, 0);
+        }
+        foreach (var item in pending)
+        {
+            if (!ReferenceEquals(Offline, flushingStore) || !ReferenceEquals(http, flushingHttp) ||
+                flushingStore.ReadGeneration != flushingGeneration ||
                 !string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))
                 break; // Un autre compte a pris l'interface pendant l'envoi.
             if (Scolia.Domain.Cloud.CloudOperationRules.IsStaffSignature(item.Path))
@@ -596,7 +626,9 @@ public sealed partial class ScoliaClient : IDisposable
                     Content = new StringContent(item.Body, System.Text.Encoding.UTF8, "application/json"),
                 };
                 request.Headers.Add("Idempotency-Key", item.Key);
-                using var response = await http.SendAsync(request, ct);
+                using var response = await flushingHttp.SendAsync(request, ct);
+                if (!ReferenceEquals(Offline, flushingStore) || !ReferenceEquals(http, flushingHttp) ||
+                    flushingStore.ReadGeneration != flushingGeneration) break;
                 if (response.StatusCode == HttpStatusCode.Accepted)
                     break; // Reçu mais pas encore confirmé par le moteur métier.
                 if (response.IsSuccessStatusCode)
@@ -614,6 +646,7 @@ public sealed partial class ScoliaClient : IDisposable
                 flushingStore.RefusedFor(flushingUser, item.Id, error.Message);
                 refused++;
             }
+            catch (ObjectDisposedException) when (!ReferenceEquals(http, flushingHttp)) { break; }
             catch (Exception ex) when (IsDisconnected(ex, ct))
             {
                 connectionLost = true;
@@ -650,7 +683,11 @@ public sealed partial class ScoliaClient : IDisposable
         && !path.StartsWith("api/revision", StringComparison.Ordinal)
         && !path.StartsWith("api/sante", StringComparison.Ordinal)
         && !path.StartsWith("api/session", StringComparison.Ordinal)
+        && !path.StartsWith("api/parent/", StringComparison.Ordinal)
+        && !path.StartsWith("api/comptes-parents/", StringComparison.Ordinal)
         && !path.StartsWith("api/organisation", StringComparison.Ordinal)
+        // Les motifs personnels de justification ne sont consultables que sur le serveur.
+        && !(path.StartsWith("api/personnel/", StringComparison.Ordinal) && path.Contains("/justifications", StringComparison.Ordinal))
         // État et code de secours de la sauvegarde en ligne : jamais gardés sur l'appareil.
         && !path.StartsWith("api/nuage", StringComparison.Ordinal);
 
@@ -671,6 +708,8 @@ public sealed partial class ScoliaClient : IDisposable
         _ when path.StartsWith("api/apprenants", StringComparison.Ordinal) || path.StartsWith("api/inscriptions", StringComparison.Ordinal) => "Dossier de l'apprenant",
         _ when path.StartsWith("api/depenses", StringComparison.Ordinal) => "Dépense",
         _ when path == "api/deliberation/cotes-par-code" => "Encodage d'une note anonyme",
+        _ when method == HttpMethod.Post && path.StartsWith("api/enseignant/cours/", StringComparison.Ordinal)
+            && path.EndsWith("/cahier", StringComparison.Ordinal) => "Séance du cahier de matières",
         _ when path.StartsWith("api/scolarite/presences", StringComparison.Ordinal) => "Appel des présences",
         _ when path.StartsWith("api/scolarite/discipline", StringComparison.Ordinal) => "Discipline",
         _ when path.StartsWith("api/scolarite/evaluations", StringComparison.Ordinal) => "Notes",

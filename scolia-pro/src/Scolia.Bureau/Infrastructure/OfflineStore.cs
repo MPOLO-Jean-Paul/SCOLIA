@@ -157,6 +157,35 @@ public sealed class OfflineStore
         database.Write(SyncKeyFor(user), checkpoint);
     }
 
+    // Dernière vérification authentifiée de la file, distincte du téléchargement
+    // complet des dossiers. Jamais mise à jour par une simple sonde réseau.
+    private static string QueueVerificationKeyFor(string user) =>
+        "sync:queue-verified:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user)));
+
+    public DateTime? ReadQueueVerificationFor(string user)
+    {
+        if (string.IsNullOrWhiteSpace(user)) return null;
+        return DateTime.TryParseExact(database.Read(QueueVerificationKeyFor(user)), "O",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var verified) ? verified : null;
+    }
+
+    public void MarkQueueVerifiedFor(string user, DateTime utc)
+    {
+        if (string.IsNullOrWhiteSpace(user) || utc.Kind != DateTimeKind.Utc) return;
+        var key = QueueVerificationKeyFor(user);
+        // La vérification et la lecture de la file sont atomiques même avec
+        // plusieurs instances du journal : un dépôt concurrent reste en attente.
+        lock (gate) database.Update([OutboxFile, key], values =>
+        {
+            if (Decode(values[OutboxFile]).Any(i => i.User == user)) return;
+            var previous = values[key];
+            if (!DateTime.TryParseExact(previous, "O", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var time) || utc > time)
+                values[key] = utc.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        });
+    }
+
     // Curseur de préparation indépendant du flux "api/revision" et de l'outbox.
     // Portée : emplacement du serveur (root), compte (haché), révision et droits.
     // Seules les ressources obtenues intégralement sont marquées, APRÈS la
@@ -579,9 +608,54 @@ public sealed class OfflineStore
             ? legacy : null;
     }
 
+    // Une adresse IP peut être réattribuée à un autre établissement. Ne jamais
+    // convertir automatiquement le magasin historique en celui du nouveau serveur.
+    private const string SchoolIdentityKey = "school:authenticated-id:v1";
+
+    internal bool IsBoundToSchool(Guid id) => id != Guid.Empty && Guid.TryParse(database.Read(SchoolIdentityKey), out var bound) && bound == id;
+
+    // Les files réelles sont créées pour un compte mémorisé ou authentifié.
+    // Les magasins de transport de recette sans session ni compte ne sont pas
+    // des profils scolaires ; leur validation protocolaire reste indépendante.
+    internal bool RequiresVerifiedReplay(string user) =>
+        Guid.TryParse(database.Read(SchoolIdentityKey), out _) || ReadCredentialFor(user) is not null ||
+        KnownAccounts.Contains(user, StringComparer.OrdinalIgnoreCase);
+
+    internal bool MatchesReplaySession(SessionDto session) =>
+        ReadCredentialFor(session.UserName) is not null && MatchesSchoolSession(session);
+
+    public bool MatchesSchoolSession(SessionDto session)
+    {
+        var bound = database.Read(SchoolIdentityKey);
+        if (Guid.TryParse(bound, out var schoolId) && session.SchoolId != schoolId) return false;
+        var prior = ReadCredentialFor(session.UserName);
+        if (prior is null)
+        {
+            if (KnownAccounts.Contains(session.UserName, StringComparer.OrdinalIgnoreCase) && OutboxFor(session.UserName).Count > 0)
+                return false; // File historique sans identité démontrable : conserver, ne pas réattribuer.
+            // Migration de l'ancien cache non identifié : seul un compte déjà
+            // enregistré peut établir la première identité, sans renommer le dossier.
+            if (bound is null && session.SchoolId is not null && SavedCredential is { } old)
+            {
+                try { return JsonSerializer.Deserialize<SessionDto>(old.Session, Api.Json.Options)?.SchoolId == session.SchoolId; }
+                catch (JsonException) { return false; }
+            }
+            return true;
+        }
+        try
+        {
+            var saved = JsonSerializer.Deserialize<SessionDto>(prior.Session, Api.Json.Options);
+            return saved is not null && saved.Id == session.Id &&
+                (saved.SchoolId is null || saved.SchoolId == session.SchoolId);
+        }
+        catch (JsonException) { return false; }
+    }
+
     /// <summary>Sauvegarde une preuve locale par compte, après connexion réussie au serveur.</summary>
     public void SaveCredential(string userName, string password, SessionDto session, string sessionCookie = "")
     {
+        if (!MatchesSchoolSession(session))
+            throw new ApiException("Ce magasin appartient à un autre établissement ou compte. Utilisez une autre adresse vérifiée ; les données et envois précédents restent conservés.", 409);
         if (sessionCookie.Length == 0 && ReadCredentialFor(session.UserName) is { } previous)
             sessionCookie = previous.SessionCookie;
         var salt = RandomNumberGenerator.GetBytes(16);
@@ -597,8 +671,12 @@ public sealed class OfflineStore
         var serialized = JsonSerializer.Serialize(credential, Json);
         // Garder la clé historique pour la compatibilité, et l'empreinte propre au compte
         // afin qu'un nouvel utilisateur ne remplace pas le cache d'un collègue.
-        database.Update([CredentialFile, CredentialKeyFor(session.UserName)], values =>
+        database.Update([CredentialFile, CredentialKeyFor(session.UserName), SchoolIdentityKey], values =>
         {
+            if (Guid.TryParse(values[SchoolIdentityKey], out var bound) && session.SchoolId != bound)
+                throw new ApiException("L'établissement du magasin a changé ; aucune donnée locale modifiée.", 409);
+            if (session.SchoolId is { } id && id != Guid.Empty)
+                values[SchoolIdentityKey] = id.ToString("D");
             values[CredentialFile] = serialized;
             values[CredentialKeyFor(session.UserName)] = serialized;
         });

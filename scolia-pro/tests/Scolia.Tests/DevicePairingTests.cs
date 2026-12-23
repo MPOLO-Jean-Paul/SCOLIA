@@ -55,7 +55,7 @@ public sealed class DevicePairingTests
         }).Fail();
         Assert.Equal(HttpStatusCode.Unauthorized, reused.Status);
 
-        await host.Post($"/api/jumelage/appareils/{grantId}/revoquer", new { }).Ok();
+        await host.Post($"/api/jumelage/appareils/{grantId}/revoquer", new { password = "Scolia2026!", reason = "Retrait de test" }).Ok();
         var expired = await second.Post("/api/jumelage/appareil/verifier", new {
             grantId, deviceId, secret
         }).Fail();
@@ -94,7 +94,7 @@ public sealed class DevicePairingTests
             new { grantId, deviceId, nonce }).Fail();
         Assert.Equal(HttpStatusCode.Unauthorized, denied.Status);
 
-        await host.Post($"/api/jumelage/appareils/{grantId}/revoquer", new { }).Ok();
+        await host.Post($"/api/jumelage/appareils/{grantId}/revoquer", new { password = "Scolia2026!", reason = "Retrait de test" }).Ok();
         var revoked = await poste.Post("/api/jumelage/preuve-serveur",
             new { grantId, deviceId, nonce }).Fail();
         Assert.Equal(HttpStatusCode.Unauthorized, revoked.Status);

@@ -118,10 +118,19 @@
           </Border>
 
           <!-- Envois en attente et conflits -->
+          <TextBlock Text="Centre de synchronisation" Classes="heading" Margin="0,4,0,0" IsVisible="{Binding IsLinked}" />
+          <Border Classes="phonegroup" IsVisible="{Binding IsLinked}">
+            <StackPanel Margin="14,12" Spacing="{DynamicResource ContentGap6}">
+              <TextBlock Text="{Binding Sync.QueueSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Sync.ResumeText}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Sync.LastQueueVerificationText}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+              <TextBlock Text="Cette vérification concerne la file locale, pas l'intégralité des dossiers ni les conflits non résolus." Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
           <TextBlock Text="Opérations de cet appareil" Classes="heading" Margin="0,4,0,0" IsVisible="{Binding IsLinked}" />
           <Border Classes="phonegroup" IsVisible="{Binding IsLinked}">
             <StackPanel>
-              <TextBlock Text="Tout est envoyé à l'ordinateur principal." Classes="muted" Margin="14,12" IsVisible="{Binding !Sync.HasQueue}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Sync.QueueEmptyText}" Classes="muted" Margin="14,12" IsVisible="{Binding !Sync.HasQueue}" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding Sync.Queue}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
@@ -156,7 +165,7 @@
       </ScrollViewer>
 
       <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="16,10,16,12">
-        <Button Classes="primary" Command="{Binding Sync.SyncNow}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44"
+        <Button Classes="primary" Command="{Binding Sync.SyncNow}" IsEnabled="{Binding Sync.CanSyncNow}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44"
                 AutomationProperties.Name="Synchroniser" ToolTip.Tip="Envoyer et recevoir maintenant les changements des autres postes">
           <TextBlock Text="Synchroniser" TextWrapping="Wrap" TextAlignment="Center" />
         </Button>
