@@ -149,7 +149,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         var results = await ResultsAsync(promotionId, term, ct);
         var row = results.Rows.FirstOrDefault(r => r.EnrollmentId == enrollmentId) ?? throw new NotFoundException("Apprenant absent de cette promotion.");
         var school = await YearContext.SchoolAsync(db, ct);
-        var promotion = await db.Promotions.AsNoTracking().FirstAsync(p => p.Id == promotionId, ct);
+        var promotion = await db.Promotions.AsNoTracking().Include(p => p.Section).FirstAsync(p => p.Id == promotionId, ct);
         var year = await db.AcademicYears.AsNoTracking().FirstAsync(y => y.Id == promotion.AcademicYearId, ct);
         var lines = results.Courses.Select((c, i) => (c, results.Coefficients[i], row.CourseAverages[i], 20m)).ToList();
         var student = user.HasPermission(Scolia.Domain.Security.Permissions.StudentsRead)
@@ -158,7 +158,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         return documents.ReportCard(new ReportCardDocument(PaymentService.Header(school), row.FullName, AnonymousDisplay.Printed(row.Matricule), results.Promotion + (term is null ? "" : $" · Période {term}"),
             year.Label, lines, row.Average, row.Rank, results.Rows.Count, row.Decision,
             BulletinIdentification.From(school, student, row.FullName, AnonymousDisplay.Printed(row.Matricule),
-                results.Promotion, year.Label, term is null ? null : $"Période {term}", provisional: true)));
+                results.Promotion, year.Label, term is null ? null : $"Période {term}", provisional: true, section: promotion.Section?.Name)));
     }
 
     // ---------- Présences ----------

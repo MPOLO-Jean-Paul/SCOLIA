@@ -182,14 +182,14 @@ public sealed record ReportDocument(SchoolHeader School, string Title, string? S
 public sealed record BulletinIdentification(string? Ministry, string? Division, string? Province, string? City,
     string? Commune, string? SchoolCode, string? SchoolIdentifier, string StudentName, string? Sex,
     string? BirthPlace, DateOnly? BirthDate, string? PermanentNumber, string AnonymousCode,
-    string Promotion, string AcademicYear, string? Period, bool Provisional)
+    string Promotion, string AcademicYear, string? Period, bool Provisional, string? Section = null)
 {
     public static BulletinIdentification From(SchoolProfile school, Student? student, string studentName,
-        string anonymousCode, string promotion, string academicYear, string? period, bool provisional) => new(
+        string anonymousCode, string promotion, string academicYear, string? period, bool provisional, string? section = null) => new(
             school.CardMinistry, school.CardDivision, school.Province, school.City, school.Commune, school.OfficialCode,
             student?.Matricule, studentName, student?.Gender switch { Gender.M => "M", Gender.F => "F", _ => null },
             student?.BirthPlace, student?.BirthDate, student?.PermanentNumber, anonymousCode,
-            promotion, academicYear, period, provisional);
+            promotion, academicYear, period, provisional, section);
 }
 
 public sealed record TableDocument(SchoolHeader School, string Title, string? Subtitle, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<string>? Totals = null, bool Landscape = false);

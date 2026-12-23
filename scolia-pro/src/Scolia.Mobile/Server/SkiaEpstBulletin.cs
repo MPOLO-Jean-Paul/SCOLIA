@@ -71,39 +71,78 @@ public sealed partial class SkiaAcademicDocuments
         const float header = 64;
         f.Image(RdcBulletinEmblems.Flag, x + 5, y + 5, 83, 54);
         f.Image(RdcBulletinEmblems.Arms, x + w - 80, y + 5, 75, 54);
-        CellText(f, "REPUBLIQUE DEMOCRATIQUE DU CONGO", B(10, true), x + 90, y + 7, w - 175, 16);
-        CellText(f, l.Ministry.ToUpper(fr), B(8.3f), x + 90, y + 24, w - 175, 23);
-        if (l.Division is { } division)
-            CellText(f, division, B(7), x + 90, y + 47, w - 175, 12);
-        f.Stroke(x, y, w, header, BRule, 0.9f);
-        y += header;
-        f.Stroke(x, y, w, 12, BRule, 0.8f);
-        BoxRow(f, "N° ID interne", l.SchoolIdentifier, EpstBulletinLayout.IdentifierBoxes, x + 1, y, w - 2, 55);
-        y += 12;
-
-        var half = w / 2;
-        const float identification = 70;
-        f.Stroke(x, y, w, identification, BRule, 0.8f);
-        var fy = y + 4;
-        foreach (var (label, value) in l.SchoolFields)
+        if (l.IsItm)
         {
-            CellText(f, label, B(6.9f), x + 4, fy, 76, 11.5f, PdfAlign.Left);
-            CellText(f, ":", B(7), x + 80, fy, 7, 11.5f);
-            f.Line(x + 87, fy + 11, x + half - 8, fy + 11, BRule, 0.35f);
-            CellText(f, value, B(7.5f), x + 87, fy, half - 95, 11.5f, PdfAlign.Left);
-            fy += 11.5f;
+            CellText(f, "REPUBLIQUE DEMOCRATIQUE DU CONGO", B(10, true), x + 90, y + 6, w - 175, 13);
+            CellText(f, l.Ministry, B(9, true), x + 90, y + 19, w - 175, 13);
+            CellText(f, EpstBulletinLayout.ItmEducation, B(9, true), x + 90, y + 32, w - 175, 13);
+            CellText(f, l.ItmProvinceLine ?? "", B(9, true), x + 90, y + 45, w - 175, 13);
+            f.Stroke(x, y, w, header, BRule, 0.9f);
+            y += header;
+            const float identification = 82;
+            var half = w / 2;
+            f.Stroke(x, y, w, identification, BRule, 0.8f);
+            f.Line(x + half, y, x + half, y + identification, BRule, 0.6f);
+            void ItmFields(IReadOnlyList<(string Label, string Value)> fields, float fx)
+            {
+                var fy = y + 4;
+                foreach (var (label, value) in fields)
+                {
+                    if (label == "DPS")
+                    {
+                        CellText(f, $"DPS/{value}", B(7.5f), fx + 4, fy, half - 12, 11.5f, PdfAlign.Left);
+                        fy += 11.5f;
+                        continue;
+                    }
+                    CellText(f, label, B(6.9f), fx + 4, fy, 76, 11.5f, PdfAlign.Left);
+                    CellText(f, ":", B(7), fx + 80, fy, 7, 11.5f);
+                    f.Line(fx + 87, fy + 11, fx + half - 8, fy + 11, BRule, 0.35f);
+                    CellText(f, value, B(7.5f), fx + 87, fy, half - 95, 11.5f, PdfAlign.Left);
+                    fy += 11.5f;
+                }
+            }
+            ItmFields(l.SchoolFields, x);
+            ItmFields(l.PupilFields, x + half);
+            BoxRow(f, "CODE :", l.StudentCode, EpstBulletinLayout.CodeBoxes, x + 4,
+                y + 6 + l.SchoolFields.Count * 11.5f, half - 12, 42);
+            y += identification;
         }
-        BoxRow(f, "CODE :", l.SchoolCode, EpstBulletinLayout.CodeBoxes, x + 4, fy + 2, half - 12, 42);
-        var fields = l.PupilFields.ToDictionary(v => v.Label, v => v.Value);
-        var px = x + half + 6;
-        var pw = half - 12;
-        CellText(f, "ELEVE : " + fields["ÉLÈVE"], B(7.5f), px, y + 4, pw * 2 / 3, 11.5f, PdfAlign.Left);
-        CellText(f, "SEXE : " + fields["SEXE"], B(7.5f), px + pw * 2 / 3, y + 4, pw / 3, 11.5f, PdfAlign.Left);
-        CellText(f, "NE(E) A : " + fields["NÉ(E) À"], B(7.5f), px, y + 15.5f, pw * 2 / 3, 11.5f, PdfAlign.Left);
-        CellText(f, "LE : " + fields["LE"], B(7.5f), px + pw * 2 / 3, y + 15.5f, pw / 3, 11.5f, PdfAlign.Left);
-        CellText(f, "CLASSE : " + fields["CLASSE"], B(7.5f), px, y + 27, pw, 11.5f, PdfAlign.Left);
-        BoxRow(f, "N° PERM. :", l.PermanentNumber, EpstBulletinLayout.PermanentBoxes, px, y + 40, pw, 48);
-        y += identification;
+        else
+        {
+            CellText(f, "REPUBLIQUE DEMOCRATIQUE DU CONGO", B(10, true), x + 90, y + 7, w - 175, 16);
+            CellText(f, l.Ministry.ToUpper(fr), B(8.3f), x + 90, y + 24, w - 175, 23);
+            if (l.Division is { } division)
+                CellText(f, division, B(7), x + 90, y + 47, w - 175, 12);
+            f.Stroke(x, y, w, header, BRule, 0.9f);
+            y += header;
+            f.Stroke(x, y, w, 12, BRule, 0.8f);
+            BoxRow(f, "N° ID interne", l.SchoolIdentifier, EpstBulletinLayout.IdentifierBoxes, x + 1, y, w - 2, 55);
+            y += 12;
+
+            var half = w / 2;
+            const float identification = 70;
+            f.Stroke(x, y, w, identification, BRule, 0.8f);
+            var fy = y + 4;
+            foreach (var (label, value) in l.SchoolFields)
+            {
+                CellText(f, label, B(6.9f), x + 4, fy, 76, 11.5f, PdfAlign.Left);
+                CellText(f, ":", B(7), x + 80, fy, 7, 11.5f);
+                f.Line(x + 87, fy + 11, x + half - 8, fy + 11, BRule, 0.35f);
+                CellText(f, value, B(7.5f), x + 87, fy, half - 95, 11.5f, PdfAlign.Left);
+                fy += 11.5f;
+            }
+            BoxRow(f, "CODE :", l.SchoolCode, EpstBulletinLayout.CodeBoxes, x + 4, fy + 2, half - 12, 42);
+            var fields = l.PupilFields.ToDictionary(v => v.Label, v => v.Value);
+            var px = x + half + 6;
+            var pw = half - 12;
+            CellText(f, "ELEVE : " + fields["ÉLÈVE"], B(7.5f), px, y + 4, pw * 2 / 3, 11.5f, PdfAlign.Left);
+            CellText(f, "SEXE : " + fields["SEXE"], B(7.5f), px + pw * 2 / 3, y + 4, pw / 3, 11.5f, PdfAlign.Left);
+            CellText(f, "NE(E) A : " + fields["NÉ(E) À"], B(7.5f), px, y + 15.5f, pw * 2 / 3, 11.5f, PdfAlign.Left);
+            CellText(f, "LE : " + fields["LE"], B(7.5f), px + pw * 2 / 3, y + 15.5f, pw / 3, 11.5f, PdfAlign.Left);
+            CellText(f, "CLASSE : " + fields["CLASSE"], B(7.5f), px, y + 27, pw, 11.5f, PdfAlign.Left);
+            BoxRow(f, "N° PERM. :", l.PermanentNumber, EpstBulletinLayout.PermanentBoxes, px, y + 40, pw, 48);
+            y += identification;
+        }
 
         if (l.ContextNote is { } context)
         {

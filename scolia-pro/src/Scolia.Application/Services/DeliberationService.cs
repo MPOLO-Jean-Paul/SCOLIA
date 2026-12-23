@@ -1380,7 +1380,7 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
                 ("Rang", r.Rank is { } rank ? $"{rank} / {board.Students}" : "—")],
             [section], BulletinFooter(r, authorities) + (code is null ? string.Empty : $" — Code de vérification : {code}"), OnePage: true, VerificationUrl: url,
             Bulletin: BulletinIdentification.From(school, student, r.FullName, r.Matricule, board.Promotion,
-                board.AcademicYear, board.PeriodLabel, board.Status != "Clôturée"));
+                board.AcademicYear, board.PeriodLabel, board.Status != "Clôturée", computation.Section));
     }
 
     private static string BulletinFooter(DeliberationRowDto r, AuthoritiesDto a)
@@ -1399,11 +1399,11 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
 
     /// <param name="Verification">Codes de vérification des bulletins officiels (session clôturée seulement).</param>
     private sealed record Computation(DeliberationBoardDto Board, IReadOnlyDictionary<Guid, List<CourseOutcomeDto>> Details,
-        IReadOnlyDictionary<Guid, Outcome> Computed, IReadOnlyDictionary<Guid, Outcome> Finals, IReadOnlyDictionary<Guid, string> Verification);
+        IReadOnlyDictionary<Guid, Outcome> Computed, IReadOnlyDictionary<Guid, Outcome> Finals, IReadOnlyDictionary<Guid, string> Verification, string? Section);
 
     private async Task<Computation> ComputeAsync(AcademicYear year, Guid promotionId, DeliberationPeriod period, bool closing, CancellationToken ct)
     {
-        var promotion = await db.Promotions.AsNoTracking().FirstOrDefaultAsync(p => p.Id == promotionId && p.AcademicYearId == year.Id, ct)
+        var promotion = await db.Promotions.AsNoTracking().Include(p => p.Section).FirstOrDefaultAsync(p => p.Id == promotionId && p.AcademicYearId == year.Id, ct)
             ?? throw new NotFoundException("Promotion introuvable dans l'année courante.");
         var settings = await SettingsOfAsync(year.Id, ct);
         var courses = (await CoursesOfAsync(year.Id, promotionId, ct)).Where(c => DeliberationEngine.Includes(c.Semester, period)).ToList();
@@ -1507,7 +1507,7 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             session?.ReopenCount ?? 0, session?.LastReopenReason, rows.Count, admitted, finalOutcomes.Count(o => o == Outcome.Ajourne), finalOutcomes.Count(o => o == Outcome.Incomplet),
             rows.Count == 0 ? 0 : Math.Round(admitted * 100m / rows.Count, 2, MidpointRounding.AwayFromZero), settings.PassPercent, courseStats, rows);
         return new Computation(board, details, computed, finals,
-            frozen.Where(f => f.Value.VerificationCode.Length > 0).ToDictionary(f => f.Key, f => f.Value.VerificationCode));
+            frozen.Where(f => f.Value.VerificationCode.Length > 0).ToDictionary(f => f.Key, f => f.Value.VerificationCode), promotion.Section?.Name);
     }
 
     // ---------- Accès aux données ----------
