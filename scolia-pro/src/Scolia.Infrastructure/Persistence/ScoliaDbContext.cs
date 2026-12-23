@@ -533,6 +533,9 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Seul AuditBuffer peut ajouter des événements chaînés. Interdire toute mutation EF directe.
+        if (ChangeTracker.Entries<AuditEntry>().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Journal en lecture seule : utilisez une nouvelle entrée d'audit.");
         var now = clock?.UtcNow ?? DateTime.UtcNow;
         var user = currentUser?.Name ?? "système";
         foreach (var entry in ChangeTracker.Entries<Entity>())
