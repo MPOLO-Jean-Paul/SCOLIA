@@ -14,6 +14,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     private readonly Func<byte[], Func<bool>, CancellationToken, Task<string?>>? saveWorkbook;
     private readonly Func<Task<PickedFile?>>? pickWorkbook;
     private readonly Func<SharedSchoolClient> createClient;
+    private readonly Func<double, CancellationToken, Task<StaffLocationFix>>? locateAttendance;
     private readonly DispatcherTimer positionExpiry = new() { Interval = TimeSpan.FromSeconds(25) };
     private SharedSchoolClient? client;
     private PointageContext? context;
@@ -22,6 +23,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     private PickedFile? pendingWorkbook;
     private string importSummary = "";
     private readonly bool startOnPointage;
+    private readonly bool administrationMode;
     private bool closed, signedIn, busy, pointage, positionAllowed, confirmZone;
     private string school = "", email = "", password = "", query = "", message = "", zonePassword = "", radius = "50";
     private IReadOnlyList<SharedLearner> results = [];
@@ -35,12 +37,15 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     private RegistryFilters DraftFilters => new(EmptyToNull(Query.Trim()), EmptyToNull(Promotion?.Value), EmptyToNull(Month?.Value));
 
     internal SharedSchoolViewModel(Action close, Func<byte[], Func<bool>, CancellationToken, Task<string?>>? save = null,
-        bool openPointage = false, Func<Task<PickedFile?>>? pick = null, Func<SharedSchoolClient>? createClient = null)
+        bool openPointage = false, Func<Task<PickedFile?>>? pick = null, Func<SharedSchoolClient>? createClient = null,
+        bool administerAttendance = false, Func<double, CancellationToken, Task<StaffLocationFix>>? locate = null)
     {
         saveWorkbook = save;
         pickWorkbook = pick;
         this.createClient = createClient ?? (() => new SharedSchoolClient());
-        startOnPointage = pointage = openPointage;
+        locateAttendance = locate;
+        administrationMode = administerAttendance;
+        startOnPointage = pointage = openPointage || administrationMode;
         Close = new RelayCommand(close);
         SignIn = new AsyncCommand(SignInAsync);
         Search = new AsyncCommand(() => RunAsync((s, ct) => LoadRegistryAsync(s, 1, ct)));
@@ -124,8 +129,11 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public bool RegistryShown => signedIn && !pointage;
     public bool PointageShown => signedIn && pointage;
     public bool HasRegistryAccess => !startOnPointage && context?.CanReadRegistry == true;
-    public string Heading => startOnPointage ? "Mon pointage" : "SCOLIA central";
-    public string SignInHint => startOnPointage
+    public string Heading => administrationMode ? "Administrer les présences" : startOnPointage ? "Mon pointage" : "SCOLIA central";
+    public bool AttendanceAdministration => administrationMode;
+    public string SignInHint => administrationMode
+        ? "Connectez-vous avec le compte administrateur SCOLIA central. Sur place, utilisez le GPS du téléphone pour enregistrer la zone de pointage."
+        : startOnPointage
         ? "Identifiez-vous avec votre compte SCOLIA central. La vérification GPS et la déclaration de présence restent dans cette application."
         : "Utilisez l’identifiant de votre établissement et votre compte SCOLIA central.";
     public bool CanExport => registry?.CanExport == true;
@@ -147,10 +155,17 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     public ChoiceItem? Promotion { get => promotion; set { if (Set(ref promotion, value)) RaiseFilters(); } }
     public ChoiceItem? Month { get => month; set { if (Set(ref month, value)) RaiseFilters(); } }
 
-    public bool CanConfigure => context?.CanConfigure == true;
-    public bool CanCheck => context is { StaffId: not null, Available: true, Writable: true, Recorded: false, Radius: not null };
+    public bool CanConfigure => signedIn && (!startOnPointage || administrationMode) && context is { CanConfigure: true, Writable: true };
+    public bool CanCheck => !administrationMode && context is { StaffId: not null, Available: true, Writable: true, Recorded: false, Radius: not null };
     public bool CanSign => CanCheck && positionAllowed;
-    public string PointageStatus => context switch
+    public string PointageStatus => administrationMode ? context switch
+    {
+        null => "Chargement de la zone de pointage…",
+        { Writable: false } => "L’établissement est en lecture seule.",
+        { CanConfigure: false } => "Le compte central connecté n’a pas l’autorisation d’administrer les présences.",
+        { Radius: { } meters } => $"Zone enregistrée · rayon autorisé de {meters} m. Vous pouvez la modifier.",
+        _ => "Aucune zone configurée. Définissez le point de référence de l’établissement."
+    } : context switch
     {
         null => "Chargement du pointage",
         { Writable: false } => "L’établissement est en lecture seule.",
@@ -183,9 +198,9 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
             if (closed) return;
             client = session;
             pointage = startOnPointage || !access.CanReadRegistry;
+            signedIn = true;
             ApplyContext(access);
             Message = "";
-            signedIn = true;
             RaiseMode();
             if (!pointage) await LoadRegistryAsync(session, 1, lifetime.Token);
         }
@@ -352,7 +367,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
 
     private async Task ConfigureZoneAsync(SharedSchoolClient session, CancellationToken ct)
     {
-        if (!CanConfigure) return;
+        if (!CanConfigure || context?.Writable != true) return;
         var secret = ZonePassword;
         ZonePassword = "";
         if (!int.TryParse(Radius, NumberStyles.None, CultureInfo.InvariantCulture, out var meters) ||
@@ -371,8 +386,8 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         await LoadContextAsync(session, ct);
     }
 
-    private static Task<StaffLocationFix> LocateAsync(CancellationToken token, double maximumError = 15) =>
-        Platform.LocateForAttendanceAsync?.Invoke(maximumError, token)
+    private Task<StaffLocationFix> LocateAsync(CancellationToken token, double maximumError = 15) =>
+        (locateAttendance ?? Platform.LocateForAttendanceAsync)?.Invoke(maximumError, token)
         ?? throw new InvalidOperationException("Utilisez SCOLIA sur un téléphone avec localisation précise pour cette action.");
 
     private async Task RunAsync(Func<SharedSchoolClient, CancellationToken, Task> action, bool keepRegistry = false)

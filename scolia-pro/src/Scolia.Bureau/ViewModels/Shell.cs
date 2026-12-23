@@ -114,12 +114,12 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     internal void OpenSharedSchool() => OpenSharedSchool(false);
 
-    private void OpenSharedSchool(bool pointage)
+    private void OpenSharedSchool(bool pointage, bool administerAttendance = false)
     {
         if (HasSharedSchool || locked || Opening || Connection.PairingInProgress || Login.Busy ||
             (!pointage && IsLoggedIn) || session is { MustChangePassword: true }) return;
         sharedSchool = new SharedSchoolViewModel(CloseSharedSchool, SaveWorkbookAsync, pointage,
-            () => PickFileHandler?.Invoke([".xlsx"]) ?? Task.FromResult<PickedFile?>(null));
+            () => PickFileHandler?.Invoke([".xlsx"]) ?? Task.FromResult<PickedFile?>(null), administerAttendance: administerAttendance);
         NoteActivity();
         StartIdleWatch();
         RaiseSharedSchool();
@@ -1628,6 +1628,18 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             PhoneMenuOpen = false;
             OpenSharedSchool(true);
         }
+        return Task.CompletedTask;
+    }
+
+    internal Task OpenAttendanceAdministrationAsync()
+    {
+        if (session is not { MustChangePassword: false } || !Can(Perm.SettingsWrite) || !Can(Perm.StaffManage))
+        {
+            Notify("L’administration des présences est réservée au secrétariat autorisé.");
+            return Task.CompletedTask;
+        }
+        PhoneMenuOpen = false;
+        OpenSharedSchool(true, administerAttendance: true);
         return Task.CompletedTask;
     }
 

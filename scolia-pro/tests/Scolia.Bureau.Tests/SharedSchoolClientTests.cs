@@ -318,6 +318,71 @@ public sealed class SharedSchoolClientTests
         Assert.Equal(new[] { "/api/login", "/api/pointage-context" }, paths);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Attendance_settings_require_central_authorization_and_send_radius_with_fresh_gps(bool allowed)
+    {
+        var cookies = new CookieContainer();
+        var savedRadius = (int?)null;
+        var fixes = 0;
+        using var client = new SharedSchoolClient(cookies, new Stub(async request =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/api/login":
+                    cookies.SetCookies(request.RequestUri, "__Host-scolia_session=test; Secure; HttpOnly; Path=/");
+                    return JsonResponse(HttpStatusCode.OK, "{}");
+                case "/api/logout": return JsonResponse(HttpStatusCode.OK, "{}");
+                case "/api/pointage-context":
+                    return JsonResponse(HttpStatusCode.OK, JsonSerializer.Serialize(new
+                    {
+                        today = "2026-12-23", name = "DEMO", available = false, writable = true,
+                        canReadRegistry = true, canConfigure = allowed, recorded = false, radius = savedRadius
+                    }));
+                case "/api/staff-geofence-configure":
+                    Assert.True(allowed);
+                    using (var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync()))
+                    {
+                        var root = body.RootElement;
+                        savedRadius = root.GetProperty("radius").GetInt32();
+                        Assert.Equal(-11.6, root.GetProperty("latitude").GetDouble());
+                        Assert.Equal(27.4, root.GetProperty("longitude").GetDouble());
+                        Assert.Equal(4, root.GetProperty("accuracy").GetDouble());
+                        Assert.Equal("Fictif", root.GetProperty("password").GetString());
+                    }
+                    return JsonResponse(HttpStatusCode.OK, "{}");
+                default: throw new InvalidOperationException("Requête non autorisée : " + request.RequestUri.AbsolutePath);
+            }
+        }));
+        await using var vm = new SharedSchoolViewModel(() => { }, createClient: () => client,
+            administerAttendance: true, locate: (maximumError, _) =>
+            {
+                fixes++;
+                Assert.Equal(10, maximumError);
+                return Task.FromResult(new Scolia.Bureau.Infrastructure.StaffLocationFix(-11.6, 27.4, 4, 1766486400000));
+            }) { School = "ecole", Email = "admin@example.invalid", Password = "Fictif" };
+        await vm.SignIn.ExecuteAsync();
+        Assert.Equal("Administrer les présences", vm.Heading);
+        Assert.True(vm.AttendanceAdministration);
+        Assert.False(vm.HasRegistryAccess);
+        Assert.False(vm.CanCheck);
+        Assert.Equal(allowed, vm.CanConfigure);
+        vm.Radius = "51"; vm.ConfirmZone = true; vm.ZonePassword = "Fictif";
+        await vm.ConfigureZone.ExecuteAsync();
+        Assert.Null(savedRadius);
+        Assert.Equal(0, fixes);
+        vm.Radius = "30"; vm.ConfirmZone = true; vm.ZonePassword = "Fictif";
+        await vm.ConfigureZone.ExecuteAsync();
+        Assert.Equal(allowed ? 30 : (int?)null, savedRadius);
+        Assert.Equal(allowed ? 1 : 0, fixes);
+        if (allowed)
+        {
+            Assert.Contains("30 m", vm.PointageStatus);
+            Assert.Empty(vm.ZonePassword);
+        }
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
