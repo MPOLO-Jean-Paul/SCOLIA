@@ -43,4 +43,28 @@ public sealed class SchoolScopeTests
             root.Delete(recursive: true);
         }
     }
+    [Fact]
+    public void Verified_profiles_preserve_original_cache_and_refuse_endpoint_collision()
+    {
+        var root = Directory.CreateTempSubdirectory("scolia-profiles-");
+        try
+        {
+            using var isolated = ConnectionStore.UseIsolatedFile(Path.Combine(root.FullName, "connexion.json"));
+            var first = new ConnectionSettings(ConnectionSettings.Remote, "http://192.168.5.1:5080/",
+                Guid.NewGuid().ToString("D"), "École A", CacheUrl: "http://192.168.5.9:5080/");
+            var second = new ConnectionSettings(ConnectionSettings.Remote, "http://192.168.5.2:5080/",
+                Guid.NewGuid().ToString("D"), "École B");
+            Assert.True(ConnectionStore.RememberAuthenticatedLan(first));
+            Assert.True(ConnectionStore.RememberAuthenticatedLan(second));
+            Assert.False(ConnectionStore.RememberAuthenticatedLan(second with { Url = first.Url }));
+            Assert.False(ConnectionStore.RememberAuthenticatedLan(second with { CacheUrl = first.CacheUrl }));
+            Assert.False(ConnectionStore.RememberAuthenticatedLan(second with { SchoolId = null }));
+            Assert.False(ConnectionStore.RememberAuthenticatedLan(second with { Mode = ConnectionSettings.Local }));
+            Assert.Equal(2, ConnectionStore.RememberedSchools().Count);
+            Assert.Contains(first, ConnectionStore.RememberedSchools());
+            Assert.Contains(second, ConnectionStore.RememberedSchools());
+            Assert.Null(ConnectionStore.Load()); // aucun changement automatique du serveur actif
+        }
+        finally { root.Delete(recursive: true); }
+    }
 }

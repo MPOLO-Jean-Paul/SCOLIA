@@ -47,6 +47,63 @@ public static class ConnectionStore
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
+    // Métadonnées LAN uniquement. Aucun secret, cookie ou invitation ne figure
+    // dans ce catalogue ; le droit de jumelage reste protégé séparément.
+    private static readonly object ProfilesGate = new();
+    private static string ProfilesPath => Path.Combine(Path.GetDirectoryName(FilePath)!, "etablissements-memorises.json");
+
+    internal static IReadOnlyList<ConnectionSettings> RememberedSchools()
+    {
+        lock (ProfilesGate)
+        {
+            try
+            {
+                var rows = File.Exists(ProfilesPath)
+                    ? JsonSerializer.Deserialize<List<ConnectionSettings>>(File.ReadAllText(ProfilesPath)) : [];
+                return (rows ?? []).Where(IsValidProfile).ToArray();
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return []; }
+        }
+    }
+
+    private static bool IsValidProfile(ConnectionSettings settings) =>
+        settings is { IsRemote: true } && Guid.TryParse(settings.SchoolId, out var id) && id != Guid.Empty &&
+        Uri.TryCreate(settings.Url, UriKind.Absolute, out var endpoint) && endpoint.Scheme == "http" &&
+        !endpoint.IsLoopback && endpoint.UserInfo.Length == 0 && endpoint.AbsolutePath == "/" &&
+        endpoint.Query.Length == 0 && endpoint.Fragment.Length == 0 &&
+        PairingCode.IsAllowed(endpoint.Host) && !TailscaleEndpoint.IsTailnetAddress(endpoint);
+
+    internal static bool RememberAuthenticatedLan(ConnectionSettings settings)
+    {
+        if (!IsValidProfile(settings)) return false;
+        lock (ProfilesGate)
+        {
+            var profiles = RememberedSchools().ToList();
+            // Un autre établissement au même endpoint ne doit ni remplacer
+            // son historique ni hériter de ses autorisations.
+            if (profiles.Any(p => p.Url == settings.Url && p.SchoolId != settings.SchoolId ||
+                p.SchoolId != settings.SchoolId && (p.CacheUrl ?? p.Url) == (settings.CacheUrl ?? settings.Url))) return false;
+            profiles.RemoveAll(p => p.SchoolId == settings.SchoolId);
+            profiles.Add(settings);
+            string? temporary = null;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(ProfilesPath)!);
+                temporary = ProfilesPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(temporary, JsonSerializer.Serialize(profiles));
+                File.Move(temporary, ProfilesPath, overwrite: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            finally
+            {
+                if (temporary is not null)
+                    try { File.Delete(temporary); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
+
     public static void Save(ConnectionSettings settings) => _ = TrySave(settings);
 
     /// <summary>Oublie seulement la connexion enregistrée sur ce poste ; ne détruit aucune base scolaire.</summary>

@@ -612,6 +612,8 @@ public sealed class OfflineStore
     // convertir automatiquement le magasin historique en celui du nouveau serveur.
     private const string SchoolIdentityKey = "school:authenticated-id:v1";
 
+    internal bool IsBoundToSchool(Guid id) => id != Guid.Empty && Guid.TryParse(database.Read(SchoolIdentityKey), out var bound) && bound == id;
+
     public bool MatchesSchoolSession(SessionDto session)
     {
         var bound = database.Read(SchoolIdentityKey);
