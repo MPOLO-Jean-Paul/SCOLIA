@@ -89,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<AcademicService>();
         services.AddScoped<DisciplineService>();
         services.AddScoped<TeachingService>();
+        services.AddScoped<LessonLogService>();
         services.AddScoped<DeliberationService>();
         services.AddScoped<TeacherAccountService>();
         services.AddScoped<StaffAttendanceService>();

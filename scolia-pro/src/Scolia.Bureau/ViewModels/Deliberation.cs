@@ -383,6 +383,12 @@ public sealed class MarksPage : PageViewModel
             ReturnSheet = Actions[^1].Command;
             Action("Paramètres de délibération", MaterialIconKind.Tune, () => DeliberationPage.SettingsAsync(Shell));
         }
+        Action("Cahier de matières", MaterialIconKind.FileDocumentPlus, async () =>
+        {
+            if (Course is not { } current) { Shell.Notify("Sélectionnez un cours."); return; }
+            if (HasUnsavedEdits) { Shell.Notify("Enregistrez d'abord les cotes en cours de saisie."); return; }
+            await LessonLogDialog.OpenAsync(Shell, current.Id, current.Name, teacher);
+        });
         Action("Relevé du cours (PDF)", MaterialIconKind.FileChart, () => ExportSheetAsync(failedOnly: false, "pdf"));
         DownloadSheetPdf = Actions[^1].Command;
         Action("Relevé du cours (Excel)", MaterialIconKind.FileExcel, () => ExportSheetAsync(failedOnly: false, "xlsx"));

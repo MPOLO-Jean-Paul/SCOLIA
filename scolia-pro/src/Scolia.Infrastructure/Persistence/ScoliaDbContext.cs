@@ -58,6 +58,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseAssignment> CourseAssignments => Set<CourseAssignment>();
+    public DbSet<LessonLog> LessonLogs => Set<LessonLog>();
     public DbSet<CourseDay> CourseDays => Set<CourseDay>();
     public DbSet<CardBatch> CardBatches => Set<CardBatch>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
@@ -414,6 +415,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             e.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<CardBatch>(e => e.ToTable("LotsCartes"));
+        b.Entity<LessonLog>(e => { e.ToTable("CahierMatieres"); e.HasIndex(x => new { x.CourseId, x.Date }); });
         b.Entity<CourseAssignment>(e =>
         {
             e.ToTable("AffectationsCours");
