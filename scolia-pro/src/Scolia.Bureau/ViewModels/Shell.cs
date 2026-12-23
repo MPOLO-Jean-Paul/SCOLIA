@@ -1142,6 +1142,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         try
         {
             var status = await api.GetAsync<SetupStatusDto>("api/installation");
+            if (status.IsConfigured) api.Offline ??= new OfflineStore(ConnectionStore.CacheAddress(api.Server));
             Login.SchoolName = status.SchoolName ?? string.Empty;
             // La proposition d’année et le logo sont accessoires : ils ne bloquent plus la première page.
             if (!status.IsConfigured)

@@ -59,7 +59,7 @@ public static class SessionFactory
         var year = await db.AcademicYears.AsNoTracking().Where(y => y.IsCurrent).Select(y => y.Label).FirstOrDefaultAsync(ct);
         var mode = school?.ManagementMode ?? SchoolManagementMode.Mixte;
         return new SessionDto(user.Id, user.UserName, user.DisplayName, user.Role.ToString(), Permissions.Label(user), Permissions.For(user, mode),
-            user.MustChangePassword, school?.Name ?? "SCOLIA", school?.ShortName, year, school?.CurrencySymbol ?? "FC", school?.PhoneCountryCode ?? "243", school?.InstitutionType ?? "ItmIm", mode);
+            user.MustChangePassword, school?.Name ?? "SCOLIA", school?.ShortName, year, school?.CurrencySymbol ?? "FC", school?.PhoneCountryCode ?? "243", school?.InstitutionType ?? "ItmIm", mode, SchoolId: school?.Id);
     }
 
     /// <summary>Chaque requête vérifie que le compte est actif et que son empreinte de sécurité n'a pas changé

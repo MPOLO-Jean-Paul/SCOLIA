@@ -158,8 +158,17 @@ public sealed partial class ScoliaClient : IDisposable
             : OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "Linux");
     }
 
-    public async Task<SessionDto> LoginAsync(string userName, string password, CancellationToken ct = default) =>
-        await SendAsync<SessionDto>(HttpMethod.Post, "api/session", new { userName, password }, ct);
+    public async Task<SessionDto> LoginAsync(string userName, string password, CancellationToken ct = default)
+    {
+        var store = Offline;
+        var session = await SendAsync<SessionDto>(HttpMethod.Post, "api/session", new { userName, password }, ct);
+        if (store is not null && ReferenceEquals(store, Offline) && !store.MatchesSchoolSession(session))
+        {
+            await LogoutAsync(ct);
+            throw new ApiException("Cet établissement ou compte diffère de celui enregistré. Les données et envois locaux sont conservés ; choisissez une autre adresse vérifiée.", 409);
+        }
+        return session;
+    }
 
     /// <summary>Autorisation du poste et identité scolaire uniquement, sans compte utilisateur.</summary>
     public sealed record PairedDevice(Guid GrantId, string DeviceSecret, DateTime ExpiresUtc, string SchoolName,
@@ -577,7 +586,16 @@ public sealed partial class ScoliaClient : IDisposable
         if (flushingStore is null) return (0, 0);
         var flushingUser = flushingStore.User;
         if (string.IsNullOrWhiteSpace(flushingUser)) return (0, 0);
-        foreach (var item in flushingStore.OutboxFor(flushingUser))
+        var pending = flushingStore.OutboxFor(flushingUser);
+        if (pending.Count > 0 && flushingStore.ReadCentralLoginCandidate(flushingUser) is not null)
+        {
+            var generation = flushingStore.ReadGeneration;
+            var current = await CurrentSessionAsync(ct);
+            if (current is null || !string.Equals(current.UserName, flushingUser, StringComparison.OrdinalIgnoreCase) ||
+                !flushingStore.MatchesSchoolSession(current) || !ReferenceEquals(Offline, flushingStore) ||
+                flushingStore.ReadGeneration != generation) return (0, 0);
+        }
+        foreach (var item in pending)
         {
             if (!ReferenceEquals(Offline, flushingStore) ||
                 !string.Equals(flushingStore.User, flushingUser, StringComparison.Ordinal))

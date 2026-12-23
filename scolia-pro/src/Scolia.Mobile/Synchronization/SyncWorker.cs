@@ -242,7 +242,7 @@ public sealed class SyncWorker : Worker
             return central.NeedsRetry ? Result.InvokeRetry() : Result.InvokeSuccess();
         var active = await api.CurrentSessionAsync(timeout.Token);
         if (active is null || string.IsNullOrWhiteSpace(savedAccount) ||
-            !string.Equals(active.UserName, savedAccount, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(active.UserName, savedAccount, StringComparison.OrdinalIgnoreCase) || !store.MatchesSchoolSession(active))
         {
             // Une session expirée ou un compte différent ne permet pas
             // d'envoyer sous cette identité. La délégation cloud indépendante
