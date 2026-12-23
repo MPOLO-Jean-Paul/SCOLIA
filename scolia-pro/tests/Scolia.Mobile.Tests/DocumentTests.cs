@@ -94,6 +94,26 @@ public sealed class DocumentTests
         Keep("rapport-journalier", pdf, () => new DocumentService().Report(doc));
     }
 
+    [Theory]
+    [InlineData("Attestation d'inscription")]
+    [InlineData("Certificat de scolarité")]
+    public void Documents_administratifs_avec_reference_qr_sont_pdf_une_page_sur_les_deux_moteurs(string title)
+    {
+        var doc = new ReportDocument(School, title, "Document administratif", [],
+            [new ReportSection("Identification et inscription", ["Rubrique", "Information"],
+                [["Nom complet", "MODELE FICTIF Marie-Josée Élisabeth"], ["Année scolaire", "2026-2027"],
+                 ["Promotion", "INF1 — Première infirmière"], ["Inscription enregistrée le", "01/09/2026"],
+                 ["Statut au dossier", "Actif"], ["Numéro permanent", "00123456789012"]])],
+            Note: "Document fictif. Nom, signature du responsable et cachet à apposer. Le QR vérifie l'émission.",
+            OnePage: true, VerificationUrl: "https://scolia.example/api/verifier-document/00112233445566778899AABBCCDDEEFF");
+        var mobile = phone.Report(doc);
+        var desktop = new DocumentService().Report(doc);
+        AssertPdf(mobile, 1);
+        Assert.StartsWith("%PDF", Encoding.ASCII.GetString(desktop, 0, 4));
+        Keep(title.StartsWith("Attestation", StringComparison.Ordinal) ? "attestation-modele" : "certificat-modele",
+            mobile, () => desktop);
+    }
+
     [Fact]
     public void Un_releve_et_un_bulletin_sont_complets()
     {

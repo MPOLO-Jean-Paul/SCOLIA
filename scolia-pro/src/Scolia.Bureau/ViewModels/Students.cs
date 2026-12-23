@@ -569,6 +569,7 @@ public sealed class StudentDetailPage : PageViewModel
         if (Shell.Can(Perm.StudentsWrite)) Action("Modifier", MaterialIconKind.Pencil, EditAsync);
         if (Shell.Can(Perm.StudentsWrite)) Action("Renommer", MaterialIconKind.Rename, RenameAsync);
         if (Shell.Can(Perm.StudentFinanceRead)) Action("Relevé de compte", MaterialIconKind.FileDocument, StatementAsync);
+        if (Shell.Can(Perm.StudentsWrite)) Action("Documents officiels", MaterialIconKind.FileDocumentOutline, OfficialDocumentsAsync);
         // Les anciens établissements ITM conservent leurs bulletins existants.
         // L'action n'apparaît que pour les nouveaux profils scolaires APRÈS
         // leur activation officielle ; elle n'écrit aucune note.
@@ -626,6 +627,35 @@ public sealed class StudentDetailPage : PageViewModel
         await Shell.Open(() => new SchoolBulletinPage(Shell, enrollment.Id));
     }
 
+    private async Task OfficialDocumentsAsync()
+    {
+        if (!Shell.Can(Perm.StudentsWrite) || student is null || student.Enrollments.Count == 0)
+        {
+            Shell.Notify("Aucune inscription disponible pour un document officiel.");
+            return;
+        }
+        var choices = student.Enrollments.OrderByDescending(e => e.AcademicYear, StringComparer.Ordinal).ThenByDescending(e => e.EnrolledOn)
+            .Select(e => new ChoiceItem(e.Id.ToString(), $"{e.AcademicYear} · {e.PromotionCode} · {Labels.Status(e.Status)}")).ToList();
+        var form = new FormViewModel("Documents officiels", "Choisissez l'inscription et le document. Le PDF reprend les données enregistrées et contient un QR de vérification de son émission.", async f =>
+        {
+            if (!Shell.Can(Perm.StudentsWrite) || !Guid.TryParse(f.ChoiceValue("inscription"), out var id) ||
+                !choices.Any(c => c.Value == id.ToString()))
+                throw new InvalidOperationException("Choisissez une inscription autorisée.");
+            var kind = f.ChoiceValue("type");
+            if (kind is not ("attestation" or "certificat")) throw new InvalidOperationException("Choisissez le document.");
+            var (data, _) = await Shell.Api.PostDocumentAsync($"api/inscriptions/{id}/documents/{kind}", new { });
+            var location = Files.Save(data, kind == "certificat" ? "certificat-scolarite.pdf" : "attestation-inscription.pdf");
+            Shell.Notify($"Document enregistré : {location}");
+            return true;
+        }) { SubmitText = "Générer le PDF" };
+        form.AddChoice("inscription", "Inscription", choices, enrollment?.Id.ToString() ?? choices[0].Value, required: true);
+        form.AddChoice("type", "Type de document", [
+            new ChoiceItem("attestation", "Attestation d'inscription"),
+            new ChoiceItem("certificat", "Certificat de scolarité (année courante active)"),
+        ], "attestation", required: true);
+        await Shell.Ask(form);
+    }
+
     private async Task RenameAsync()
     {
         if (await StudentForms.RenameAsync(Shell, studentId)) await RefreshAsync();
@@ -667,16 +697,27 @@ public sealed class StudentDetailPage : PageViewModel
     /// <summary>Ferme une prise en charge en gardant son historique.</summary>
     public AsyncCommand EndSponsorship { get; private set; } = null!;
     public bool CanManageSponsorships => Shell.Can(Perm.SponsorshipManage);
+    public bool CanReadFinance => Shell.Can(Perm.StudentFinanceRead);
+
+    internal static EnrollmentDto? OperationalEnrollment(IReadOnlyList<EnrollmentDto> entries, string? currentYear)
+    {
+        var candidates = string.IsNullOrEmpty(currentYear) ? entries : entries.Where(e => e.AcademicYear == currentYear);
+        return candidates.OrderByDescending(e => e.Status is "Actif" or "Suspendu")
+            .ThenByDescending(e => e.AcademicYear, StringComparer.Ordinal).ThenByDescending(e => e.EnrolledOn).FirstOrDefault();
+    }
 
     public override async Task LoadAsync()
     {
+        var priorEnrollment = enrollment?.Id;
         student = await Shell.Api.GetAsync<StudentDto>($"api/apprenants/{studentId}");
-        enrollment = student.Enrollments.FirstOrDefault(e => e.Status == "Actif") ?? (student.Enrollments.Count > 0 ? student.Enrollments[0] : null);
+        enrollment = OperationalEnrollment(student.Enrollments, Shell.Session?.CurrentYear);
+        if (priorEnrollment != enrollment?.Id) { whatsAppLink = null; Totals.Clear(); Lines.Clear(); Receipts.Clear(); Sponsorships.Clear(); SelectedSponsorship = null; }
+        Raise(nameof(CanReadFinance));
         Raise(nameof(CanManageAnonymousCode));
         Raise(nameof(AnnualAnonymousCode));
         Raise(nameof(AnonymousCodeActionLabel));
         var nextTitle = Format.FullName(student.LastName, student.MiddleName, student.FirstName);
-        var nextSubtitle = Format.Line(Format.CodeLabel(student.Matricule), enrollment?.PromotionCode ?? "sans promotion", Labels.Status(enrollment?.Status ?? ""));
+        var nextSubtitle = Format.Line(Format.CodeLabel(student.Matricule), enrollment?.PromotionCode ?? "sans promotion courante", enrollment?.AcademicYear ?? Shell.Session?.CurrentYear ?? string.Empty, Labels.Status(enrollment?.Status ?? ""));
         if (title != nextTitle)
         {
             title = nextTitle;
@@ -700,23 +741,32 @@ public sealed class StudentDetailPage : PageViewModel
         details.Add(new InfoLine("Parent ou tuteur", string.IsNullOrWhiteSpace(student.GuardianName) ? "—" : student.GuardianName));
         details.Add(new InfoLine("Contact parent", student.GuardianPhone ?? student.GuardianPhone2 ?? "—"));
         CollectionSync.Apply(Details, details);
-        CollectionSync.Apply(Enrollments, student.Enrollments.Select(e => new EnrollmentRow(e.AcademicYear,
+        CollectionSync.Apply(Enrollments, student.Enrollments.OrderByDescending(e => e.AcademicYear, StringComparer.Ordinal)
+            .ThenByDescending(e => e.EnrolledOn).Select(e => new EnrollmentRow(e.AcademicYear,
             $"{e.PromotionCode} · {e.PromotionName}", Format.Date(e.EnrolledOn), Labels.Status(e.Status),
             Tone(e.Status), e.ExitDate is { } x ? $"{Format.Date(x)}{(e.ExitReason is null ? string.Empty : $" · {e.ExitReason}")}" : "—")));
 
+        if (!CanReadFinance)
+        {
+            whatsAppLink = null;
+            Totals.Clear(); Lines.Clear(); Receipts.Clear(); Sponsorships.Clear(); SelectedSponsorship = null;
+            return;
+        }
         if (enrollment is null)
         {
             whatsAppLink = null;
             Lines.Clear();
             Receipts.Clear();
             Sponsorships.Clear();
-            CollectionSync.Apply(Totals, new[] { new KpiVm("Compte", "Sans inscription", "Inscrivez " + Shell.StudentTerms.Elided + " pour ouvrir son compte.", ThemeBrush.Get("ToneNeutral"), MaterialIconKind.AccountOffOutline) });
+            CollectionSync.Apply(Totals, new[] { new KpiVm("Compte", "Sans inscription courante", "Consultez l’historique ou inscrivez " + Shell.StudentTerms.Elided + " pour l’année en cours.", ThemeBrush.Get("ToneNeutral"), MaterialIconKind.AccountOffOutline) });
             return;
         }
 
-        var accountTask = Shell.Api.GetAsync<AccountDto>($"api/inscriptions/{enrollment.Id}/compte");
-        var sponsorshipsTask = Shell.Api.GetAsync<List<SponsorshipDto>>($"api/inscriptions/{enrollment.Id}/prises-en-charge");
+        var accountEnrollment = enrollment.Id;
+        var accountTask = Shell.Api.GetAsync<AccountDto>($"api/inscriptions/{accountEnrollment}/compte");
+        var sponsorshipsTask = Shell.Api.GetAsync<List<SponsorshipDto>>($"api/inscriptions/{accountEnrollment}/prises-en-charge");
         await Task.WhenAll(accountTask, sponsorshipsTask);
+        if (!CanReadFinance || enrollment?.Id != accountEnrollment) { whatsAppLink = null; Totals.Clear(); Lines.Clear(); Receipts.Clear(); Sponsorships.Clear(); SelectedSponsorship = null; return; }
         var account = await accountTask;
         var sponsorships = await sponsorshipsTask;
         whatsAppLink = account.WhatsAppLink;
@@ -746,6 +796,7 @@ public sealed class StudentDetailPage : PageViewModel
 
     public async Task StatementAsync()
     {
+        if (!CanReadFinance) { Shell.Notify("Ce compte n’a pas accès aux données financières."); return; }
         if (enrollment is null)
         {
             Shell.Notify($"Cet {Shell.StudentTerms.Singular} n'a pas d'inscription : aucun relevé à produire.");

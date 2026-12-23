@@ -505,6 +505,8 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
     public async Task<IReadOnlyList<ReEnrollmentPlanItem>> ReEnrollmentPlanAsync(Guid targetYearId, CancellationToken ct = default)
     {
         var target = await YearContext.GetAsync(db, targetYearId, ct);
+        if (target.Status == AcademicYearStatus.Closed)
+            throw new DomainException("annee", "L'année cible est clôturée : choisissez une année ouverte pour préparer les réinscriptions.");
         var source = await db.AcademicYears.AsNoTracking().Where(y => y.StartDate < target.StartDate)
             .OrderByDescending(y => y.StartDate).FirstOrDefaultAsync(ct)
             ?? throw new DomainException("annee", "Aucune année précédente à partir de laquelle réinscrire.");
@@ -534,6 +536,11 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                          select new { decision.EnrollmentId, Final = decision.Final!.Value })
             .ToDictionaryAsync(x => x.EnrollmentId, x => x.Final, ct);
         var planCodes = await AnonymousDisplay.CodesAsync(db, map.Values.Select(x => x.Enrollment.Id), ct);
+        var occupied = await db.Enrollments.AsNoTracking()
+            .Where(e => e.AcademicYearId == target.Id && e.Status == EnrollmentStatus.Actif)
+            .GroupBy(e => e.PromotionId).Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Id, x => x.Count, ct);
+        var proposed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         return map.Values.Where(x => x.Enrollment.Status == EnrollmentStatus.Actif && !already.Contains(x.Enrollment.StudentId))
             .OrderBy(x => x.Promotion.Code).ThenBy(x => x.Enrollment.Student!.LastName)
             .Select(x =>
@@ -545,10 +552,18 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                             school is { } o && !EpstDeliberationRules.Promotes(o) ||
                             university is { } u && !LmdResultsCalculator.Promotes(u);
                 var next = stays ? x.Promotion.Code : ExpectedPromotionCode(x.Promotion);
-                // Une classe existante mais désactivée exige une décision du secrétariat.
-                bool available = !targetPromotions.Any(p => p.Code == next && !p.IsActive);
+                // Sans jury annuel, la classe est une suggestion et non une décision de passage.
+                // Les places proposées tiennent compte des inscriptions et des autres lignes présélectionnées.
+                var destination = targetPromotions.FirstOrDefault(p => p.Code == next);
+                var capacity = destination is null ? x.Promotion.Capacity : destination.Capacity;
+                var used = destination is null ? 0 : occupied.GetValueOrDefault(destination.Id);
+                var reserved = proposed.GetValueOrDefault(next);
+                bool available = destination?.IsActive != false && (capacity is null || used + reserved < capacity.Value);
+                bool hasDecision = decided.HasValue || school.HasValue || university.HasValue;
+                bool selected = available && hasDecision;
+                if (selected) proposed[next] = reserved + 1;
                 return new ReEnrollmentPlanItem(x.Enrollment.StudentId, AnonymousDisplay.Of(planCodes, x.Enrollment.Id),
-                    x.Enrollment.Student!.FullName, x.Promotion.Code, next, x.Account.Balance, available,
+                    x.Enrollment.Student!.FullName, x.Promotion.Code, next, x.Account.Balance, selected,
                     decided is { } outcome ? Domain.Deliberation.DeliberationEngine.Label(outcome)
                         : school is { } epstOutcome ? EpstDeliberationRules.Label(epstOutcome)
                         : university is { } lmdOutcome ? LmdResultsCalculator.Label(lmdOutcome) : null);

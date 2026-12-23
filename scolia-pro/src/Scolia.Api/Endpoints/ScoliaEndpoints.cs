@@ -239,6 +239,11 @@ public static class ScoliaEndpoints
         api.MapGet("/verifier/{code}", (string code, PaymentService payments, CancellationToken ct) => payments.VerifyAsync(code, ct)).RequireRateLimiting("connexion");
         // Vérification publique des bulletins de délibération officiels (QR code) : nom masqué, résultat figé.
         api.MapGet("/verifier-bulletin/{code}", (string code, DeliberationService s, CancellationToken ct) => s.VerifyBulletinAsync(code, ct)).RequireRateLimiting("connexion");
+        api.MapGet("/verifier-document/{code}", async (string code, EnrollmentDocumentService s, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await s.VerifyAsync(code, ct));
+        }).RequireRateLimiting("connexion");
 
         var secured = api.MapGroup("").RequireAuthorization();
         secured.MapGet("/recherche", (string? q, SearchService search, ICurrentUser current, CancellationToken ct) =>
@@ -563,6 +568,13 @@ public static class ScoliaEndpoints
         g.MapPost("/{id:guid}/inscriptions", (Guid id, EnrollRequest input, StudentService s, CancellationToken ct) => s.EnrollAsync(id, input, ct)).RequireAuthorization(Permissions.StudentsWrite);
 
         var e = api.MapGroup("/inscriptions").RequireAuthorization(Permissions.StudentsRead);
+        e.MapPost("/{id:guid}/documents/{kind}", async (Guid id, string kind, EnrollmentDocumentService s, HttpContext http, IConfiguration config, CancellationToken ct) =>
+        {
+            var issued = await s.IssueAsync(id, kind, PublicBase(http, config), ct);
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers["X-Scolia-Document-Reference"] = issued.Reference;
+            return Results.File(issued.Pdf, Pdf, issued.FileName);
+        }).RequireAuthorization(Permissions.StudentsWrite);
         e.MapPut("/{id:guid}/statut", async (Guid id, StatusChange input, StudentService s, CancellationToken ct) => { await s.ChangeStatusAsync(id, input, ct); return Results.NoContent(); })
             .RequireAuthorization(Permissions.StudentsWrite);
         e.MapPut("/{id:guid}/promotion", async (Guid id, [FromBody] EnrollRequest input, StudentService s, CancellationToken ct) => { await s.ChangePromotionAsync(id, input.PromotionId, ct); return Results.NoContent(); })
