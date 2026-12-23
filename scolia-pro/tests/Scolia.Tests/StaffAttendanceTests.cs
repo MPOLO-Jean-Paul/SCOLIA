@@ -156,6 +156,13 @@ public sealed class StaffAttendanceApiTests : IDisposable
         var summary = Assert.Single((await admin.GetAsync("/api/personnel/pointage/bilan?du=2025-05-01&au=2025-05-01").Ok()).EnumerateArray());
         Assert.Equal(1, summary.GetProperty("conversions").GetInt32());
         Assert.Equal(1, summary.GetProperty("deductible").GetInt32());
+        var (notConverted, _) = await admin.Post($"/api/personnel/{staff}/justifications", new { date = last.AddDays(-1), reason = "Motif de recette" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, notConverted);
+        await admin.Post($"/api/personnel/{staff}/justifications", new { date = last, reason = "Retard justifié" }).Ok();
+        var justified = Assert.Single((await admin.GetAsync($"/api/personnel/{staff}/pointage?du=2025-05-01&au=2025-05-01").Ok()).EnumerateArray());
+        Assert.True(justified.GetProperty("conversionJustified").GetBoolean());
+        var after = Assert.Single((await admin.GetAsync("/api/personnel/pointage/bilan?du=2025-05-01&au=2025-05-01").Ok()).EnumerateArray());
+        Assert.Equal(0, after.GetProperty("deductible").GetInt32());
     }
 
     [Fact]
@@ -214,8 +221,18 @@ public sealed class StaffAttendanceApiTests : IDisposable
             .Single(d => d.GetProperty("date").GetString() == lastWorking.ToString("yyyy-MM-dd"));
         Assert.Equal("Absence justifiée", justified.GetProperty("status").GetString());
 
+        var weekend = Enumerable.Range(1, 7).Select(i => today.AddDays(-i)).First(d => !StaffAttendanceRules.IsWorkingDay(d));
+        var (nonWorking, _) = await admin.Post($"/api/personnel/{teacher}/justifications", new { date = weekend, reason = "Jour non ouvrable" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, nonWorking);
+        var (pending, _) = await admin.Post($"/api/personnel/{teacher}/justifications", new { date = today, reason = "Jour en cours" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, pending);
         var cancelled = await admin.Post($"/api/personnel/justifications/{justification.GetProperty("id").GetString()}/annulation", new { reason = "Justificatif non reçu" }).Ok();
         Assert.Equal("Justificatif non reçu", cancelled.GetProperty("cancelReason").GetString());
+        var history = Assert.Single((await admin.GetAsync($"/api/personnel/{teacher}/justifications?du={from:yyyy-MM-dd}&au={today:yyyy-MM-dd}").Ok()).EnumerateArray());
+        Assert.Equal("Consultation médicale", history.GetProperty("reason").GetString());
+        Assert.Equal("Justificatif non reçu", history.GetProperty("cancelReason").GetString());
+        using var anonymous = app.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/personnel/{teacher}/justifications?du={from:yyyy-MM-dd}&au={today:yyyy-MM-dd}")).StatusCode);
 
         var bilan = (await admin.GetAsync($"/api/personnel/pointage/bilan?du={from:yyyy-MM-dd}&au={today:yyyy-MM-dd}").Ok()).EnumerateArray()
             .Single(b => b.GetProperty("name").GetString() == "MBUYI Anne");
