@@ -57,7 +57,9 @@ public sealed class BackupScheduleTests
         Assert.Equal(6, (await admin.GetAsync("/api/sauvegardes/parametres").Ok()).GetProperty("localIntervalHours").GetInt32());
         await admin.Post("/api/utilisateurs", new { userName = "compta-plan", displayName = "Comptable", role = "Comptabilite", password = "Provisoire1" }).Ok();
         var accounting = await app.FirstLogin("compta-plan", "Provisoire1", "Compta2026!");
-        Assert.Equal(HttpStatusCode.OK, (await accounting.GetAsync("/api/sauvegardes/parametres")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accounting.GetAsync("/api/sauvegardes/parametres")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accounting.GetAsync("/api/sauvegardes")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accounting.Post("/api/sauvegardes", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await accounting.Put("/api/sauvegardes/parametres", new { enabled = true, localIntervalHours = 1 })).StatusCode);
     }
 }
