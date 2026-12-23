@@ -140,4 +140,44 @@ public sealed class ReceiptsExportPaginationTests : IDisposable
         using var workbook = new XLWorkbook(new MemoryStream(await export.Content.ReadAsByteArrayAsync()));
         Assert.Contains("Montant imputé", workbook.Worksheet(1).CellsUsed().Select(c => c.GetString()));
     }
+    [Fact]
+    public async Task Accountant_can_search_anonymous_code_and_transaction_reference_but_promoter_cannot()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotion = await admin.Post("/api/etablissement/promotions", new
+        {
+            code = "INF1", name = "Première infirmière", level = 1,
+            isActive = true, monthlyFee = 55000m, oneTimeFees = Array.Empty<object>(),
+        }).Ok();
+        var promotionId = promotion.GetProperty("id").GetString();
+        var student = await admin.Post("/api/apprenants", new
+        {
+            identity = new { lastName = "MUKENDI", middleName = "TEST", firstName = "Grâce",
+                gender = "F", birthDate = new DateOnly(2007, 3, 14), birthPlace = "Lubumbashi", guardianPhone = "0812345678" },
+            promotionId,
+        }).Ok();
+        var enrollmentId = student.GetProperty("enrollments")[0].GetProperty("id").GetString()!;
+        await admin.Post("/api/deliberation/codes/attribution", new { promotionId }).Ok();
+        var code = (await admin.GetAsync($"/api/deliberation/codes?promotionId={promotionId}").Ok())[0].GetProperty("code").GetString();
+        var receipt = await admin.PayMonths(enrollmentId, method: "MobileMoney", reference: "tx-recette-654");
+        await admin.Post("/api/utilisateurs", new { userName = "compta-test", displayName = "Comptable", role = "Comptabilite", password = "Provisoire1" }).Ok();
+        await admin.Post("/api/utilisateurs", new { userName = "promo-test", displayName = "Promoteur", role = "Promoteur", password = "Provisoire1" }).Ok();
+        var accounting = await app.FirstLogin("compta-test", "Provisoire1", "Compta2026!");
+        var promoter = await app.FirstLogin("promo-test", "Provisoire1", "Promo2026!");
+        foreach (var search in new[] { code!, "TX-RECETTE-654", $"MUKENDI {code}", "INF1 tx-recette-654" })
+        {
+            var url = "/api/paiements?search=" + Uri.EscapeDataString(search);
+            var list = await accounting.GetAsync(url).Ok();
+            var row = Assert.Single(list.GetProperty("items").EnumerateArray());
+            Assert.Equal(receipt.GetProperty("id").GetGuid(), row.GetProperty("id").GetGuid());
+            Assert.Equal(code, row.GetProperty("matricule").GetString());
+            Assert.Equal(55000m, list.GetProperty("sum").GetDecimal());
+            Assert.Equal(HttpStatusCode.Forbidden, (await promoter.GetAsync(url)).StatusCode);
+        }
+        using var export = await accounting.GetAsync("/api/paiements/export?format=xlsx&search=" + Uri.EscapeDataString(code!));
+        export.EnsureSuccessStatusCode();
+        using var workbook = new XLWorkbook(new MemoryStream(await export.Content.ReadAsByteArrayAsync()));
+        Assert.Contains("Code anonyme", workbook.Worksheet(1).CellsUsed().Select(c => c.GetString()));
+        Assert.Contains(code, workbook.Worksheet(1).CellsUsed().Select(c => c.GetString()));
+    }
 }

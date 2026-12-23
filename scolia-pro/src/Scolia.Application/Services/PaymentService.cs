@@ -220,7 +220,10 @@ public sealed class PaymentService(IAppDbContext db, IWriteGate gate, IAuditLog 
         foreach (var term in TextKey.Normalize(q.Search).Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
             var t = term;
-            query = query.Where(x => x.s.SearchText.Contains(t) || x.r.Number.Contains(t));
+            query = query.Where(x => x.s.SearchText.Contains(t) || x.r.Number.ToUpper().Contains(t)
+                || x.p.Code.ToUpper().Contains(t)
+                || (x.r.Reference != null && x.r.Reference.ToUpper().Contains(t))
+                || db.AnonymousCodes.Any(c => c.EnrollmentId == x.r.EnrollmentId && c.IsActive && c.Code.Contains(t)));
         }
         // Une catégorie sélectionnée ne rend pas tout le reçu imputable à cette catégorie.
         // On filtre et additionne les affectations, et non le montant global du reçu mixte.

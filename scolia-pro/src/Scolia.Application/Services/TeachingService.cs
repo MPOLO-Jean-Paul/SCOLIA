@@ -56,7 +56,8 @@ public sealed class TeachingService(IAppDbContext db, IWriteGate gate, IAuditLog
         if (id is null)
         {
             var promotion = await db.Promotions.FirstOrDefaultAsync(p => p.Id == input.PromotionId, ct) ?? throw new NotFoundException("Promotion introuvable.");
-            if (!promotion.IsActive) throw new DomainException("cours", "Les cours se créent dans une promotion active.");
+            if (!promotion.IsActive || promotion.AcademicYearId != year.Id)
+                throw new DomainException("cours", "Les cours se créent dans une promotion active de l’année scolaire courante.");
             course = new Course { AcademicYearId = year.Id, PromotionId = promotion.Id };
             db.Courses.Add(course);
         }
@@ -119,6 +120,11 @@ public sealed class TeachingService(IAppDbContext db, IWriteGate gate, IAuditLog
         {
             if (await db.CourseAssignments.AnyAsync(a => a.CourseId == id && a.EndedOn == null, ct))
                 throw new ConflictException("Retirez d'abord l'attribution de ce cours, puis archivez-le. L'historique est conservé.");
+            if (course.IsActive && (
+                await db.CourseMarks.AnyAsync(m => m.CourseId == id, ct)
+                || await db.MarkSubmissions.AnyAsync(m => m.CourseId == id, ct)
+                || await db.Grades.AnyAsync(g => db.Assessments.Any(a => a.Id == g.AssessmentId && a.CourseId == id), ct)))
+                throw new ConflictException("Ce cours contient des cotes ou une remise officielle. Conservez-le pour préserver les résultats et les bulletins des apprenants.");
             course.IsActive = false;
         }
         else

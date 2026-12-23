@@ -317,7 +317,7 @@ public sealed partial class ReportService(IAppDbContext db, IClock clock, Accoun
             feeLabel = $" · {category ?? "Catégorie de frais"}";
         }
         return new TableDocument(PaymentService.Header(school), "Journal des encaissements", $"{period}{feeLabel} · {receipts.Count} reçu(s)",
-            ["Date", "N° reçu", "Matricule", "Apprenant", "Promotion", "Mode", "Référence", "Statut",
+            ["Date", "N° reçu", "Code anonyme", "Apprenant", "Promotion", "Mode", "Référence", "Statut",
                 page.ReceiptFeeScope is null ? "Montant" : "Montant imputé"],
             receipts.Select(r => (IReadOnlyList<string>)[r.Date.ToString("dd/MM/yyyy"), r.Number, r.Matricule, r.StudentName, r.PromotionCode, r.Method, r.Reference ?? "", r.Status,
                 Money.Display(r.Amount, school.CurrencySymbol)]).ToList(),

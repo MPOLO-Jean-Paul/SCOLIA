@@ -15,8 +15,25 @@ public sealed record PayerRow(Guid? EnrollmentId, Guid StudentId, string Label, 
 /// <summary>Ligne de répartition d'un versement sur une échéance.</summary>
 public sealed record AllocationRowVm(string Label, string Amount, string Remaining);
 
+/// <summary>Critères communs pour les reçus locaux et confirmés.</summary>
+internal static class ReceiptJournalFilter
+{
+    private static string Normalize(string? text) => Scolia.Domain.Common.TextKey.Normalize(text);
+    public static bool MatchesSearch(ReceiptRowDto row, string? term)
+    {
+        var fields = Normalize(string.Join(" ", row.Number, row.Matricule, row.StudentName, row.PromotionCode, row.Reference ?? ""));
+        return Normalize(term).Split(' ', StringSplitOptions.RemoveEmptyEntries).All(t => fields.Contains(t, StringComparison.Ordinal));
+    }
+    public static bool MatchesMethod(string? actual, string? expected) =>
+        string.IsNullOrWhiteSpace(expected) ||
+        Normalize(actual).Replace(" ", "") == Normalize(expected).Replace(" ", "");
+    public static bool IsCancelled(string? status) => Normalize(status) == "ANNULE";
+}
 /// <summary>Ligne du journal des reçus.</summary>
-public sealed record ReceiptRowVm(Guid Id, string Number, string Date, string Matricule, string Student, string Promotion, string Amount, string Method, string Status, IBrush StatusBrush, string Cashier);
+public sealed record ReceiptRowVm(Guid Id, string Number, string Date, string Matricule, string Student, string Promotion, string Amount, string Method, string Status, IBrush StatusBrush, string Cashier)
+{
+    public bool HasCode => !string.IsNullOrWhiteSpace(Matricule);
+}
 
 /// <summary>Encaissement : recherche de l'apprenant, aperçu de la répartition, puis reçu numéroté.</summary>
 public sealed class CashierPage : PageViewModel
@@ -1047,13 +1064,10 @@ public sealed class ReceiptsPage : PageViewModel
             .DistinctBy(r => r.Id)
             .Where(r => (!cachedFallback && r.Status != "En attente") || MatchesLocal(r))
             .OrderByDescending(r => r.Date).ThenByDescending(r => r.Number).ToList();
-        bool MatchesLocal(ReceiptRowDto r) => (string.IsNullOrWhiteSpace(Search) || string.Join(" ", r.Number,
-                r.Matricule, r.StudentName, r.PromotionCode, r.Reference ?? string.Empty)
-                    .Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase))
+        bool MatchesLocal(ReceiptRowDto r) => ReceiptJournalFilter.MatchesSearch(r, Search)
             && (From is null || r.Date >= ToDay(From))
             && (To is null || r.Date <= ToDay(To))
-            && (string.IsNullOrWhiteSpace(Method?.Value) ||
-                string.Equals(r.Method, Method.Value, StringComparison.OrdinalIgnoreCase))
+            && ReceiptJournalFilter.MatchesMethod(r.Method, Method?.Value)
             && (string.IsNullOrWhiteSpace(Status?.Value) ||
                 Scolia.Domain.Common.TextKey.Normalize(r.Status) == Scolia.Domain.Common.TextKey.Normalize(Status.Value))
             && (string.IsNullOrWhiteSpace(Promotion?.Value) ||
@@ -1158,9 +1172,9 @@ public sealed class ReceiptDetailPage : PageViewModel
 
     public ObservableCollection<InfoLine> Details { get; } = [];
     public ObservableCollection<AllocationRowVm> Allocations { get; } = [];
-    public bool IsCancelled => receipt?.Status == "Annule";
-    public string CancellationText => receipt?.Status == "Annule"
-        ? $"Annulé le {Format.DateTime(receipt.CancelledAtUtc ?? DateTime.UtcNow)} par {receipt.CancelledBy ?? "—"} : {receipt.CancellationReason ?? "sans motif"}"
+    public bool IsCancelled => ReceiptJournalFilter.IsCancelled(receipt?.Status);
+    public string CancellationText => receipt is { } cancelled && IsCancelled
+        ? $"Annulé{(cancelled.CancelledAtUtc is { } stamp ? $" le {Format.DateTime(stamp)}" : "")} par {cancelled.CancelledBy ?? "—"} : {cancelled.CancellationReason ?? "sans motif"}"
         : string.Empty;
 
     public override async Task LoadAsync()
@@ -1211,7 +1225,7 @@ public sealed class ReceiptDetailPage : PageViewModel
             Shell.Notify("Un encaissement local se retire depuis Réseau et activité > Opérations de cet appareil, avec confirmation.");
             return;
         }
-        if (receipt is null || receipt.Status == "Annule")
+        if (receipt is null || IsCancelled)
         {
             Shell.Notify("Ce reçu est déjà annulé.");
             return;

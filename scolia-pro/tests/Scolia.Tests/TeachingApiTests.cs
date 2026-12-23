@@ -123,6 +123,80 @@ public sealed class TeachingApiTests : IDisposable
         Assert.Equal(0m, after.EnumerateArray().Single(t => t.GetProperty("name").GetString() == "DUPONT Jean").GetProperty("hours").GetDecimal());
     }
 
+    private static async Task<string> EnrollAsync(HttpClient admin, string promotionId)
+    {
+        var student = await admin.Post("/api/apprenants", new
+        {
+            identity = new { lastName = "MUKENDI", middleName = "TEST", firstName = "Aline",
+                birthPlace = "Lubumbashi", birthDate = new DateOnly(2007, 3, 14),
+                gender = "F", guardianPhone = "0812345678", guardianName = "Parent" },
+            promotionId, confirmDuplicate = false,
+        }).Ok();
+        return student.GetProperty("enrollments")[0].GetProperty("id").GetString()!;
+    }
+
+    [Fact]
+    public async Task A_promotion_from_another_school_year_cannot_receive_a_current_course()
+    {
+        var admin = await app.InstalledAdmin();
+        var oldPromotion = await PromotionAsync(admin);
+        var first = int.Parse(Http.Year(DateOnly.FromDateTime(DateTime.Today))[..4], System.Globalization.CultureInfo.InvariantCulture);
+        await admin.Post("/api/etablissement/annees", new
+        {
+            label = $"{first + 1}-{first + 2}", startMonth = 9, monthCount = 10, dueDay = 6,
+            copyPromotionsFromCurrent = false, makeCurrent = true,
+        }).Ok();
+        var (status, _) = await admin.Post(Cours, new { promotionId = oldPromotion, number = 1,
+            name = "Cours invalide", coefficient = 2m, hours = 20m, maxScore = 20m }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        var currentPromotion = await PromotionAsync(admin);
+        Assert.NotEmpty(await CourseAsync(admin, currentPromotion, 1, "Cours valide", 20m));
+    }
+
+    [Fact]
+    public async Task An_anonymous_zero_mark_survives_withdrawing_the_teacher_and_prevents_archiving()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotionId = await PromotionAsync(admin);
+        var enrollmentId = await EnrollAsync(admin, promotionId);
+        var courseId = await CourseAsync(admin, promotionId, 1, "Anatomie", 30m);
+        var staffMemberId = await TeacherAsync(admin, "DUPONT", new DateOnly(2026, 1, 1));
+        await admin.Put($"{Cours}/{courseId}/attribution", new { teacherId = staffMemberId, confirmReplace = false }).Ok();
+        await admin.Post("/api/utilisateurs", new { userName = "prof.test", displayName = "Professeur test",
+            role = "Enseignant", password = "Provisoire1", staffMemberId }).Ok();
+        await admin.Post("/api/deliberation/codes/attribution", new { promotionId }).Ok();
+        var code = (await admin.GetAsync($"/api/deliberation/codes?promotionId={promotionId}").Ok())[0].GetProperty("code").GetString();
+        var teacher = await app.FirstLogin("prof.test", "Provisoire1", "Test2026!");
+        await teacher.Post("/api/deliberation/cotes-par-code", new { code, courseId, kind = "S1", value = 0m }).Ok();
+        await admin.Post($"{Cours}/{courseId}/retrait-attribution", new { reason = "Réorganisation" }).Ok();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.Post($"{Cours}/{courseId}/archivage", new { }).Fail()).Status);
+        var sheet = await admin.GetAsync($"/api/deliberation/feuille?coursId={courseId}&nature=S1").Ok();
+        var row = Assert.Single(sheet.GetProperty("rows").EnumerateArray());
+        Assert.Equal(enrollmentId, row.GetProperty("enrollmentId").GetString());
+        Assert.Equal(0m, row.GetProperty("value").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Traditional_evaluation_grades_prevent_course_archiving()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotionId = await PromotionAsync(admin);
+        var enrollmentId = await EnrollAsync(admin, promotionId);
+        var courseId = await CourseAsync(admin, promotionId, 1, "Anatomie", 30m);
+        var assessment = await admin.Post("/api/scolarite/evaluations", new
+        {
+            courseId, title = "Interrogation", kind = "Interrogation", term = 1,
+            date = DateOnly.FromDateTime(DateTime.Today), maxScore = 20m, weight = 1m,
+        }).Ok();
+        var id = assessment.GetProperty("id").GetString();
+        await admin.Put($"/api/scolarite/evaluations/{id}/notes", new[] { new { enrollmentId, score = 12m, comment = "Test" } }).Ok();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.Post($"{Cours}/{courseId}/archivage", new { }).Fail()).Status);
+        var sheet = await admin.GetAsync($"/api/scolarite/evaluations/{id}/notes").Ok();
+        var row = Assert.Single(sheet.GetProperty("rows").EnumerateArray());
+        Assert.Equal(enrollmentId, row.GetProperty("enrollmentId").GetString());
+        Assert.Equal(12m, row.GetProperty("score").GetDecimal());
+    }
+
     [Fact]
     public async Task Teacher_charge_adds_full_course_hours_and_lists_teachers_without_courses()
     {
