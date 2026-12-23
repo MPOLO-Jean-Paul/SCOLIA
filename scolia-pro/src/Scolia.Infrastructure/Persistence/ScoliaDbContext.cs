@@ -51,12 +51,15 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<ReceiptAllocation> ReceiptAllocations => Set<ReceiptAllocation>();
     public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<ExpenseBudget> ExpenseBudgets => Set<ExpenseBudget>();
     public DbSet<CashClosing> CashClosings => Set<CashClosing>();
     public DbSet<Counter> Counters => Set<Counter>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseAssignment> CourseAssignments => Set<CourseAssignment>();
+    public DbSet<LessonLog> LessonLogs => Set<LessonLog>();
+    public DbSet<WeeklySlot> WeeklySlots => Set<WeeklySlot>();
     public DbSet<CourseDay> CourseDays => Set<CourseDay>();
     public DbSet<CardBatch> CardBatches => Set<CardBatch>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
@@ -379,6 +382,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             e.HasIndex(x => x.FeeItemId);
             e.HasOne<FeeItem>().WithMany().HasForeignKey(x => x.FeeItemId).OnDelete(DeleteBehavior.Restrict);
         });
+        b.Entity<ExpenseBudget>(e => { e.ToTable("BudgetsDepenses"); e.HasIndex(x => new { x.AcademicYearId, x.CategoryKey }).IsUnique(); });
         b.Entity<Expense>(e => { e.ToTable("Depenses"); e.HasIndex(x => x.Number).IsUnique(); e.HasIndex(x => x.Date); });
         b.Entity<CashClosing>(e => { e.ToTable("ArretesCaisse"); e.HasIndex(x => x.Date).IsUnique(); });
         b.Entity<Counter>(e => { e.ToTable("Compteurs"); e.HasKey(x => x.Name); e.Property(x => x.Value).IsConcurrencyToken(); });
@@ -412,6 +416,8 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             e.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<CardBatch>(e => e.ToTable("LotsCartes"));
+        b.Entity<LessonLog>(e => { e.ToTable("CahierMatieres"); e.HasIndex(x => new { x.CourseId, x.Date }); });
+        b.Entity<WeeklySlot>(e => { e.ToTable("CreneauxHebdomadaires"); e.HasIndex(x => x.AssignmentId); });
         b.Entity<CourseAssignment>(e =>
         {
             e.ToTable("AffectationsCours");
@@ -533,6 +539,9 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Seul AuditBuffer peut ajouter des événements chaînés. Interdire toute mutation EF directe.
+        if (ChangeTracker.Entries<AuditEntry>().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Journal en lecture seule : utilisez une nouvelle entrée d'audit.");
         var now = clock?.UtcNow ?? DateTime.UtcNow;
         var user = currentUser?.Name ?? "système";
         foreach (var entry in ChangeTracker.Entries<Entity>())

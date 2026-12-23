@@ -81,6 +81,7 @@ public sealed partial class ReportService(IAppDbContext db, IClock clock, Accoun
             summaries.Sum(p => p.PayingStudents), summaries.Sum(p => p.SponsoredStudents),
             summaries.Sum(p => p.PartiallySponsoredStudents), summaries.Sum(p => p.SponsoredAmount),
             summaries.Sum(p => p.StudentsUpToDate));
+        dashboard = dashboard with { ReceivableForecast = BuildReceivableForecast(accountRows, today) };
         return dashboard with { SelectionKey = DashboardStamp(query, dashboard) };
     }
 
@@ -154,7 +155,25 @@ public sealed partial class ReportService(IAppDbContext db, IClock clock, Accoun
             active.Count(x => x.Enrollment.Student!.Gender == Gender.M), active.Count(x => x.Enrollment.Student!.Gender == Gender.F),
             active.Count(x => x.IsPaying), active.Count(x => x.IsSponsored), active.Count(x => x.Coverage == Coverage.Partielle),
             all.Sum(x => x.Account.TotalCovered));
+        dashboard = dashboard with { ReceivableForecast = BuildReceivableForecast(all, today) };
         return dashboard with { SelectionKey = DashboardStamp(query, dashboard) };
+    }
+
+    /// <summary>La date d'échéance réelle est utilisée, y compris pour les frais fixes et leurs tranches.
+    /// Les montants restants proviennent du moteur de compte déjà net de prises en charge et versements.
+    /// Un reçu anticipé reste dans le flux de trésorerie de sa date réelle, pas dans la projection.</summary>
+    private static ReceivableForecastDto BuildReceivableForecast(
+        IEnumerable<AccountService.EnrollmentAccount> entries, DateOnly today)
+    {
+        var months = entries.SelectMany(a => a.Account.Lines)
+            .GroupBy(l => new DateOnly(l.DueDate.Year, l.DueDate.Month, 1))
+            .OrderBy(g => g.Key)
+            .Select(g => new ReceivableMonthDto(g.Key, g.Sum(l => l.Net),
+                g.Sum(l => Math.Min(l.Net, l.Paid)),
+                g.Where(l => l.DueDate <= today).Sum(l => l.Remaining),
+                g.Where(l => l.DueDate > today).Sum(l => l.Remaining)))
+            .ToList();
+        return new ReceivableForecastDto(today, months);
     }
 
     /// <summary>

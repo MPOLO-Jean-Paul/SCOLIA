@@ -73,11 +73,13 @@ public static class DependencyInjection
         services.AddScoped<FeeCategoryService>();
         services.AddScoped<AccountService>();
         services.AddScoped<StudentService>();
+        services.AddScoped<EnrollmentDocumentService>();
         services.AddScoped<SponsorshipService>();
         services.AddScoped<PaymentService>();
         services.AddScoped<PaymentBatchService>();
         services.AddScoped<DataErasureService>();
         services.AddScoped<CashService>();
+        services.AddScoped<ExpenseBudgetService>();
         services.AddScoped<ReportService>();
         services.AddScoped<DailyReportService>();
         services.AddScoped<UserService>();
@@ -87,6 +89,8 @@ public static class DependencyInjection
         services.AddScoped<AcademicService>();
         services.AddScoped<DisciplineService>();
         services.AddScoped<TeachingService>();
+        services.AddScoped<LessonLogService>();
+        services.AddScoped<WeeklySlotService>();
         services.AddScoped<DeliberationService>();
         services.AddScoped<TeacherAccountService>();
         services.AddScoped<StaffAttendanceService>();

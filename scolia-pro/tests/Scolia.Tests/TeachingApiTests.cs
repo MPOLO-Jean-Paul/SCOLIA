@@ -38,6 +38,65 @@ public sealed class TeachingApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Lesson_log_is_scoped_to_assignment_and_replay_is_idempotent()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotionId = await PromotionAsync(admin);
+        var courseId = await CourseAsync(admin, promotionId, 1, "Anatomie", 30m);
+        var staffMemberId = await TeacherAsync(admin, "DUPONT", new DateOnly(2026, 1, 1));
+        var otherId = await CourseAsync(admin, promotionId, 2, "Physiologie", 20m);
+        await admin.Put($"{Cours}/{courseId}/attribution", new { teacherId = staffMemberId, confirmReplace = false }).Ok();
+        await admin.Post("/api/utilisateurs", new { userName = "prof.cahier", displayName = "Professeur test", role = "Enseignant", password = "Provisoire1", staffMemberId }).Ok();
+        var teacher = await app.FirstLogin("prof.cahier", "Provisoire1", "Test2026!");
+        var path = $"/api/enseignant/cours/{courseId}/cahier";
+        var otherPath = $"/api/enseignant/cours/{otherId}/cahier";
+        var date = DateOnly.FromDateTime(DateTime.Today);
+        var requestId = Guid.NewGuid();
+        var input = new { requestId, date, minutes = 90, topic = "Introduction à l'anatomie" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.Post(otherPath, input).Fail()).Status);
+        await teacher.Post(path, input).Ok();
+        await teacher.Post(path, input).Ok();
+        var result = await admin.GetAsync(path).Ok();
+        Assert.Equal(90, result.GetProperty("completedMinutes").GetInt32());
+        Assert.Single(result.GetProperty("sessions").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, (await teacher.Post(path, new { requestId, date, minutes = 60, topic = "Autre" }).Fail()).Status);
+        await admin.Post($"{Cours}/{courseId}/retrait-attribution", new { reason = "Réorganisation" }).Ok();
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.Post(path, input).Fail()).Status);
+        Assert.Single((await admin.GetAsync(path).Ok()).GetProperty("sessions").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Timetable_guards_promotions_teachers_and_active_assignments()
+    {
+        var admin = await app.InstalledAdmin();
+        var promotion = await PromotionAsync(admin);
+        var a = await CourseAsync(admin, promotion, 1, "Anatomie", 30m);
+        var b = await CourseAsync(admin, promotion, 2, "Physiologie", 30m);
+        var t1 = await TeacherAsync(admin, "DUPONT", new DateOnly(2026, 1, 1));
+        var t2 = await TeacherAsync(admin, "MUKENDI", new DateOnly(2026, 1, 1));
+        await admin.Put($"{Cours}/{a}/attribution", new { teacherId = t1, confirmReplace = false }).Ok();
+        await admin.Put($"{Cours}/{b}/attribution", new { teacherId = t2, confirmReplace = false }).Ok();
+        const string path = "/api/enseignant/horaire";
+        var slot = await admin.Post(path, new { courseId = a, day = 1, startMinute = 480, endMinute = 540 }).Ok();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.Post(path, new { courseId = b, day = 1, startMinute = 510, endMinute = 570 }).Fail()).Status);
+        await admin.Post(path, new { courseId = b, day = 1, startMinute = 540, endMinute = 600 }).Ok();
+        var p2 = (await admin.Post("/api/etablissement/promotions", new { code = "INF2", name = "Deuxième année", level = 2, isActive = true, monthlyFee = 55000m, oneTimeFees = Array.Empty<object>() }).Ok()).GetProperty("id").GetString()!;
+        var c = await CourseAsync(admin, p2, 1, "Chimie", 10m);
+        await admin.Put($"{Cours}/{c}/attribution", new { teacherId = t1, confirmReplace = false }).Ok();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.Post(path, new { courseId = c, day = 1, startMinute = 500, endMinute = 520 }).Fail()).Status);
+        await admin.Post("/api/utilisateurs", new { userName = "prof.horaire", displayName = "Professeur test", role = "Enseignant", password = "Provisoire1", staffMemberId = t1 }).Ok();
+        var teacher = await app.FirstLogin("prof.horaire", "Provisoire1", "Test2026!");
+        Assert.Equal(a, Assert.Single((await teacher.GetAsync(path).Ok()).EnumerateArray()).GetProperty("courseId").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.Post(path, new { courseId = a, day = 2, startMinute = 480, endMinute = 540 }).Fail()).Status);
+        var slotId = slot.GetProperty("id").GetString();
+        await admin.Post($"{path}/{slotId}/annulation", new { reason = "Réorganisation" }).Ok();
+        Assert.Empty((await teacher.GetAsync(path).Ok()).EnumerateArray());
+        await admin.Post(path, new { courseId = c, day = 1, startMinute = 480, endMinute = 540 }).Ok();
+        await admin.Post($"{Cours}/{c}/retrait-attribution", new { reason = "Réorganisation" }).Ok();
+        Assert.Empty((await teacher.GetAsync(path).Ok()).EnumerateArray());
+    }
+
+    [Fact]
     public async Task Course_numbers_names_and_hours_follow_the_v79_rules()
     {
         var admin = await app.InstalledAdmin();

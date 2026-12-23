@@ -283,6 +283,7 @@ public sealed class DevicePairingRegistry
 public sealed record AuthorizedDevice(Guid Id, string Name, DateTime ExpiresUtc, bool Revoked);
 public sealed record PairingInvitation(string Token, DateTime ExpiresUtc);
 public sealed record PairingAccept(string InvitationToken, string DeviceId, string DeviceName);
+public sealed record DeviceRevocationRequest(string Password, string Reason);
 public sealed record DeviceLoginRequest(Guid GrantId, string DeviceId, string Secret);
 public sealed record DeviceProofRequest(Guid GrantId, string DeviceId, string Nonce);
 public sealed record DeviceProofReply(string Proof);

@@ -92,7 +92,7 @@ public sealed class CashService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         var lastClosing = await CashLock.LastAsync(db, ct);
         if (CashLock.Covers(lastClosing, e.Date, e.CreatedAtUtc)) throw new DomainException("date", "Cette dépense appartient à une caisse arrêtée.");
         e.Status = OperationStatus.Annule; e.CancelledAtUtc = clock.UtcNow; e.CancelledBy = user.Name; e.CancellationReason = reason.Trim();
-        audit.Record("depense.annulee", "Depense", id.ToString(), $"Dépense {e.Number} annulée.", new { motif = reason });
+        audit.Record("depense.annulee", "Depense", id.ToString(), $"Dépense {e.Number} annulée. Motif : {reason}.", new { motif = reason });
         await db.SaveChangesAsync(ct);
         return ToDto(e);
     }, ct);
@@ -126,8 +126,19 @@ public sealed class CashService(IAppDbContext db, IWriteGate gate, IAuditLog aud
                 AnonymousDisplay.Label(receiptCodes, r.EnrollmentId, r.Name), Labels.Of(r.Method), r.Amount, 0))
             .Concat(expenses.Select(e => new CashMovementDto(e.Date, "Dépense", e.Number, e.Label, Labels.Of(e.Method), 0, e.Amount)))
             .OrderBy(m => m.Date).ThenBy(m => m.Number).ToList();
+        var methods = movements.GroupBy(m => m.Method, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new CashMethodDto(g.Key, g.Sum(m => m.In), g.Sum(m => m.Out), g.Sum(m => m.In - m.Out))).ToList();
+        // Même un mouvement hors espèces modifie le rapprochement de la période.
+        // Ne jamais inclure les noms des apprenants dans l'empreinte.
+        var snapshot = new
+        {
+            Date = day, LastClosingId = last?.Id, Opening = opening,
+            Movements = movements.Select(m => new { m.Date, m.Type, m.Number, m.Method, m.In, m.Out }).ToArray(),
+        };
+        var reviewKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(snapshot)));
         return new CashSituationDto(last is null ? (movements.Count > 0 ? movements[0].Date : day) : start, day, opening, cashIn, cashOut,
-            opening + cashIn - cashOut, receipts.Where(r => r.Method != PaymentMethod.Especes).Sum(r => r.Amount), last?.Date, movements);
+            opening + cashIn - cashOut, receipts.Where(r => r.Method != PaymentMethod.Especes).Sum(r => r.Amount), last?.Date, movements, methods, reviewKey);
     }
 
     public Task<CashClosingDto> CloseAsync(CashClosingRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
@@ -141,6 +152,10 @@ public sealed class CashService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         if (latest is not null && input.Date <= latest.Date)
             throw new DomainException("date", $"La caisse est déjà arrêtée au {latest.Date:dd/MM/yyyy}. Les opérations enregistrées depuis seront comptées dans le prochain arrêté.");
         var situation = await SituationAsync(input.Date, ct);
+        if (input.ReviewKey is not null && !string.Equals(input.ReviewKey, situation.ReviewKey, StringComparison.Ordinal))
+            throw new ConflictException("Les mouvements de la période ont changé. Actualisez le compte et contrôlez de nouveau l'écart avant l'arrêté.");
+        if (input.Note?.Trim().Length > 1000)
+            throw new DomainException("note", "Limitez l'observation de caisse à 1 000 caractères.");
         var difference = input.CountedCash - situation.ExpectedCash;
         if (difference != 0 && string.IsNullOrWhiteSpace(input.Note))
             throw new DomainException("note", "Un écart existe entre l'espèce comptée et l'espèce attendue : expliquez-le.");
@@ -152,7 +167,8 @@ public sealed class CashService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         };
         db.CashClosings.Add(closing);
         audit.Record("caisse.arretee", "ArreteCaisse", closing.Id.ToString(),
-            $"Caisse arrêtée au {input.Date:dd/MM/yyyy} : attendu {Money.Number(situation.ExpectedCash)}, compté {Money.Number(input.CountedCash)}, écart {Money.Number(difference)}.");
+            $"Caisse arrêtée au {input.Date:dd/MM/yyyy} : attendu {Money.Number(situation.ExpectedCash)}, compté {Money.Number(input.CountedCash)}, écart {Money.Number(difference)}."
+            + (closing.Note is { Length: > 0 } note ? $" Observation : {note}" : string.Empty));
         await db.SaveChangesAsync(ct);
         return ToDto(closing);
     }, ct);
