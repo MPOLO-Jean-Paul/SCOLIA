@@ -73,6 +73,7 @@ case "$version" in
   1.3.42) minimum=3669532 ;;
   1.3.43) minimum=3669750 ;;
   1.3.44) minimum=3670844 ;;
+  1.3.45) minimum=3670906 ;;
   1.3.37) minimum=3668048 ;;
 esac
 if (( minimum > 0 )); then
