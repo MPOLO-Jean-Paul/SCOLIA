@@ -1001,7 +1001,7 @@ public sealed class MarksPage : PageViewModel
                 Promotions = choices;
                 Raise(nameof(Promotions));
             }
-            promotion = Promotions.FirstOrDefault(p => p.Value == preferred) ?? Promotions.FirstOrDefault();
+            promotion = Promotions.FirstOrDefault(p => p.Value == preferred) ?? (Promotions.Count > 0 ? Promotions[0] : null);
             Raise(nameof(Promotion));
         }
         finally { publishingSelections = false; }
