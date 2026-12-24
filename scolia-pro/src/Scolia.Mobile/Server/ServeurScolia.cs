@@ -14,7 +14,10 @@ namespace Scolia.Mobile.Server;
 /// </summary>
 // Le serveur maintient volontairement une connexion réseau vers des appareils
 // autorisés : connectedDevice est le type Android prévu pour cette activité.
-[Service(Name = "com.jpservices.scolia.ServeurScolia", Exported = false, StopWithTask = false, ForegroundServiceType = ForegroundService.TypeConnectedDevice)]
+// android:stopWithTask est false par défaut. .NET Android ne propose pas cette
+// propriété dans ServiceAttribute ; la recette contrôle le manifeste APK et
+// l'accès HTTP après retrait effectif de la tâche.
+[Service(Name = "com.jpservices.scolia.ServeurScolia", Exported = false, ForegroundServiceType = ForegroundService.TypeConnectedDevice)]
 public sealed class ServeurScolia : Service
 {
     private const string Channel = "serveur";
