@@ -30,8 +30,7 @@ internal static class MobileArtworkCapture
                 ReferenceEquals(menu, MobileArtwork.MenuFor(kind)));
             var (top, middle, bottom) = MobileArtwork.MenuColorsFor(kind);
             foreach (var color in new[] { top, middle, bottom })
-                Check($"{kind} : portée chromatique du pictogramme blanc", ThemeContrast.Ratio(Brushes.White,
-                    new SolidColorBrush(Color.Parse(color))) >= 3.0);
+                Check($"{kind} : portée chromatique du pictogramme blanc", ThemeContrast.Ratio(Colors.White, Color.Parse(color)) >= 3.0);
         }
         Check("Familles chromatiques distinctes", FeatureVisuals.PageIcons.Values.Select(MobileArtwork.ColorsFor).Distinct().Count() >= 5);
         foreach (var size in new[] { 16, 24, 32, 48 })
