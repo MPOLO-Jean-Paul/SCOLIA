@@ -34,7 +34,10 @@ public sealed class PhoneServer(Context context) : ILocalServer
 
     // La présence de la notification ne prouve pas que Kestrel accepte les connexions.
     // Le diagnostic est exécuté par le service Android, même si l'activité n'est plus visible.
-    private static readonly HttpClient ProbeClient = new() { Timeout = TimeSpan.FromSeconds(4) };
+    // Les auto-tests d'adresses locales ne doivent jamais emprunter le proxy
+    // Internet configuré sur le téléphone.
+    private static readonly HttpClient ProbeClient = new(new HttpClientHandler { UseProxy = false })
+        { Timeout = TimeSpan.FromSeconds(4) };
     private int consecutiveHealthFailures;
     private int healthProbeInProgress;
     private bool? lastLocalHealth;
@@ -48,6 +51,41 @@ public sealed class PhoneServer(Context context) : ILocalServer
 
     /// <summary>Montré sur l'écran « Faire de ce téléphone le serveur » si l'API ne démarre pas.</summary>
     public string? Diagnostic => LastDiagnostic;
+
+    // Le dernier contrôle réellement réalisé hors interface reste lisible
+    // après un nouveau processus. Aucun nom, jeton, IP ni donnée scolaire.
+    private const string EvidenceStore = "scolia-host-observation";
+    public string LastBackgroundEvidence
+    {
+        get
+        {
+            try
+            {
+                var state = context.GetSharedPreferences(EvidenceStore, FileCreationMode.Private);
+                var when = state?.GetLong("utc-ms", 0) ?? 0;
+                var result = state?.GetString("result", string.Empty);
+                if (when > 0 && result is { Length: > 0 })
+                    return $"Dernier contrôle hors interface : {DateTimeOffset.FromUnixTimeMilliseconds(when).ToLocalTime():dd/MM HH:mm:ss} · {result} (historique, pas une preuve actuelle).";
+            }
+            catch (Exception ex) when (ex is Java.Lang.RuntimeException or ArgumentOutOfRangeException)
+            { Android.Util.Log.Warn("SCOLIA-Serveur", $"Historique indisponible : {ex.GetType().Name}"); }
+            return "Aucun contrôle hors interface enregistré. Quittez SCOLIA, attendez puis vérifiez depuis un autre appareil.";
+        }
+    }
+
+    private void RecordBackgroundEvidence(string result)
+    {
+        if (AndroidAlerts.InForeground()) return;
+        try
+        {
+            var editor = context.GetSharedPreferences(EvidenceStore, FileCreationMode.Private)?.Edit();
+            editor?.PutLong("utc-ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            editor?.PutString("result", result);
+            editor?.Apply();
+        }
+        catch (Exception ex) when (ex is Java.Lang.RuntimeException or InvalidOperationException)
+        { Android.Util.Log.Warn("SCOLIA-Serveur", $"Historique du serveur non enregistré : {ex.GetType().Name}"); }
+    }
 
     private void SetDiagnostic(string message)
     {
@@ -80,7 +118,10 @@ public sealed class PhoneServer(Context context) : ILocalServer
         {
             if (explicitlyStopped) return;
             shouldHost = true;
-            if (!ServeurScolia.IsActive)
+            // Le choix explicite de revenir dans SCOLIA est un moment autorisé
+            // pour réaffirmer la promotion, même si Android avait déclassé le
+            // service sans tuer le processus. Ne pas redémarrer Kestrel.
+            if (!ServeurScolia.IsActive || AndroidAlerts.InForeground())
             {
                 try { ServeurScolia.Begin(context); }
                 catch (Exception ex) when (ex is Java.Lang.RuntimeException or InvalidOperationException
@@ -123,12 +164,14 @@ public sealed class PhoneServer(Context context) : ILocalServer
     {
         if (ConnectionStore.Load()?.Mode != ConnectionSettings.Local) return;
         if (Interlocked.Exchange(ref healthProbeInProgress, 1) != 0) return;
+        var generation = ServeurScolia.Generation;
         try
         {
             if (!IsServing)
             {
                 lock (gate) lastLocalHealth = false;
                 SetDiagnostic("Serveur non prêt : tentative de démarrage ou de récupération de l'API.");
+                RecordBackgroundEvidence("API non prête");
                 EnsureServingFromForegroundService();
                 return;
             }
@@ -146,6 +189,7 @@ public sealed class PhoneServer(Context context) : ILocalServer
                 healthy = false;
             }
 
+            if (generation != ServeurScolia.Generation || !IsServing) return;
             lock (gate) lastLocalHealth = healthy;
 
             // Une API accessible sur 127.0.0.1 n'est pas forcément accessible
@@ -192,21 +236,34 @@ public sealed class PhoneServer(Context context) : ILocalServer
                 { Android.Util.Log.Warn("SCOLIA-Serveur", $"Test d'adresse réseau indisponible : {ex.GetType().Name}"); }
             }
 
+            if (generation != ServeurScolia.Generation || !IsServing) return;
+            var power = AndroidBackground.ReadState(context);
+            var deferred = power.DeferRecovery(AndroidAlerts.InForeground(), AndroidBackground.IsDeviceIdle(context), AndroidBackground.IsInteractive(context));
             if (healthy)
+            {
                 SetDiagnostic(networkAddressHealthy switch
                 {
-                    true => "API locale et adresse réseau du téléphone : accessibles. Tester la liaison depuis le PC.",
-                    false => "API locale accessible, adresse réseau non vérifiée. Contrôler Wi-Fi, partage ou VPN depuis le PC.",
-                    _ => "API locale accessible. Test réseau externe à effectuer depuis un autre appareil."
+                    true => "API locale : OK. Adresse réseau : autotest OK (pas un test depuis un autre appareil).",
+                    false => "API locale : OK. Adresse réseau : autotest non concluant. Vérifier Wi-Fi ou partage.",
+                    _ => "API locale : OK. Aucune adresse réseau testée. Vérifier depuis un autre appareil."
                 });
+                RecordBackgroundEvidence(networkAddressHealthy == true ? "API locale et autotest réseau OK" : "API locale OK ; réseau externe non vérifié");
+            }
             else
-                SetDiagnostic("API scolaire locale injoignable : vérification et récupération en cours.");
+            {
+                SetDiagnostic(deferred
+                    ? "Contrôle local non concluant sous restriction Android : reprise du diagnostic au retour du réseau."
+                    : "API scolaire locale injoignable : vérification et récupération en cours.");
+                RecordBackgroundEvidence(deferred ? "API non vérifiée sous restriction Android" : "API locale injoignable");
+            }
 
             bool shouldRestart = false;
             lock (gate)
             {
                 if (!shouldHost || explicitlyStopped) return;
-                consecutiveHealthFailures = healthy ? 0 : consecutiveHealthFailures + 1;
+                // Un échec de sonde sous Doze/restriction OS n'est pas une
+                // panne Kestrel démontrée. Ne pas provoquer une coupure de plus.
+                consecutiveHealthFailures = healthy || deferred ? 0 : consecutiveHealthFailures + 1;
                 if (consecutiveHealthFailures >= 3)
                 {
                     consecutiveHealthFailures = 0;

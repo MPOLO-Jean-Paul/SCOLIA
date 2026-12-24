@@ -60,7 +60,7 @@ public static class MobilePlatform
         // Les paramètres réseau montrent l'état réellement observé du service
         // et de l'API. Une notification seule ne prouve pas que les clients peuvent
         // se connecter : les deux états sont présentés séparément.
-        Platform.IsHostForegroundActive = () => Server.ServeurScolia.IsActive;
+        Platform.IsHostForegroundActive = () => Server.ServeurScolia.IsReportedForeground(app);
         Platform.IsHostApiServing = () => Server.PhoneServer.Get(app).IsServingVerified;
         Platform.HostNetworkDiagnostic = () => Server.PhoneServer.Get(app).LastDiagnostic;
         Platform.CheckHostNetworkAsync = () => Server.PhoneServer.Get(app).VerifyAndRecoverInBackgroundAsync();
@@ -73,6 +73,9 @@ public static class MobilePlatform
         Platform.EnsureHostAvailable = () => Server.PhoneServer.Get(app).EnsureServingOnResume();
         // Téléphone serveur : écran éteint, il doit rester joignable. Android ne doit pas le freiner pour la batterie.
         Platform.BackgroundAllowed = () => AndroidBackground.IsAllowed(context ?? app);
+        Platform.ReadHostPowerState = () => AndroidBackground.ReadState(context ?? app);
+        Platform.HostBackgroundEvidence = () => Server.PhoneServer.Get(app).LastBackgroundEvidence;
+        Platform.OpenBatterySettings = () => AndroidBackground.OpenBatteryList(context ?? app);
         Platform.AllowBackground = () => AndroidBackground.Ask(context ?? app);
         Platform.OpenAppSettings = () => AndroidBackground.OpenSettings(context ?? app);
         Platform.BackgroundHint = AndroidBackground.HintFor(Android.OS.Build.Manufacturer);

@@ -67,6 +67,7 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
             Refresh();
         });
         OpenAppSettings = new RelayCommand(() => Platform.OpenAppSettings?.Invoke());
+        OpenBatterySettings = new RelayCommand(() => Platform.OpenBatterySettings?.Invoke());
         OpenPowerOptions = new RelayCommand(PosteAdmin.OpenPowerOptions);
         // Code QR : le serveur le montre, l'autre appareil le scanne.
         ShowCode = new RelayCommand(shell.ShowPairing);
@@ -133,7 +134,12 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
 
     /// <summary>Téléphone serveur : Android le laisse-t-il travailler écran éteint, sans économie de batterie ?</summary>
     public bool ShowBackground => IsPhoneServer && Platform.BackgroundAllowed is not null;
-    public bool BackgroundOk => Platform.BackgroundAllowed?.Invoke() ?? true;
+    public bool BackgroundOk => Platform.ReadHostPowerState?.Invoke() is { } state
+        ? state.Ready : Platform.BackgroundAllowed?.Invoke() ?? true;
+    public string BackgroundPowerDiagnostic => Platform.ReadHostPowerState?.Invoke().Description ?? "État batterie non vérifié.";
+    public string BackgroundEvidence => Platform.HostBackgroundEvidence?.Invoke() ?? "Aucun contrôle de fond enregistré.";
+    public bool CanOpenBatterySettings => ShowBackground && Platform.OpenBatterySettings is not null;
+    public bool CanOpenAppSettings => ShowBackground && Platform.OpenAppSettings is not null;
     public bool BackgroundBlocked => !BackgroundOk;
     public bool HostForegroundActive => Platform.IsHostForegroundActive?.Invoke() == true;
     public bool HostApiServing => Platform.IsHostApiServing?.Invoke() == true;
@@ -150,8 +156,8 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
         : !HostApiServing
             ? "La notification serveur est présente, mais l'API scolaire n'écoute pas encore. Vérifiez le serveur ; ses données seront conservées."
         : !BackgroundOk
-            ? "L'API scolaire fonctionne, mais Android peut la suspendre en veille. Autorisez l'activité en arrière-plan de SCOLIA."
-        : "Le serveur fonctionne. Pour confirmer l'accès à distance, essayez depuis un autre appareil connecté à Internet.";
+            ? "L'API locale répond, mais Android peut couper le service ou son réseau. Vérifiez les restrictions ci-dessous et ouvrez les réglages Batterie."
+        : "Les réglages Android connus ne bloquent pas SCOLIA. L'accès réel doit être confirmé depuis un autre appareil, sur le même Wi-Fi ou par le relais Internet.";
     public string BackgroundHint => Platform.BackgroundHint;
     public bool HasBackgroundHint => ShowBackground && BackgroundHint.Length > 0;
 
@@ -301,6 +307,7 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public AsyncCommand CheckMobileUpdates { get; }
     public AsyncCommand VerifyBackgroundServer { get; }
     public RelayCommand OpenAppSettings { get; }
+    public RelayCommand OpenBatterySettings { get; }
     public RelayCommand OpenPowerOptions { get; }
 
     /// <summary>Actualise les indicateurs lors de l'ouverture du centre Réseau.</summary>
@@ -317,7 +324,8 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
                      nameof(IsPhoneServer), nameof(IsPhoneClient), nameof(CanBecomeServer), nameof(ShowBackground), nameof(BackgroundOk),
                      nameof(BackgroundBlocked), nameof(HostForegroundActive), nameof(HostApiServing),
                      nameof(BackgroundHealthy), nameof(BackgroundNeedsAttention),
-                     nameof(BackgroundTitle), nameof(BackgroundLine), nameof(MobileUpdateStatus), nameof(BackgroundDiagnostic), nameof(HasBackgroundHint), nameof(ShowAwake), nameof(AwakeLine),
+                     nameof(BackgroundTitle), nameof(BackgroundLine), nameof(MobileUpdateStatus), nameof(BackgroundDiagnostic),
+                     nameof(BackgroundPowerDiagnostic), nameof(BackgroundEvidence), nameof(CanOpenBatterySettings), nameof(CanOpenAppSettings), nameof(HasBackgroundHint), nameof(ShowAwake), nameof(AwakeLine),
                      nameof(AccessSummary), nameof(AccessTitle), nameof(AccessBrush), nameof(WifiState), nameof(InternetState), nameof(WifiBrush),
                      nameof(InternetBrush), nameof(CanManageDevices), nameof(HasAddresses), nameof(AddressList), nameof(IsWindows), nameof(IsServerWindows) })
             Raise(name);

@@ -18,7 +18,8 @@ server=next(part for part in services if part.startswith('service ') and
             'com.jpservices.scolia.ServeurScolia' in part)
 flag=next((line for line in server.splitlines() if 'android:stopWithTask' in line),None)
 assert flag is None or flag.strip().endswith('(type 0x12)0x0'), flag
-print('Manifeste APK : service conservé au retrait de tâche (stopWithTask false).')
+assert 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' in manifest
+print('Manifeste APK : service conservé au retrait de tâche (stopWithTask false) et demande batterie déclarée.')
 PYMANIFEST
 adb install -r "$apk"
 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
@@ -337,10 +338,16 @@ for path in files:
 print(f"{len(files)} captures PNG intègres.")
 PY
 
-# Hébergement réel, sur le même paquet jetable uniquement. L'ordinateur de
-# recette agit comme client HTTP externe via adb forward (pas un test Wi-Fi physique).
-# Simuler le réglage Batterie volontairement accordé, uniquement dans cet émulateur.
-adb shell dumpsys deviceidle whitelist +"$package" >/dev/null
+# Hébergement réel, sur le même paquet jetable uniquement. En plus de
+# adb forward (dépannage), interroger l'adresse non-loopback du réseau
+# émulé depuis un autre UID (shell), et la redirection NAT du routeur virtuel.
+# Aucun de ces mécanismes ne reproduit la radio et la surcouche d'un téléphone.
+# Ne pas accorder d'exemption préalablement : observer le dialogue système
+# déclenché par l'application lors du choix serveur (émulateur jetable).
+adb shell dumpsys deviceidle whitelist -"$package" >/dev/null
+if adb shell dumpsys deviceidle whitelist | grep -Fq "user,$package,"; then
+  echo 'Exemption batterie déjà accordée, demande impossible à tester.' >&2; exit 1
+fi
 adb shell am force-stop "$package"
 adb shell am start -W -n "$component"
 wait_for_connection serveur-choix
@@ -353,8 +360,71 @@ print((x1+x2)//2,(y1+y2)//2)
 PYHOST
 )"
 adb shell input tap "$host_x" "$host_y"
+
+# La demande système doit réellement s'afficher avec un bouton positif. Ne pas
+# la remplacer par une permission ADB. Le clic représente ici l'accord volontaire
+# du testeur sur un émulateur CI neuf, jamais sur un téléphone d'établissement.
+allowed=0
+for attempt in $(seq 1 45); do
+  adb shell dumpsys activity activities > "$output/serveur-batterie-activites.txt"
+  if ! grep -E '(mResumedActivity|topResumedActivity)' "$output/serveur-batterie-activites.txt" | grep -Fq 'RequestIgnoreBatteryOptimizations'; then sleep 1; continue; fi
+  adb shell uiautomator dump /sdcard/scolia-battery-dialog.xml >/dev/null 2>&1 || continue
+  adb pull /sdcard/scolia-battery-dialog.xml "$output/serveur-batterie-dialogue.xml" >/dev/null 2>&1 || continue
+  if coords="$(python3 - "$output/serveur-batterie-dialogue.xml" <<'PYBATTERY'
+import re,sys,xml.etree.ElementTree as ET
+node=next(n for n in ET.parse(sys.argv[1]).iter('node') if n.get('resource-id')=='android:id/button1'
+          and n.get('package','').endswith('.settings') and n.get('enabled')=='true')
+x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds')))
+print((x1+x2)//2,(y1+y2)//2)
+PYBATTERY
+)"; then
+    adb exec-out screencap -p > "$output/serveur-batterie-dialogue.png"
+    read -r allow_x allow_y <<< "$coords"
+    adb shell input tap "$allow_x" "$allow_y"
+    allowed=1; break
+  fi
+  sleep 1
+done
+test "$allowed" = 1
+for attempt in $(seq 1 15); do
+  adb shell dumpsys deviceidle whitelist > "$output/serveur-batterie-accordee.txt"
+  if grep -Fq "user,$package," "$output/serveur-batterie-accordee.txt"; then break; fi
+  sleep 1
+done
+grep -Fq "user,$package," "$output/serveur-batterie-accordee.txt"
 adb forward tcp:15080 tcp:5080
-health() { curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15080/api/sante >/dev/null; }
+# NAT de l'émulateur vers le port du guest, distinct d'adb forward.
+# La commande est limitée au runner CI et à la VM jetable.
+adb emu redir add tcp:15081:5080 | tee "$output/serveur-redir.txt"
+grep -q '^OK' "$output/serveur-redir.txt"
+guest_ip="$(adb shell ip -o -4 addr show up scope global | tr -d '\r' | awk '$2 ~ /^(wlan|eth)/ { sub(/\/.*/, "", $4); print $4; exit }')"
+[[ "$guest_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+printf 'Interface réseau de recette : %s\n' "$guest_ip" > "$output/serveur-guest-ip.txt"
+# L'UID shell et le routeur virtuel doivent joindre le port TCP réellement
+# exposé. Conserver la réponse exacte par trajet et les infos réseau en cas
+# d'échec : aucune sonde n'est remplacée par la redirection ADB de dépannage.
+adb shell ip addr show > "$output/serveur-interfaces.txt"
+adb shell ip route show table all > "$output/serveur-routes.txt"
+adb shell toybox nc --help > "$output/serveur-nc-aide.txt" 2>&1 || true
+health() {
+  curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15080/api/sante >/dev/null
+}
+virtual_health() {
+  curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15081/api/sante >/dev/null
+}
+guest_health() {
+  # nc de Toybox s'arrête parfois dès EOF sur stdin. Garder le flux ouvert
+  # pendant la réponse HTTP, sans demander d'autre requête ni de permission.
+  # -T empêche toute conversion CR/LF d'un pseudo-terminal adb.
+  local label="${1:-controle}" reply
+  if ! reply="$({ printf 'GET /api/sante HTTP/1.1\r\nHost: %s:5080\r\nConnection: close\r\n\r\n' "$guest_ip"; sleep 1; } |
+    timeout 8 adb shell -T "toybox nc -w 4 $guest_ip 5080" 2>>"$output/serveur-$label-guest-erreur.txt" | tr -d '\r')"; then
+    printf '%s\n' "$reply" > "$output/serveur-$label-guest-reponse.txt"
+    return 1
+  fi
+  printf '%s\n' "$reply" > "$output/serveur-$label-guest-reponse.txt"
+  grep -Eq '^HTTP/1\.[01] 200' <<< "$reply"
+}
 healthy=0
 for attempt in $(seq 1 60); do
   if health 2>/dev/null; then healthy=1; break; fi
@@ -366,8 +436,25 @@ assert_host() {
   adb shell dumpsys activity services "$package" > "$output/serveur-$label.txt"
   grep -q 'ServeurScolia' "$output/serveur-$label.txt"
   grep -q 'isForeground=true' "$output/serveur-$label.txt"
-  for probe in $(seq 1 5); do health; sleep 2; done
-  echo "API réelle accessible depuis le client de recette : $label."
+  for probe in $(seq 1 5); do
+    if ! health 2>"$output/serveur-$label-adb-erreur.txt"; then
+      echo "Échec sonde adb forward ($label/$probe)" >&2
+      cat "$output/serveur-$label-adb-erreur.txt" >&2
+      return 1
+    fi
+    if ! guest_health "$label-$probe"; then
+      echo "Échec sonde IP guest $guest_ip ($label/$probe)" >&2
+      cat "$output/serveur-$label-$probe-guest-erreur.txt" "$output/serveur-$label-$probe-guest-reponse.txt" >&2
+      return 1
+    fi
+    if ! virtual_health 2>"$output/serveur-$label-nat-erreur.txt"; then
+      echo "Échec sonde NAT émulé ($label/$probe)" >&2
+      cat "$output/serveur-$label-nat-erreur.txt" >&2
+      return 1
+    fi
+    sleep 2
+  done
+  echo "API accessible via ADB, IP non-loopback (UID shell) et NAT émulé : $label."
 }
 assert_host visible
 adb shell input keyevent KEYCODE_HOME
@@ -382,6 +469,15 @@ sleep 3
 adb shell dumpsys power > "$output/serveur-veille-power.txt"
 grep -Eq 'mWakefulness=Asleep|mWakefulness=Dozing' "$output/serveur-veille-power.txt"
 assert_host ecran-eteint
+# Doze forcé après débranchement simulé : le simple écran éteint
+# ne déclenche pas nécessairement les restrictions réseau d'Android.
+adb shell dumpsys battery unplug
+adb shell dumpsys deviceidle force-idle | tee "$output/serveur-doze.txt"
+adb shell dumpsys deviceidle > "$output/serveur-doze-etat.txt"
+grep -Eq 'mState=IDLE([[:space:]]|$)' "$output/serveur-doze-etat.txt"
+assert_host doze-exemption
+adb shell dumpsys deviceidle unforce
+adb shell dumpsys battery reset
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n "$component"
@@ -408,10 +504,11 @@ assert_host tache-retiree
 # Un arrêt explicite par Android doit rester un arrêt (jamais contourné).
 adb shell am force-stop "$package"
 sleep 3
-if health 2>/dev/null; then echo 'Le serveur a ignoré un arrêt explicite.' >&2; exit 1; fi
+if health 2>/dev/null || virtual_health 2>/dev/null || guest_health 2>/dev/null; then echo 'Le serveur a ignoré un arrêt explicite.' >&2; exit 1; fi
 adb forward --remove tcp:15080
+adb emu redir del tcp:15081
 adb shell dumpsys deviceidle whitelist -"$package" >/dev/null
-echo '{"visible":true,"home":true,"screenOff":true,"taskRemoved":true,"forceStopHonored":true,"transport":"adb-forward-http"}' > "$output/serveur-resultat.json"
+echo '{"visible":true,"home":true,"screenOff":true,"taskRemoved":true,"forceStopHonored":true,"nativeBatteryDialogAccepted":true,"dozeWithUserExemption":true,"guestNonLoopback":true,"virtualNat":true,"transport":"adb-forward+guest-nonloopback+emulator-redir-http"}' > "$output/serveur-resultat.json"
 
 # Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
 printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"confirmedFeatureClick":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true,"serverBackground":true}\n' "$package" > "$output/resultat.json"
