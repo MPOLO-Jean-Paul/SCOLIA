@@ -109,6 +109,7 @@ public static class PosteAdmin
     /// </summary>
     public static async Task<string> RunAsync(string action, CancellationToken ct = default)
     {
+        if (Platform.IsStoreBuild) throw new InvalidOperationException("Cette édition client ne modifie pas les services Windows du poste principal.");
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Cette action est disponible sous Windows uniquement.");
         if (IsElevated()) return await Task.Run(() => Execute(action), ct);
 

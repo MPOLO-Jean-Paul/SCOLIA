@@ -9,7 +9,7 @@ namespace Scolia.Bureau.Infrastructure;
 public static class DeviceIdentity
 {
     private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "poste.json");
+        Platform.UserDataDirectory, "poste.json");
 
     private sealed record Stored(string Id);
 

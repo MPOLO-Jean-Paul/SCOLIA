@@ -20,7 +20,7 @@ public sealed record ConnectionSettings(string Mode, string? Url = null, string?
 public static class ConnectionStore
 {
     private static readonly string DefaultFilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "connexion.json");
+        Platform.UserDataDirectory, "connexion.json");
     private static readonly AsyncLocal<string?> ScopedPath = new();
     private static string FilePath => ScopedPath.Value ?? DefaultFilePath;
 
