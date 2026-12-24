@@ -86,7 +86,8 @@
     <Setter Property="Grid.ColumnSpan" Value="6" />
     <Setter Property="Margin" Value="12,4,12,0" />
     <Setter Property="FontSize" Value="{DynamicResource FsDisplay}" />
-    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource PhoneInkBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="LineHeight" Value="{DynamicResource LhPhoneDisplay}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone :is(UserControl).shortphone TextBlock#PhonePageHeading">
@@ -223,7 +224,9 @@
   </Style>
   <Style Selector="LayoutTransformControl.phone TextBox.field, LayoutTransformControl.phone TextBox.w11, LayoutTransformControl.phone ComboBox, LayoutTransformControl.phone CalendarDatePicker, LayoutTransformControl.phone NumericUpDown">
     <Setter Property="MinHeight" Value="48" />
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneOutlineBrush}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone TextBlock.fieldlabel">
     <Setter Property="FontWeight" Value="Medium" />
@@ -320,6 +323,8 @@
     <Setter Property="Background" Value="{DynamicResource PhoneBgBrush}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess TextBox.authfield">
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneOutlineBrush}" />
+    <Setter Property="MinHeight" Value="48" />
     <Setter Property="CornerRadius" Value="16" />
     <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
   </Style>
@@ -327,7 +332,8 @@
     <Setter Property="CornerRadius" Value="16" />
   </Style>
   <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess Button.authprimary, LayoutTransformControl.phone ScrollViewer.fluentaccess Button.authsecondary">
-    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="CornerRadius" Value="26" />
   </Style>
   <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess Border.authlogo, LayoutTransformControl.phone ScrollViewer.fluentaccess Border.accessbadge">
     <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
@@ -388,21 +394,12 @@
     <Setter Property="LineHeight" Value="{DynamicResource LhPhoneBody}" />
   </Style>
   <!-- A + B : ressources de thème dynamiques, aucun changement de session ou de navigation. -->
-  <Style Selector="LayoutTransformControl.phone TextBlock#PhonePageHeading">
-    <Setter Property="Foreground" Value="{DynamicResource PhoneInkBrush}" />
-    <Setter Property="FontWeight" Value="Bold" />
-  </Style>
   <Style Selector="LayoutTransformControl.phone TextBlock.mobiledetail, LayoutTransformControl.phone TextBlock.phonelabel, LayoutTransformControl.phone TextBlock.phonesub">
     <Setter Property="Foreground" Value="{DynamicResource PhoneSubtleBrush}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone Button.primary, LayoutTransformControl.phone Button.stickyaction">
     <Setter Property="MinHeight" Value="48" />
     <Setter Property="CornerRadius" Value="24" />
-  </Style>
-  <Style Selector="LayoutTransformControl.phone TextBox.field, LayoutTransformControl.phone TextBox.w11, LayoutTransformControl.phone ComboBox, LayoutTransformControl.phone CalendarDatePicker, LayoutTransformControl.phone NumericUpDown">
-    <Setter Property="CornerRadius" Value="14" />
-    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource PhoneOutlineBrush}" />
   </Style>
   <Style Selector="LayoutTransformControl.phone TextBox.field /template/ Border#PART_BorderElement, LayoutTransformControl.phone TextBox.w11 /template/ Border#PART_BorderElement">
     <Setter Property="CornerRadius" Value="14" />
@@ -435,13 +432,5 @@
   </Style>
   <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess TextBlock.authsubtitle">
     <Setter Property="Foreground" Value="{DynamicResource PhoneSubtleBrush}" />
-  </Style>
-  <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess TextBox.authfield">
-    <Setter Property="BorderBrush" Value="{DynamicResource PhoneOutlineBrush}" />
-    <Setter Property="MinHeight" Value="48" />
-  </Style>
-  <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess Button.authprimary, LayoutTransformControl.phone ScrollViewer.fluentaccess Button.authsecondary">
-    <Setter Property="MinHeight" Value="48" />
-    <Setter Property="CornerRadius" Value="26" />
   </Style>
 </Styles>

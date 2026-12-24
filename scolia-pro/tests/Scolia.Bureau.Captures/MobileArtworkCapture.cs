@@ -43,8 +43,8 @@ internal static class MobileArtworkCapture
         {
             Application.Current!.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
             var ink = new SolidColorBrush(Color.Parse(dark ? "#F3F6FF" : "#15253F"));
-            var background = new SolidColorBrush(Color.Parse(dark ? "#000000" : "#F4F4F5"));
-            var surface = new SolidColorBrush(Color.Parse(dark ? "#1B1B1B" : "#FFFFFF"));
+            var background = new SolidColorBrush(Color.Parse(dark ? "#101214" : "#F5F7FA"));
+            var surface = new SolidColorBrush(Color.Parse(dark ? "#22262B" : "#FFFFFF"));
             var grid = new UniformGrid { Columns = 4 };
             foreach (var (page, kind) in FeatureVisuals.PageIcons)
             {
