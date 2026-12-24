@@ -547,7 +547,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public bool TeacherOnly => (Can(Perm.MarksEncode) || Can(Perm.JuryEncode)) && !Can(Perm.AcademicsRead);
 
     /// <summary>Compte étudiant : consultation de ses résultats publiés seulement, sans synchronisation ni direct.</summary>
-    public bool StudentOnly => Can(Perm.OwnResultsRead);
+    public bool ParentOnly => Can(Perm.ParentRead);
+    public bool StudentOnly => Can(Perm.OwnResultsRead) || ParentOnly;
 
     /// <summary>Plein écran : la fenêtre gère l'affichage réel, le shell garde l'état pour le ruban.</summary>
     public bool IsFullscreen { get; private set; }
@@ -810,14 +811,16 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     }
 
     /// <summary>Relie ce poste au serveur choisi et le mémorise.</summary>
-    public async Task JoinAsync(DiscoveredServer server)
+    public Task JoinAsync(DiscoveredServer server) => JoinAsync(server, null);
+
+    private async Task JoinAsync(DiscoveredServer server, ConnectionSettings? rememberedProfile)
     {
         var previous = ConnectionStore.Load();
         // Ne pas abandonner la liaison actuelle si le nouvel établissement ne peut
         // pas être mémorisé : après redémarrage, un changement silencieux serait trompeur.
         if (!ConnectionStore.TrySave(new ConnectionSettings(ConnectionSettings.Remote,
             server.Address.ToString(), server.SchoolId, server.School, server.Machine,
-            previous?.LanPromptDone ?? false)))
+            previous?.LanPromptDone ?? false, rememberedProfile?.CacheUrl)))
             throw new IOException("Impossible d'enregistrer la connexion SCOLIA sur cet appareil. Vérifiez l'espace de stockage et les autorisations.");
         if (IsLoggedIn) await LogoutAsync();
         // Un changement volontaire d'établissement retire le rôle serveur, sur PC
@@ -830,6 +833,32 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         ChoosingServer = false;
         await ShowEntryAsync();
         Notify($"Ce poste est relié à SCOLIA · {server.School} (ordinateur {server.Machine}).");
+    }
+
+    internal async Task JoinRememberedSchoolAsync(ConnectionSettings profile)
+    {
+        if (IsServerComputer || !ChoosingServer || !Uri.TryCreate(profile.Url, UriKind.Absolute, out var address))
+        { Notify("Laissez le serveur local en activité. Ce choix est réservé aux postes clients."); return; }
+        var previous = ConnectionStore.Load();
+        var activeServer = api.Server;
+        var activeSession = Session;
+        try
+        {
+            if (!Guid.TryParse(profile.SchoolId, out var schoolId) ||
+                !Uri.TryCreate(profile.CacheUrl ?? profile.Url, UriKind.Absolute, out var cacheAddress) ||
+                !new OfflineStore(cacheAddress).IsBoundToSchool(schoolId))
+            { Notify("Le magasin mémorisé ne correspond plus à cet établissement. Utilisez son QR officiel."); return; }
+            var grant = DevicePairingStore.Read(address);
+            using var proof = new ScoliaClient(address);
+            if (grant is null || !await proof.ProvesPairedServerAsync(grant))
+            { Notify("Établissement non reconnu à cette adresse. Reliez-le à nouveau avec son QR officiel."); return; }
+            if (!ChoosingServer || previous != ConnectionStore.Load() || activeServer != api.Server ||
+                !ReferenceEquals(activeSession, Session)) return;
+            await JoinAsync(new DiscoveredServer(address.Host, profile.School ?? "Établissement",
+                profile.Machine ?? address.Host, profile.SchoolId!, address), profile);
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        { Notify("Impossible de vérifier cet établissement. La liaison précédente reste conservée."); }
     }
 
     /// <summary>
@@ -885,7 +914,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         var remote = RemoteConnection.Load();
         if (saved is not { IsRemote: true } || remote is not { Host: false, Enabled: true } ||
             remote.Link.ExpiresUtc <= DateTime.UtcNow || api.IsLongDistance ||
-            DevicePairingStore.Read(remote.Link.VirtualServer) is null ||
+            DevicePairingStore.Read(remote.Link.VirtualServer) is not { } remoteGrant ||
+            !Uri.TryCreate(saved.Url, UriKind.Absolute, out var lanAddress) ||
+            DevicePairingStore.Read(lanAddress) is not { } lanGrant ||
+            lanGrant.GrantId != remoteGrant.GrantId ||
+            !string.Equals(lanGrant.DeviceSecret, remoteGrant.DeviceSecret, StringComparison.Ordinal) ||
             (saved.School is { Length: > 0 } && !string.Equals(
                 saved.School.Trim(), remote.School.Trim(), StringComparison.OrdinalIgnoreCase)))
             return false;
@@ -1142,6 +1175,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         try
         {
             var status = await api.GetAsync<SetupStatusDto>("api/installation");
+            if (status.IsConfigured) api.Offline ??= new OfflineStore(ConnectionStore.CacheAddress(api.Server));
             Login.SchoolName = status.SchoolName ?? string.Empty;
             // La proposition d’année et le logo sont accessoires : ils ne bloquent plus la première page.
             if (!status.IsConfigured)
@@ -1190,13 +1224,13 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // Autoriser la reprise centrale uniquement après ouverture effective
         // de la session locale. Une déconnexion la désactive par compte.
         api.Offline.SetCentralBackgroundAllowedFor(
-            s.UserName, !s.MustChangePassword);
+            s.UserName, !s.MustChangePassword && !s.Permissions.Contains(Perm.ParentRead));
         nextCentralSyncUtc = DateTime.MinValue;
         nextCentralCatalogSyncUtc = DateTime.MinValue;
         api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
         Login.RememberAccount(s.UserName);
         // Un étudiant ne lit que ses résultats : ni données gardées des autres, ni direct, ni licence.
-        var student = s.Permissions.Contains(Perm.OwnResultsRead);
+        var student = s.Permissions.Contains(Perm.OwnResultsRead) || s.Permissions.Contains(Perm.ParentRead);
         if (!student)
         {
             Sync.Start();
@@ -1253,7 +1287,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             // L'enseignant d'une école ou d'une université ouvre ses branches et ses EC ; celui d'un ITM, son espace habituel.
             var teacherOnly = (s.Permissions.Contains(Perm.MarksEncode) || s.Permissions.Contains(Perm.JuryEncode)) && !s.Permissions.Contains(Perm.AcademicsRead);
             var itmTeacher = Scolia.Domain.School.InstitutionProfiles.Canonicalize(s.InstitutionType) == Scolia.Domain.School.InstitutionProfiles.ItmIm;
-            await Open(() => s.Permissions.Contains(Perm.OwnResultsRead) ? new StudentResultsPage(this)
+            await Open(() => s.Permissions.Contains(Perm.ParentRead) ? new ParentPortalPage(this)
+                : s.Permissions.Contains(Perm.OwnResultsRead) ? new StudentResultsPage(this)
                 : teacherOnly && !itmTeacher ? new TeacherCurriculumPage(this)
                 : teacherOnly
                 ? new TeacherHomePage(this)
@@ -1301,7 +1336,18 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     private async Task RememberPromoterDeviceAsync(string userName)
     {
-        try { await api.EnsurePromoterDeviceGrantAsync(userName); }
+        var established = Session;
+        var endpoint = api.Server;
+        try
+        {
+            await api.EnsurePromoterDeviceGrantAsync(userName);
+            if (established?.SchoolId is not { } schoolId || schoolId == Guid.Empty ||
+                !ReferenceEquals(established, Session) || endpoint != api.Server ||
+                ConnectionStore.Load() is not { IsRemote: true } saved ||
+                saved.Url != endpoint.ToString() || DevicePairingStore.Read(endpoint) is null) return;
+            var profile = saved with { SchoolId = schoolId.ToString("D"), School = established.SchoolName };
+            if (ConnectionStore.RememberAuthenticatedLan(profile)) _ = ConnectionStore.TrySave(profile);
+        }
         catch (Exception ex) when (ex is ApiException or HttpRequestException or
             TaskCanceledException or IOException or UnauthorizedAccessException or
             System.Security.Cryptography.CryptographicException)
@@ -2200,7 +2246,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public IReadOnlyList<NavItemVm> PhoneTabs { get; private set; } = [];
 
     private static readonly Type[] PhoneTabOrder =
-        [typeof(StartPage), typeof(HomePage), typeof(PromoterDashboardPage), typeof(TeacherHomePage), typeof(TeacherCurriculumPage), typeof(StudentResultsPage), typeof(StudentsPage), typeof(ReceiptsPage),
+        [typeof(StartPage), typeof(HomePage), typeof(PromoterDashboardPage), typeof(TeacherHomePage), typeof(TeacherCurriculumPage), typeof(StudentResultsPage), typeof(ParentPortalPage), typeof(StudentsPage), typeof(ReceiptsPage),
             typeof(MonthlyPage), typeof(DebtorsPage), typeof(CashPage), typeof(MarksPage)];
 
     private void RebuildPhoneTabs()
@@ -2313,9 +2359,16 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         };
     }
 
+    internal static string PhoneNavigationKey(string label) => label.Trim() switch
+    {
+        "Journal des reçus" => "Paiements",
+        "Délibération" or "Délibération de fin d'année" => "Délibération et bulletins",
+        _ => label.Trim(),
+    };
+
     private void RebuildPhoneTools()
     {
-        var pages = Navigation.SelectMany(g => g.Items).Select(i => i.Label).ToHashSet(StringComparer.Ordinal);
+        var pages = Navigation.SelectMany(g => g.Items).Select(i => PhoneNavigationKey(i.Label)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var expandedTitle = PhoneTools.FirstOrDefault(g => g.IsExpanded)?.Title;
         var groups = new List<PhoneToolGroupVm>();
         // Attribution canonique : une fonction n'appartient qu'à un seul groupe,
@@ -2324,7 +2377,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         var entries = Tabs.Where(t => t.Id is not ("fichier" or "accueil"))
             .SelectMany(tab => tab.Groups.SelectMany(g => g.Commands
                 .Select(command => (Tab: tab, Group: g, Command: command))))
-            .Where(x => !DesktopOnly.Contains(x.Command.Label) && !pages.Contains(x.Command.Label))
+            .Where(x => !DesktopOnly.Contains(x.Command.Label) && !pages.Contains(PhoneNavigationKey(x.Command.Label)))
             .Select(x => (x.Tab, x.Group, Command: x.Command.Label == "Raccourcis clavier"
                 ? new RibbonCommandVm("Aide et gestes", Material.Icons.MaterialIconKind.GestureTap, string.Empty, x.Command.Command, false, "ToneBlue")
                 : x.Command))

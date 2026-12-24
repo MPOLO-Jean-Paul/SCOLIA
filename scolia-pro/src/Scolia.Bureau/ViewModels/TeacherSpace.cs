@@ -285,6 +285,8 @@ public sealed class TeacherHomePage : PageViewModel
         ExportAllMarks = Actions[^1].Command;
         Action("Pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
         Pointage = Actions[^1].Command;
+        Action("Mon emploi du temps", MaterialIconKind.CalendarRange, () => WeeklyTimetableDialog.OpenAsync(Shell));
+        OpenTimetable = Actions[^1].Command;
         Action("Choisir mon code d'accès", MaterialIconKind.ShieldLockOutline, () => { Shell.AskForOwnCode(); return Task.CompletedTask; });
         ActionRefresh();
     }
@@ -293,7 +295,8 @@ public sealed class TeacherHomePage : PageViewModel
     public override string Subtitle => subtitle;
     public override MaterialIconKind Glyph => MaterialIconKind.AccountSchool;
 
-    public string Greeting => $"Bonjour, {Shell.Session?.DisplayName ?? "professeur"}";
+    public string Greeting => DateTime.Now.Hour >= 18 ? "Bonsoir" : "Bonjour";
+    public string TeacherName => Shell.Session?.DisplayName ?? "Enseignant";
     public string Role => Shell.Can(Perm.JuryEncode) ? "Enseignant · membre du jury" : "Enseignant";
 
     public ObservableCollection<KpiVm> Stats { get; } = [];
@@ -309,6 +312,7 @@ public sealed class TeacherHomePage : PageViewModel
     public bool NoCourses => !IsBlocked && Courses.Count == 0;
     public bool HasNotices => Notices.Count > 0;
     public System.Windows.Input.ICommand Pointage { get; }
+    public System.Windows.Input.ICommand OpenTimetable { get; }
     public System.Windows.Input.ICommand ExportAllMarks { get; }
     public AsyncCommand ChooseCode => new(() => { Shell.AskForOwnCode(); return Task.CompletedTask; });
     public AsyncCommand EncodeByCode => new(() => Shell.Run(() => Shell.Open(() => new MarksPage(Shell))));
@@ -316,6 +320,7 @@ public sealed class TeacherHomePage : PageViewModel
     public override async Task LoadAsync()
     {
         Raise(nameof(Greeting));
+        Raise(nameof(TeacherName));
         Raise(nameof(Role));
         var nextCourses = new List<TeacherCourseCardVm>();
         var nextStats = new List<KpiVm>();
@@ -344,8 +349,13 @@ public sealed class TeacherHomePage : PageViewModel
             Raise(nameof(Subtitle));
             return;
         }
-        var nextNotices = (await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces")).Take(6)
+        IReadOnlyList<AnnouncementDto> rawAnnouncements = [];
+        try { rawAnnouncements = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces"); }
+        catch (ApiException) { } // Une annonce indisponible ne doit pas bloquer les cours.
+        var announcements = rawAnnouncements.Take(6)
             .Select(notice => new TeacherNoticeVm(notice.AtUtc.ToLocalTime().ToString("dd/MM HH:mm", CultureInfo.CurrentCulture), notice.Title, notice.Text));
+
+        var nextNotices = TeacherCalendarNotices.Build(mine, settings, DateOnly.FromDateTime(DateTime.Today)).Concat(announcements);
 
         int expected = 0, graded = 0, sheets = 0, submitted = 0;
         foreach (var m in mine)
@@ -383,7 +393,8 @@ public sealed class TeacherHomePage : PageViewModel
             var courseId = c.Id;
             var previous = Courses.FirstOrDefault(row => row.CourseId == courseId && row.PromotionId == promotionId);
             nextCourses.Add(new TeacherCourseCardVm(m.Promotion, $"{c.Number}. {c.Name}",
-                $"{Labels.Semester(c.Semester)} · sur {c.MaxScore:0.##} · {Format.Count(c.Students, "copie", "copies")} · {periodState}",
+                $"{Labels.Semester(c.Semester)} · sur {c.MaxScore:0.##} · {Format.Count(c.Students, "copie", "copies")} · {periodState}"
+                    + (m.PlannedHours is { } hours ? $" · {hours:0.##} h prévues" : string.Empty),
                 $"{done}/{total} cotes · {percent:0} %", percent, state, ThemeBrush.Get(tone),
                 previous?.Open ?? new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new MarksPage(Shell, promotionId, courseId)))))
                 { CourseId = courseId, PromotionId = promotionId });

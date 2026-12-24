@@ -923,6 +923,95 @@ namespace Scolia.Infrastructure.Persistence.Migrations
                     b.ToTable("Compteurs", (string)null);
                 });
 
+            modelBuilder.Entity("Scolia.Domain.Academics.WeeklySlot", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("TEXT");
+                    b.Property<Guid>("AssignmentId").HasColumnType("TEXT");
+                    b.Property<int>("Day").HasColumnType("INTEGER");
+                    b.Property<int>("StartMinute").HasColumnType("INTEGER");
+                    b.Property<int>("EndMinute").HasColumnType("INTEGER");
+                    b.Property<string>("CancelReason").HasColumnType("TEXT");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("CreatedBy").HasColumnType("TEXT");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("UpdatedBy").HasColumnType("TEXT");
+                    b.Property<long>("Version").IsConcurrencyToken().HasColumnType("INTEGER");
+                    b.HasKey("Id");
+                    b.HasIndex("AssignmentId");
+                    b.ToTable("CreneauxHebdomadaires", (string)null);
+                });
+
+            modelBuilder.Entity("Scolia.Domain.Academics.LessonLog", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("TEXT");
+                    b.Property<Guid>("CourseId").HasColumnType("TEXT");
+                    b.Property<Guid>("TeacherId").HasColumnType("TEXT");
+                    b.Property<DateOnly>("Date").HasColumnType("TEXT");
+                    b.Property<int>("Minutes").HasColumnType("INTEGER");
+                    b.Property<string>("Topic").IsRequired().HasColumnType("TEXT");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("CreatedBy").HasColumnType("TEXT");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("UpdatedBy").HasColumnType("TEXT");
+                    b.Property<long>("Version").IsConcurrencyToken().HasColumnType("INTEGER");
+                    b.HasKey("Id");
+                    b.HasIndex("CourseId", "Date");
+                    b.ToTable("CahierMatieres", (string)null);
+                });
+
+            modelBuilder.Entity("Scolia.Domain.Finance.StockItem", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("TEXT");
+                    b.Property<string>("Code").IsRequired().HasColumnType("TEXT");
+                    b.Property<string>("Name").IsRequired().HasColumnType("TEXT");
+                    b.Property<string>("Unit").IsRequired().HasColumnType("TEXT");
+                    b.Property<int>("Balance").HasColumnType("INTEGER");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("CreatedBy").HasColumnType("TEXT");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("UpdatedBy").HasColumnType("TEXT");
+                    b.Property<long>("Version").IsConcurrencyToken().HasColumnType("INTEGER");
+                    b.HasKey("Id");
+                    b.HasIndex("Code").IsUnique();
+                    b.ToTable("ArticlesStock", (string)null);
+                });
+
+            modelBuilder.Entity("Scolia.Domain.Finance.StockMovement", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("TEXT");
+                    b.Property<Guid>("StockItemId").HasColumnType("TEXT");
+                    b.Property<DateOnly>("Date").HasColumnType("TEXT");
+                    b.Property<string>("Kind").IsRequired().HasColumnType("TEXT");
+                    b.Property<int>("Delta").HasColumnType("INTEGER");
+                    b.Property<int>("BalanceAfter").HasColumnType("INTEGER");
+                    b.Property<string>("Reason").IsRequired().HasColumnType("TEXT");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("CreatedBy").HasColumnType("TEXT");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("UpdatedBy").HasColumnType("TEXT");
+                    b.Property<long>("Version").IsConcurrencyToken().HasColumnType("INTEGER");
+                    b.HasKey("Id");
+                    b.HasIndex("StockItemId", "Date");
+                    b.ToTable("MouvementsStock", (string)null);
+                });
+
+            modelBuilder.Entity("Scolia.Domain.Finance.ExpenseBudget", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("TEXT");
+                    b.Property<Guid>("AcademicYearId").HasColumnType("TEXT");
+                    b.Property<string>("Category").IsRequired().HasColumnType("TEXT");
+                    b.Property<string>("CategoryKey").IsRequired().HasColumnType("TEXT");
+                    b.Property<long>("Amount").HasColumnType("INTEGER");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("CreatedBy").HasColumnType("TEXT");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("UpdatedBy").HasColumnType("TEXT");
+                    b.Property<long>("Version").IsConcurrencyToken().HasColumnType("INTEGER");
+                    b.HasKey("Id");
+                    b.HasIndex("AcademicYearId", "CategoryKey").IsUnique();
+                    b.ToTable("BudgetsDepenses", (string)null);
+                });
+
             modelBuilder.Entity("Scolia.Domain.Finance.Expense", b =>
                 {
                     b.Property<Guid>("Id")

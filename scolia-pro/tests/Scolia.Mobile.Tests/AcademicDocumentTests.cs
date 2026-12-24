@@ -1,6 +1,7 @@
 using System.Text;
 using Scolia.Application.Dtos;
 using Scolia.Application.Abstractions;
+using Scolia.Domain.Common;
 using Scolia.Infrastructure.Documents;
 using Scolia.Mobile.Server;
 
@@ -109,6 +110,8 @@ public sealed class AcademicDocumentTests
         Assert.Contains(repechage.Mentions, m => !m.Struck && m.Text.Contains("repêchage en : Mathématiques"));
         Assert.Equal("62,5", repechage.Rows.First(r => r.Label == "MATHÉMATIQUES").Cells[^2].Text);
         Assert.Equal("1012345", passed.SchoolCode);
+        Assert.Equal(10, EpstBulletinLayout.Boxes(passed.SchoolCode, EpstBulletinLayout.CodeBoxes).Count);
+        Assert.Equal(14, EpstBulletinLayout.Boxes(passed.PermanentNumber, EpstBulletinLayout.PermanentBoxes).Count);
         Assert.Equal("INF001", passed.SchoolIdentifier);
         Assert.Equal("", repechage.PermanentNumber);
         Assert.Equal("INF002", repechage.SchoolIdentifier);
@@ -211,17 +214,57 @@ public sealed class AcademicDocumentTests
         {
             Bulletin = identity with { AnonymousCode = "À ATTRIBUER" }
         }).StudentCode);
-        Assert.Equal(new[] { "A", "1", "2", "B", "3", "C", "", "", "", "" },
-            EpstBulletinLayout.Boxes(layout.StudentCode, EpstBulletinLayout.CodeBoxes));
+        Assert.Equal(new[] { "A", "1", "2", "B", "3", "C" },
+            EpstBulletinLayout.ItmIdentityBoxes(layout.StudentCode, EpstBulletinLayout.ItmCodeBoxes, "Code anonyme"));
+        var emptyPermanent = EpstBulletinLayout.ItmIdentityBoxes(layout.PermanentNumber, EpstBulletinLayout.PermanentBoxes, "Numéro permanent");
+        Assert.Equal(14, emptyPermanent.Count);
+        Assert.All(emptyPermanent, value => Assert.Empty(value));
         Assert.Contains(layout.Rows.Single(r => r.Kind == BulletinRowKind.Subject).Cells, cell => cell.Text == "+5");
         Assert.Contains(layout.Rows.Single(r => r.Kind == BulletinRowKind.Subject).Cells, cell => cell.Text == "75");
         Assert.Equal(report.VerificationUrl, layout.VerificationUrl);
-        var other = report with { Bulletin = identity with { SchoolIdentifier = "INF002", StudentName = "AUTRE ÉLÈVE DE DÉMONSTRATION", AnonymousCode = "H4J5K6", PermanentNumber = "987654321" } };
-        var reports = new[] { report, other };
+        const string permanent = "00123456789012";
+        var other = report with { Bulletin = identity with { SchoolIdentifier = "INF002",
+            StudentName = "ÉLÈVE SYNTHÉTIQUE AU NOM LONG TRÈS ACCENTUÉ", AnonymousCode = "H4J5K6", PermanentNumber = permanent } };
+        var otherLayout = EpstBulletinLayout.ForItm(other);
+        var permanentCells = EpstBulletinLayout.ItmIdentityBoxes(otherLayout.PermanentNumber, EpstBulletinLayout.PermanentBoxes, "Numéro permanent");
+        Assert.Equal(14, permanentCells.Count);
+        Assert.Equal(permanent, string.Concat(permanentCells));
+        Assert.Equal("0", permanentCells[0]);
+        Assert.Equal(new[] { "1", "2", "", "", "", "" },
+            EpstBulletinLayout.ItmIdentityBoxes("12", EpstBulletinLayout.ItmCodeBoxes, "Code anonyme"));
+
+        var blank = report with { Bulletin = identity with { City = null, Province = null, Division = null,
+            Commune = null, Section = null, SchoolCode = null, SchoolIdentifier = null, Sex = null,
+            BirthPlace = null, BirthDate = null, StudentName = "ÉLÈVE SYNTHÉTIQUE SANS IDENTIFIANTS",
+            AnonymousCode = "À ATTRIBUER", PermanentNumber = null } };
+        var blankLayout = EpstBulletinLayout.ForItm(blank);
+        Assert.Contains(("DPS", ""), blankLayout.SchoolFields);
+        Assert.Contains(("COMM./TERRITOIRE", ""), blankLayout.SchoolFields);
+        Assert.Contains(("SECTION", ""), blankLayout.SchoolFields);
+        Assert.Contains(("CODE ÉCOLE", ""), blankLayout.SchoolFields);
+        Assert.Contains(("SEXE", ""), blankLayout.PupilFields);
+        Assert.Contains(("MATRICULE", ""), blankLayout.PupilFields);
+        Assert.Contains(("NÉ(E) À", ""), blankLayout.PupilFields);
+        Assert.Contains(("N° PERMANENT", ""), blankLayout.PupilFields);
+        var emptyCode = EpstBulletinLayout.ItmIdentityBoxes(blankLayout.StudentCode, EpstBulletinLayout.ItmCodeBoxes, "Code anonyme");
+        Assert.Equal(6, emptyCode.Count);
+        Assert.All(emptyCode, value => Assert.Empty(value));
+
+        foreach (var invalid in new[] { identity with { AnonymousCode = "ABCDEFG" },
+            identity with { PermanentNumber = "001234567890123" }, identity with { AnonymousCode = "AB CD" } })
+        {
+            var invalidReport = report with { Bulletin = invalid };
+            Assert.Equal("bulletin_identifiant_invalide",
+                Assert.Throws<DomainException>(() => EpstBulletinLayout.ForItm(invalidReport)).Code);
+            Assert.Throws<DomainException>(() => new DocumentService().Report(invalidReport));
+            Assert.Throws<DomainException>(() => new SkiaDocumentService().Report(invalidReport));
+        }
+
+        var reports = new[] { report, other, blank };
         var computer = new DocumentService().Reports(reports);
         var mobile = new SkiaDocumentService().Reports(reports);
-        Assert.Equal(2, Pages(computer));
-        Check("bulletins-itm-deliberation", mobile, 2, () => computer);
+        Assert.Equal(3, Pages(computer));
+        Check("bulletins-itm-deliberation", mobile, 3, () => computer);
         var card = new ReportCardDocument(school, identity.StudentName, identity.AnonymousCode, identity.Promotion,
             identity.AcademicYear, [("Anatomie", 2m, 14m, 20m)], 14m, 1, 2, "Passe", identity with { Provisional = true });
         var plain = EpstBulletinLayout.ForItm(card);

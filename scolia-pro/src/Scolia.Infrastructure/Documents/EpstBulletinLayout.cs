@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Scolia.Application.Dtos;
 using Scolia.Application.Abstractions;
+using Scolia.Domain.Common;
 
 namespace Scolia.Infrastructure.Documents;
 
@@ -34,7 +35,8 @@ public sealed class EpstBulletinLayout
 {
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
     public const string DefaultMinistry = "Ministère de l'Éducation nationale et de la Nouvelle citoyenneté";
-    public const int CodeBoxes = 10;
+    public const int CodeBoxes = 10; // Code établissement EPST : ne pas modifier.
+    public const int ItmCodeBoxes = 6;
     public const string ItmMinistry = "MINISTERE DE LA SANTE PUBLIQUE";
     public const string ItmEducation = "ENSEIGNEMENT DE SCIENCE DE SANTE";
     public string? ItmProvinceLine { get; init; }
@@ -362,22 +364,32 @@ public sealed class EpstBulletinLayout
             : id.Province.Trim();
         var katanga = string.Equals(province, "Haut-Katanga", StringComparison.OrdinalIgnoreCase);
         var division = katanga ? "KATANGA" : string.IsNullOrWhiteSpace(id.Division) ? province : id.Division.Trim();
+        string Clean(string? value) => value?.Trim() ?? string.Empty;
+        var code = Clean(id.AnonymousCode);
+        if (code == "À ATTRIBUER") code = "";
+        var permanent = Clean(id.PermanentNumber);
+        // Refuser un identifiant hérité incompatible avant la génération, jamais le tronquer.
+        _ = ItmIdentityBoxes(code, ItmCodeBoxes, "Code anonyme");
+        _ = ItmIdentityBoxes(permanent, PermanentBoxes, "Numéro permanent");
+        var birth = Clean(id.BirthPlace);
+        if (id.BirthDate is { } born)
+            birth = $"{birth}  LE : {born.ToString("dd/MM/yyyy", Fr)}".Trim();
         return new EpstBulletinLayout
         {
             IsItm = true,
             Ministry = ItmMinistry,
-            ItmProvinceLine = katanga ? "PROVINCE DU HAUT-KATANGA" : $"PROVINCE : {Or(province).ToUpper(Fr)}",
+            ItmProvinceLine = katanga ? "PROVINCE DU HAUT-KATANGA" : $"PROVINCE : {Clean(province).ToUpper(Fr)}",
             Division = id.Division,
-            SchoolFields = [("DPS", Or(division)),
-                ("COMM./TERRITOIRE", Or(id.Commune)), ("ITM/IEM", d.School.Name),
-                ("SECTION", Or(id.Section)), ("CODE ÉCOLE", Or(id.SchoolCode))],
-            SchoolCode = id.SchoolCode ?? "",
-            SchoolIdentifier = id.SchoolIdentifier ?? "",
-            StudentCode = string.IsNullOrWhiteSpace(id.AnonymousCode) || id.AnonymousCode == "À ATTRIBUER" ? "" : id.AnonymousCode.Trim(),
-            PupilFields = [("ÉLÈVE", id.StudentName), ("SEXE", Or(id.Sex)), ("MATRICULE", Or(id.SchoolIdentifier)),
-                ("NÉ(E) À", $"{Or(id.BirthPlace)}  LE { (id.BirthDate is { } born ? born.ToString("dd/MM/yyyy", Fr) : Or(null)) }"),
-                ("ANNÉE SCOLAIRE", id.AcademicYear), ("N° PERMANENT", Or(id.PermanentNumber))],
-            PermanentNumber = id.PermanentNumber ?? "",
+            SchoolFields = [("DPS", Clean(division)),
+                ("COMM./TERRITOIRE", Clean(id.Commune)), ("ITM/IEM", Clean(d.School.Name)),
+                ("SECTION", Clean(id.Section)), ("CODE ÉCOLE", Clean(id.SchoolCode))],
+            SchoolCode = Clean(id.SchoolCode),
+            SchoolIdentifier = Clean(id.SchoolIdentifier),
+            StudentCode = code,
+            PupilFields = [("ÉLÈVE", Clean(id.StudentName)), ("SEXE", Clean(id.Sex)), ("MATRICULE", Clean(id.SchoolIdentifier)),
+                ("NÉ(E) À", birth),
+                ("ANNÉE SCOLAIRE", Clean(id.AcademicYear)), ("N° PERMANENT", permanent)],
+            PermanentNumber = permanent,
             Title = d.Title.ToUpper(Fr),
             Subtitle = id.Promotion,
             ContextNote = $"{id.Period ?? "Année entière"}{(id.Provisional ? " · PROVISOIRE" : "")}",
@@ -437,6 +449,16 @@ public sealed class EpstBulletinLayout
         page.AddRange(summary);
         if (page.Count > 0) pages.Add(page);
         return pages;
+    }
+
+    /// <summary>ITM : nombre de cases exact, caractères enregistrés conservés et cases non renseignées vides.</summary>
+    public static IReadOnlyList<string> ItmIdentityBoxes(string value, int count, string label)
+    {
+        var clean = value.Trim();
+        if (clean.Length > count || clean.Any(char.IsWhiteSpace) || clean.Any(char.IsControl))
+            throw new DomainException("bulletin_identifiant_invalide",
+                $"{label} : corrigez la valeur dans le dossier (au plus {count} caractères, sans espace interne). Le bulletin ne tronque aucun identifiant.");
+        return Enumerable.Range(0, count).Select(i => i < clean.Length ? clean[i].ToString() : "").ToList();
     }
 
     /// <summary>Découpe une valeur en cases (code de l'école, N° permanent) ; cases vides à remplir à la main.</summary>

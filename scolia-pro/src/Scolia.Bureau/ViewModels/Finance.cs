@@ -208,6 +208,7 @@ public sealed class CashPage : PageViewModel
 
     public ObservableCollection<KpiVm> Figures { get; } = [];
     public ObservableCollection<MovementRowVm> Movements { get; } = [];
+    public ObservableCollection<InfoLine> MethodSummaries { get; } = [];
     public ObservableCollection<ClosingRowVm> Closings { get; } = [];
 
     public DateTime? Day
@@ -228,6 +229,11 @@ public sealed class CashPage : PageViewModel
         Figures.Add(new KpiVm("Dépenses en espèces", Money(situation.CashExpenses), "Sorties de caisse de la période", ThemeBrush.Get("ToneRed"), MaterialIconKind.CashMinus));
         Figures.Add(new KpiVm("Espèces attendues", Money(situation.ExpectedCash), $"Au {Format.Date(date)}", ThemeBrush.Get("ToneBlue"), MaterialIconKind.CashCheck));
 
+        MethodSummaries.Clear();
+        var byMethod = situation.Methods ?? situation.Movements.GroupBy(m => m.Method, StringComparer.Ordinal)
+            .Select(g => new CashMethodDto(g.Key, g.Sum(m => m.In), g.Sum(m => m.Out), g.Sum(m => m.In - m.Out))).ToList();
+        foreach (var m in byMethod)
+            MethodSummaries.Add(new InfoLine(Labels.Method(m.Method), $"Entrées {Money(m.Receipts)} · sorties {Money(m.Expenses)} · flux net {Money(m.NetMovements)}"));
         Movements.Clear();
         foreach (var m in situation.Movements)
             Movements.Add(new MovementRowVm(Format.Date(m.Date), m.Type, m.Number, m.Label, Labels.Method(m.Method),
@@ -255,32 +261,35 @@ public sealed class CashPage : PageViewModel
     private static async Task<bool> AskClosingAsync(ShellViewModel shell)
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var situation = await shell.Api.GetAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", today)));
+        var situation = await shell.Api.GetFreshAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", today)));
         var money = shell.Session?.CurrencySymbol ?? string.Empty;
         DateOnly? confirmedDay = null;
-        var form = new FormViewModel("Arrêter la caisse", $"Espèces attendues en caisse au {Format.Date(today)} : {Format.Money(situation.ExpectedCash, money)}", async f =>
+        decimal? confirmedCount = null;
+        string? confirmedKey = null;
+        var form = new FormViewModel("Arrêter la caisse", $"Espèces attendues au {Format.Date(today)} : {Format.Money(situation.ExpectedCash, money)}. Vérifiez le compte physique, puis confirmez.",
+            async f =>
         {
             var day = f.Day("date");
-            // Arrêté d'une autre date : montrer d'abord l'attendu et l'écart de cette date, puis demander un second clic.
-            if (day is { } chosen && chosen != today && confirmedDay != chosen)
+            if (day is null || day > today) throw new InvalidOperationException("Choisissez une date actuelle ou passée.");
+            var counted = f.Amount("compte");
+            if (counted < 0) throw new InvalidOperationException("Les espèces comptées ne peuvent pas être négatives.");
+            var fresh = await shell.Api.GetFreshAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", day)));
+            if (string.IsNullOrWhiteSpace(fresh.ReviewKey))
+                throw new InvalidOperationException("Le serveur ne prend pas encore en charge le contrôle de clôture. Mettez-le à jour.");
+            var difference = counted - fresh.ExpectedCash;
+            if (difference != 0 && string.IsNullOrWhiteSpace(f.OptionalText("note")))
+                throw new InvalidOperationException("Justifiez l'écart entre les espèces comptées et attendues.");
+            // Un changement de date, montant ou mouvement exige une nouvelle validation.
+            if (confirmedDay != day || confirmedCount != counted || confirmedKey != fresh.ReviewKey)
             {
-                var other = await shell.Api.GetAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", chosen)));
-                var counted = f.Amount("compte");
-                f.Message = $"Espèces attendues au {Format.Date(chosen)} : {Format.Money(other.ExpectedCash, money)} · " +
-                    $"écart {Format.Money(counted - other.ExpectedCash, money)}. Cliquez à nouveau pour arrêter à cette date.";
-                confirmedDay = chosen;
+                confirmedDay = day; confirmedCount = counted; confirmedKey = fresh.ReviewKey;
+                f.Message = $"Au {Format.Date(day.Value)} : attendu {Format.Money(fresh.ExpectedCash, money)} · compté {Format.Money(counted, money)} · écart {Format.Money(difference, money)}. Cliquez à nouveau pour confirmer cet arrêté.";
                 return false;
             }
-            await shell.Api.SendAsync(HttpMethod.Post, "api/caisse/arretes", new
-            {
-                date = day,
-                countedCash = f.Amount("compte"),
-                note = f.OptionalText("note"),
-            });
+            await shell.Api.SendAsync(HttpMethod.Post, "api/caisse/arretes", new { date = day, countedCash = counted, note = f.OptionalText("note"), reviewKey = fresh.ReviewKey });
             shell.Notify("Caisse arrêtée. La période est verrouillée.");
             return true;
-        })
-        { SubmitText = "Arrêter la caisse", Danger = true };
+        }) { SubmitText = "Arrêter la caisse", Danger = true };
         form.AddDay("date", "Date de l'arrêté", today, required: true);
         form.Add("compte", "Espèces comptées", FieldKind.Amount, required: true);
         form.Add("note", "Observation (obligatoire en cas d'écart)", FieldKind.Multiline);
@@ -339,6 +348,8 @@ public sealed class ExpensesPage : PageViewModel
         NextPage = new AsyncCommand(() => Shell.Run(() => ChangePageAsync(1)));
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) NotifyPages(); };
         if (Shell.Can(Perm.ExpensesWrite)) Action("Nouvelle dépense", MaterialIconKind.CashMinus, () => NewExpenseAsync(Shell), primary: true);
+        Action("Budget par catégorie", MaterialIconKind.ChartBar, () => ExpenseBudgetDialog.OpenAsync(Shell));
+        Action("Inventaire du matériel", MaterialIconKind.Archive, () => InventoryDialog.OpenAsync(Shell));
         if (Shell.Can(Perm.PaymentsCancel)) Action("Annuler la dépense", MaterialIconKind.CloseCircle, CancelSelectedAsync, row: true);
         ActionRefresh();
     }
@@ -553,12 +564,12 @@ public sealed class ReEnrollmentPage : PageViewModel
         if (!ready)
         {
             var years = await Shell.Api.GetAsync<List<AcademicYearDto>>("api/etablissement/annees");
-            Years = years.Select(y => new ChoiceItem(y.Id.ToString(), $"{y.Label}{(y.IsCurrent ? " (courante)" : string.Empty)}")).ToList();
+            Years = years.Where(y => y.Status != "Closed" && years.Any(previous => previous.StartDate < y.StartDate))
+                .OrderByDescending(y => y.StartDate).Select(y => new ChoiceItem(y.Id.ToString(), $"{y.Label}{(y.IsCurrent ? " (courante)" : string.Empty)}")).ToList();
             Raise(nameof(Years));
             // Proposer l'année la plus récente, indépendamment de son statut « courante ».
             // Le serveur retrouve toujours l'année précédente à cette cible.
-            var latest = years.OrderByDescending(y => y.StartDate).FirstOrDefault();
-            year = latest is null ? null : Years.FirstOrDefault(y => y.Value == latest.Id.ToString());
+            year = Years.Count == 0 ? null : Years[0];
             Raise(nameof(Year));
             ready = true;
         }
@@ -572,16 +583,6 @@ public sealed class ReEnrollmentPage : PageViewModel
             return;
         }
 
-        // Première année de l'établissement : rien à reconduire tant que l'année suivante n'existe pas.
-        if (Years.Count < 2)
-        {
-            loadedYear = null;
-            ClearPlan();
-            EmptyHint = $"Une seule année scolaire existe. Créez l'année suivante avec « Nouvelle année », puis revenez ici pour reconduire les {Shell.StudentTerms.Plural}.";
-            subtitle = "Aucune année suivante pour le moment";
-            Raise(nameof(Subtitle));
-            return;
-        }
         EmptyHint = "Les dossiers à reconduire apparaissent ici une fois l'année précédente clôturée.";
 
         var requestedYear = Year.Value;
@@ -589,7 +590,8 @@ public sealed class ReEnrollmentPage : PageViewModel
         var planTask = Shell.Api.GetAsync<List<ReEnrollmentItemDto>>("api/reinscriptions/plan" + ScoliaClient.Query(("anneeId", requestedYear)));
         await Task.WhenAll(promotionTask, planTask);
         if (Year?.Value != requestedYear) return;
-        promotions = await promotionTask;
+        var allPromotions = await promotionTask;
+        promotions = allPromotions.Where(p => p.IsActive && (p.Capacity is null || p.StudentCount < p.Capacity.Value)).Select(Choices.Promotion).ToList();
         var plan = await planTask;
         // Une proposition virtuelle apparaît lorsque la promotion cible n'existe pas.
         // La création réelle intervient seulement lorsque l'utilisateur confirme le lot.
@@ -597,7 +599,8 @@ public sealed class ReEnrollmentPage : PageViewModel
         foreach (var code in plan.Select(p => p.ToPromotion).Where(c => !string.IsNullOrWhiteSpace(c))
                      .Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (!choices.Any(c => c.Label.StartsWith(code + " ·", StringComparison.OrdinalIgnoreCase)))
+            // Une classe déjà existante, mais complète ou désactivée, n'est jamais recréée virtuellement.
+            if (!allPromotions.Any(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase)))
                 choices.Add(new ChoiceItem("auto:" + code, code + " · Créer automatiquement"));
         }
         promotions = choices;
@@ -609,13 +612,15 @@ public sealed class ReEnrollmentPage : PageViewModel
             var target = promotions.FirstOrDefault(c => p.ToPromotion is not null
                 && c.Label.StartsWith(p.ToPromotion + " ·", StringComparison.OrdinalIgnoreCase));
             // La décision du jury annuel clôturé guide la proposition : admis, promotion suivante ; ajourné, redoublement.
-            var selected = p.Selected;
+            var selected = p.Selected && target is not null;
             if (previous.TryGetValue(p.StudentId, out var old))
             {
-                selected = old.Selected;
-                target = old.Target is null ? null : promotions.FirstOrDefault(c => c.Value == old.Target.Value) ?? target;
+                target = old.Target is null ? null : promotions.FirstOrDefault(c => c.Value == old.Target.Value);
+                selected = old.Selected && target is not null;
             }
-            var row = new ReEnrollRowVm(p.StudentId, p.Matricule, p.FullName, p.JuryDecision is { } jury ? $"{p.FromPromotion} · {jury}" : p.FromPromotion,
+            var juryText = p.JuryDecision is { } jury ? jury : "Jury non clôturé · à vérifier";
+            var from = $"{p.FromPromotion} · {juryText}" + (target is null ? " · Choisir une classe disponible" : "");
+            var row = new ReEnrollRowVm(p.StudentId, p.Matricule, p.FullName, from,
                 Money(p.PreviousBalance), selected, target, promotions);
             row.PropertyChanged += SelectionChanged;
             Items.Add(row);
@@ -626,11 +631,8 @@ public sealed class ReEnrollmentPage : PageViewModel
         Raise(nameof(Subtitle));
     }
 
-    private async Task<IReadOnlyList<ChoiceItem>> PromotionChoicesFor(Guid yearId)
-    {
-        var list = await Shell.Api.GetAsync<List<PromotionDto>>("api/etablissement/promotions" + ScoliaClient.Query(("anneeId", yearId)));
-        return list.Select(Choices.Promotion).ToList();
-    }
+    private async Task<IReadOnlyList<PromotionDto>> PromotionChoicesFor(Guid yearId)
+        => await Shell.Api.GetAsync<List<PromotionDto>>("api/etablissement/promotions" + ScoliaClient.Query(("anneeId", yearId)));
 
     private async Task ApplyAsync()
     {

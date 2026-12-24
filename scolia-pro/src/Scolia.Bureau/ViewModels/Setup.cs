@@ -115,7 +115,7 @@ public sealed class SetupViewModel : Observable
         MonthCount = MonthCounts.First(m => m.Value == "10");
         LastOnTimeDay = PaymentDeadlineDays.First(d => d.Value == "5");
         Next = new AsyncCommand(NextAsync);
-        Back = new RelayCommand(() => { Step = Math.Max(0, Step - 1); Error = string.Empty; });
+        Back = new RelayCommand(() => { if (Busy) return; Step = Math.Max(0, Step - 1); Error = string.Empty; });
         SelectInstitution = new RelayCommand<string>(ChooseInstitution);
         Finish = new AsyncCommand(FinishAsync);
         JoinExisting = new AsyncCommand(() => shell.ChooseServerAsync());
@@ -299,6 +299,7 @@ public sealed class SetupViewModel : Observable
                 Raise(nameof(StepLabel));
                 Raise(nameof(StepTitle));
                 Raise(nameof(Progress));
+                Raise(nameof(InstallationReview));
             }
         }
     }
@@ -316,6 +317,28 @@ public sealed class SetupViewModel : Observable
         1 => "Configurer l'établissement",
         _ => "Comptes et sécurité",
     };
+
+    /// <summary>Résumé sans identifiants ni mots de passe, actualisé en accédant aux comptes.</summary>
+    public string InstallationReview
+    {
+        get
+        {
+            var classes = Promotions.Count(p => !p.IsBlank);
+            var cycleNames = new List<string>();
+            if (IncludeMaternelle) cycleNames.Add("Maternelle");
+            if (IncludePrimaire) cycleNames.Add("Primaire");
+            if (IncludeSecondaire) cycleNames.Add("Secondaire");
+            var structure = IsComplexSchool
+                ? $"Cycles : {string.Join(", ", cycleNames)}. Créez les classes après installation."
+                : classes == 0 ? $"{PromotionHeading} : aucune saisie. Vous pourrez en ajouter dans Configuration."
+                : $"{PromotionHeading} à créer : {classes}.";
+            var payment = Governance?.Value == "Public" ? "Perception automatique désactivée."
+                : InstitutionType?.Value == InstitutionProfiles.SuperieurLmd ? "Frais annuels en USD ; tranches selon chaque promotion."
+                : MonthRangeSummary;
+            return $"{SchoolName.Trim()} ({ShortName.Trim()}) · {ProfileLabel}\n{Governance?.Label} · Année {YearLabel.Trim()}\n{structure}\n{payment}\n"
+                + (LoadDemo ? "Attention : données de démonstration fictives activées." : "Aucune donnée de démonstration.");
+        }
+    }
 
     public bool Busy { get => busy; private set => Set(ref busy, value); }
     public string Error { get => error; private set { if (Set(ref error, value)) Raise(nameof(HasError)); } }
@@ -493,7 +516,7 @@ public sealed class SetupViewModel : Observable
             return "Les exemples fictifs ITM sont réservés aux ITM/IM privés : désactivez-les.";
         if (string.IsNullOrWhiteSpace(SchoolName)) return "Indiquez le nom de l'établissement.";
         if (string.IsNullOrWhiteSpace(ShortName)) return "Indiquez le sigle de l'établissement.";
-        if (Phone.Length > 0 && !(Phone.Length == PhoneInput.Length && Phone[0] == '0')) return "Le téléphone compte 10 chiffres commençant par 0, par exemple 0812345678.";
+        if (Phone.Length > 0 && !(Phone.Length == PhoneInput.Length && Phone[0] == '0' && Phone.All(char.IsAsciiDigit))) return "Le téléphone compte 10 chiffres commençant par 0, par exemple 0812345678.";
         var years = YearPattern.Match(YearLabel);
         if (!years.Success || int.Parse(years.Groups[2].Value) != int.Parse(years.Groups[1].Value) + 1)
             return "L'année scolaire doit couvrir deux années consécutives, par exemple 2026 - 2027.";

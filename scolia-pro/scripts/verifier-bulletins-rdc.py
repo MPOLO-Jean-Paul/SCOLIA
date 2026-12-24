@@ -30,7 +30,7 @@ def inspect(path):
     images = command("pdfimages", "-list", str(path))
     # Les deux emblèmes fournis sont des images, distinctes du sceau de l'école.
     assert len([line for line in images.splitlines() if re.match(r"^\s*\d+\s+\d+", line)]) >= 2, path.name
-    for page_num in {1, count}:
+    for page_num in (range(1, count + 1) if "itm" in path.stem else {1, count}):
         subprocess.run(["pdftoppm", "-f", str(page_num), "-l", str(page_num), "-r", "130",
                         "-png", str(path), str(directory / (path.stem + "-apercu"))], check=True)
     print(f"OK {path.name}: {count} page(s) A4, texte dans le cadre, emblèmes présents.")
@@ -50,14 +50,28 @@ for stem, number in (("bulletin-rdc-23-branches", 23), ("bulletin-rdc-60-branche
                 assert pages == 2, stem
     elif stem == "bulletins-itm-deliberation":
         for pages, text in results:
-            assert pages == 2 and text.count("TEST-DEMO") >= 2 and text.count("ANATOMIE") == 2, stem
-            for page_text, code, matricule in zip(text.split("\f"), ("A12B3C", "H4J5K6"), ("INF001", "INF002")):
-                assert "MINISTERE DE LA SANTE PUBLIQUE" in page_text and "ENSEIGNEMENT DE SCIENCE DE SANTE" in page_text, stem
-                assert "PROVINCE DU HAUT-KATANGA" in page_text and "INFIRMIÈRE" in page_text, stem
-                assert "N° ID interne" not in page_text and matricule in page_text, stem
-                # Chaque code est composé de glyphes espacés, dans la ligne CODE (pas CODE ÉCOLE).
-                assert re.search(r"CODE\s*:\s*" + r"\s*".join(code), page_text), (stem, code)
-                assert "TEST-001" in page_text, stem
+            assert pages == 3 and text.count("TEST-DEMO") >= 3 and text.count("ANATOMIE") == 3, stem
+            page_texts = [part for part in text.split("\f") if part.strip()]
+            assert len(page_texts) == 3, stem
+            for index, page_text in enumerate(page_texts):
+                identity = page_text.split("Semestre 1", 1)[0]
+                assert "MINISTERE DE LA SANTE PUBLIQUE" in identity and "ENSEIGNEMENT DE SCIENCE DE SANTE" in identity, stem
+                assert "N° ID interne" not in page_text and "…" not in identity and "..." not in identity, stem
+                # Les glyphes de chaque identifiant restent dans la ligne prévue, sans substitution.
+                if index < 2:
+                    code, matricule = (("A12B3C", "INF001"), ("H4J5K6", "INF002"))[index]
+                    assert "PROVINCE DU HAUT-KATANGA" in identity and "INFIRMIÈRE" in identity, stem
+                    assert matricule in identity and "TEST-001" in identity, stem
+                    assert re.search(r"CODE\s*:\s*" + r"\s*".join(code) + r"\s*N° PERMANENT\s*:", identity), (stem, code)
+                    if index == 1:
+                        assert "ÉLÈVE SYNTHÉTIQUE AU NOM LONG TRÈS ACCENTUÉ" in identity, stem
+                        assert re.search(r"N° PERMANENT\s*:\s*" + r"\s*".join("00123456789012") + r"\s*$", identity), stem
+                    else:
+                        assert re.search(r"N° PERMANENT\s*:\s*$", identity), stem
+                else:
+                    assert "ÉLÈVE SYNTHÉTIQUE SANS IDENTIFIANTS" in identity, stem
+                    assert "INF001" not in identity and "INF002" not in identity and "TEST-001" not in identity, stem
+                    assert re.search(r"CODE\s*:\s*N° PERMANENT\s*:\s*$", identity), stem
     else:
         for pages, text in results:
             assert pages == 1 and "PROVISOIRE" in text and "ANATOMIE" in text, stem

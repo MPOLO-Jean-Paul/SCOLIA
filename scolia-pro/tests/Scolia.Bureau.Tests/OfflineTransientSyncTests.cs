@@ -366,6 +366,42 @@ public sealed class OfflineTransientSyncTests
     }
 
     [Fact]
+    public async Task Cahier_de_matieres_est_journalise_sans_autoriser_les_autres_routes_enseignant()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+        var temp = Directory.CreateTempSubdirectory("scolia-cahier-reprise-");
+        try
+        {
+            var path = $"api/enseignant/cours/{Guid.NewGuid():D}/cahier";
+            Assert.True(ScoliaClient.Queueable(HttpMethod.Post, path));
+            Assert.False(ScoliaClient.Queueable(HttpMethod.Put, path));
+            Assert.False(ScoliaClient.Queueable(HttpMethod.Post, path + "/annulation"));
+            Assert.False(ScoliaClient.Queueable(HttpMethod.Post, "api/enseignant/cours/invalide/cahier"));
+            Assert.False(ScoliaClient.Queueable(HttpMethod.Post, "api/enseignant/mes-elements"));
+            var store = new OfflineStore(server, temp.FullName) { User = "enseignant" };
+            using var api = new ScoliaClient(server) { Offline = store };
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var first = listener.AcceptTcpClientAsync(limit.Token).AsTask();
+            var requestId = Guid.NewGuid();
+            var writing = api.SendAsync(HttpMethod.Post, path,
+                new { requestId, date = new DateOnly(2026, 12, 23), minutes = 60, topic = "Séance synthétique" }, limit.Token);
+            using (var silent = await first)
+                await Assert.ThrowsAsync<OfflineQueuedException>(() => writing);
+            var item = Assert.Single(store.Outbox());
+            Assert.Contains(requestId.ToString(), item.Body, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(path, item.Path);
+            Assert.False(api.IsOnline);
+            var reopened = new OfflineStore(server, temp.FullName) { User = "enseignant" };
+            Assert.Equal(item.Body, Assert.Single(reopened.Outbox()).Body);
+            reopened.User = "autre";
+            Assert.Empty(reopened.Outbox());
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task Serveur_silencieux_ne_bloque_pas_l_encodage_et_la_meme_cle_est_rejouee()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);

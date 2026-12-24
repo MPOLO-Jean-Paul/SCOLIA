@@ -54,7 +54,13 @@ public sealed class DevicePairingApiTests
             grantId, deviceId, secret
         })).StatusCode);
 
-        await owner.Post($"/api/jumelage/appareils/{grantId}/revoquer", new { }).Ok();
+        var denied = await owner.Post($"/api/jumelage/appareils/{grantId}/revoquer", new { password = "incorrect", reason = "Retrait de test" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, denied.Status);
+        Assert.NotNull(registry.Authorize(grantId, deviceId, secret));
+        await owner.Post($"/api/jumelage/appareils/{grantId}/revoquer", new { password = "Scolia2026!", reason = "Retrait de test" }).Ok();
+        var audit = (await owner.GetAsync("/api/audit?q=appareil.revoque").Ok()).GetProperty("items").EnumerateArray().Single();
+        Assert.Contains("Retrait de test", audit.GetProperty("summary").GetString());
+        Assert.DoesNotContain(secret, audit.GetRawText());
         var refused = await restart.Post("/api/jumelage/appareil/verifier", new
         {
             grantId, deviceId, secret

@@ -178,9 +178,9 @@
       <!-- Actions : Annuler puis le bouton principal, alignés à droite -->
       <Panel Classes="formfooter" Grid.Row="3" Margin="20,12,20,16">
         <Grid ColumnDefinitions="*,*" ColumnSpacing="8" infra:Adaptive.StackBelow="290" IsVisible="{Binding CanSubmit}">
-          <Button Classes="formaction" Content="{Binding CancelText}" Command="{Binding Cancel}" IsVisible="{Binding ShowCancel}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" />
+          <Button Classes="formaction" Command="{Binding Cancel}" IsVisible="{Binding ShowCancel}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding CancelText}"><TextBlock Text="{Binding CancelText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
           <Button Grid.Column="1" Classes="formaction" AutomationProperties.Name="{Binding SubmitText}" Command="{Binding Submit}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch"
-                  Classes.primary="{Binding !Danger}" Classes.danger="{Binding Danger}"><TextBlock Text="{Binding SubmitText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                  Classes.primary="{Binding !Danger}" Classes.danger="{Binding Danger}"><StackPanel Spacing="4"><TextBlock Text="{Binding SubmitText}" TextWrapping="Wrap" TextAlignment="Center" /><TextBlock Text="Patientez…" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding Busy}" /></StackPanel></Button>
         </Grid>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" IsVisible="{Binding !CanSubmit}">
           <Button Classes="primary formaction" Content="{Binding CancelText}" Command="{Binding Cancel}" MinWidth="96" />

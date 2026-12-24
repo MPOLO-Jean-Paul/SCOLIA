@@ -66,6 +66,38 @@ public static class EpstBulletinPdf
         }
     }
 
+    private static void ItmBoxRow(RowDescriptor row, string value, int count, string label)
+    {
+        foreach (var ch in EpstBulletinLayout.ItmIdentityBoxes(value, count, label))
+            row.RelativeItem().Height(12).Border(0.55f).BorderColor(Rule).AlignCenter().AlignMiddle()
+                .ScaleToFit().Text(ch).FontSize(7.5f);
+    }
+
+    // Les identités ITM sont des valeurs imprimées, pas des lignes à compléter.
+    // Seul le nom de l'élève est mis en gras ; le formulaire EPST reste inchangé.
+    private static void ItmFields(ColumnDescriptor column, IReadOnlyList<(string Label, string Value)> fields)
+    {
+        foreach (var (label, value) in fields)
+        {
+            if (label == "N° PERMANENT")
+            {
+                column.Item().Height(12).Row(row =>
+                {
+                    row.ConstantItem(83).AlignMiddle().Text("N° PERMANENT :").FontSize(6.9f);
+                    ItmBoxRow(row, value, EpstBulletinLayout.PermanentBoxes, "Numéro permanent");
+                });
+                continue;
+            }
+            column.Item().Height(11.5f).Row(row =>
+            {
+                row.ConstantItem(76).AlignMiddle().Text(label).FontSize(6.9f);
+                row.ConstantItem(7).AlignMiddle().Text(":").FontSize(7);
+                var text = row.RelativeItem().AlignMiddle().ScaleToFit().Text(value).FontSize(7.5f);
+                if (label == "ÉLÈVE") text.Bold();
+            });
+        }
+    }
+
     private static void GradeRow(RowDescriptor row, EpstBulletinLayout l, BulletinRow r, int columnCount)
     {
         var label = row.RelativeItem(l.Columns[0]).Height(BodyHeight).Border(0.5f).BorderColor(Rule)
@@ -135,14 +167,14 @@ public static class EpstBulletinPdf
                 {
                     row.RelativeItem().Padding(5).Column(left =>
                     {
-                        Fields(left, l.SchoolFields);
+                        ItmFields(left, l.SchoolFields);
                         left.Item().PaddingTop(2).Row(code =>
                         {
-                            code.ConstantItem(42).AlignMiddle().Text("CODE :").FontSize(7.5f).Bold();
-                            BoxRow(code, l.StudentCode, EpstBulletinLayout.CodeBoxes);
+                            code.ConstantItem(42).AlignMiddle().Text("CODE :").FontSize(7.5f);
+                            ItmBoxRow(code, l.StudentCode, EpstBulletinLayout.ItmCodeBoxes, "Code anonyme");
                         });
                     });
-                    row.RelativeItem().BorderLeft(0.6f).BorderColor(Rule).Padding(5).Column(right => Fields(right, l.PupilFields));
+                    row.RelativeItem().BorderLeft(0.6f).BorderColor(Rule).Padding(5).Column(right => ItmFields(right, l.PupilFields));
                 });
             }
             else

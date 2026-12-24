@@ -3284,8 +3284,31 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         if (cards.FirstOrDefault() is { } course)
         {
             var marks = new MarksPage(shell, course.PromotionId, course.CourseId);
-            ShowRole(() => marks, "cotes");
-            CheckRole("La feuille enseignant conserve l'anonymat", marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            Wait(shell.Open(() => marks));
+            // Une actualisation de la sélection peut encore être en cours après l'ouverture.
+            // Attendre l'état métier réel, avec une borne ; une feuille absente reste un échec.
+            var sheetDeadline = DateTime.UtcNow.AddSeconds(12);
+            while (!marks.HasSheet && DateTime.UtcNow < sheetDeadline) Wait(Task.Delay(25));
+            RenderRole("cotes");
+            CheckRole("La feuille enseignant conserve l'anonymat", marks.HasSheet && marks.Course?.Id == course.CourseId &&
+                marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            if (marks.HasSheet)
+            {
+                var selectedPromotion = marks.Promotion;
+                var selectedCourse = marks.Course;
+                var selectedKind = marks.Kind;
+                // Les contrôles de sélection peuvent envoyer null lorsqu'ils remplacent leur collection.
+                // Cette notification n'est pas une demande métier de changer de feuille.
+                marks.Promotion = null;
+                marks.Course = null;
+                marks.Kind = null;
+                CheckRole("La désélection technique ne vide pas la feuille",
+                    marks.HasSheet && marks.Promotion == selectedPromotion && marks.Course == selectedCourse && marks.Kind == selectedKind);
+                Wait(marks.RefreshAsync());
+                CheckRole("Actualiser conserve le cours, la période et les copies anonymes",
+                    marks.HasSheet && marks.Course?.Id == course.CourseId && marks.Kind == selectedKind &&
+                    marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            }
             var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MarkListToggle");
             var table = window.GetVisualDescendants().OfType<DataGrid>().Single(g => g.Name == "MarkTable");
             CheckRole("La saisie par code reste prioritaire et la liste est fermée", !marks.MarkListExpanded && !table.IsEffectivelyVisible && toggle.IsEffectivelyVisible);
@@ -3405,10 +3428,23 @@ if (args.Length > 3 && args[3] == "finitions-roles")
                 roleStudents.HeaderActions.Any(action => action.Label == "Attribuer les codes anonymes" && !action.Row)
                     == shell.Can(Perm.DeliberationManage));
             var registryView = window.GetVisualDescendants().OfType<StudentsView>().First(v => v.IsEffectivelyVisible);
-            var registryFilters = registryView.FindControl<Grid>("PrimaryRegistryFilters")!;
-            if (Preferences.MobileLayout && registryFilters.Bounds.Width < 300)
-                CheckRole("Apprenants : les filtres étroits disposent chacun de la largeur de la page",
-                    registryFilters.ColumnDefinitions.Count == 1 && registryFilters.RowDefinitions.Count == 2);
+            if (Preferences.MobileLayout)
+            {
+                var registryFold = registryView.FindControl<Expander>("RegistryFiltersExpander")!;
+                var registryFilters = registryView.FindControl<Grid>("PrimaryRegistryFilters")!;
+                CheckRole("Apprenants : filtres repliés au départ", !registryFold.IsExpanded);
+                registryFold.IsExpanded = true;
+                Wait(Task.Delay(350));
+                CheckRole("Apprenants : filtres ouverts et réellement affichés",
+                    registryFold.IsExpanded && registryFilters.IsEffectivelyVisible && registryFilters.Bounds.Width > 0);
+                if (registryFilters.Bounds.Width < 300)
+                    CheckRole("Apprenants : les filtres étroits disposent chacun de la largeur de la page",
+                        registryFilters.ColumnDefinitions.Count == 1 && registryFilters.RowDefinitions.Count == 2);
+                RenderRole("apprenants-filtres-ouverts");
+                registryFold.IsExpanded = false;
+                Wait(Task.Delay(150));
+                CheckRole("Apprenants : filtres refermés pour retrouver la liste", !registryFold.IsExpanded);
+            }
             CheckForm(roleStudents, "inscription");
             if (roleStudents.Items.FirstOrDefault() is { } student)
             {

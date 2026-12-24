@@ -351,6 +351,7 @@ public sealed class MarksPage : PageViewModel
     private ChoiceItem? kind;
     private bool anonymous;
     private bool ready;
+    private bool publishingSelections;
     private string subtitle = string.Empty;
     private string sheetTitle = "Choisissez un cours";
     private string sheetHint = string.Empty;
@@ -383,6 +384,12 @@ public sealed class MarksPage : PageViewModel
             ReturnSheet = Actions[^1].Command;
             Action("Paramètres de délibération", MaterialIconKind.Tune, () => DeliberationPage.SettingsAsync(Shell));
         }
+        Action("Cahier de matières", MaterialIconKind.FileDocumentPlus, async () =>
+        {
+            if (Course is not { } current) { Shell.Notify("Sélectionnez un cours."); return; }
+            if (HasUnsavedEdits) { Shell.Notify("Enregistrez d'abord les cotes en cours de saisie."); return; }
+            await LessonLogDialog.OpenAsync(Shell, current.Id, current.Name, teacher);
+        });
         Action("Relevé du cours (PDF)", MaterialIconKind.FileChart, () => ExportSheetAsync(failedOnly: false, "pdf"));
         DownloadSheetPdf = Actions[^1].Command;
         Action("Relevé du cours (Excel)", MaterialIconKind.FileExcel, () => ExportSheetAsync(failedOnly: false, "xlsx"));
@@ -803,7 +810,11 @@ public sealed class MarksPage : PageViewModel
         get => promotion;
         set
         {
-            if (Equals(promotion, value) || !MayChangeSelection(nameof(Promotion))) return;
+            // Une ComboBox peut émettre null lors du remplacement de sa source.
+            // Aucun choix vide n'est proposé : ne pas perdre la promotion réellement sélectionnée.
+            if (publishingSelections || value is null && Promotions.Count > 0
+                || value is not null && !Promotions.Contains(value)
+                || Equals(promotion, value) || !MayChangeSelection(nameof(Promotion))) return;
             if (!Set(ref promotion, value) || !ready) return;
             ++listRequest;
             ++sheetRequest;
@@ -827,21 +838,37 @@ public sealed class MarksPage : PageViewModel
         get => course;
         set
         {
-            if (Equals(course, value) || !MayChangeSelection(nameof(Course)) || !Set(ref course, value)) return;
-            Raise(nameof(NoCourse));
-            ResetCodeEntry();
-            Kinds = value is null ? AllKinds : AllKinds.Where(k => Accepts(value.Source.Semester, k.Value)).ToList();
-            Raise(nameof(Kinds));
-            if (wantedKind is { } selectedKind && Kinds.FirstOrDefault(k => k.Value == selectedKind) is { } exact)
-            { kind = exact; Raise(nameof(Kind)); }
-            else if (kind is null || !Kinds.Contains(kind)) { kind = (Kinds.Count > 0 ? Kinds[0] : null); Raise(nameof(Kind)); }
-            wantedKind = null;
+            if (publishingSelections || value is null && Courses.Count > 0
+                || value is not null && (!Courses.Contains(value) || teacher && !mine.Any(m =>
+                    m.Course.Id == value.Id && m.PromotionId.ToString() == promotion?.Value))
+                || Equals(course, value) || !MayChangeSelection(nameof(Course)) || !Set(ref course, value)) return;
+            publishingSelections = true;
+            try
+            {
+                Raise(nameof(NoCourse));
+                ResetCodeEntry();
+                Kinds = value is null ? AllKinds : AllKinds.Where(k => Accepts(value.Source.Semester, k.Value)).ToList();
+                Raise(nameof(Kinds));
+                if (wantedKind is { } selectedKind && Kinds.FirstOrDefault(k => k.Value == selectedKind) is { } exact)
+                { kind = exact; Raise(nameof(Kind)); }
+                else if (kind is null || !Kinds.Contains(kind)) { kind = (Kinds.Count > 0 ? Kinds[0] : null); Raise(nameof(Kind)); }
+                wantedKind = null;
+            }
+            finally { publishingSelections = false; }
             _ = Shell.Run(LoadSheetAsync);
         }
     }
 
-    public ChoiceItem? Kind { get => kind; set { if (!Equals(kind, value) && MayChangeSelection(nameof(Kind)) && Set(ref kind, value))
-        { ResetCodeEntry(); _ = Shell.Run(LoadSheetAsync); } } }
+    public ChoiceItem? Kind
+    {
+        get => kind;
+        set
+        {
+            if (publishingSelections || value is null && Kinds.Count > 0 || value is not null && !Kinds.Contains(value)) return;
+            if (!Equals(kind, value) && MayChangeSelection(nameof(Kind)) && Set(ref kind, value))
+            { ResetCodeEntry(); _ = Shell.Run(LoadSheetAsync); }
+        }
+    }
 
     /// <summary>Feuille anonyme : triée par code, sans nom ni matricule, comme pour la correction des copies.</summary>
     public bool Anonymous
@@ -872,18 +899,15 @@ public sealed class MarksPage : PageViewModel
             var latest = await Shell.Api.GetAsync<List<TeacherCourseDto>>("api/deliberation/mes-cours");
             if (request != listRequest) return;
             mine = latest;
-            Promotions = mine.GroupBy(m => m.PromotionId)
+            var choices = mine.GroupBy(m => m.PromotionId)
                 .Select(g => new ChoiceItem(g.Key.ToString(), g.First().Promotion)).ToList();
-            promotion = Promotions.FirstOrDefault(p => p.Value == (ready ? priorPromotion : wantedPromotion?.ToString()))
-                ?? (Promotions.Count > 0 ? Promotions[0] : null);
-            Raise(nameof(Promotions)); Raise(nameof(Promotion));
+            PublishPromotions(choices, ready ? priorPromotion : wantedPromotion?.ToString());
         }
         else if (!ready)
         {
-            Promotions = await PromotionChoicesAsync(withAll: false);
+            var choices = await PromotionChoicesAsync(withAll: false);
             if (request != listRequest) return;
-            promotion = Promotions.FirstOrDefault(p => p.Value == wantedPromotion?.ToString()) ?? (Promotions.Count > 0 ? Promotions[0] : null);
-            Raise(nameof(Promotions)); Raise(nameof(Promotion));
+            PublishPromotions(choices, wantedPromotion?.ToString());
         }
         ready = true;
         var target = promotion;
@@ -893,8 +917,8 @@ public sealed class MarksPage : PageViewModel
         sheetFresh = false;
         pendingMarks = false;
         ClearMarkRows();
-        Courses.Clear();
         ResetCodeEntry();
+        NotifySheetState();
         SheetTitle = "Choisissez un cours";
         SheetHint = "Chargement des cotes…";
         var settings = await Shell.Api.GetAsync<DeliberationSettingsDto>("api/deliberation/reglages");
@@ -911,37 +935,76 @@ public sealed class MarksPage : PageViewModel
             if (teacher)
             {
                 list = mine.Where(m => m.PromotionId.ToString() == target.Value).Select(m => m.Course).ToList();
-                var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
-                if (request != listRequest || Promotion?.Value != target.Value) return;
-                Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+
             }
             else list = await Shell.Api.GetAsync<List<DeliberationCourseDto>>("api/deliberation/cours" + ScoliaClient.Query(("promotionId", Guid.Parse(target.Value))));
         }
         if (request != listRequest || Promotion?.Value != target?.Value) return;
-        foreach (var c in list)
+        // Publier atomiquement les cours et la sélection : un DataGrid ou ComboBox
+        // peut momentanément désélectionner la ligne lorsque sa collection change.
+        publishingSelections = true;
+        try
         {
-            static string Progress(string label, int graded, int total, bool locked, bool submitted) =>
-                $"{label} {graded}/{total}" + (locked ? " · figé" : submitted ? (graded < total ? " · remis, à revoir" : " · remis") : "");
-            var progress = c.Semester switch
+            Courses.Clear();
+            foreach (var c in list)
             {
-                "JuryEpreuve" or "JuryBloc" => $"Jury {c.GradedJury}/{c.Students}",
-                "S1" => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1),
-                "S2" => Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
-                _ => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1)
-                    + " | " + Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
-            };
-            Courses.Add(new DeliberationCourseRowVm(c.Id, c.Number.ToString(CultureInfo.InvariantCulture), c.Name, Labels.Semester(c.Semester), c.MaxScore.ToString("0.##"), progress, c));
+                static string Progress(string label, int graded, int total, bool locked, bool submitted) =>
+                    $"{label} {graded}/{total}" + (locked ? " · figé" : submitted ? (graded < total ? " · remis, à revoir" : " · remis") : "");
+                var progress = c.Semester switch
+                {
+                    "JuryEpreuve" or "JuryBloc" => $"Jury {c.GradedJury}/{c.Students}",
+                    "S1" => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1),
+                    "S2" => Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+                    _ => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1)
+                        + " | " + Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+                };
+                Courses.Add(new DeliberationCourseRowVm(c.Id, c.Number.ToString(CultureInfo.InvariantCulture), c.Name, Labels.Semester(c.Semester), c.MaxScore.ToString("0.##"), progress, c));
+            }
+            subtitle = target is null ? (teacher ? "Aucun cours ne vous est attribué cette année" : "Aucune promotion")
+                : $"{Format.Count(list.Count, "cours", "cours")} · {target.Label}";
+            Raise(nameof(Subtitle));
+            course = keep is { } id ? Courses.FirstOrDefault(c => c.Id == id) : null;
+            wantedCourse = null;
+            wantedKind = null;
+            Kinds = course is null ? AllKinds : AllKinds.Where(k => Accepts(course.Source.Semester, k.Value)).ToList();
+            kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? (Kinds.Count > 0 ? Kinds[0] : null);
+            Raise(nameof(Course)); Raise(nameof(NoCourse)); Raise(nameof(Kinds)); Raise(nameof(Kind));
         }
-        subtitle = target is null ? (teacher ? "Aucun cours ne vous est attribué cette année" : "Aucune promotion")
-            : $"{Format.Count(list.Count, "cours", "cours")} · {target.Label}";
-        Raise(nameof(Subtitle));
-        course = keep is { } id ? Courses.FirstOrDefault(c => c.Id == id) : null;
-        wantedCourse = null;
-        wantedKind = null;
-        Kinds = course is null ? AllKinds : AllKinds.Where(k => Accepts(course.Source.Semester, k.Value)).ToList();
-        kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? (Kinds.Count > 0 ? Kinds[0] : null);
-        Raise(nameof(Course)); Raise(nameof(NoCourse)); Raise(nameof(Kinds)); Raise(nameof(Kind));
+        finally { publishingSelections = false; }
         await LoadSheetAsync();
+
+        // Les annonces sont auxiliaires : la feuille autorisée est chargée avant leur consultation.
+        if (teacher && target is not null && request == listRequest && Promotion?.Value == target.Value)
+        {
+            try
+            {
+                var notices = await Shell.Api.GetAsync<List<AnnouncementDto>>("api/deliberation/annonces");
+                if (request == listRequest && Promotion?.Value == target.Value)
+                    Notice = string.Join(Environment.NewLine, notices.Take(3).Select(n => $"{n.AtUtc.ToLocalTime():dd/MM HH:mm} · {n.Title} : {n.Text}"));
+            }
+            catch (Exception ex) when (ex is ApiException or OfflineException or HttpRequestException)
+            {
+                if (request == listRequest && Promotion?.Value == target.Value)
+                    Notice = "Annonces indisponibles. Les cours autorisés restent accessibles.";
+            }
+        }
+    }
+
+    private void PublishPromotions(IReadOnlyList<ChoiceItem> choices, string? preferred)
+    {
+        publishingSelections = true;
+        try
+        {
+            // Une actualisation identique ne réinitialise pas le sélecteur.
+            if (!Promotions.SequenceEqual(choices))
+            {
+                Promotions = choices;
+                Raise(nameof(Promotions));
+            }
+            promotion = Promotions.FirstOrDefault(p => p.Value == preferred) ?? (Promotions.Count > 0 ? Promotions[0] : null);
+            Raise(nameof(Promotion));
+        }
+        finally { publishingSelections = false; }
     }
 
     private async Task LoadSheetAsync()
@@ -954,6 +1017,7 @@ public sealed class MarksPage : PageViewModel
         sheetFresh = false;
         pendingMarks = false;
         ResetCodeEntry();
+        NotifySheetState();
         if (context is not { } chosen) { SheetTitle = "Choisissez un cours"; SheetHint = string.Empty; return; }
         SheetHint = "Chargement de la feuille…";
         var path = "api/deliberation/feuille" + ScoliaClient.Query(
@@ -1490,30 +1554,66 @@ public sealed class DeliberationPage : PageViewModel
     private async Task CloseAsync()
     {
         if (!CanExport || PromotionId is not { } pid) { Shell.Notify("Actualisez les résultats de la promotion avant de continuer."); return; }
-        if (IsClosed)
+        if (IsClosed) { Shell.Notify("Cette délibération est déjà clôturée."); return; }
+        var requestedPeriod = PeriodValue;
+        var query = ScoliaClient.Query(("promotionId", pid), ("periode", requestedPeriod));
+        // Un contrôle de clôture doit provenir du serveur, jamais d'une copie hors ligne.
+        var boardTask = Shell.Api.GetFreshAsync<DeliberationBoardDto>("api/deliberation/resultats" + query);
+        var progressTask = Shell.Api.GetFreshAsync<EncodingProgressDto>("api/deliberation/suivi" + query);
+        var authoritiesTask = Shell.Api.GetFreshAsync<AuthoritiesDto>("api/deliberation/autorites");
+        await Task.WhenAll(boardTask, progressTask, authoritiesTask);
+        var board = await boardTask;
+        var progress = await progressTask;
+        var authorities = await authoritiesTask;
+        if (PromotionId != pid || PeriodValue != requestedPeriod) { Shell.Notify("La sélection a changé. Relancez le contrôle."); return; }
+        if (board.Status == "Clôturée") { await RefreshAsync(); Shell.Notify("Cette délibération est déjà clôturée."); return; }
+        if (board.Rows.Count == 0 || board.Courses.Count == 0)
         {
-            Shell.Notify("Cette délibération est déjà clôturée.");
+            Shell.Notify("Il faut au moins un apprenant et un cours actif pour clôturer.");
             return;
         }
-        var incomplete = all.Count(r => r.Computed == "Incomplet" && r.Source.JuryOutcome is null);
-        var form = new FormViewModel("Clôturer la délibération", $"{Promotion?.Label} · {Period?.Label}. Les résultats sont figés et les cotes de la période verrouillées.", async f =>
+        if (string.IsNullOrWhiteSpace(board.ReviewKey))
         {
+            Shell.Notify("Le serveur ne prend pas encore en charge le contrôle de clôture. Mettez-le à jour.");
+            return;
+        }
+        var incomplete = board.Rows.Count(r => r.Missing > 0 && r.JuryOutcome is null);
+        var missing = board.Rows.Sum(r => r.Missing);
+        var unsubmitted = progress.Rows.Count(r => r.Students > 0 && !r.Locked && r.SubmittedAtUtc is null);
+        var description = $"{board.Promotion} · {board.PeriodLabel} · {board.AcademicYear}. Les résultats seront figés et les cotes verrouillées.";
+        var form = new FormViewModel("Contrôle avant clôture", description, async f =>
+        {
+            if (PromotionId != pid || PeriodValue != requestedPeriod) throw new InvalidOperationException("La sélection a changé. Relancez le contrôle.");
+            if (!f.Flag("verification")) throw new InvalidOperationException("Confirmez avoir relu les résultats et les feuilles.");
+            var reason = incomplete > 0 ? f.Text("motifIncomplets") : null;
+            if (incomplete > 0 && (reason is null || reason.Length is < 10 or > 500))
+                throw new InvalidOperationException("Justifiez la clôture exceptionnelle des dossiers incomplets (10 à 500 caractères).");
             await Shell.Api.SendAsync(HttpMethod.Post, "api/deliberation/cloture", new
             {
-                promotionId = pid, period = PeriodValue, password = f.Text("motdepasse"), president = f.Text("president"), members = f.OptionalText("membres"), notes = f.OptionalText("notes"),
+                promotionId = pid, period = requestedPeriod, password = f.Text("motdepasse"), president = f.Text("president"),
+                members = f.OptionalText("membres"), notes = f.OptionalText("notes"), reviewKey = board.ReviewKey, incompleteReason = reason,
             });
             Shell.Notify("Délibération clôturée. Le procès-verbal est disponible.");
             return true;
         })
         {
-            Message = incomplete == 0 ? "Tous les dossiers sont complets." : $"Attention : {incomplete} dossier(s) incomplet(s) sans décision du jury seront ajournés.",
+            Message = $"{board.Students} apprenant(s) · {board.Courses.Count} cours · {missing} cote(s) manquante(s) · {unsubmitted} feuille(s) non remises. " +
+                (incomplete > 0 ? $"{incomplete} dossier(s) sans décision seront ajournés si vous clôturez exceptionnellement." : "Toutes les décisions nécessaires ont été prises."),
             SubmitText = "Clôturer",
         };
-        var authorities = await Shell.Api.GetAsync<AuthoritiesDto>("api/deliberation/autorites");
+        if (missing > 0)
+        {
+            var courses = board.Courses.Where(c => c.Missing > 0).OrderByDescending(c => c.Missing).ToList();
+            var sample = string.Join(" · ", courses.Take(5).Select(c => $"{c.Course} : {c.Missing}"));
+            form.AddHeader("Cotes à vérifier", sample + (courses.Count > 5 ? $" · et {courses.Count - 5} autre(s) cours" : string.Empty) + ". Une cote de zéro est une cote saisie.");
+        }
+        if (unsubmitted > 0) form.AddHeader("Feuilles non remises", "Consultez le suivi de l’encodage. Les cotes saisies directement par le jury peuvent être valides sans remise de l’enseignant.");
+        if (incomplete > 0) form.Add("motifIncomplets", "Motif de clôture exceptionnelle", FieldKind.Multiline, required: true);
+        form.AddFlag("verification", "J’ai vérifié les cotes, les feuilles et les décisions du jury", false);
         form.Add("president", "Président du jury", value: authorities.JuryPresident, required: true);
         form.Add("membres", "Membres présents", FieldKind.Multiline,
             value: authorities.JuryMembers is { Count: > 0 } m ? string.Join(Environment.NewLine, m) : null,
-            hint: "Vide : les membres enregistrés dans « Autorités et jury »."); 
+            hint: "Vide : les membres enregistrés dans « Autorités et jury ».");
         form.Add("notes", "Observations", FieldKind.Multiline);
         form.Add("motdepasse", "Votre mot de passe (confirmation)", FieldKind.Secret, required: true);
         if (await Shell.Ask(form)) await RefreshAsync();
