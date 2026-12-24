@@ -213,6 +213,9 @@ public abstract class PageViewModel : Observable
     /// <summary>Recharge l'écran et signale les erreurs sans interrompre l'interface.</summary>
     public Task RefreshAsync() => RefreshCoreAsync(quiet: false);
 
+    /// <summary>Un retour rapide vers un onglet déjà en cours de lecture réutilise la lecture existante.</summary>
+    internal Task RefreshForPhoneTabAsync() => refreshCompletion?.Task ?? RefreshCoreAsync(quiet: false);
+
     private async Task RefreshCoreAsync(bool quiet)
     {
         // Les événements du direct et le contrôle périodique peuvent arriver ensemble.

@@ -20,6 +20,9 @@ public sealed class NavItemVm : Observable
         // Retoucher l'outil courant conserve les filtres, la sélection et le défilement
         // sur bureau et téléphone. Actualiser reste une action séparée.
         // Une fiche de détail a son propre type : l'onglet peut toujours revenir à sa liste.
+        // Les onglets ne sont pas des opérations d'écriture : ils restent actifs
+        // pendant le chargement d'une autre destination.
+        OpenTab = new RelayCommand(() => _ = shell.OpenPhoneTabAsync(this, create));
         Open = new AsyncCommand(() =>
         {
             if (shell.Current?.GetType() != page) return shell.Run(() => shell.Open(create));
@@ -48,6 +51,7 @@ public sealed class NavItemVm : Observable
     public IImage Illustration => Infrastructure.Illustrations.For(Icon, Brush);
     public Type PageType { get; }
     public AsyncCommand Open { get; }
+    public RelayCommand OpenTab { get; }
     public bool IsSelected { get => selected; set => Set(ref selected, value); }
 }
 

@@ -119,7 +119,7 @@ public partial class PhoneFrame : UserControl
     /// </summary>
     private void ApplyTransition()
     {
-        if (subscribedShell is not { } shell || !shell.Prefs.Animations || !shell.Prefs.PageTransitions)
+        if (subscribedShell is not { } shell || shell.PhoneTabSwitch || !shell.Prefs.Animations || !shell.Prefs.PageTransitions)
         {
             PhoneHost.PageTransition = null;
             return;
@@ -141,6 +141,9 @@ public partial class PhoneFrame : UserControl
 
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
+        // Les principaux onglets remplacent leur contenu sans fondu ni double vue ;
+        // les transitions restent disponibles pour les pages de détail.
+        if (args.PropertyName == nameof(ShellViewModel.PhoneTabSwitch)) ApplyTransition();
         if (args.PropertyName == nameof(ShellViewModel.PhonePage) && subscribedShell is { } shell)
         {
             var next = shell.PhonePage;

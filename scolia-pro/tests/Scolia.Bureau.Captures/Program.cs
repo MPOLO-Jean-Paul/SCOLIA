@@ -772,6 +772,55 @@ int VerifyPayments(LayoutServer fixture, bool mobile)
         fixture.HoldStudents = null;
         Check("Menu : le chargement se termine sans fermer le menu rouvert", shell.Current?.Busy == false && shell.PhoneMenuOpen);
         shell.PhoneMenuOpen = false;
+
+        // Vérifier la vraie commande liée aux boutons de la barre du bas,
+        // et non une ouverture directe de modèle qui contournerait le problème.
+        prefs.Animations = true;
+        Button Tab(Type type) => window.GetVisualDescendants().OfType<Button>().First(b =>
+            b.IsEffectivelyVisible && b.Classes.Contains("phonetab") && b.DataContext is NavItemVm item && item.PageType == type);
+        void Tap(Type type)
+        {
+            var button = Tab(type);
+            if (button.Command?.CanExecute(button.CommandParameter) != true)
+                throw new InvalidOperationException("Un onglet est désactivé pendant une lecture.");
+            button.Command.Execute(button.CommandParameter);
+        }
+        Tap(typeof(HomePage));
+        Render();
+        fixture.HoldStudents = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var beforeTabReads = fixture.StudentReads;
+        var tabWatch = System.Diagnostics.Stopwatch.StartNew();
+        Tap(typeof(StudentsPage));
+        Check($"Onglets : sélection Dossiers immédiate ({tabWatch.ElapsedMilliseconds} ms)", shell.Current is StudentsPage &&
+            tabs.Single(t => t.PageType == typeof(StudentsPage)).IsSelected && tabWatch.ElapsedMilliseconds < 500);
+        Render();
+        for (var i = 0; i < 100 && fixture.StudentReads == beforeTabReads; i++) Wait(Task.Delay(10));
+        var loadingStudents = shell.Current;
+        Check("Onglets : le serveur est volontairement retenu, la liste s'affiche en chargement",
+            loadingStudents is StudentsPage { Busy: true } && fixture.StudentReads == beforeTabReads + 1);
+        Check("Onglets : aucune transition de contenu sur un toucher direct", ((TransitioningContentControl)Named("PhoneHost")).PageTransition is null);
+        Tap(typeof(HomePage));
+        Render();
+        Check("Onglets : accueil accessible alors que Dossiers attend le réseau",
+            shell.Current is HomePage && Tab(typeof(StudentsPage)).Command?.CanExecute(null) == true && !shell.Working);
+        Tap(typeof(StudentsPage));
+        Render();
+        Check("Onglets : retour rapide réutilise le modèle et la lecture en cours",
+            ReferenceEquals(loadingStudents, shell.Current) && fixture.StudentReads == beforeTabReads + 1);
+        fixture.HoldStudents.SetResult();
+        for (var i = 0; i < 100 && shell.Current?.Busy == true; i++) Wait(Task.Delay(10));
+        fixture.HoldStudents = null;
+        Render();
+        Check("Onglets : lecture terminée une seule fois, liste correcte",
+            shell.Current is StudentsPage { Busy: false } restoredStudents && restoredStudents.Items.Count == 40 &&
+            fixture.StudentReads == beforeTabReads + 1);
+        Tap(typeof(HomePage));
+        Render();
+        Tap(typeof(ReceiptsPage));
+        Render();
+        Check("Onglets : Paiement sélectionné sans attendre le réseau", shell.Current is ReceiptsPage &&
+            tabs.Single(t => t.PageType == typeof(ReceiptsPage)).IsSelected);
+        prefs.Animations = false;
     }
     prefs.Scale = 1;
     prefs.Animations = originalAnimations;

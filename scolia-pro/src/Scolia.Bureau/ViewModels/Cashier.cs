@@ -871,7 +871,9 @@ public sealed class MonthRowVm(Guid id, string label, decimal amount, string amo
 /// <summary>Journal des reçus : filtres, totaux et exports.</summary>
 public sealed class ReceiptsPage : PageViewModel
 {
-    private const int PageSize = 200;
+    // Les cartes du téléphone sont des éléments non virtualisés. Limiter le lot
+    // en ligne, sans changer le total serveur, la pagination ni les exports.
+    private static int PageSize => Platform.IsMobile || Preferences.MobileLayout ? 50 : 200;
     private string search = string.Empty;
     private DateTime? from;
     private DateTime? to;

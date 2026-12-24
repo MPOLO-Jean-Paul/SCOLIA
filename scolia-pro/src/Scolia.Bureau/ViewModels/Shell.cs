@@ -434,6 +434,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             Raise(nameof(SidebarShown));
             // Le sens du passage est connu avant la nouvelle page : la transition part du bon côté.
             Raise(nameof(NavigatingBack));
+            // Le surlignage de l'onglet précède la construction de la nouvelle vue.
+            MarkNavigation();
             Raise(nameof(DesktopPage));
             Raise(nameof(PhonePage));
             Raise(nameof(PageScroll));
@@ -444,7 +446,6 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             Sheet = null;
             // Entrer dans une fonctionnalité referme son accordéon, y compris au clavier.
             CollapseGroups();
-            MarkNavigation();
         }
     }
     public bool HasPage => current is not null;
@@ -1381,10 +1382,79 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         return true;
     }
 
+    // Les listes de lecture les plus utilisées gardent brièvement leur modèle et leurs filtres.
+    // Aucun écran de saisie, aucune fiche nominative détaillée, aucun cache inter-session.
+    private readonly Dictionary<Type, (PageViewModel Page, DateTime Used)> phoneTabPages = [];
+    private static readonly TimeSpan PhoneTabReuse = TimeSpan.FromSeconds(30);
+    private static bool IsReusablePhoneRoot(Type type) =>
+        type == typeof(HomePage) || type == typeof(StudentsPage) || type == typeof(ReceiptsPage);
+
+    private bool phoneTabSwitch;
+    public bool PhoneTabSwitch { get => phoneTabSwitch; private set => Set(ref phoneTabSwitch, value); }
+
+    /// <summary>Chaque toucher change immédiatement la destination, sans attendre une requête précédente.</summary>
+    internal async Task OpenPhoneTabAsync(NavItemVm tab, Func<PageViewModel> create)
+    {
+        if (!phone || !CanRefreshPage || !PhoneTabs.Contains(tab) || session is not { } account) return;
+        if (Current?.GetType() == tab.PageType)
+        {
+            PhoneMenuOpen = false;
+            return;
+        }
+        PageViewModel? page = null;
+        try
+        {
+            var now = DateTime.UtcNow;
+            if (IsReusablePhoneRoot(tab.PageType) && phoneTabPages.TryGetValue(tab.PageType, out var cached)
+                && (cached.Page.Busy || now - cached.Used <= PhoneTabReuse))
+                page = cached.Page;
+            else
+                page = create();
+            if (IsReusablePhoneRoot(tab.PageType))
+                phoneTabPages[tab.PageType] = (page, now);
+            Remember(page.Title, create);
+            BackstageOpen = false;
+            if (narrow && narrowSidebarOpen)
+            {
+                narrowSidebarOpen = false;
+                Raise(nameof(SidebarShown));
+            }
+            backStack.RemoveAll(p => ReferenceEquals(p, page));
+            if (Current is { } previous)
+            {
+                backStack.Add(previous);
+                if (backStack.Count > MaxHistory) backStack.RemoveAt(0);
+            }
+            forwardStack.Clear();
+            Show(page, fromPhoneTab: true);
+
+            // Laisser à Avalonia une vraie opportunité de peindre la sélection et la page.
+            // Il ne s'agit pas d'une minuterie : aucune durée forcée, aucune attente réseau.
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            if (!ReferenceEquals(Current, page) || !ReferenceEquals(session, account) || !CanRefreshPage) return;
+            await page.RefreshForPhoneTabAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ReferenceEquals(session, account) && (page is null || ReferenceEquals(Current, page)))
+        {
+            Notify($"Navigation : {ex.Message}", SoundKind.Error);
+        }
+        catch (Exception ex)
+        {
+            // Une ancienne navigation ne doit jamais afficher une erreur dans le nouveau compte.
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : navigation quittée ({ex.GetType().Name}).");
+        }
+    }
+
     /// <summary>Affiche un écran, le mémorise dans les récents et l'historique, puis charge ses données.</summary>
     public async Task Open(Func<PageViewModel> create)
     {
+        // Les chemins métier peuvent changer les catégories, promotions ou droits :
+        // la prochaine visite de l'onglet repart alors d'un modèle neuf.
+        phoneTabPages.Clear();
         var page = create();
+        if (phone && session is not null && page is HomePage)
+            phoneTabPages[typeof(HomePage)] = (page, DateTime.UtcNow);
         Remember(page.Title, create);
         BackstageOpen = false;
         if (narrow && narrowSidebarOpen)
@@ -1463,9 +1533,10 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     private bool rowTipShown;
 
-    private void Show(PageViewModel page)
+    private void Show(PageViewModel page, bool fromPhoneTab = false)
     {
         var previous = Current;
+        PhoneTabSwitch = fromPhoneTab;
         Current = page;
         // Le menu mobile est stable : changer de page ne reconstruit pas tous ses boutons.
         // Seules les fiches ont des commandes contextuelles à remplacer.
@@ -1486,6 +1557,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     {
         // Les raccourcis récents ne doivent jamais passer d'un compte à l'autre.
         recents.Clear();
+        phoneTabPages.Clear();
+        PhoneTabSwitch = false;
         backStack.Clear();
         forwardStack.Clear();
         Raise(nameof(CanGoBack));
@@ -2120,6 +2193,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // La barre latérale suit le rôle et le thème (ses couleurs sont lues au moment de la construction).
         if (rebuildNavigation)
         {
+            phoneTabPages.Clear();
             var expandedTitle = Navigation.FirstOrDefault(g => g.HasTitle && g.IsExpanded)?.Title;
             Navigation = IsLoggedIn ? Sidebar.Build(this) : [];
             if (expandedTitle is not null)
