@@ -536,7 +536,10 @@ internal static class FunctionalClientChecks
             Until(() => server.Reads.Count > readCount);
             store.InvalidateReadSnapshotsFor("test");
             oldRead.SetResult();
-            Wait(readingOldRights);
+            var staleReadRejected = false;
+            try { Wait(readingOldRights); }
+            catch (OfflineException) { staleReadRejected = true; }
+            Check("Droits : une réponse ancienne ne peut plus être affichée après révocation", staleReadRejected);
             Check("Droits : une réponse ancienne ne recrée pas les copies retirées", store.ReadPage("api/paiements") is null
                 && store.ReadPage("api/rapports/tableau-de-bord?lecture=ancienne") is null);
             Check("Droits : les opérations à synchroniser restent conservées", store.Outbox().Count == 1 && store.HasCredential);
