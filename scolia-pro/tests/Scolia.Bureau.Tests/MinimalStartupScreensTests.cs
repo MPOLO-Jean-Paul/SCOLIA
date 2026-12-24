@@ -90,7 +90,8 @@ public sealed class MinimalStartupScreensTests
     {
         var startup = File.ReadAllText(Source("src/Scolia.Mobile/StartupScreen.cs"));
         var assembly = File.ReadAllText(Source("src/Scolia.Mobile/LogoAssemblyView.cs"));
-        Assert.Contains("SetBackgroundColor(Color.Rgb(246, 248, 252))", startup);
+        // Le fond clair reste à 254/255 pour ne pas occulter le moteur graphique sous-jacent.
+        Assert.Contains("SetBackgroundColor(Color.Argb(254, 246, 248, 252))", startup);
         Assert.Contains("new LinearLayout.LayoutParams(Dp(88), Dp(88))", startup);
         Assert.Contains("BottomMargin = Dp(22)", startup);
         Assert.Contains("title.LetterSpacing = 0.015f", startup);
@@ -106,4 +107,20 @@ public sealed class MinimalStartupScreensTests
         Assert.Contains("PaintFlags.AntiAlias", assembly);
     }
 
+    [Fact]
+    public void Android_ne_retire_le_splash_qu_apres_les_deux_signaux_de_dessin()
+    {
+        var startup = File.ReadAllText(Source("src/Scolia.Mobile/StartupScreen.cs"));
+        var activity = File.ReadAllText(Source("src/Scolia.Mobile/MainActivity.cs"));
+        Assert.Contains("base.DispatchDraw(canvas);", startup);
+        Assert.Contains("if (!active || closed || canvas is null) return;", startup);
+        Assert.Contains("firstFrame.TrySetResult();", startup);
+        Assert.Contains("destinationDraw?.TrySetResult();", startup);
+        Assert.Contains("top.RequestAnimationFrame(_ => activity.RunOnUiThread", startup);
+        Assert.Contains("destinationDraw = ready;", startup);
+        Assert.DoesNotContain("else NextFrame();", startup);
+        Assert.Contains("startup.Ready += () =>", activity);
+        Assert.True(activity.IndexOf("launchPresented = true;", StringComparison.Ordinal)
+            > activity.IndexOf("startup.Ready += () =>", StringComparison.Ordinal));
+    }
 }
