@@ -442,6 +442,29 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Equal("Transparent", Setting(StyleOf(compact, "Border.connectcard"), "Background"));
     }
 
+    [Theory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public void Les_contrastes_des_champs_et_textes_mobiles_restent_accessibles(string theme)
+    {
+        var nodes = Elements("Themes/Palette.axaml");
+        var dictionary = Assert.Single(nodes, e => e.Name.LocalName == "ResourceDictionary" && Attr(e, "Key") == theme);
+        Avalonia.Media.Color Brush(string key) => Avalonia.Media.Color.Parse(
+            Attr(Assert.Single(dictionary.Elements(), e => Attr(e, "Key") == key), "Color")!);
+        void Check(string foreground, string background, double minimum)
+        {
+            var ratio = Scolia.Bureau.Infrastructure.ThemeContrast.Ratio(Brush(foreground), Brush(background));
+            Assert.True(ratio >= minimum, $"{theme}: {foreground}/{background} = {ratio:F2}, minimum {minimum:F1}");
+        }
+
+        Check("PhoneOutlineBrush", "PhoneSurfaceBrush", 3);
+        Check("PhoneOutlineBrush", "PhoneBgBrush", 3);
+        Check("PhoneInkBrush", "PhoneBgBrush", 4.5);
+        Check("PhoneSubtleBrush", "PhoneSurfaceBrush", 4.5);
+        Check("PhoneSubtleBrush", "PhoneHeroBrush", 4.5);
+        Check("PhoneQuickLeadInk", "PhoneQuickLeadSurface", 4.5);
+    }
+
     [Fact]
     public void Android16_configuration_et_actions_fixes_harmonisees()
     {

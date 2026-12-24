@@ -26,7 +26,7 @@
       <SolidColorBrush x:Key="PhoneHeroBrush" Color="#E1ECFF" />
       <SolidColorBrush x:Key="PhoneInkBrush" Color="#182238" />
       <SolidColorBrush x:Key="PhoneSubtleBrush" Color="#525F73" />
-      <SolidColorBrush x:Key="PhoneOutlineBrush" Color="#B5C2D4" />
+      <SolidColorBrush x:Key="PhoneOutlineBrush" Color="#738298" />
       <x:Int32 x:Key="PhoneQuickColumns">2</x:Int32>
       <x:Int32 x:Key="PhoneQuickTextRow">1</x:Int32>
       <x:Int32 x:Key="PhoneQuickTextColumn">0</x:Int32>
