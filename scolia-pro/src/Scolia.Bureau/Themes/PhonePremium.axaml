@@ -433,6 +433,12 @@
   <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess TextBlock.authsubtitle">
     <Setter Property="Foreground" Value="{DynamicResource PhoneSubtleBrush}" />
   </Style>
+  <!-- Les conteneurs générés épousent toute la hauteur calculée de la rangée. -->
+  <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions ContentPresenter:not(#PART_ContentPresenter)">
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
   <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions Button.mobileactionrow">
     <Setter Property="Background" Value="{DynamicResource PhoneQuickSurface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />

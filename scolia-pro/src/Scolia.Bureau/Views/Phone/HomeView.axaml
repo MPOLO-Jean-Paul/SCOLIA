@@ -58,10 +58,10 @@
       <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
     </Style>
   </UserControl.Styles>
-  <StackPanel x:Name="Sections" Spacing="{DynamicResource ContentGap22}" Margin="0,0,0,12">
+  <StackPanel x:Name="Sections" Spacing="{DynamicResource ContentGap14}" Margin="0,0,0,12">
     <Border x:Name="WelcomeCard" Background="{DynamicResource PhoneHeroBrush}" BorderBrush="{DynamicResource PhoneDividerBrush}"
-            BorderThickness="0" CornerRadius="24" Padding="16">
-      <StackPanel Spacing="{DynamicResource ContentGap10}">
+            BorderThickness="0" CornerRadius="24" Padding="12">
+      <StackPanel Spacing="{DynamicResource ContentGap6}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <StackPanel Spacing="{DynamicResource ContentGap4}">
             <TextBlock Text="{Binding DateLine}" Classes="mobiledetail" />
@@ -73,7 +73,7 @@
           </Border>
         </Grid>
         <Border Height="1" Background="{DynamicResource LineBrush}" />
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
           <Button Classes="workrow" Padding="0" MinHeight="44" Command="{Binding Network}" ToolTip.Tip="{Binding Sync.StatusDetail}" AutomationProperties.Name="{Binding Sync.StatusText}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
               <mi:MaterialIcon Kind="{Binding Sync.StatusIcon}" Foreground="{Binding Sync.StatusBrush}" Width="20" Height="20" VerticalAlignment="Center" />
@@ -93,9 +93,9 @@
         <ItemsControl x:Name="WelcomeQuickActions" ItemsSource="{Binding QuickActions}">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><infra:AdaptiveTiles MaxColumns="{DynamicResource PhoneQuickColumns}" MinItemWidth="140" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate><DataTemplate>
-            <Button Classes="mobileactionrow" Command="{Binding Open}" AutomationProperties.Name="{Binding ShortTitle}" MinHeight="{DynamicResource PhoneQuickMinHeight}" CornerRadius="22" Margin="3">
-              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="5">
-                <Border Classes="mobileicon" Background="{DynamicResource PhoneCapsuleBrush}"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="24" Height="24" /></Border>
+            <Button Classes="mobileactionrow" Command="{Binding Open}" AutomationProperties.Name="{Binding ShortTitle}" MinHeight="{DynamicResource PhoneQuickMinHeight}" CornerRadius="22" Margin="2" Padding="10" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch">
+              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*" ColumnSpacing="8" RowSpacing="4">
+                <Border Classes="mobileicon" Background="{DynamicResource PhoneCapsuleBrush}" VerticalAlignment="Top"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="24" Height="24" /></Border>
                 <StackPanel Grid.Row="{DynamicResource PhoneQuickTextRow}" Grid.Column="{DynamicResource PhoneQuickTextColumn}" Grid.ColumnSpan="{DynamicResource PhoneQuickTextSpan}" Spacing="4" VerticalAlignment="Center">
                   <TextBlock Text="{Binding ShortTitle}" Classes="mobilebody" FontWeight="SemiBold" />
                   <TextBlock Text="{Binding Description}" Classes="mobiledetail" />

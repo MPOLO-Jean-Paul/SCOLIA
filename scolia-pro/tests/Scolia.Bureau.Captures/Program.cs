@@ -2435,6 +2435,20 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
             var tiles = quick.GetVisualDescendants().OfType<AdaptiveTiles>().Single();
             if (tiles.MaxColumns != 2)
                 throw new InvalidOperationException("Material clair : deux colonnes adaptatives attendues.");
+            var cards = quick.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("mobileactionrow")).ToArray();
+            var columns = AdaptiveTiles.ColumnsFor(tiles.Bounds.Width, cards.Length, tiles.MinItemWidth, tiles.MaxColumns, true);
+            if (cards.Length != home.QuickActions.Count || cards.Any(b => b.Bounds.Height < b.MinHeight))
+                throw new InvalidOperationException($"Accueil mobile {width} : actions rapides manquantes ou trop petites.");
+            if (columns == 2)
+                for (var j = 0; j + 1 < cards.Length; j += 2)
+                {
+                    var left = cards[j].TranslatePoint(new Point(0, 0), tiles);
+                    var right = cards[j + 1].TranslatePoint(new Point(0, 0), tiles);
+                    if (left is null || right is null || Math.Abs(left.Value.Y - right.Value.Y) > 1 ||
+                        Math.Abs(cards[j].Bounds.Height - cards[j + 1].Bounds.Height) > 1 || right.Value.X <= left.Value.X)
+                        throw new InvalidOperationException($"Accueil mobile {width} : cartes de la rangée {j / 2 + 1} désalignées.");
+                }
             prefs.Theme = "dark";
             Wait(Task.Delay(100));
             window.UpdateLayout();
