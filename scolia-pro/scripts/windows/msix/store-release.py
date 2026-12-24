@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Resolve only an official immutable SCOLIA Pro release for the Store workflow."""
+import base64
 import json
+import xml.etree.ElementTree as ET
 import os
 import re
 import subprocess
@@ -15,6 +17,43 @@ class Refused(Exception):
 
 def api(path):
     return json.loads(subprocess.check_output(["gh","api",path], text=True))
+
+def store_eligible(get, tag, sha):
+    version = tag.removeprefix("scolia-pro-v")
+    root = f"repos/{REPO}"
+    tree = get(f"{root}/git/trees/{sha}?recursive=1")
+    if tree.get("truncated"):
+        raise Refused("Source tree is truncated; cannot prove Store inputs.")
+    paths = {entry["path"]: entry for entry in tree["tree"] if entry["type"] == "blob"}
+    required = {
+        "scolia-pro/scripts/windows/msix/pack-client.ps1",
+        "scolia-pro/scripts/windows/msix/test-client.ps1",
+        "scolia-pro/scripts/windows/msix/test-server.py",
+        "scolia-pro/scripts/windows/msix/AppxManifest.xml",
+        "scolia-pro/src/Scolia.Bureau/Scolia.Bureau.csproj",
+    }
+    marker = f"scolia-pro/docs/WINDOWS_STORE_APPROVED_{version}.json"
+    if not required.issubset(paths) or marker not in paths:
+        print("Latest release has no complete, version-specific Windows Store candidate approval; skip.")
+        return False
+    def read_blob(path):
+        blob = get(f"{root}/git/blobs/{paths[path]['sha']}")
+        if blob.get("encoding") != "base64":
+            raise Refused("Unknown encoding for Store source blob.")
+        return base64.b64decode(blob["content"]).decode("utf-8")
+    expected = {"version": version + ".0", "productId": "9P5JGM45F8MT", "channel": "windows-store-client"}
+    try:
+        approval = json.loads(read_blob(marker))
+        project = ET.fromstring(read_blob("scolia-pro/src/Scolia.Bureau/Scolia.Bureau.csproj"))
+    except (ValueError, ET.ParseError) as exc:
+        raise Refused("Invalid Store approval or project configuration.") from exc
+    if approval != expected:
+        raise Refused("Store approval does not match this version and product.")
+    if not any("ScoliaStoreBuild" in group.get("Condition", "") and
+               "SCOLIA_STORE" in (group.findtext("DefineConstants") or "").split(";")
+               for group in project.findall("PropertyGroup")):
+        raise Refused("Store client-only build marker is absent.")
+    return True
 
 def resolve(get, minimum):
     if not re.fullmatch(r"\d+\.\d+\.\d+", minimum):
@@ -58,14 +97,14 @@ def resolve(get, minimum):
         jobs = get(f'repos/{REPO}/actions/runs/{run["id"]}/jobs?per_page=100')["jobs"]
         if any(j["name"] == "Publier Android officiel et Windows uniquement si signé"
                and j["conclusion"] == "success" for j in jobs):
-            return tag, sha
+            return (tag, sha) if store_eligible(get, tag, sha) else None
     raise Refused("No successful official publication job for release.")
 
 if __name__ == "__main__":
     try:
         approved = resolve(api, os.environ.get("STORE_MIN_VERSION",""))
         if approved is None:
-            print("Latest official release precedes Store activation; skip.")
+            print("Latest official release is not eligible for Windows Store submission; skip.")
         else:
             tag, sha = approved
             with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:

@@ -1,4 +1,5 @@
-import copy
+import base64
+import json
 import unittest
 from pathlib import Path
 from importlib.machinery import SourceFileLoader
@@ -16,8 +17,19 @@ class ReleaseProof(unittest.TestCase):
         self.compare = {"status":"ahead", "merge_base_commit":{"sha":self.sha}}
         self.tagged = {"object":{"type":"commit","sha":self.sha}}
         self.run = {"id":5,"head_sha":self.sha,"head_branch":r.OFFICIAL,"event":"push"}
+        self.project = "scolia-pro/src/Scolia.Bureau/Scolia.Bureau.csproj"
+        self.marker = "scolia-pro/docs/WINDOWS_STORE_APPROVED_1.3.45.json"
+        self.paths = ["scolia-pro/scripts/windows/msix/" + name for name in ("pack-client.ps1", "test-client.ps1", "test-server.py", "AppxManifest.xml")] + [self.project, self.marker]
+        self.project_xml = '<Project><PropertyGroup Condition="ScoliaStoreBuild"><DefineConstants>$(DefineConstants);SCOLIA_STORE</DefineConstants></PropertyGroup></Project>'
+        self.approval = {"version":"1.3.45.0", "productId":"9P5JGM45F8MT", "channel":"windows-store-client"}
         self.jobs = [{"name":"Publier Android officiel et Windows uniquement si signé","conclusion":"success"}]
     def get(self,path):
+        if "/git/trees/" in path:
+            return {"truncated":False,"tree":[{"path":p,"type":"blob","sha":str(i)} for i,p in enumerate(self.paths)]}
+        if "/git/blobs/" in path:
+            p = self.paths[int(path.rsplit("/",1)[1])]
+            value = json.dumps(self.approval) if p == self.marker else self.project_xml
+            return {"encoding":"base64","content":base64.b64encode(value.encode()).decode()}
         if "/releases?" in path: return self.releases
         if "/git/ref/tags/" in path: return self.tagged
         if "/branches/" in path: return {"commit":{"sha":self.tip}}
@@ -30,6 +42,18 @@ class ReleaseProof(unittest.TestCase):
         self.assertIsNone(r.resolve(self.get,"1.3.46"))
         with self.assertRaises(r.Refused):
             r.resolve(self.get,"")
+    def test_missing_packaging_or_approval_skips_before_store_access(self):
+        self.paths.remove(self.marker)
+        self.assertIsNone(r.resolve(self.get,"1.3.45"))
+        self.paths.append(self.marker)
+        self.paths.remove("scolia-pro/scripts/windows/msix/pack-client.ps1")
+        self.assertIsNone(r.resolve(self.get,"1.3.45"))
+    def test_incorrect_approval_and_missing_store_build_marker_refused(self):
+        self.approval["version"] = "1.3.44.0"
+        with self.assertRaises(r.Refused): r.resolve(self.get,"1.3.45")
+        self.approval["version"] = "1.3.45.0"
+        self.project_xml = "<Project/>"
+        with self.assertRaises(r.Refused): r.resolve(self.get,"1.3.45")
     def test_manual_release_and_moved_tag_refused(self):
         self.rel["author"]["login"] = "human"
         with self.assertRaises(r.Refused): r.resolve(self.get,"1.3.45")
