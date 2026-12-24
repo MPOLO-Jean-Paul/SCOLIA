@@ -3292,6 +3292,23 @@ if (args.Length > 3 && args[3] == "finitions-roles")
             RenderRole("cotes");
             CheckRole("La feuille enseignant conserve l'anonymat", marks.HasSheet && marks.Course?.Id == course.CourseId &&
                 marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            if (marks.HasSheet)
+            {
+                var selectedPromotion = marks.Promotion;
+                var selectedCourse = marks.Course;
+                var selectedKind = marks.Kind;
+                // Les contrôles de sélection peuvent envoyer null lorsqu'ils remplacent leur collection.
+                // Cette notification n'est pas une demande métier de changer de feuille.
+                marks.Promotion = null;
+                marks.Course = null;
+                marks.Kind = null;
+                CheckRole("La désélection technique ne vide pas la feuille",
+                    marks.HasSheet && marks.Promotion == selectedPromotion && marks.Course == selectedCourse && marks.Kind == selectedKind);
+                Wait(marks.RefreshAsync());
+                CheckRole("Actualiser conserve le cours, la période et les copies anonymes",
+                    marks.HasSheet && marks.Course?.Id == course.CourseId && marks.Kind == selectedKind &&
+                    marks.Rows.Count > 0 && marks.Rows.All(r => r.FullName == "Anonyme"));
+            }
             var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MarkListToggle");
             var table = window.GetVisualDescendants().OfType<DataGrid>().Single(g => g.Name == "MarkTable");
             CheckRole("La saisie par code reste prioritaire et la liste est fermée", !marks.MarkListExpanded && !table.IsEffectivelyVisible && toggle.IsEffectivelyVisible);

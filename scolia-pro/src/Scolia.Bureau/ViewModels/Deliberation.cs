@@ -351,6 +351,7 @@ public sealed class MarksPage : PageViewModel
     private ChoiceItem? kind;
     private bool anonymous;
     private bool ready;
+    private bool publishingSelections;
     private string subtitle = string.Empty;
     private string sheetTitle = "Choisissez un cours";
     private string sheetHint = string.Empty;
@@ -809,7 +810,11 @@ public sealed class MarksPage : PageViewModel
         get => promotion;
         set
         {
-            if (Equals(promotion, value) || !MayChangeSelection(nameof(Promotion))) return;
+            // Une ComboBox peut émettre null lors du remplacement de sa source.
+            // Aucun choix vide n'est proposé : ne pas perdre la promotion réellement sélectionnée.
+            if (publishingSelections || value is null && Promotions.Count > 0
+                || value is not null && !Promotions.Contains(value)
+                || Equals(promotion, value) || !MayChangeSelection(nameof(Promotion))) return;
             if (!Set(ref promotion, value) || !ready) return;
             ++listRequest;
             ++sheetRequest;
@@ -833,21 +838,37 @@ public sealed class MarksPage : PageViewModel
         get => course;
         set
         {
-            if (Equals(course, value) || !MayChangeSelection(nameof(Course)) || !Set(ref course, value)) return;
-            Raise(nameof(NoCourse));
-            ResetCodeEntry();
-            Kinds = value is null ? AllKinds : AllKinds.Where(k => Accepts(value.Source.Semester, k.Value)).ToList();
-            Raise(nameof(Kinds));
-            if (wantedKind is { } selectedKind && Kinds.FirstOrDefault(k => k.Value == selectedKind) is { } exact)
-            { kind = exact; Raise(nameof(Kind)); }
-            else if (kind is null || !Kinds.Contains(kind)) { kind = (Kinds.Count > 0 ? Kinds[0] : null); Raise(nameof(Kind)); }
-            wantedKind = null;
+            if (publishingSelections || value is null && Courses.Count > 0
+                || value is not null && (!Courses.Contains(value) || teacher && !mine.Any(m =>
+                    m.Course.Id == value.Id && m.PromotionId.ToString() == promotion?.Value))
+                || Equals(course, value) || !MayChangeSelection(nameof(Course)) || !Set(ref course, value)) return;
+            publishingSelections = true;
+            try
+            {
+                Raise(nameof(NoCourse));
+                ResetCodeEntry();
+                Kinds = value is null ? AllKinds : AllKinds.Where(k => Accepts(value.Source.Semester, k.Value)).ToList();
+                Raise(nameof(Kinds));
+                if (wantedKind is { } selectedKind && Kinds.FirstOrDefault(k => k.Value == selectedKind) is { } exact)
+                { kind = exact; Raise(nameof(Kind)); }
+                else if (kind is null || !Kinds.Contains(kind)) { kind = (Kinds.Count > 0 ? Kinds[0] : null); Raise(nameof(Kind)); }
+                wantedKind = null;
+            }
+            finally { publishingSelections = false; }
             _ = Shell.Run(LoadSheetAsync);
         }
     }
 
-    public ChoiceItem? Kind { get => kind; set { if (!Equals(kind, value) && MayChangeSelection(nameof(Kind)) && Set(ref kind, value))
-        { ResetCodeEntry(); _ = Shell.Run(LoadSheetAsync); } } }
+    public ChoiceItem? Kind
+    {
+        get => kind;
+        set
+        {
+            if (publishingSelections || value is null && Kinds.Count > 0 || value is not null && !Kinds.Contains(value)) return;
+            if (!Equals(kind, value) && MayChangeSelection(nameof(Kind)) && Set(ref kind, value))
+            { ResetCodeEntry(); _ = Shell.Run(LoadSheetAsync); }
+        }
+    }
 
     /// <summary>Feuille anonyme : triée par code, sans nom ni matricule, comme pour la correction des copies.</summary>
     public bool Anonymous
@@ -878,18 +899,15 @@ public sealed class MarksPage : PageViewModel
             var latest = await Shell.Api.GetAsync<List<TeacherCourseDto>>("api/deliberation/mes-cours");
             if (request != listRequest) return;
             mine = latest;
-            Promotions = mine.GroupBy(m => m.PromotionId)
+            var choices = mine.GroupBy(m => m.PromotionId)
                 .Select(g => new ChoiceItem(g.Key.ToString(), g.First().Promotion)).ToList();
-            promotion = Promotions.FirstOrDefault(p => p.Value == (ready ? priorPromotion : wantedPromotion?.ToString()))
-                ?? (Promotions.Count > 0 ? Promotions[0] : null);
-            Raise(nameof(Promotions)); Raise(nameof(Promotion));
+            PublishPromotions(choices, ready ? priorPromotion : wantedPromotion?.ToString());
         }
         else if (!ready)
         {
-            Promotions = await PromotionChoicesAsync(withAll: false);
+            var choices = await PromotionChoicesAsync(withAll: false);
             if (request != listRequest) return;
-            promotion = Promotions.FirstOrDefault(p => p.Value == wantedPromotion?.ToString()) ?? (Promotions.Count > 0 ? Promotions[0] : null);
-            Raise(nameof(Promotions)); Raise(nameof(Promotion));
+            PublishPromotions(choices, wantedPromotion?.ToString());
         }
         ready = true;
         var target = promotion;
@@ -899,8 +917,8 @@ public sealed class MarksPage : PageViewModel
         sheetFresh = false;
         pendingMarks = false;
         ClearMarkRows();
-        Courses.Clear();
         ResetCodeEntry();
+        NotifySheetState();
         SheetTitle = "Choisissez un cours";
         SheetHint = "Chargement des cotes…";
         var settings = await Shell.Api.GetAsync<DeliberationSettingsDto>("api/deliberation/reglages");
@@ -922,29 +940,37 @@ public sealed class MarksPage : PageViewModel
             else list = await Shell.Api.GetAsync<List<DeliberationCourseDto>>("api/deliberation/cours" + ScoliaClient.Query(("promotionId", Guid.Parse(target.Value))));
         }
         if (request != listRequest || Promotion?.Value != target?.Value) return;
-        foreach (var c in list)
+        // Publier atomiquement les cours et la sélection : un DataGrid ou ComboBox
+        // peut momentanément désélectionner la ligne lorsque sa collection change.
+        publishingSelections = true;
+        try
         {
-            static string Progress(string label, int graded, int total, bool locked, bool submitted) =>
-                $"{label} {graded}/{total}" + (locked ? " · figé" : submitted ? (graded < total ? " · remis, à revoir" : " · remis") : "");
-            var progress = c.Semester switch
+            Courses.Clear();
+            foreach (var c in list)
             {
-                "JuryEpreuve" or "JuryBloc" => $"Jury {c.GradedJury}/{c.Students}",
-                "S1" => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1),
-                "S2" => Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
-                _ => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1)
-                    + " | " + Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
-            };
-            Courses.Add(new DeliberationCourseRowVm(c.Id, c.Number.ToString(CultureInfo.InvariantCulture), c.Name, Labels.Semester(c.Semester), c.MaxScore.ToString("0.##"), progress, c));
+                static string Progress(string label, int graded, int total, bool locked, bool submitted) =>
+                    $"{label} {graded}/{total}" + (locked ? " · figé" : submitted ? (graded < total ? " · remis, à revoir" : " · remis") : "");
+                var progress = c.Semester switch
+                {
+                    "JuryEpreuve" or "JuryBloc" => $"Jury {c.GradedJury}/{c.Students}",
+                    "S1" => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1),
+                    "S2" => Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+                    _ => Progress("S1", c.GradedS1, c.Students, c.LockedS1, c.SubmittedS1)
+                        + " | " + Progress("S2", c.GradedS2, c.Students, c.LockedS2, c.SubmittedS2),
+                };
+                Courses.Add(new DeliberationCourseRowVm(c.Id, c.Number.ToString(CultureInfo.InvariantCulture), c.Name, Labels.Semester(c.Semester), c.MaxScore.ToString("0.##"), progress, c));
+            }
+            subtitle = target is null ? (teacher ? "Aucun cours ne vous est attribué cette année" : "Aucune promotion")
+                : $"{Format.Count(list.Count, "cours", "cours")} · {target.Label}";
+            Raise(nameof(Subtitle));
+            course = keep is { } id ? Courses.FirstOrDefault(c => c.Id == id) : null;
+            wantedCourse = null;
+            wantedKind = null;
+            Kinds = course is null ? AllKinds : AllKinds.Where(k => Accepts(course.Source.Semester, k.Value)).ToList();
+            kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? (Kinds.Count > 0 ? Kinds[0] : null);
+            Raise(nameof(Course)); Raise(nameof(NoCourse)); Raise(nameof(Kinds)); Raise(nameof(Kind));
         }
-        subtitle = target is null ? (teacher ? "Aucun cours ne vous est attribué cette année" : "Aucune promotion")
-            : $"{Format.Count(list.Count, "cours", "cours")} · {target.Label}";
-        Raise(nameof(Subtitle));
-        course = keep is { } id ? Courses.FirstOrDefault(c => c.Id == id) : null;
-        wantedCourse = null;
-        wantedKind = null;
-        Kinds = course is null ? AllKinds : AllKinds.Where(k => Accepts(course.Source.Semester, k.Value)).ToList();
-        kind = Kinds.FirstOrDefault(k => k.Value == previousKind) ?? (Kinds.Count > 0 ? Kinds[0] : null);
-        Raise(nameof(Course)); Raise(nameof(NoCourse)); Raise(nameof(Kinds)); Raise(nameof(Kind));
+        finally { publishingSelections = false; }
         await LoadSheetAsync();
 
         // Les annonces sont auxiliaires : la feuille autorisée est chargée avant leur consultation.
@@ -964,6 +990,23 @@ public sealed class MarksPage : PageViewModel
         }
     }
 
+    private void PublishPromotions(IReadOnlyList<ChoiceItem> choices, string? preferred)
+    {
+        publishingSelections = true;
+        try
+        {
+            // Une actualisation identique ne réinitialise pas le sélecteur.
+            if (!Promotions.SequenceEqual(choices))
+            {
+                Promotions = choices;
+                Raise(nameof(Promotions));
+            }
+            promotion = Promotions.FirstOrDefault(p => p.Value == preferred) ?? Promotions.FirstOrDefault();
+            Raise(nameof(Promotion));
+        }
+        finally { publishingSelections = false; }
+    }
+
     private async Task LoadSheetAsync()
     {
         var request = ++sheetRequest;
@@ -974,6 +1017,7 @@ public sealed class MarksPage : PageViewModel
         sheetFresh = false;
         pendingMarks = false;
         ResetCodeEntry();
+        NotifySheetState();
         if (context is not { } chosen) { SheetTitle = "Choisissez un cours"; SheetHint = string.Empty; return; }
         SheetHint = "Chargement de la feuille…";
         var path = "api/deliberation/feuille" + ScoliaClient.Query(
