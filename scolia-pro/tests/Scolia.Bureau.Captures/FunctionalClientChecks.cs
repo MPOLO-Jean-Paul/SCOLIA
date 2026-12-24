@@ -86,18 +86,35 @@ internal static class FunctionalClientChecks
         Check("Cours : seule la dernière sélection fournit les évaluations", grades.Assessments.Count == 1 && grades.Assessments[0].Id == b.Id && grades.NoAssessment);
 
         var releaseMark = Signal();
+        var markPromotion = Guid.NewGuid();
+        var source = new DeliberationCourseDto(courseId, 1, "Cours", "Annuel", 20, null, 1, 0, 0, 0, false, false);
+        // Les sélections de la recette proviennent des mêmes listes autorisées que l'interface.
+        object? MarkContext(HttpListenerRequest request) => request.Url!.AbsolutePath switch
+        {
+            "/api/etablissement/promotions" => new[] { new PromotionDto(markPromotion, Guid.NewGuid(), "INF1", "Infirmière 1", null, null, 1, null, true, null, 0, 0, 1, []) },
+            "/api/deliberation/reglages" => new DeliberationSettingsDto(true, true, true, 60, true, true),
+            "/api/deliberation/cours" => new[] { source },
+            "/api/deliberation/mes-cours" => new[] { new TeacherCourseDto(markPromotion, "INF1", source) },
+            "/api/deliberation/annonces" => Array.Empty<AnnouncementDto>(),
+            _ => null,
+        };
         server.Reply = async request =>
         {
+            if (MarkContext(request) is { } data) return data;
             var kind = request.QueryString["nature"] ?? "S1";
             if (kind == "S1") await releaseMark.Task;
             return new MarkSheetDto(courseId, "Cours", "Annuel", 20, kind, false, false, true,
                 [new(enrollment, "CODE", null, "Anonyme", kind == "S1" ? 4 : 18, null, null, false)]);
         };
-        var source = new DeliberationCourseDto(courseId, 1, "Cours", "Annuel", 20, null, 1, 0, 0, 0, false, false);
-        var marks = new MarksPage(shell) { Course = new(courseId, "1", "Cours", "Annuel", "20", "", source) };
-        marks.Kind = new ChoiceItem("S2", "Second semestre");
+        var marks = new MarksPage(shell, markPromotion, courseId, "S1");
+        var loadingMarks = marks.LoadAsync();
+        Until(() => server.Reads.Any(path => path.Contains("/api/deliberation/feuille", StringComparison.Ordinal)
+            && path.Contains("nature=S1", StringComparison.Ordinal)));
+        Check("Cotes : la liste autorisée contient le cours demandé", marks.Course?.Id == courseId);
+        marks.Kind = marks.Kinds.Single(k => k.Value == "S2");
         Until(() => marks.Rows.Count == 1 && marks.Rows[0].Value == "18");
         releaseMark.SetResult();
+        Wait(loadingMarks);
         Pump();
         Check("Cotes : une ancienne feuille de S1 ne remplace pas S2", marks.Rows.Count == 1 && marks.Rows[0].Value == "18");
 
@@ -123,12 +140,17 @@ internal static class FunctionalClientChecks
         var releaseCode = Signal();
         server.Reply = async request =>
         {
+            if (MarkContext(request) is { } data) return data;
             if (request.Url!.AbsolutePath.Contains("verifier-promotion", StringComparison.Ordinal))
             { await releaseCode.Task; return new CodeInCourseDto("ANCIEN", true, "Valide"); }
             return new MarkSheetDto(courseId, "Cours", "Annuel", 20, "S1", true, false, true, []);
         };
-        var teacher = new MarksPage(shell) { Course = new(courseId, "1", "Cours", "Annuel", "20", "", source) };
-        Pump();
+        var teacher = new MarksPage(shell, markPromotion, courseId, "S1");
+        Wait(teacher.LoadAsync());
+        Check("Enseignant : cours autorisé sélectionné après chargement", teacher.Course?.Id == courseId);
+        var authorizedCourse = teacher.Course;
+        teacher.Course = new(Guid.NewGuid(), "2", "Cours non attribué", "Annuel", "20", "", source);
+        Check("Enseignant : une sélection hors liste ne remplace pas le cours autorisé", teacher.Course == authorizedCourse);
         teacher.CodeQuery = "ANCIEN";
         var checking = teacher.CheckCode.ExecuteAsync();
         Until(() => server.Reads.Any(r => r.Contains("verifier-promotion", StringComparison.Ordinal)));
@@ -140,11 +162,13 @@ internal static class FunctionalClientChecks
         var releaseCodeSave = Signal();
         server.Reply = async request =>
         {
+            if (MarkContext(request) is { } data) return data;
             if (request.HttpMethod == "POST") { await releaseCodeSave.Task; return new MarkByCodeResult("CODE", "Cours", "S1", 10, null, 0); }
             return new MarkSheetDto(courseId, "Cours", "Annuel", 20, request.QueryString["nature"] ?? "S1", true, false, true,
                 [new(enrollment, "CODE", null, null, null, null, null, false)]);
         };
-        var nextTeacher = new MarksPage(shell) { Course = new(courseId, "1", "Cours", "Annuel", "20", "", source) };
+        var nextTeacher = new MarksPage(shell, markPromotion, courseId, "S1");
+        Wait(nextTeacher.LoadAsync());
         Until(() => nextTeacher.Rows.Count == 1);
         nextTeacher.CodeQuery = "CODE";
         Wait(nextTeacher.CheckCode.ExecuteAsync());
@@ -161,7 +185,7 @@ internal static class FunctionalClientChecks
         var submitting = ((AsyncCommand)nextTeacher.Actions.Single(a => a.Label == "Remettre les cotes").Command).ExecuteAsync();
         Until(() => shell.Dialog is FormViewModel);
         var confirmation = (FormViewModel)shell.Dialog!;
-        nextTeacher.Kind = new ChoiceItem("S2", "Second semestre");
+        nextTeacher.Kind = nextTeacher.Kinds.Single(k => k.Value == "S2");
         confirmation.Close(true);
         Wait(submitting);
         Check("Remise : une confirmation ancienne ne fige pas une autre feuille", server.Writes.Count == priorWrites);
@@ -170,7 +194,7 @@ internal static class FunctionalClientChecks
         var picked = new TaskCompletionSource<PickedFile?>(TaskCreationOptions.RunContinuationsAsynchronously);
         shell.PickFileHandler = _ => picked.Task;
         var importing = ((AsyncCommand)nextTeacher.Actions.Single(a => a.Label == "Reprendre des cotes (fichier)").Command).ExecuteAsync();
-        nextTeacher.Kind = new ChoiceItem("S1", "Premier semestre");
+        nextTeacher.Kind = nextTeacher.Kinds.Single(k => k.Value == "S1");
         picked.SetResult(new PickedFile("notes.csv", Encoding.UTF8.GetBytes("CODE;10")));
         Wait(importing);
         Check("Import : un fichier choisi pour une ancienne feuille n'est pas envoyé au nouveau cours", server.Writes.Count == priorWrites);
