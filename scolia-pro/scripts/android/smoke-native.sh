@@ -400,13 +400,29 @@ grep -q '^OK' "$output/serveur-redir.txt"
 guest_ip="$(adb shell ip -o -4 addr show up scope global | tr -d '\r' | awk '$2 ~ /^(wlan|eth)/ { sub(/\/.*/, "", $4); print $4; exit }')"
 [[ "$guest_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 printf 'Interface réseau de recette : %s\n' "$guest_ip" > "$output/serveur-guest-ip.txt"
-health() { curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15080/api/sante >/dev/null; }
-virtual_health() { curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15081/api/sante >/dev/null; }
+# L'UID shell et le routeur virtuel doivent joindre le port TCP réellement
+# exposé. Conserver la réponse exacte par trajet et les infos réseau en cas
+# d'échec : aucune sonde n'est remplacée par la redirection ADB de dépannage.
+adb shell ip addr show > "$output/serveur-interfaces.txt"
+adb shell ip route show table all > "$output/serveur-routes.txt"
+adb shell toybox nc --help > "$output/serveur-nc-aide.txt" 2>&1 || true
+health() {
+  curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15080/api/sante >/dev/null
+}
+virtual_health() {
+  curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15081/api/sante >/dev/null
+}
 guest_health() {
-  # Une connexion TCP au vrai IP du guest, depuis le shell (UID différent),
-  # pas une requête interne à l'application ni une boucle ADB forward.
-  local reply
-  reply="$(timeout 8 adb shell "printf 'GET /api/sante HTTP/1.1\r\nHost: $guest_ip:5080\r\nConnection: close\r\n\r\n' | toybox nc -w 4 $guest_ip 5080" | tr -d '\r')"
+  # nc de Toybox s'arrête parfois dès EOF sur stdin. Garder le flux ouvert
+  # pendant la réponse HTTP, sans demander d'autre requête ni de permission.
+  # -T empêche toute conversion CR/LF d'un pseudo-terminal adb.
+  local label="${1:-controle}" reply
+  if ! reply="$({ printf 'GET /api/sante HTTP/1.1\r\nHost: %s:5080\r\nConnection: close\r\n\r\n' "$guest_ip"; sleep 1; } |
+    timeout 8 adb shell -T "toybox nc -w 4 $guest_ip 5080" 2>>"$output/serveur-$label-guest-erreur.txt" | tr -d '\r')"; then
+    printf '%s\n' "$reply" > "$output/serveur-$label-guest-reponse.txt"
+    return 1
+  fi
+  printf '%s\n' "$reply" > "$output/serveur-$label-guest-reponse.txt"
   grep -Eq '^HTTP/1\.[01] 200' <<< "$reply"
 }
 healthy=0
@@ -420,7 +436,24 @@ assert_host() {
   adb shell dumpsys activity services "$package" > "$output/serveur-$label.txt"
   grep -q 'ServeurScolia' "$output/serveur-$label.txt"
   grep -q 'isForeground=true' "$output/serveur-$label.txt"
-  for probe in $(seq 1 5); do health; guest_health; virtual_health; sleep 2; done
+  for probe in $(seq 1 5); do
+    if ! health 2>"$output/serveur-$label-adb-erreur.txt"; then
+      echo "Échec sonde adb forward ($label/$probe)" >&2
+      cat "$output/serveur-$label-adb-erreur.txt" >&2
+      return 1
+    fi
+    if ! guest_health "$label-$probe"; then
+      echo "Échec sonde IP guest $guest_ip ($label/$probe)" >&2
+      cat "$output/serveur-$label-$probe-guest-erreur.txt" "$output/serveur-$label-$probe-guest-reponse.txt" >&2
+      return 1
+    fi
+    if ! virtual_health 2>"$output/serveur-$label-nat-erreur.txt"; then
+      echo "Échec sonde NAT émulé ($label/$probe)" >&2
+      cat "$output/serveur-$label-nat-erreur.txt" >&2
+      return 1
+    fi
+    sleep 2
+  done
   echo "API accessible via ADB, IP non-loopback (UID shell) et NAT émulé : $label."
 }
 assert_host visible
