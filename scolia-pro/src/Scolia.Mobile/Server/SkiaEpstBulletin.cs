@@ -59,6 +59,20 @@ public sealed partial class SkiaAcademicDocuments
         }
     }
 
+    private static void ItmBoxRow(PdfFlow f, string label, string value, int count, string field,
+        float x, float y, float w, float labelW)
+    {
+        CellText(f, label, B(6.9f), x, y, labelW, 12, PdfAlign.Left);
+        var chars = EpstBulletinLayout.ItmIdentityBoxes(value, count, field);
+        var cw = (w - labelW) / chars.Count;
+        for (var i = 0; i < chars.Count; i++)
+        {
+            var bx = x + labelW + i * cw;
+            f.Stroke(bx, y, cw, 12, BRule, 0.55f);
+            CellText(f, chars[i], B(7.5f), bx, y, cw, 12);
+        }
+    }
+
     private static void Bulletin(PdfFlow f, EpstBulletinLayout l, IReadOnlyList<BulletinRow> rows,
         bool last, int number, int count)
     {
@@ -88,22 +102,22 @@ public sealed partial class SkiaAcademicDocuments
                 var fy = y + 4;
                 foreach (var (label, value) in fields)
                 {
-                    if (label == "DPS")
+                    if (label == "N° PERMANENT")
                     {
-                        CellText(f, $"DPS/{value}", B(7.5f), fx + 4, fy, half - 12, 11.5f, PdfAlign.Left);
-                        fy += 11.5f;
+                        ItmBoxRow(f, "N° PERMANENT :", value, EpstBulletinLayout.PermanentBoxes, "Numéro permanent",
+                            fx + 4, fy, half - 12, 83);
+                        fy += 12;
                         continue;
                     }
                     CellText(f, label, B(6.9f), fx + 4, fy, 76, 11.5f, PdfAlign.Left);
                     CellText(f, ":", B(7), fx + 80, fy, 7, 11.5f);
-                    f.Line(fx + 87, fy + 11, fx + half - 8, fy + 11, BRule, 0.35f);
-                    CellText(f, value, B(7.5f), fx + 87, fy, half - 95, 11.5f, PdfAlign.Left);
+                    CellText(f, value, B(7.5f, label == "ÉLÈVE"), fx + 87, fy, half - 95, 11.5f, PdfAlign.Left);
                     fy += 11.5f;
                 }
             }
             ItmFields(l.SchoolFields, x);
             ItmFields(l.PupilFields, x + half);
-            BoxRow(f, "CODE :", l.StudentCode, EpstBulletinLayout.CodeBoxes, x + 4,
+            ItmBoxRow(f, "CODE :", l.StudentCode, EpstBulletinLayout.ItmCodeBoxes, "Code anonyme", x + 4,
                 y + 6 + l.SchoolFields.Count * 11.5f, half - 12, 42);
             y += identification;
         }
