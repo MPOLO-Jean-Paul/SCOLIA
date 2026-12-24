@@ -1007,15 +1007,21 @@ public sealed class ReceiptsPage : PageViewModel
     {
         if (!ready)
         {
-            Promotions = await PromotionChoicesAsync(withAll: true);
-            promotion = Promotions[0];
-            try
+            var account = Shell.Session;
+            async Task<List<FeeCategoryDto>?> ReadFeesAsync()
             {
-                var categories = await Shell.Api.GetAsync<List<FeeCategoryDto>>("api/etablissement/categories-frais");
+                try { return await Shell.Api.GetAsync<List<FeeCategoryDto>>("api/etablissement/categories-frais"); }
+                catch (ApiException) { return null; } // ancien serveur / copie locale
+            }
+            var promotionsTask = PromotionChoicesAsync(withAll: true);
+            var categoriesTask = ReadFeesAsync();
+            await Task.WhenAll(promotionsTask, categoriesTask);
+            if (!ReferenceEquals(Shell.Session, account)) return;
+            Promotions = await promotionsTask;
+            promotion = Promotions[0];
+            if (await categoriesTask is { } categories)
                 Fees = Fees.Take(2).Concat(categories.OrderBy(x => x.Order).Select(x =>
                     new ChoiceItem(x.Id.ToString(), x.Name + (x.IsActive ? "" : " (archivé)")))).ToList();
-            }
-            catch (ApiException) { /* Les anciens serveurs ou la copie locale peuvent ne pas exposer les catégories. */ }
             fee = Fees[0];
             Raise(nameof(Fees));
             Raise(nameof(Fee));

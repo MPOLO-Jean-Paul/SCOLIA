@@ -807,6 +807,22 @@ int VerifyPayments(LayoutServer fixture, bool mobile)
         Render();
         Check("Onglets : retour rapide réutilise le modèle et la lecture en cours",
             ReferenceEquals(loadingStudents, shell.Current) && fixture.StudentReads == beforeTabReads + 1);
+        var latencies = new List<double>();
+        for (var i = 0; i < 3; i++)
+        {
+            foreach (var targetType in new[] { typeof(HomePage), typeof(StudentsPage) })
+            {
+                var touch = System.Diagnostics.Stopwatch.StartNew();
+                Tap(targetType);
+                latencies.Add(touch.Elapsed.TotalMilliseconds);
+                Check("Onglets : sélection cohérente après chaque touche rapide",
+                    shell.Current?.GetType() == targetType && tabs.Single(t => t.PageType == targetType).IsSelected);
+                Render();
+            }
+        }
+        Console.WriteLine(FormattableString.Invariant($"Onglets : 6 touches à chaud, maximum {latencies.Max():F2} ms pour changement du modèle (headless)."));
+        Check("Onglets : 6 touches sans accumulation de lectures, sélection immédiate",
+            latencies.Max() < 500 && fixture.StudentReads == beforeTabReads + 1);
         fixture.HoldStudents.SetResult();
         for (var i = 0; i < 100 && shell.Current?.Busy == true; i++) Wait(Task.Delay(10));
         fixture.HoldStudents = null;

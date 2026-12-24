@@ -157,9 +157,21 @@ public sealed class HomePage : PageViewModel
 
         // Hors connexion, l'absence de copie locale ne doit pas empêcher
         // l'ouverture de l'accueil ni produire des chiffres inventés.
+        var account = Shell.Session;
         DashboardDto d;
         overviewAttempted = true;
-        try { d = await Shell.Api.GetAsync<DashboardDto>("api/rapports/tableau-de-bord"); }
+        async Task<TodayDto?> ReadTodayAsync()
+        {
+            try { return await Shell.Api.GetAsync<TodayDto>("api/rapports/aujourdhui"); }
+            catch (ApiException) { return null; }
+        }
+        var overviewTask = Shell.Api.GetAsync<DashboardDto>("api/rapports/tableau-de-bord");
+        var todayTask = ReadTodayAsync();
+        try
+        {
+            await Task.WhenAll(overviewTask, todayTask);
+            d = await overviewTask;
+        }
         catch (ApiException)
         {
             // Une erreur serveur ne doit pas conserver de chiffres périmés sous le titre du jour.
@@ -174,9 +186,8 @@ public sealed class HomePage : PageViewModel
             RaiseLists();
             return;
         }
-        TodayDto? t = null;
-        try { t = await Shell.Api.GetAsync<TodayDto>("api/rapports/aujourdhui"); }
-        catch (ApiException) { } // Inclut OfflineException, dérivée de ApiException.
+        if (!ReferenceEquals(Shell.Session, account)) return;
+        var t = await todayTask;
         OverviewAvailable = true;
         DailyDetailsAvailable = t is not null;
         var nextReceipts = new List<RecentReceiptVm>();

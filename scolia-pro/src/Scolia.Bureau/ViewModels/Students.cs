@@ -332,39 +332,45 @@ public sealed class StudentsPage : PageViewModel
     {
         if (!ready)
         {
-            IReadOnlyList<ChoiceItem> choices;
-            try { choices = await PromotionChoicesAsync(withAll: true); }
-            catch (OfflineException) when (!Shell.Api.IsOnline)
+            var account = Shell.Session;
+            async Task<IReadOnlyList<ChoiceItem>> ReadPromotionsAsync()
             {
-                // Même si les promotions n'ont jamais été consultées, la liste
-                // locale des apprenants peut encore être ouverte sans attendre.
-                choices = [new ChoiceItem(string.Empty, "Toutes les promotions")];
+                try { return await PromotionChoicesAsync(withAll: true); }
+                catch (OfflineException) when (!Shell.Api.IsOnline)
+                {
+                    return [new ChoiceItem(string.Empty, "Toutes les promotions")];
+                }
             }
+            async Task<List<T>?> ReadOptionalAsync<T>(string path)
+            {
+                try { return await Shell.Api.GetAsync<List<T>>(path); }
+                catch (Exception ex) when (ex is ApiException or HttpRequestException) { return null; }
+            }
+
+            // Ces filtres sont indépendants : trois requêtes s'effectuent ensemble,
+            // au lieu d'additionner trois allers-retours réseau avant le registre.
+            var promotionsTask = ReadPromotionsAsync();
+            var sectionsTask = ReadOptionalAsync<SectionDto>("api/etablissement/sections");
+            var yearsTask = ReadOptionalAsync<AcademicYearDto>("api/etablissement/annees");
+            await Task.WhenAll(promotionsTask, sectionsTask, yearsTask);
+            if (!ReferenceEquals(Shell.Session, account)) return;
+            var choices = await promotionsTask;
             Promotions = choices;
             promotion = choices[0];
-            try
-            {
-                var list = await Shell.Api.GetAsync<List<SectionDto>>("api/etablissement/sections");
+            if (await sectionsTask is { } list)
                 Sections = [new ChoiceItem(string.Empty, "Toutes les sections"), .. list.Where(s => s.IsActive || s.PromotionCount > 0)
                     .Select(s => new ChoiceItem(s.Id.ToString(), $"{s.Code} · {s.Name}"))];
-            }
-            catch (Exception ex) when (ex is OfflineException or ApiException or HttpRequestException) { }
             sectionChoice = Sections[0];
             Raise(nameof(SectionChoice));
             status = StatusChoices[0];
             gender = GenderChoices[0];
             payment = PaymentChoices[0];
-            try
+            if (await yearsTask is { } years && years.FirstOrDefault(y => y.IsCurrent) is { } current)
             {
-                var years = await Shell.Api.GetAsync<List<AcademicYearDto>>("api/etablissement/annees");
-                if (years.FirstOrDefault(y => y.IsCurrent) is { } current)
-                {
-                    Months = [new ChoiceItem(string.Empty, "Toute l'année"), .. current.Periods.OrderBy(x => x.Order)
-                        .Select(x => new ChoiceItem(x.Id.ToString(), x.Name))];
-                    EnrollmentMonths = MonthsForRegistry(current);
-                }
+                Months = [new ChoiceItem(string.Empty, "Toute l'année"), .. current.Periods.OrderBy(x => x.Order)
+                    .Select(x => new ChoiceItem(x.Id.ToString(), x.Name))];
+                EnrollmentMonths = MonthsForRegistry(current);
             }
-            catch (Exception ex) when (ex is OfflineException or ApiException or HttpRequestException) { }
             month = Months[0];
             enrollmentMonth = EnrollmentMonths[0];
             Raise(nameof(EnrollmentMonth));
