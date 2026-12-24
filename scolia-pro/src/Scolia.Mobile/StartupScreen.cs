@@ -28,7 +28,7 @@ internal sealed class StartupScreen : FrameLayout
     private readonly List<AndroidView> intro = [];
     private readonly TaskCompletionSource introDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private bool firstFrameQueued;
+    private TaskCompletionSource? destinationDraw;
     private bool introStarted;
     private ObjectAnimator? fade;
     private bool closed;
@@ -44,7 +44,9 @@ internal sealed class StartupScreen : FrameLayout
         animationScale = ReadAnimationScale(activity);
         // Palette claire inspirée des interfaces iOS récentes, sans supposer un moteur Liquid Glass natif.
         // Le contenu n'est jamais affiché avant la première image Avalonia prête.
-        SetBackgroundColor(Color.Rgb(246, 248, 252));
+        // Une surface totalement opaque peut suspendre le rendu Avalonia situé en dessous.
+        // Le fond reste visuellement plein (alpha 254/255), sans empêcher la composition.
+        SetBackgroundColor(Color.Argb(254, 246, 248, 252));
         Clickable = true;
         Focusable = true;
 
@@ -134,12 +136,7 @@ internal sealed class StartupScreen : FrameLayout
                 if (Platform.RetryStartup is not { } restart) { activity.Finish(); return; }
                 startup = restart();
             }
-            if (!firstFrame.Task.IsCompleted)
-            {
-                // Réinscrire le callback de présentation si la première image n'a pas été annoncée.
-                firstFrameQueued = false;
-                Invalidate();
-            }
+            if (!firstFrame.Task.IsCompleted) Invalidate();
             retry.Visibility = ViewStates.Gone;
             dots.Visibility = ViewStates.Visible;
             status.Text = string.Empty;
@@ -160,9 +157,12 @@ internal sealed class StartupScreen : FrameLayout
     protected override void DispatchDraw(Canvas? canvas)
     {
         base.DispatchDraw(canvas);
-        if (firstFrameQueued) return;
-        firstFrameQueued = true;
-        PostOnAnimation(new Java.Lang.Runnable(() => firstFrame.TrySetResult()));
+        // Le dessin natif lui-même constitue le signal : un PostOnAnimation
+        // supplémentaire peut se perdre pendant une reprise ou un changement de thème.
+        if (!active || closed || canvas is null) return;
+        firstFrame.TrySetResult();
+        destinationDraw?.TrySetResult();
+        destinationDraw = null;
     }
 
     /// <summary>Un fondu bref révèle l'identité ; seuls les trois points restent animés.</summary>
@@ -189,11 +189,7 @@ internal sealed class StartupScreen : FrameLayout
     public void SetActive(bool value)
     {
         active = value;
-        if (value && !closed && !firstFrame.Task.IsCompleted)
-        {
-            firstFrameQueued = false;
-            Invalidate();
-        }
+        if (value && !closed) Invalidate();
         foreach (var pulse in pulses)
         {
             if (!pulse.IsStarted) continue;
@@ -273,15 +269,22 @@ internal sealed class StartupScreen : FrameLayout
         var registration = token.Register(() => ready.TrySetCanceled(token));
         void Request() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (closed || token.IsCancellationRequested || ready.Task.IsCompleted) return;
-            void NextFrame() => PostOnAnimation(new Java.Lang.Runnable(() => ready.TrySetResult()));
+            if (closed || !active || token.IsCancellationRequested || ready.Task.IsCompleted) return;
             if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.ISingleViewApplicationLifetime phone
                 && phone.MainView is { } view && Avalonia.Controls.TopLevel.GetTopLevel(view) is { } top)
             {
                 view.InvalidateVisual();
-                top.RequestAnimationFrame(_ => NextFrame());
+                top.InvalidateVisual();
+                top.RequestAnimationFrame(_ => activity.RunOnUiThread(() =>
+                {
+                    if (closed || !active || token.IsCancellationRequested || ready.Task.IsCompleted) return;
+                    // Il faut un vrai callback Avalonia, puis un dessin natif.
+                    destinationDraw = ready;
+                    PostInvalidateOnAnimation();
+                }));
+                PostInvalidateOnAnimation();
             }
-            else NextFrame();
+            // Sans racine Avalonia attachée, attendre la prochaine demande plutôt que déclarer prêt.
         }, Avalonia.Threading.DispatcherPriority.Loaded);
         return DisposeRegistrationAsync(StartupReadiness.RequestFrameUntilReadyAsync(ready.Task,
             Request, TimeSpan.FromMilliseconds(350), token), registration);
@@ -318,6 +321,7 @@ internal sealed class StartupScreen : FrameLayout
     {
         if (closed) return;
         closed = true;
+        destinationDraw = null;
         lifetime.Cancel();
         foreach (var pulse in pulses) { pulse.Cancel(); pulse.Dispose(); }
         pulses.Clear();

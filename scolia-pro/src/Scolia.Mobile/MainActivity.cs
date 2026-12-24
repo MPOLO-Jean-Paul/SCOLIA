@@ -54,9 +54,13 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (!launchPresented || ScoliaPlatform.StartupTask is { IsCompletedSuccessfully: false })
         {
             var minimum = launchPresented ? TimeSpan.Zero : TimeSpan.FromMilliseconds(500);
-            launchPresented = true;
             startup = new StartupScreen(this);
-            startup.Ready += () => AndroidAppUpdates.ShowValidationBar(this, Intent?.GetStringExtra("scolia-validation-update"));
+            startup.Ready += () =>
+            {
+                // Une activité détruite pendant l'attente n'a pas encore présenté l'application.
+                launchPresented = true;
+                AndroidAppUpdates.ShowValidationBar(this, Intent?.GetStringExtra("scolia-validation-update"));
+            };
 #if SCOLIA_FLUTTER_UI
             startup.Ready += OnNativeStartupReady;
 #endif
