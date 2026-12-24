@@ -155,9 +155,9 @@
         <Button x:Name="PhoneBack" Classes="phoneicon" Click="OnPageBackClick" IsVisible="{Binding CanGoBack}" ToolTip.Tip="Retour" AutomationProperties.Name="Retour">
           <mi:MaterialIcon Kind="ArrowLeft" />
         </Button>
-        <Panel Width="48" Height="48" IsVisible="{Binding !CanGoBack}">
-          <Image Source="{DynamicResource ScoliaMark}" Width="26" Height="26" />
-        </Panel>
+        <Border Width="48" Height="48" CornerRadius="12" Background="{DynamicResource PhoneSurfaceBrush}" IsVisible="{Binding !CanGoBack}">
+          <Image Source="{DynamicResource ScoliaMark}" Width="32" Height="32" />
+        </Border>
         <TextBlock x:Name="PhonePageHeading" Text="{Binding PhonePage.Heading}"
                    TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
         <!-- Présence : les autres postes connectés ; le point vert bat quand l'un d'eux enregistre quelque chose -->

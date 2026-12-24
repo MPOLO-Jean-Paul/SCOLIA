@@ -163,7 +163,12 @@
                   CommandParameter="{Binding}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <StackPanel Spacing="6">
-                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="16" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Width="40" Height="40" CornerRadius="20" Background="{DynamicResource PhoneCapsuleBrush}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name, Converter={x:Static infra:TextCase.Initials}}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="16" VerticalAlignment="Center" />
+                </Grid>
                 <StackPanel Spacing="3">
                   <TextBlock Text="{Binding Promotion}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding CodeCaption}" IsVisible="{Binding HasCodeCaption}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />

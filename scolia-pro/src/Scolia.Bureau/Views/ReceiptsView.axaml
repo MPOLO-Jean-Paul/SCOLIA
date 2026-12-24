@@ -25,7 +25,7 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*,Auto">
     <!-- Surface Fluent Windows 11 : commandes hiérarchisées et filtres flexibles. -->
-    <Border Grid.Row="0" Classes="band" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
+    <Border Grid.Row="0" Classes="band" Classes.phonejournalhero="{Binding Phone}" Margin="0,0,0,12" Padding="14,12" CornerRadius="{DynamicResource RadiusCard}">
       <StackPanel Spacing="{DynamicResource ContentGap9}">
         <StackPanel Orientation="Horizontal" Spacing="9">
           <mi:MaterialIcon Kind="ReceiptTextOutline" Width="19" Height="19" Foreground="{DynamicResource AccentBrush}" />
@@ -72,7 +72,7 @@
         </WrapPanel>
         <TextBox Classes="search clearButton" Text="{Binding Search}" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch"
                  PlaceholderText="Reçu, code, nom, référence" AutomationProperties.Name="Rechercher un paiement" />
-        <Expander Header="Filtres de paiement" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+        <Expander Classes="mobileexpander" Header="Filtres de paiement" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
           <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
               <StackPanel Spacing="{DynamicResource ContentGap4}">
                 <TextBlock Text="Type de frais" Classes="fieldlabel" />
@@ -108,8 +108,12 @@
           <Button Classes="receiptcard" AutomationProperties.Name="{Binding Number}" Command="{Binding $parent[ItemsControl].DataContext.OpenReceiptOnPhone}" CommandParameter="{Binding}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <StackPanel Spacing="5">
-                <TextBlock Text="{Binding Student}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Number}" FontWeight="Medium" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <mi:MaterialIcon Kind="ReceiptTextOutline" Foreground="{DynamicResource AccentBrush}" Width="20" Height="20" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Student}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                </Grid>
+                <!-- Toutes les informations du reçu restent accessibles. -->
+                                <TextBlock Text="{Binding Number}" FontWeight="Medium" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Matricule, StringFormat='Code : {0}'}" IsVisible="{Binding HasCode}" Classes="muted" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Date}" Classes="muted" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Promotion}" Classes="muted" TextWrapping="Wrap" />

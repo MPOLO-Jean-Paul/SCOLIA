@@ -21,10 +21,14 @@
         <CheckBox Content="Feuille anonyme (codes seulement)" IsChecked="{Binding Anonymous}" IsVisible="{Binding CanChooseAnonymous}" VerticalAlignment="Center" Margin="16,0,12,8" />
       </WrapPanel>
       <StackPanel IsVisible="{Binding Phone}" Spacing="12">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" infra:Adaptive.StackBelow="290">
+        <StackPanel Spacing="5">
         <TextBlock Text="Promotion" Classes="fieldlabel" TextWrapping="Wrap" />
         <ComboBox Classes="w11" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" HorizontalAlignment="Stretch" AutomationProperties.Name="Promotion" />
+        </StackPanel><StackPanel Grid.Column="1" Spacing="5">
         <TextBlock Text="Cote à encoder" Classes="fieldlabel" TextWrapping="Wrap" />
         <ComboBox Classes="w11" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" AutomationProperties.Name="Cote à encoder" />
+        </StackPanel></Grid>
         <Expander Header="Règles et annonces d’encodage" IsExpanded="False">
           <StackPanel Spacing="6">
             <TextBlock Text="{Binding EncodingRules}" Classes="muted" TextWrapping="Wrap" />
@@ -66,7 +70,7 @@
       <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
         <TextBlock Text="{Binding SheetTitle}" Classes="heading" Margin="16,12,16,0" TextWrapping="Wrap" />
         <TextBlock Grid.Row="1" Text="{Binding SheetHint}" Classes="muted" TextWrapping="Wrap" Margin="16,2,16,6" />
-        <Border Grid.Row="2" IsVisible="{Binding HasSheet}" Background="{DynamicResource Surface2Brush}" CornerRadius="{DynamicResource RadiusSmall}" Margin="10,4,10,6" Padding="12">
+        <Border Grid.Row="2" Classes.phoneformpanel="{Binding Phone}" IsVisible="{Binding HasSheet}" Background="{DynamicResource Surface2Brush}" CornerRadius="{DynamicResource RadiusSmall}" Margin="10,4,10,6" Padding="12">
           <StackPanel Spacing="7">
             <TextBlock Text="{Binding SheetProgress}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ReceiptStatus}" TextWrapping="Wrap" />
@@ -90,7 +94,7 @@
         </Border>
         <!-- Encodage enseignant natif : promotion et cours en amont, recherche
              instantanée dans les codes ANONYMES de la feuille autorisée. -->
-        <Border Grid.Row="3" IsVisible="{Binding ShowCodeEntry}" Background="{DynamicResource Surface2Brush}"
+        <Border Grid.Row="3" Classes.phoneformpanel="{Binding Phone}" IsVisible="{Binding ShowCodeEntry}" Background="{DynamicResource Surface2Brush}"
                 CornerRadius="16" Padding="12" Margin="10,7,10,9">
           <StackPanel Spacing="{DynamicResource ContentGap7}">
             <TextBlock Text="Code anonyme de l'apprenant" FontWeight="SemiBold" TextWrapping="Wrap" />
