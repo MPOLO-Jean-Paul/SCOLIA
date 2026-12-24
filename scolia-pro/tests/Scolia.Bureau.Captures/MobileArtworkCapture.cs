@@ -25,6 +25,13 @@ internal static class MobileArtworkCapture
             var bounds = MobileArtwork.Glyph(kind).Bounds;
             Check($"{kind} : géométrie sur sa grille de 24 points", bounds.X >= -.01 && bounds.Y >= -.01 && bounds.Right <= 24.01 && bounds.Bottom <= 24.01);
             Check($"{kind} : carré de 32 points", MobileArtwork.For(kind).Size == new Size(32, 32));
+            var menu = MobileArtwork.MenuFor(kind);
+            Check($"{kind} : menu vectoriel et cache partagé", menu is DrawingImage && menu.Size == new Size(32, 32) &&
+                ReferenceEquals(menu, MobileArtwork.MenuFor(kind)));
+            var (top, middle, bottom) = MobileArtwork.MenuColorsFor(kind);
+            foreach (var color in new[] { top, middle, bottom })
+                Check($"{kind} : portée chromatique du pictogramme blanc", ThemeContrast.Ratio(Brushes.White,
+                    new SolidColorBrush(Color.Parse(color))) >= 3.0);
         }
         Check("Familles chromatiques distinctes", FeatureVisuals.PageIcons.Values.Select(MobileArtwork.ColorsFor).Distinct().Count() >= 5);
         foreach (var size in new[] { 16, 24, 32, 48 })

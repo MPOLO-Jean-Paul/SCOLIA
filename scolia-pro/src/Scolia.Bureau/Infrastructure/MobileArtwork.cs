@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Avalonia;
+using Avalonia.Data.Converters;
 using Avalonia.Media;
 using Material.Icons;
 
@@ -34,8 +35,61 @@ public static partial class MobileArtwork
 
     private static readonly ConcurrentDictionary<MaterialIconKind, Geometry> Geometries = new();
     private static readonly ConcurrentDictionary<MaterialIconKind, IImage> Images = new();
+    private static readonly ConcurrentDictionary<MaterialIconKind, IImage> MenuImages = new();
     private static readonly Lazy<Geometry> Tile = new(() => Geometry.Parse(
         "M10,0 H22 C28,0 32,4 32,10 V22 C32,28 28,32 22,32 H10 C4,32 0,28 0,22 V10 C0,4 4,0 10,0 Z"));
+
+    // Les réglages Android de référence utilisent des tuiles lumineuses et
+    // une silhouette nette. Cette palette est réservée aux petites icônes
+    // Menu/Configuration : les cartes d'accueil déjà validées restent intactes.
+    public static (string Top, string Middle, string Bottom) MenuColorsFor(MaterialIconKind kind) =>
+        Orange.Contains(kind) ? ("#C6650D", "#B94C08", "#943600") :
+        Violet.Contains(kind) ? ("#8955C3", "#7540B2", "#5A2D95") :
+        Rose.Contains(kind) ? ("#C24279", "#AD2B69", "#8C2255") :
+        Red.Contains(kind) ? ("#D1433D", "#B92B37", "#992433") :
+        Teal.Contains(kind) ? ("#008892", "#00727F", "#005765") :
+        Slate.Contains(kind) ? ("#637D92", "#526A81", "#3A5166") :
+        (Green.Contains(kind) || kind == MaterialIconKind.TagMultipleOutline) ? ("#148C4B", "#08783D", "#05652D") :
+        ("#147EC9", "#0872C4", "#04529D");
+
+    public static IImage MenuFor(MaterialIconKind kind) => MenuImages.GetOrAdd(kind, CreateMenu);
+    public static readonly IValueConverter MenuConverter =
+        new FuncValueConverter<MaterialIconKind?, IImage?>(kind => kind is { } icon ? MenuFor(icon) : null);
+    public static IImage AttendanceMenuIcon => MenuFor(MaterialIconKind.ClockCheckOutline);
+    public static IImage LogoutMenuIcon => MenuFor(MaterialIconKind.Logout);
+
+    private static IImage CreateMenu(MaterialIconKind kind)
+    {
+        var (top, middle, bottom) = MenuColorsFor(kind);
+        // Un seul dessin vectoriel du pictogramme blanc : pas d'ombre
+        // décalée d'une fraction de pixel, pas d'image matricielle redimensionnée.
+        return new DrawingImage(new DrawingGroup
+        {
+            Children =
+            {
+                new GeometryDrawing
+                {
+                    Geometry = Tile.Value,
+                    Brush = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops =
+                        [
+                            new GradientStop(Color.Parse(top), 0),
+                            new GradientStop(Color.Parse(middle), .55),
+                            new GradientStop(Color.Parse(bottom), 1)
+                        ]
+                    }
+                },
+                new DrawingGroup
+                {
+                    Transform = new TranslateTransform(4, 4),
+                    Children = { new GeometryDrawing { Geometry = Glyph(kind), Brush = Brushes.White } }
+                }
+            }
+        });
+    }
 
     public static bool HasSymbol(MaterialIconKind kind) => Symbols.ContainsKey(kind);
     public static IImage? ForDevice(MaterialIconKind kind) => Platform.IsMobile || PhoneLayout.Active ? For(kind) : null;

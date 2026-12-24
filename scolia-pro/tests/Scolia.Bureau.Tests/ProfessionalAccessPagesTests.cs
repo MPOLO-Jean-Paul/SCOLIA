@@ -425,12 +425,13 @@ public sealed class ProfessionalAccessPagesTests
             .SelectMany(e => e.Elements().Where(child => child.Name.LocalName == "Image")).ToList();
         var settingsIcons = Elements("Views/SettingsView.axaml").Where(e => Attr(e, "Classes") == "tecnoicon")
             .SelectMany(e => e.Elements().Where(child => child.Name.LocalName == "Image")).ToList();
-        Assert.Equal(5, menuIcons.Count);
+        Assert.Equal(8, menuIcons.Count);
         Assert.Equal(2, settingsIcons.Count);
         Assert.All(menuIcons.Concat(settingsIcons), e =>
         {
             Assert.Equal("24", Attr(e, "Width"));
             Assert.Equal("24", Attr(e, "Height"));
+            Assert.Equal("True", Attr(e, "UseLayoutRounding"));
         });
         Assert.Equal("0", Setting(groups, "BorderThickness"));
         var view = Elements("Views/PhoneFrame.axaml");
