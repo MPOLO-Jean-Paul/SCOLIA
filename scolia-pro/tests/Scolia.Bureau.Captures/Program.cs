@@ -2415,7 +2415,7 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
     window.Height = Preferences.MobileLayout ? 568 : 520;
     Save(window, Preferences.MobileLayout ? "accueil-direct-mobile-compact.png" : "demarrer-compact.png");
     var homeSizes = Preferences.MobileLayout
-        ? new[] { (320, 568), (360, 740), (412, 892) }
+        ? new[] { (320, 568), (360, 740), (390, 740), (412, 892) }
         : new[] { (760, 520), (1024, 720), (1366, 768), (1600, 900), (1920, 1080) };
     foreach (var (width, height) in homeSizes)
     {
@@ -2428,6 +2428,25 @@ if (args.Length > 3 && args[3] == "accueil-powerbi")
             throw new InvalidOperationException($"Accueil Power BI {width}x{height} : indicateurs ou commandes absents.");
         window.UpdateLayout();
         Save(window, $"accueil-powerbi-{width}x{height}-clair.png");
+        if (Preferences.MobileLayout)
+        {
+            var quick = window.GetVisualDescendants().OfType<ItemsControl>()
+                .Single(c => c.IsEffectivelyVisible && c.Name == "WelcomeQuickActions");
+            var tiles = quick.GetVisualDescendants().OfType<AdaptiveTiles>().Single();
+            if (tiles.MaxColumns != 2)
+                throw new InvalidOperationException("Material clair : deux colonnes adaptatives attendues.");
+            prefs.Theme = "dark";
+            Wait(Task.Delay(100));
+            window.UpdateLayout();
+            if (!ReferenceEquals(shell.Current, home) || tiles.MaxColumns != 1)
+                throw new InvalidOperationException("Graphite : liste unique sans recréation du dossier courant.");
+            Save(window, $"accueil-powerbi-{width}x{height}-graphite.png");
+            prefs.Theme = "light";
+            Wait(Task.Delay(100));
+            window.UpdateLayout();
+            if (!ReferenceEquals(shell.Current, home) || tiles.MaxColumns != 2)
+                throw new InvalidOperationException("Retour au thème clair sans rechargement du dossier.");
+        }
         if (!Preferences.MobileLayout)
         {
             var panels = window.GetVisualDescendants().OfType<Grid>()
