@@ -36,7 +36,7 @@ public static class DesktopAppUpdates
 
     public static void Attach(Window owner)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || Platform.IsStoreBuild) return;
         var timer = new DispatcherTimer { Interval = CheckDelay };
         timer.Tick += (_, _) => _ = CheckAsync(owner);
         owner.Opened += (_, _) =>
@@ -50,6 +50,14 @@ public static class DesktopAppUpdates
     /// <summary>Peut aussi être appelé à la demande ; toutes les erreurs restent non bloquantes.</summary>
     public static async Task CheckAsync(Window owner, bool manual = false)
     {
+        if (Platform.IsStoreBuild)
+        {
+            if (manual)
+                await MessageAsync(owner, "Mises à jour SCOLIA Pro",
+                    "Ouvrez le Microsoft Store, puis Bibliothèque, pour rechercher les mises à jour.");
+            return;
+        }
+
         if (!OperatingSystem.IsWindows() || !owner.IsVisible || Interlocked.Exchange(ref running, 1) != 0) return;
         try
         {

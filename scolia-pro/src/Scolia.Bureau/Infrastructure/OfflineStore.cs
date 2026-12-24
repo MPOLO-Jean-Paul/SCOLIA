@@ -58,7 +58,7 @@ public sealed class OfflineStore
     }
 
     public static string DefaultFolder { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "hors-ligne");
+        Path.Combine(Platform.UserDataDirectory, "hors-ligne");
 
     /// <summary>Utilisateur dont les pages sont gardées : chaque compte ne relit que ce qu'il a lui-même consulté.</summary>
     private string currentUser = string.Empty;
