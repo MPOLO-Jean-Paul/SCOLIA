@@ -59,13 +59,13 @@ public sealed class PhoneServer(Context context) : ILocalServer
     /// <summary>Vrai seulement si l'API locale écoute effectivement, pas sur la seule présence de la notification.</summary>
     public bool IsServing
     {
-        get { lock (gate) return shouldHost && server?.IsRunning == true; }
+        get { lock (gate) return shouldHost && ServeurScolia.IsActive && server?.IsRunning == true; }
     }
 
     /// <summary>Ne jamais déclarer l'API « vérifiée » à partir de la notification seule.</summary>
     public bool IsServingVerified
     {
-        get { lock (gate) return shouldHost && server?.IsRunning == true && lastLocalHealth == true; }
+        get { lock (gate) return shouldHost && ServeurScolia.IsActive && server?.IsRunning == true && lastLocalHealth == true; }
     }
 
     /// <summary>
@@ -87,10 +87,13 @@ public sealed class PhoneServer(Context context) : ILocalServer
                     or System.ComponentModel.Win32Exception)
                 {
                     Android.Util.Log.Error("SCOLIA", $"Réactivation du service serveur refusée : {ex.Message}");
+                    ForegroundUnavailable("Android a refusé le service d'hébergement. Vérifiez les réglages Batterie de SCOLIA.");
                     return;
                 }
             }
-            if (server?.IsRunning != true) Enqueue(StartEmbeddedAsync);
+            // OnStartCommand démarre l'API seulement après promotion au premier plan.
+            // Une API vivante sans service Android ne constitue pas un hébergement durable.
+            if (ServeurScolia.IsActive && server?.IsRunning != true) Enqueue(StartEmbeddedAsync);
         }
     }
 
@@ -101,7 +104,7 @@ public sealed class PhoneServer(Context context) : ILocalServer
     /// </summary>
     internal void EnsureServingFromForegroundService()
     {
-        if (ConnectionStore.Load()?.Mode != ConnectionSettings.Local) return;
+        if (!ServeurScolia.IsActive || ConnectionStore.Load()?.Mode != ConnectionSettings.Local) return;
         lock (gate)
         {
             if (explicitlyStopped || server?.IsRunning == true) return;
@@ -254,11 +257,11 @@ public sealed class PhoneServer(Context context) : ILocalServer
             explicitlyStopped = false;
             if (startForegroundService)
             {
+                // La promotion est asynchrone : OnStartCommand démarre Kestrel
+                // une fois la notification de service effectivement enregistrée.
                 ServeurScolia.Begin(context);
-                // L'autorisation batterie doit être demandée depuis l'activité visible
-                // (MainActivity.OnResume), jamais par un service déjà en arrière-plan.
             }
-            Enqueue(StartEmbeddedAsync);
+            if (ServeurScolia.IsActive) Enqueue(StartEmbeddedAsync);
         }
     }
 
@@ -268,6 +271,11 @@ public sealed class PhoneServer(Context context) : ILocalServer
         {
             shouldHost = true;
             explicitlyStopped = false;
+            if (!ServeurScolia.IsActive)
+            {
+                ServeurScolia.Begin(context);
+                return;
+            }
             Enqueue(async () =>
             {
                 await StopEmbeddedAsync().ConfigureAwait(false);
@@ -294,6 +302,20 @@ public sealed class PhoneServer(Context context) : ILocalServer
         }
     }
 
+    internal void ForegroundUnavailable(string reason)
+    {
+        lock (gate)
+        {
+            lastLocalHealth = false;
+            if (!ServeurScolia.IsActive)
+                Enqueue(async () =>
+                {
+                    if (!ServeurScolia.IsActive) await StopEmbeddedAsync().ConfigureAwait(false);
+                });
+        }
+        SetDiagnostic(reason);
+    }
+
     private void Enqueue(Func<Task> action)
     {
         // Le fil UI et le service Android peuvent demander un démarrage en même temps.
@@ -313,7 +335,7 @@ public sealed class PhoneServer(Context context) : ILocalServer
         EmbeddedServer? stale;
         lock (gate)
         {
-            if (!shouldHost || explicitlyStopped || server?.IsRunning == true) return;
+            if (!shouldHost || explicitlyStopped || !ServeurScolia.IsActive || server?.IsRunning == true) return;
             stale = server;
             server = null;
             lastLocalHealth = null;
@@ -323,7 +345,7 @@ public sealed class PhoneServer(Context context) : ILocalServer
         if (stale is not null) await stale.StopAsync().ConfigureAwait(false);
         lock (gate)
         {
-            if (!shouldHost || explicitlyStopped) return;
+            if (!shouldHost || explicitlyStopped || !ServeurScolia.IsActive) return;
         }
 
         var created = new EmbeddedServer
@@ -347,7 +369,7 @@ public sealed class PhoneServer(Context context) : ILocalServer
             bool keep;
             lock (gate)
             {
-                keep = shouldHost;
+                keep = shouldHost && !explicitlyStopped && ServeurScolia.IsActive;
                 if (keep) server = created;
             }
             if (!keep) await created.StopAsync().ConfigureAwait(false);
@@ -358,6 +380,16 @@ public sealed class PhoneServer(Context context) : ILocalServer
                 try { RemoteConnection.StartHostIfMissing(ConnectionStore.LocalAddress); }
                 catch (Exception ex)
                 { Android.Util.Log.Warn("SCOLIA", $"Relais distant non restauré : {ex.GetType().Name}"); }
+                // Premier choix « ce téléphone serveur » pendant que l'écran est déjà
+                // visible : ne pas attendre un aller-retour dans une autre activité.
+                if (AndroidAlerts.InForeground())
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        if (AndroidAlerts.InForeground() && IsServing)
+                            try { AndroidBackground.AskOnceIfServer(context); }
+                            catch (Exception ex) when (ex is Java.Lang.RuntimeException or InvalidOperationException)
+                            { Android.Util.Log.Warn("SCOLIA", $"Autorisation batterie à vérifier : {ex.GetType().Name}"); }
+                    });
             }
         }
         catch (Exception ex)

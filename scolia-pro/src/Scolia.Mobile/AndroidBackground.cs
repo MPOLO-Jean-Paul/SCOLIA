@@ -8,7 +8,7 @@ namespace Scolia.Mobile;
 
 /// <summary>
 /// Téléphone serveur : SCOLIA doit continuer à répondre aux autres postes écran éteint, application réduite.
-/// Le service au premier plan garde le processeur et le Wi-Fi éveillés ; il faut en plus qu'Android ne le freine
+/// Le service au premier plan et le verrou CPU limitent la suspension ; il faut en plus qu'Android ne le freine
 /// pas pour économiser la batterie. Certaines marques ajoutent leur propre gestionnaire : SCOLIA indique où le régler.
 /// </summary>
 public static class AndroidBackground
@@ -82,7 +82,7 @@ public static class AndroidBackground
     public static string HintFor(string? manufacturer) => (manufacturer ?? string.Empty).Trim().ToLowerInvariant() switch
     {
         "tecno" or "infinix" or "itel" =>
-            "Sur ce téléphone, ouvrez aussi Réglages, Gestion des applications au démarrage : mettez SCOLIA en manuel et autorisez tout.",
+            "Sur TECNO/Infinix/itel, vérifiez Réglages > Applications > SCOLIA > Batterie : autoriser l'activité en arrière-plan / Sans restriction. Dans la gestion du démarrage automatique (Phone Master selon modèle), autorisez SCOLIA. Laissez le Wi-Fi actif, et évitez « Forcer l'arrêt » ou l'arrêt depuis les services actifs.",
         "xiaomi" or "redmi" or "poco" =>
             "Sur ce téléphone, activez aussi le démarrage automatique de SCOLIA et choisissez « Aucune restriction » dans Économiseur de batterie.",
         "huawei" or "honor" =>
