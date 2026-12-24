@@ -2228,7 +2228,26 @@ if (args.Length > 3 && args[3] == "android16-design")
         if (categories.Count != settings.SchoolSections.Count + settings.PosteSections.Count ||
             categories.Any(c => c.Bounds.Height < 48 || c.Bounds.Width > width))
             throw new InvalidOperationException("Rubriques manquantes ou cibles inadaptées.");
+        var settingsGlyphs = categories.SelectMany(c => c.GetVisualDescendants().OfType<Border>())
+            .Where(b => b.Classes.Contains("tecnoicon")).ToList();
+        if (settingsGlyphs.Count != categories.Count || settingsGlyphs.Any(b =>
+            b.Child is not Image image || Math.Abs(image.Bounds.Width - 24) > 1 || Math.Abs(image.Bounds.Height - 24) > 1))
+            throw new InvalidOperationException("Les pictogrammes Paramètres doivent être visuellement compacts (24 dp), sans réduire les cibles.");
         Save(window, $"android16-parametres-{width}-{theme}.png");
+        shell.PhoneMenuOpen = true;
+        Layout();
+        var menuGlyphs = window.GetVisualDescendants().OfType<Border>()
+            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("tecnoicon") && b.Child is Image).ToList();
+        if (menuGlyphs.Count == 0 || menuGlyphs.Any(b => b.Child is Image image &&
+            (Math.Abs(image.Bounds.Width - 24) > 1 || Math.Abs(image.Bounds.Height - 24) > 1)))
+            throw new InvalidOperationException("Les pictogrammes Menu doivent être alignés au format compact (24 dp).");
+        if (window.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible &&
+            (b.Classes.Contains("phonerow") || b.Classes.Contains("phonecategory")) && b.Bounds.Height < 48))
+            throw new InvalidOperationException("Une cible tactile du menu est inférieure à 48 dp.");
+        Console.WriteLine($"OK Menu + Configuration {width}x{height} {theme}: pictogrammes 24 dp et cibles >= 48 dp.");
+        Save(window, $"android16-menu-compact-{width}-{theme}.png");
+        shell.PhoneMenuOpen = false;
+        Layout();
         var appearance = categories.Single(c => ((BackstageItemVm)c.CommandParameter!).Value == "apparence");
         appearance.Command!.Execute(appearance.CommandParameter);
         Layout();

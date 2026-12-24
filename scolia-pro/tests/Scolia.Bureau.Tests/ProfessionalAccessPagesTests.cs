@@ -418,7 +418,20 @@ public sealed class ProfessionalAccessPagesTests
         Assert.Equal("52", Setting(capsule, "MinHeight"));
         var groups = StyleOf(styles, "LayoutTransformControl.phone Border.phonegroup, LayoutTransformControl.phone Border.phoneblockcard, LayoutTransformControl.phone Border.workpanel, LayoutTransformControl.phone Border.mobilecard, LayoutTransformControl.phone Border.card, LayoutTransformControl.phone Border.tile");
         Assert.Equal("24", Setting(groups, "CornerRadius"));
-        Assert.Equal("36", Setting(StyleOf(styles, "LayoutTransformControl.phone Border.tecnoicon"), "Width"));
+        var iconSlot = StyleOf(styles, "LayoutTransformControl.phone Border.tecnoicon");
+        Assert.Equal("40", Setting(iconSlot, "Width"));
+        Assert.Equal("40", Setting(iconSlot, "Height"));
+        var menuIcons = Elements("Views/PhoneFrame.axaml").Where(e => Attr(e, "Classes") == "tecnoicon")
+            .SelectMany(e => e.Elements().Where(child => child.Name.LocalName == "Image")).ToList();
+        var settingsIcons = Elements("Views/SettingsView.axaml").Where(e => Attr(e, "Classes") == "tecnoicon")
+            .SelectMany(e => e.Elements().Where(child => child.Name.LocalName == "Image")).ToList();
+        Assert.Equal(5, menuIcons.Count);
+        Assert.Equal(2, settingsIcons.Count);
+        Assert.All(menuIcons.Concat(settingsIcons), e =>
+        {
+            Assert.Equal("24", Attr(e, "Width"));
+            Assert.Equal("24", Attr(e, "Height"));
+        });
         Assert.Equal("0", Setting(groups, "BorderThickness"));
         var view = Elements("Views/PhoneFrame.axaml");
         Assert.Contains(view, e => Attr(e, "Classes") == "phonesearchcapsule settingssearchcontrol" &&

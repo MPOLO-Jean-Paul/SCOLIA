@@ -127,7 +127,7 @@
                     <Button Classes="settingsentry" AutomationProperties.Name="{Binding Label}"
                             Command="{Binding $parent[ItemsControl].DataContext.OpenMobileSection}" CommandParameter="{Binding}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                        <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
+                        <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
                         <TextBlock Grid.Column="1" Classes="phoneprimarylabel" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18"
                                          VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
@@ -151,7 +151,7 @@
                     <Button Classes="settingsentry" AutomationProperties.Name="{Binding Label}"
                             Command="{Binding $parent[ItemsControl].DataContext.OpenMobileSection}" CommandParameter="{Binding}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                        <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="36" Height="36" Stretch="Uniform" /></Border>
+                        <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
                         <TextBlock Grid.Column="1" Classes="phoneprimarylabel" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18"
                                          VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
@@ -175,11 +175,11 @@
             </StackPanel>
           </Button>
 
-        <!-- En-tête de la rubrique : grande icône, titre et explication, comme les Réglages de macOS -->
+        <!-- En-tête de la rubrique : icône, titre et explication, comme les Réglages de macOS -->
         <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,4">
           <Panel VerticalAlignment="Center">
             <Border Classes="appicon large" Background="{DynamicResource SurfaceBrush}" IsVisible="{Binding NotPhone}"><mi:MaterialIcon Kind="{Binding Section.Icon}" /></Border>
-            <Image Source="{Binding Section.Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="48" Height="48" IsVisible="{Binding Phone}" Stretch="Uniform" />
+            <Image Source="{Binding Section.Icon, Converter={x:Static infra:FluentGlyphs.ArtworkConverter}}" Width="32" Height="32" IsVisible="{Binding Phone}" Stretch="Uniform" />
           </Panel>
           <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="{Binding SectionTitle}" FontSize="{DynamicResource FsTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />

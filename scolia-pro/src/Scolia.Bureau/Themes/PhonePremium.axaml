@@ -307,10 +307,12 @@
     <Setter Property="BorderThickness" Value="0" />
   </Style>
 
+  <!-- Même colonne de 40 dp que Mon pointage, mais le pictogramme réel
+       n'occupe que 24 dp : les textes et cibles tactiles restent inchangés. -->
   <Style Selector="LayoutTransformControl.phone Border.tecnoicon">
-    <Setter Property="Width" Value="36" />
-    <Setter Property="Height" Value="36" />
-    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="CornerRadius" Value="10" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
@@ -363,7 +365,7 @@
   <Style Selector="LayoutTransformControl.phone Border.phoneinsetdivider">
     <Setter Property="Height" Value="1" />
     <Setter Property="Background" Value="{DynamicResource PhoneDividerBrush}" />
-    <Setter Property="Margin" Value="62,0,16,0" />
+    <Setter Property="Margin" Value="66,0,16,0" />
     <Setter Property="IsHitTestVisible" Value="False" />
   </Style>
   <Style Selector="LayoutTransformControl.phone ContentPresenter:nth-last-child(1) Border.phoneinsetdivider">
