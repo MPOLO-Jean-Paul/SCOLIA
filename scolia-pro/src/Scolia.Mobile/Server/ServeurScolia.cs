@@ -14,7 +14,7 @@ namespace Scolia.Mobile.Server;
 /// </summary>
 // Le serveur maintient volontairement une connexion réseau vers des appareils
 // autorisés : connectedDevice est le type Android prévu pour cette activité.
-[Service(Name = "com.jpservices.scolia.ServeurScolia", Exported = false, ForegroundServiceType = ForegroundService.TypeConnectedDevice)]
+[Service(Name = "com.jpservices.scolia.ServeurScolia", Exported = false, StopWithTask = false, ForegroundServiceType = ForegroundService.TypeConnectedDevice)]
 public sealed class ServeurScolia : Service
 {
     private const string Channel = "serveur";
@@ -59,6 +59,7 @@ public sealed class ServeurScolia : Service
     /// <summary>Le service a effectivement été promu au premier plan Android.</summary>
     public static bool IsActive => System.Threading.Volatile.Read(ref active) != 0;
 
+    private readonly object resourcesGate = new();
     private PowerManager.WakeLock? awake;
     private WifiManager.WifiLock? wifi;
     private WifiManager.MulticastLock? multicast;
@@ -103,6 +104,8 @@ public sealed class ServeurScolia : Service
             // notamment depuis un contexte déjà en arrière-plan. Ne jamais
             // laisser croire qu'une notification active héberge les données.
             Android.Util.Log.Error("SCOLIA", $"Service serveur refusé par Android : {ex.Message}");
+            PhoneServer.Get(ApplicationContext ?? this).ForegroundUnavailable(
+                "Android n'a pas autorisé le service d'hébergement. Rouvrez SCOLIA et autorisez son activité en arrière-plan.");
             StopSelfResult(startId);
             return StartCommandResult.NotSticky;
         }
@@ -146,6 +149,9 @@ public sealed class ServeurScolia : Service
     public override void OnTaskRemoved(Intent? rootIntent)
     {
         Android.Util.Log.Info("SCOLIA", "Interface retirée : le serveur reste hébergé en service de premier plan.");
+        // Ne pas relancer un nouveau service depuis l'arrière-plan : celui-ci
+        // reste promu et contrôle l'API après retrait effectif de la tâche.
+        _ = VerifyAfterPauseAsync();
         base.OnTaskRemoved(rootIntent);
     }
 
@@ -165,6 +171,8 @@ public sealed class ServeurScolia : Service
         networkObserver = null;
         connectivity = null;
         Release();
+        PhoneServer.Get(ApplicationContext ?? this).ForegroundUnavailable(
+            "Service d'hébergement arrêté par Android ou par un changement de mode.");
         base.OnDestroy();
     }
 
@@ -230,6 +238,18 @@ public sealed class ServeurScolia : Service
 
     private void Hold()
     {
+        lock (resourcesGate)
+        {
+            // Un callback réseau tardif ne doit pas reprendre les verrous
+            // après la destruction de ce service.
+            if (!IsActive || activeInstance?.TryGetTarget(out var instance) != true ||
+                !ReferenceEquals(instance, this)) return;
+            HoldResources();
+        }
+    }
+
+    private void HoldResources()
+    {
         try
         {
             if (awake is null && GetSystemService(PowerService) is PowerManager power)
@@ -242,7 +262,9 @@ public sealed class ServeurScolia : Service
             {
                 if (wifi is null)
                 {
-                    // Le Wi-Fi doit rester éveillé lorsque le téléphone héberge l'établissement.
+                    // Depuis Android 34, le verrou FullLowLatency n'est effectif
+                    // qu'écran allumé et application active. La continuité en veille
+                    // dépend du service, du verrou CPU et du réglage batterie utilisateur.
 #pragma warning disable CA1422 // FullHighPerf reste requis sur les anciennes versions d'Android.
                     wifi = manager.CreateWifiLock(
                         OperatingSystem.IsAndroidVersionAtLeast(34)
@@ -269,11 +291,17 @@ public sealed class ServeurScolia : Service
 
     private void Release()
     {
-        if (awake?.IsHeld == true) awake.Release();
-        if (wifi?.IsHeld == true) wifi.Release();
-        if (multicast?.IsHeld == true) multicast.Release();
-        awake = null;
-        wifi = null;
-        multicast = null;
+        lock (resourcesGate)
+        {
+            if (awake?.IsHeld == true) awake.Release();
+            if (wifi?.IsHeld == true) wifi.Release();
+            if (multicast?.IsHeld == true) multicast.Release();
+            awake?.Dispose();
+            wifi?.Dispose();
+            multicast?.Dispose();
+            awake = null;
+            wifi = null;
+            multicast = null;
+        }
     }
 }

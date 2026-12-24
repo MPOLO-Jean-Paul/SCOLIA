@@ -324,5 +324,81 @@ for path in files:
 print(f"{len(files)} captures PNG intègres.")
 PY
 
+# Hébergement réel, sur le même paquet jetable uniquement. L'ordinateur de
+# recette agit comme client HTTP externe via adb forward (pas un test Wi-Fi physique).
+# Simuler le réglage Batterie volontairement accordé, uniquement dans cet émulateur.
+adb shell dumpsys deviceidle whitelist +"$package" >/dev/null
+adb shell am force-stop "$package"
+adb shell am start -W -n "$component"
+wait_for_connection serveur-choix
+read -r host_x host_y <<< "$(python3 - "$output/serveur-choix.xml" <<'PYHOST'
+import re, sys, xml.etree.ElementTree as ET
+node = next(n for n in ET.parse(sys.argv[1]).iter('node')
+            if n.get('text','').startswith('Configurer ce téléphone comme serveur'))
+x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds')))
+print((x1+x2)//2,(y1+y2)//2)
+PYHOST
+)"
+adb shell input tap "$host_x" "$host_y"
+adb forward tcp:15080 tcp:5080
+health() { curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15080/api/sante >/dev/null; }
+healthy=0
+for attempt in $(seq 1 60); do
+  if health 2>/dev/null; then healthy=1; break; fi
+  sleep 2
+done
+test "$healthy" = 1
+assert_host() {
+  local label="$1"
+  adb shell dumpsys activity services "$package" > "$output/serveur-$label.txt"
+  grep -q 'ServeurScolia' "$output/serveur-$label.txt"
+  grep -q 'isForeground=true' "$output/serveur-$label.txt"
+  for probe in $(seq 1 5); do health; sleep 2; done
+  echo "API réelle accessible depuis le client de recette : $label."
+}
+assert_host visible
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell dumpsys activity activities > "$output/serveur-home-activites.txt"
+if grep -E '(mResumedActivity|topResumedActivity)' "$output/serveur-home-activites.txt" | grep -Fq "$package"; then
+  echo 'La fenêtre SCOLIA est encore au premier plan.' >&2; exit 1
+fi
+assert_host accueil
+adb shell input keyevent KEYCODE_SLEEP
+sleep 3
+adb shell dumpsys power > "$output/serveur-veille-power.txt"
+grep -Eq 'mWakefulness=Asleep|mWakefulness=Dozing' "$output/serveur-veille-power.txt"
+assert_host ecran-eteint
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell am start -W -n "$component"
+sleep 2
+# Opération ActivityTaskManager équivalente au retrait de la tâche dans les récents.
+# Vérifier le callback du service et l'accessibilité sans réouvrir SCOLIA.
+adb shell dumpsys activity activities > "$output/serveur-avant-retrait.txt"
+task="$(python3 - "$output/serveur-avant-retrait.txt" "$package" <<'PYTASK'
+import re,sys
+for line in open(sys.argv[1]):
+    if 'Task{' in line and sys.argv[2] in line:
+        m=re.search(r'#(\d+)',line)
+        if m:
+            print(m.group(1)); break
+else: raise SystemExit('Tâche SCOLIA introuvable')
+PYTASK
+)"
+test -n "$task"
+adb shell am stack remove "$task"
+sleep 3
+adb logcat -d -s SCOLIA:I > "$output/serveur-retrait-logcat.txt"
+grep -Fq 'Interface retirée : le serveur reste hébergé' "$output/serveur-retrait-logcat.txt"
+assert_host tache-retiree
+# Un arrêt explicite par Android doit rester un arrêt (jamais contourné).
+adb shell am force-stop "$package"
+sleep 3
+if health 2>/dev/null; then echo 'Le serveur a ignoré un arrêt explicite.' >&2; exit 1; fi
+adb forward --remove tcp:15080
+adb shell dumpsys deviceidle whitelist -"$package" >/dev/null
+echo '{"visible":true,"home":true,"screenOff":true,"taskRemoved":true,"forceStopHonored":true,"transport":"adb-forward-http"}' > "$output/serveur-resultat.json"
+
 # Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
-printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"confirmedFeatureClick":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true}\n' "$package" > "$output/resultat.json"
+printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"confirmedFeatureClick":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true,"serverBackground":true}\n' "$package" > "$output/resultat.json"
