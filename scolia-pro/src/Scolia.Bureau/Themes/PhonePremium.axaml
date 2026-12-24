@@ -433,4 +433,24 @@
   <Style Selector="LayoutTransformControl.phone ScrollViewer.fluentaccess TextBlock.authsubtitle">
     <Setter Property="Foreground" Value="{DynamicResource PhoneSubtleBrush}" />
   </Style>
+  <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions Button.mobileactionrow">
+    <Setter Property="Background" Value="{DynamicResource PhoneQuickSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneDividerBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource PhoneQuickStroke}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions ContentPresenter:nth-child(1) Button.mobileactionrow">
+    <Setter Property="Background" Value="{DynamicResource PhoneQuickLeadSurface}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions ContentPresenter:nth-child(1) Button.mobileactionrow TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource PhoneQuickLeadInk}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions ContentPresenter:nth-child(1) Button.mobileactionrow PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource PhoneQuickLeadInk}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions Button.mobileactionrow:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PhoneQuickSurface}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions ContentPresenter:nth-child(1) Button.mobileactionrow:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PhoneQuickLeadSurface}" />
+  </Style>
 </Styles>

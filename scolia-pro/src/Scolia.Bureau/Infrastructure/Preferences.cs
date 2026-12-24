@@ -448,6 +448,8 @@ public sealed class Preferences : Observable
             ["AccentHoverBrush"] = new SolidColorBrush(hover),
             ["OnAccentBrush"] = new SolidColorBrush(dark ? ThemeContrast.OnAccent(color, hover) : Colors.White),
             ["AccentSoftBrush"] = new SolidColorBrush(soft),
+            ["PhoneQuickLeadSurface"] = new SolidColorBrush(dark ? Color.Parse("#22262B") : color),
+            ["PhoneQuickLeadInk"] = new SolidColorBrush(dark ? Color.Parse("#F1F4F8") : Colors.White),
             // Volet de navigation : fond discret de Windows 11 sur l'ordinateur (SubtleFillColorSecondary),
             // teinte d'accent sur le téléphone.
             ["NavSelectedBrush"] = new SolidColorBrush(MobileLayout ? soft

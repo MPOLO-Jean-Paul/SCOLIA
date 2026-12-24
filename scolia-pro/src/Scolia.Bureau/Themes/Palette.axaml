@@ -33,6 +33,9 @@
       <x:Int32 x:Key="PhoneQuickTextSpan">3</x:Int32>
       <x:Double x:Key="PhoneQuickMinHeight">110</x:Double>
       <SolidColorBrush x:Key="PhoneQuickSurface" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="PhoneQuickLeadSurface" Color="#245BD0" />
+      <SolidColorBrush x:Key="PhoneQuickLeadInk" Color="#FFFFFF" />
+      <Thickness x:Key="PhoneQuickStroke">1</Thickness>
       <SolidColorBrush x:Key="PhoneSurfaceBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="PhoneDividerBrush" Color="#DCE3EE" />
       <SolidColorBrush x:Key="PhoneCapsuleBrush" Color="#E1EAFF" />
@@ -131,6 +134,9 @@
       <x:Int32 x:Key="PhoneQuickTextSpan">1</x:Int32>
       <x:Double x:Key="PhoneQuickMinHeight">62</x:Double>
       <SolidColorBrush x:Key="PhoneQuickSurface" Color="#22262B" />
+      <SolidColorBrush x:Key="PhoneQuickLeadSurface" Color="#22262B" />
+      <SolidColorBrush x:Key="PhoneQuickLeadInk" Color="#F1F4F8" />
+      <Thickness x:Key="PhoneQuickStroke">0</Thickness>
       <SolidColorBrush x:Key="PhoneSurfaceBrush" Color="#22262B" />
       <SolidColorBrush x:Key="PhoneDividerBrush" Color="#3A3E44" />
       <SolidColorBrush x:Key="PhoneCapsuleBrush" Color="#2D405E" />
