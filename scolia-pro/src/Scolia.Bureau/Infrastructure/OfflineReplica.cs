@@ -40,16 +40,25 @@ public static class OfflineReplica
             OfflineFinance.PendingReceipt(store, receiptId) is { } localReceipt)
             return JsonSerializer.Serialize(localReceipt, Json.Options);
 
+        // La majorité des GET (accueil, journal, listes et paramètres) n'ont
+        // aucune projection locale. Éviter de relire/déchiffrer l'outbox pour eux.
+        var isAnonymousSheet = path.StartsWith("api/deliberation/feuille?", StringComparison.Ordinal);
+        var isStudent = TryStudentId(path, out var studentId);
+        var isGradeSheet = path.StartsWith("api/scolarite/evaluations/", StringComparison.Ordinal)
+            && path.EndsWith("/notes", StringComparison.Ordinal);
+        var isAttendanceSheet = path.StartsWith("api/scolarite/presences?", StringComparison.Ordinal);
+        if (!isStudent && (!isAnonymousSheet && !isGradeSheet && !isAttendanceSheet || snapshot is null))
+            return snapshot;
         var pending = store.Outbox();
         if (pending.Count == 0) return snapshot;
 
         // Feuilles anonymes de l'enseignant : superposer uniquement les notes
         // de ce cours/nature déjà en attente, sans créer de note officielle.
         // Le serveur revérifie les autorisations et le maxima au retour réseau.
-        if (path.StartsWith("api/deliberation/feuille?", StringComparison.Ordinal) && snapshot is not null)
+        if (isAnonymousSheet && snapshot is not null)
             return ProjectAnonymousMarks(path, snapshot, pending);
 
-        if (TryStudentId(path, out var studentId))
+        if (isStudent)
         {
             JsonObject? student = snapshot is null ? PendingRegistration(store, pending, studentId)
                 : JsonNode.Parse(snapshot) as JsonObject;
@@ -66,9 +75,6 @@ public static class OfflineReplica
 
         // Les saisies de notes et de présences ont les mêmes clés métier que les
         // lignes de la copie reçue. Ne jamais synthétiser des dossiers absents.
-        var isGradeSheet = path.StartsWith("api/scolarite/evaluations/", StringComparison.Ordinal)
-            && path.EndsWith("/notes", StringComparison.Ordinal);
-        var isAttendanceSheet = path.StartsWith("api/scolarite/presences?", StringComparison.Ordinal);
         if (snapshot is null || (!isGradeSheet && !isAttendanceSheet)) return snapshot;
 
         if (JsonNode.Parse(snapshot) is not JsonObject sheet || sheet["rows"] is not JsonArray rows)

@@ -13,6 +13,27 @@ public sealed class OfflineDatabaseTests : IDisposable
     private OfflineStore Store(string user = "secretariat") => new(server, folder) { User = user };
 
     [Fact]
+    public void Read_snapshot_capture_rejects_account_switch_and_revocation()
+    {
+        var store = Store();
+        const string path = "api/apprenants?page=1";
+        store.SavePage(path, "{\"total\":1}");
+        var original = store.ReadGeneration;
+        Assert.Equal("{\"total\":1}", store.ReadSnapshotFor("secretariat", path, original)?.Json);
+        store.User = "comptabilite";
+        store.SavePage(path, "{\"total\":2}");
+        Assert.Null(store.ReadSnapshotFor("secretariat", path, original));
+        Assert.Equal("{\"total\":2}", store.ReadSnapshotFor("comptabilite", path, store.ReadGeneration)?.Json);
+        store.User = "secretariat";
+        Assert.Null(store.ReadSnapshotFor("secretariat", path, original));
+        Assert.Equal("{\"total\":1}", store.ReadPage(path)?.Json);
+        var beforeRevocation = store.ReadGeneration;
+        store.InvalidateReadSnapshotsFor("secretariat");
+        Assert.Null(store.ReadSnapshotFor("secretariat", path, beforeRevocation));
+        Assert.Null(store.ReadPage(path));
+    }
+
+    [Fact]
     public void Queue_conflict_and_retry_survive_reopening_and_remain_private_to_user()
     {
         var store = Store();

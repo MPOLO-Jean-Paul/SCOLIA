@@ -100,7 +100,6 @@ public sealed class OfflineStore
 
     public long SearchRevision => System.Threading.Interlocked.Read(ref searchRevision);
 
-    private string CacheFolder => Path.Combine(root, "pages", Safe(User));
     private string OutboxFile => "envois.json";
     private string ConflictFile => "conflits.json";
     private string CredentialFile => "session.json";
@@ -305,7 +304,6 @@ public sealed class OfflineStore
             else SavePageFor(account, path, json);
         }
     }
-    private string PageKey(string path) => PageKeyFor(User, path);
     private static string PageKeyFor(string user, string path) =>
         "page:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user.ToUpperInvariant()))) +
         ":" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
@@ -422,21 +420,33 @@ public sealed class OfflineStore
         return updated ?? throw new InvalidDataException("Cache local non enregistré.");
     }
 
-    public (string Json, DateTime SavedAt)? ReadPage(string path)
+    public (string Json, DateTime SavedAt)? ReadPage(string path) =>
+        ReadSnapshotFor(User, path, ReadGeneration);
+
+    /// <summary>Lecture capturée avant de quitter l'UI : ne lit ni ne migre une page dans un autre compte.</summary>
+    internal (string Json, DateTime SavedAt)? ReadSnapshotFor(string account, string path, long generation)
     {
-        if (User.Length == 0) return null;
-        if (database.Read(PageKey(path)) is { } text)
+        lock (readSnapshotSync)
         {
-            var page = JsonSerializer.Deserialize<SavedPage>(text, Json) ?? throw new InvalidDataException("Cache local invalide.");
-            return (page.Json, page.SavedAt);
+            bool SameScope() => account.Length > 0 && string.Equals(account, User, StringComparison.Ordinal)
+                && generation == ReadGeneration;
+            if (!SameScope()) return null;
+            var key = PageKeyFor(account, path);
+            if (database.Read(key) is { } text)
+            {
+                var page = JsonSerializer.Deserialize<SavedPage>(text, Json) ?? throw new InvalidDataException("Cache local invalide.");
+                return SameScope() ? (page.Json, page.SavedAt) : null;
+            }
+            var file = Path.Combine(root, "pages", Safe(account),
+                Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..32] + ".json");
+            if (!File.Exists(file)) return null;
+            var json = File.ReadAllText(file);
+            var savedAt = File.GetLastWriteTime(file);
+            if (!SameScope()) return null;
+            database.Write(key, JsonSerializer.Serialize(new SavedPage(json, savedAt, path), Json));
+            ArchiveLegacy(file);
+            return SameScope() ? (json, savedAt) : null;
         }
-        var file = PageFile(path);
-        if (!File.Exists(file)) return null;
-        var json = File.ReadAllText(file);
-        var savedAt = File.GetLastWriteTime(file);
-        database.Write(PageKey(path), JsonSerializer.Serialize(new SavedPage(json, savedAt, path), Json));
-        ArchiveLegacy(file);
-        return (json, savedAt);
     }
 
     /// <summary>
@@ -941,9 +951,6 @@ public sealed class OfflineStore
 
     private static byte[] Derive(string password, byte[] salt) =>
         Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, 100_000, HashAlgorithmName.SHA256, 32);
-
-    private string PageFile(string path) =>
-        Path.Combine(CacheFolder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..32] + ".json");
 
     private static string Safe(string text) =>
         string.Concat(text.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '_'));

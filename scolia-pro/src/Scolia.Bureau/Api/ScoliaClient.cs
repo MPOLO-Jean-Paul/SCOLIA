@@ -341,14 +341,40 @@ public sealed partial class ScoliaClient : IDisposable
         var sourceUser = sourceStore?.User ?? string.Empty;
         var sourceGeneration = sourceStore?.ReadGeneration ?? 0;
         var canCache = Cacheable(path) && sourceUser.Length > 0;
+        var sourceHttp = http;
+        void VerifyReadScope()
+        {
+            if (!ReferenceEquals(http, sourceHttp) || (canCache || requireFresh) &&
+                (!ReferenceEquals(sourceStore, Offline) || sourceUser != (sourceStore?.User ?? string.Empty) ||
+                 sourceGeneration != (sourceStore?.ReadGeneration ?? 0)))
+                throw new OfflineException("Le compte ou ses autorisations ont changé pendant la lecture.");
+        }
+
+        async Task<T> CachedAsync(string message)
+        {
+            VerifyReadScope();
+            var result = await Task.Run(() =>
+            {
+                var saved = canCache ? sourceStore?.ReadSnapshotFor(sourceUser, path, sourceGeneration)?.Json : null;
+                var local = sourceStore is null ? null : Infrastructure.OfflineReplica.Project(path, saved, sourceStore);
+                if (local is null) throw new OfflineException(message);
+                return JsonSerializer.Deserialize<T>(local, Json.Options)!;
+            }, ct);
+            VerifyReadScope();
+            return result;
+        }
 
         // Un accusé provisoire appartient uniquement à cet appareil. Il n'a
         // jamais été émis par l'API et ne doit pas générer un GET/404 réseau.
         if (!requireFresh && path.StartsWith("api/paiements/", StringComparison.Ordinal) &&
             sourceStore is not null &&
-            Guid.TryParse(path["api/paiements/".Length..], out var localId) &&
-            Infrastructure.OfflineFinance.PendingReceipt(sourceStore, localId) is { } pendingReceipt)
-            return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(pendingReceipt, Json.Options), Json.Options)!;
+            Guid.TryParse(path["api/paiements/".Length..], out var localId))
+        {
+            var pendingReceipt = await Task.Run(() => Infrastructure.OfflineFinance.PendingReceipt(sourceStore, localId), ct);
+            VerifyReadScope();
+            if (pendingReceipt is not null)
+                return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(pendingReceipt, Json.Options), Json.Options)!;
+        }
 
         // CIRCUIT HORS LIGNE : une fois la coupure connue, aucun écran n'attend de
         // nouveau le DNS, un VPN ou un serveur absent. La boucle de synchronisation
@@ -356,30 +382,29 @@ public sealed partial class ScoliaClient : IDisposable
         if (requireFresh && !IsOnline)
             throw new OfflineException("La préparation reprendra au retour du serveur.");
         if (!IsOnline && sourceStore is not null && sourceUser.Length > 0)
-        {
-            // Chiffrement, lecture SQLite et projection des modifications locales
-            // restent hors du thread graphique, même pour une grande promotion.
-            var local = await Task.Run(() =>
-            {
-                var saved = canCache ? sourceStore.ReadPage(path)?.Json : null;
-                return Infrastructure.OfflineReplica.Project(path, saved, sourceStore);
-            }, ct);
-            if (!ReferenceEquals(Offline, sourceStore) || sourceStore.User != sourceUser ||
-                sourceStore.ReadGeneration != sourceGeneration)
-                throw new OfflineException("Le compte ou ses autorisations ont changé pendant la lecture.");
-            if (local is not null) return JsonSerializer.Deserialize<T>(local, Json.Options)!;
-            throw new OfflineException("Cette rubrique n'a pas encore de données sur cet appareil. Reconnectez-vous à l'ordinateur principal pour la consulter.");
-        }
+            return await CachedAsync("Cette rubrique n'a pas encore de données sur cet appareil. Reconnectez-vous à l'ordinateur principal pour la consulter.");
 
         string text;
         try
         {
+            // Déchiffrement SQLite et empreinte ETag peuvent être coûteux ; aucun
+            // de ces travaux ne doit geler le toucher avant la première requête.
+            (string Json, DateTime SavedAt)? snapshot = null;
+            string? etag = null;
+            if (canCache && sourceStore is not null)
+            {
+                (snapshot, etag) = await Task.Run(() =>
+                {
+                    var saved = sourceStore.ReadSnapshotFor(sourceUser, path, sourceGeneration);
+                    var hash = saved is { } old
+                        ? "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(old.Json))) + "\""
+                        : null;
+                    return (saved, hash);
+                }, ct);
+            }
+            VerifyReadScope();
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(ReadTimeout);
-            var snapshot = canCache ? sourceStore?.ReadPage(path) : null;
-            var etag = snapshot is { } old
-                ? "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(old.Json))) + "\""
-                : null;
             // Une lecture GET est idempotente : une courte coupure du relais WSS
             // pendant l'en-tête OU le corps de la réponse peut être retentée une
             // seule fois. Ne JAMAIS appliquer cette règle aux écritures POST/PUT.
@@ -390,7 +415,8 @@ public sealed partial class ScoliaClient : IDisposable
             {
                 try
                 {
-                    using var response = await ReadRawAsync(path, etag, deadline.Token);
+                    using var response = await ReadRawAsync(sourceHttp, path, etag, deadline.Token);
+                    VerifyReadScope();
                     if (response.StatusCode == HttpStatusCode.NoContent) return default!;
                     if (response.StatusCode == HttpStatusCode.NotModified && snapshot is { } unchanged)
                     {
@@ -427,22 +453,18 @@ public sealed partial class ScoliaClient : IDisposable
         }
         catch (Exception ex) when (IsDisconnected(ex, ct))
         {
+            VerifyReadScope();
             SetOnline(false);
             if (requireFresh) throw new OfflineException("Le serveur n'a pas confirmé cette ressource.");
-            var cached = canCache ? sourceStore?.ReadPage(path)?.Json : null;
-            text = sourceStore is null ? null! : Infrastructure.OfflineReplica.Project(path, cached, sourceStore)!;
-            if (text is null)
-                throw new OfflineException("Ordinateur principal injoignable : cette rubrique n'a pas encore été chargée sur cet appareil.");
+            return await CachedAsync("Ordinateur principal injoignable : cette rubrique n'a pas encore été chargée sur cet appareil.");
         }
         catch (ApiException ex) when (IsTemporarySyncStatus(ex.Status))
         {
             // Réponse temporaire du cloud : conserver les copies locales déjà
             // autorisées ; aucune modification du cache sur ce simple incident.
+            VerifyReadScope();
             if (requireFresh) throw;
-            var cached = canCache ? sourceStore?.ReadPage(path)?.Json : null;
-            text = sourceStore is null ? null! : Infrastructure.OfflineReplica.Project(path, cached, sourceStore)!;
-            if (text is null)
-                throw new OfflineException("Ces données ne sont pas encore disponibles sur cet appareil. Elles seront récupérées à la prochaine synchronisation.");
+            return await CachedAsync("Ces données ne sont pas encore disponibles sur cet appareil. Elles seront récupérées à la prochaine synchronisation.");
         }
         catch (ApiException ex) when (ex.Status is 403 or 404)
         {
@@ -454,11 +476,18 @@ public sealed partial class ScoliaClient : IDisposable
         }
         // Une réponse réseau plus ancienne que les écritures encore en file
         // ne doit pas faire disparaître la saisie locale de l'utilisateur.
-        if (requireFresh && (sourceStore != Offline || sourceUser != (sourceStore?.User ?? string.Empty) ||
-            sourceGeneration != (sourceStore?.ReadGeneration ?? 0)))
-            throw new OfflineException("Le compte ou ses autorisations ont changé pendant la lecture.");
-        if (!requireFresh && canCache && sourceStore is not null)
-            text = Infrastructure.OfflineReplica.Project(path, text, sourceStore) ?? text;
+        VerifyReadScope();
+        if (canCache || text.Length >= 16384)
+        {
+            var result = await Task.Run(() =>
+            {
+                var json = !requireFresh && canCache && sourceStore is not null
+                    ? Infrastructure.OfflineReplica.Project(path, text, sourceStore) ?? text : text;
+                return JsonSerializer.Deserialize<T>(json, Json.Options)!;
+            }, ct);
+            VerifyReadScope();
+            return result;
+        }
         return JsonSerializer.Deserialize<T>(text, Json.Options)!;
     }
 
@@ -826,15 +855,15 @@ public sealed partial class ScoliaClient : IDisposable
         return parts.Count == 0 ? string.Empty : "?" + string.Join('&', parts);
     }
 
-    private async Task<HttpResponseMessage> ReadRawAsync(string path, string? etag, CancellationToken ct)
+    private async Task<HttpResponseMessage> ReadRawAsync(HttpClient sourceHttp, string path, string? etag, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         if (etag is not null)
             request.Headers.TryAddWithoutValidation("If-None-Match", etag);
-        var response = await http.SendAsync(request, ct);
+        var response = await sourceHttp.SendAsync(request, ct);
         if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotModified)
         {
-            SetOnline(true);
+            if (ReferenceEquals(http, sourceHttp)) SetOnline(true);
             return response;
         }
         var error = await ToException(response);

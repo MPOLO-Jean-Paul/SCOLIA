@@ -89,6 +89,26 @@ public sealed class OfflineFinanceTests
     }
 
     [Fact]
+    public async Task Premiere_coupure_ne_projette_pas_deux_fois_le_paiement_local()
+    {
+        var (store, directory, account) = Setup();
+        try
+        {
+            Queue(store, account, 40, account.Lines[0].FeeItemId);
+            using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/")) { Offline = store };
+            var path = $"api/inscriptions/{account.EnrollmentId}/compte";
+            var initial = await api.GetAsync<AccountDto>(path);
+            Assert.Equal(160m, initial.Balance);
+            Assert.Equal(60m, initial.Lines[0].Remaining);
+            Assert.Single(initial.Receipts);
+            var second = await api.GetAsync<AccountDto>(path);
+            Assert.Equal(initial.Balance, second.Balance);
+            Assert.Single(second.Receipts);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
     public void Montant_superieur_aux_mois_et_mois_inconnu_sont_refuses()
     {
         var (_, directory, account) = Setup();
