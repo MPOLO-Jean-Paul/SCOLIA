@@ -22,8 +22,11 @@ public sealed class ServeurScolia : Service
 {
     private const string Channel = "serveur";
     private const int NotificationId = 5080;
+    private const string ServiceClass = "com.jpservices.scolia.ServeurScolia";
 
     private static int active;
+    private static int generation;
+    internal static int Generation => System.Threading.Volatile.Read(ref generation);
     private static WeakReference<ServeurScolia>? activeInstance;
     private string currentStatus = "Démarrage de l'API scolaire…";
 
@@ -56,11 +59,31 @@ public sealed class ServeurScolia : Service
 
     private async Task VerifyAfterPauseAsync()
     {
-        await Task.Delay(TimeSpan.FromSeconds(2));
-        if (IsActive) await VerifyServerAsync();
+        // Android peut suspendre le dispatcher associé à l'interface.
+        // Le délai de contrôle ne dépend jamais du contexte de l'activité.
+        await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        if (IsActive) await VerifyServerAsync().ConfigureAwait(false);
     }
     /// <summary>Le service a effectivement été promu au premier plan Android.</summary>
     public static bool IsActive => System.Threading.Volatile.Read(ref active) != 0;
+
+    /// <summary>Diagnostic du propre service dans les informations système.
+    /// Android conserve cette API pour les interfaces de gestion de leurs propres services.</summary>
+    internal static bool IsReportedForeground(Context context)
+    {
+        if (!IsActive) return false;
+        try
+        {
+            if (context.GetSystemService(ActivityService) is not ActivityManager manager) return false;
+#pragma warning disable CA1422 // Depuis API 26 : toujours autorisée pour les propres services, pour ce diagnostic.
+            var running = manager.GetRunningServices(100);
+#pragma warning restore CA1422
+            return running?.Any(item => item.Service is { } component && component.PackageName == context.PackageName &&
+                component.ClassName == ServiceClass && item.Foreground) == true;
+        }
+        catch (Exception ex) when (ex is Java.Lang.RuntimeException or InvalidOperationException)
+        { return false; }
+    }
 
     private readonly object resourcesGate = new();
     private PowerManager.WakeLock? awake;
@@ -71,6 +94,7 @@ public sealed class ServeurScolia : Service
     private System.Threading.Timer? serverWatchdog;
     private ConnectivityManager? connectivity;
     private ConnectivityManager.NetworkCallback? networkObserver;
+    private ConnectivityManager.NetworkCallback? wifiObserver;
 
     public static void Begin(Context context)
     {
@@ -112,6 +136,10 @@ public sealed class ServeurScolia : Service
             StopSelfResult(startId);
             return StartCommandResult.NotSticky;
         }
+        // Une invocation redondante du service (retour d'activité) réaffirme
+        // sa promotion sans invalider les tests en cours de la même instance.
+        if (activeInstance?.TryGetTarget(out var previous) != true || !ReferenceEquals(previous, this))
+            System.Threading.Interlocked.Increment(ref generation);
         System.Threading.Interlocked.Exchange(ref active, 1);
         activeInstance = new WeakReference<ServeurScolia>(this);
         Hold();
@@ -160,22 +188,28 @@ public sealed class ServeurScolia : Service
 
     public override void OnDestroy()
     {
-        System.Threading.Interlocked.Exchange(ref active, 0);
-        if (activeInstance?.TryGetTarget(out var registered) == true && ReferenceEquals(registered, this))
+        var ownsHost = activeInstance?.TryGetTarget(out var registered) == true && ReferenceEquals(registered, this);
+        if (ownsHost)
+        {
+            System.Threading.Interlocked.Exchange(ref active, 0);
+            System.Threading.Interlocked.Increment(ref generation);
             activeInstance = null;
+        }
         serverWatchdog?.Dispose();
         serverWatchdog = null;
-        if (connectivity is not null && networkObserver is not null)
-        {
-            try { connectivity.UnregisterNetworkCallback(networkObserver); }
-            catch (Exception ex) when (ex is Java.Lang.SecurityException or Java.Lang.IllegalArgumentException)
-            { Android.Util.Log.Warn("SCOLIA", $"Observateur réseau retiré : {ex.GetType().Name}"); }
-        }
+        if (connectivity is not null)
+            foreach (var observer in new[] { networkObserver, wifiObserver })
+                if (observer is not null)
+                    try { connectivity.UnregisterNetworkCallback(observer); }
+                    catch (Exception ex) when (ex is Java.Lang.SecurityException or Java.Lang.IllegalArgumentException)
+                    { Android.Util.Log.Warn("SCOLIA", $"Observateur réseau retiré : {ex.GetType().Name}"); }
         networkObserver = null;
+        wifiObserver = null;
         connectivity = null;
         Release();
-        PhoneServer.Get(ApplicationContext ?? this).ForegroundUnavailable(
-            "Service d'hébergement arrêté par Android ou par un changement de mode.");
+        if (ownsHost)
+            PhoneServer.Get(ApplicationContext ?? this).ForegroundUnavailable(
+                "Service d'hébergement arrêté par Android ou par un changement de mode.");
         base.OnDestroy();
     }
 
@@ -183,11 +217,12 @@ public sealed class ServeurScolia : Service
     {
         try
         {
-            if (!IsActive) return;
+            if (!IsActive || activeInstance?.TryGetTarget(out var current) != true ||
+                !ReferenceEquals(current, this)) return;
             // Android peut relâcher certaines ressources après de longues périodes
             // de veille ; le service récupère celles que le système autorise encore.
             Hold();
-            await PhoneServer.Get(ApplicationContext ?? this).VerifyAndRecoverInBackgroundAsync();
+            await PhoneServer.Get(ApplicationContext ?? this).VerifyAndRecoverInBackgroundAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         { Android.Util.Log.Warn("SCOLIA", $"Contrôle d'hébergement différé : {ex.GetType().Name}"); }
@@ -195,17 +230,32 @@ public sealed class ServeurScolia : Service
 
     private void RegisterNetworkObserver()
     {
-        if (!OperatingSystem.IsAndroidVersionAtLeast(24) || networkObserver is not null) return;
-        try
-        {
-            if (GetSystemService(ConnectivityService) is not ConnectivityManager manager) return;
-            var observer = new HostNetworkCallback(this);
-            manager.RegisterDefaultNetworkCallback(observer);
-            connectivity = manager;
-            networkObserver = observer;
-        }
-        catch (Exception ex) when (ex is Java.Lang.SecurityException or Java.Lang.RuntimeException)
-        { Android.Util.Log.Warn("SCOLIA", $"Observation réseau indisponible : {ex.GetType().Name}"); }
+        if (!OperatingSystem.IsAndroidVersionAtLeast(24) ||
+            GetSystemService(ConnectivityService) is not ConnectivityManager manager) return;
+        connectivity = manager;
+        // Le réseau par défaut peut être la 4G alors qu'un réseau local Wi-Fi
+        // existe : ne pas déduire la présence du LAN du seul réseau par défaut.
+        if (networkObserver is null)
+            try
+            {
+                var observer = new HostNetworkCallback(this);
+                manager.RegisterDefaultNetworkCallback(observer);
+                networkObserver = observer;
+            }
+            catch (Exception ex) when (ex is Java.Lang.RuntimeException or InvalidOperationException)
+            { Android.Util.Log.Warn("SCOLIA", $"Observation du réseau par défaut indisponible : {ex.GetType().Name}"); }
+        if (wifiObserver is null)
+            try
+            {
+                var observer = new HostNetworkCallback(this);
+                using var builder = new NetworkRequest.Builder();
+                builder.AddTransportType(TransportType.Wifi);
+                using var request = builder.Build()!;
+                manager.RegisterNetworkCallback(request, observer);
+                wifiObserver = observer;
+            }
+            catch (Exception ex) when (ex is Java.Lang.RuntimeException or InvalidOperationException)
+            { Android.Util.Log.Warn("SCOLIA", $"Observation Wi-Fi indisponible : {ex.GetType().Name}"); }
     }
 
     /// <summary>Une connexion disponible provoque une vérification sans redémarrer Kestrel à tort.</summary>
@@ -219,6 +269,11 @@ public sealed class ServeurScolia : Service
             Scolia.Bureau.Infrastructure.RemoteConnection.NotifyNetworkAvailable();
             _ = host.VerifyServerAsync();
         }
+
+        public override void OnLost(Android.Net.Network network) => _ = host.VerifyServerAsync();
+
+        public override void OnLinkPropertiesChanged(Android.Net.Network network, LinkProperties linkProperties)
+            => _ = host.VerifyServerAsync();
     }
 
     private Notification BuildNotification()
@@ -231,11 +286,26 @@ public sealed class ServeurScolia : Service
         var open = PackageManager?.GetLaunchIntentForPackage(PackageName ?? string.Empty);
         var tap = open is null ? null : PendingIntent.GetActivity(this, 0, open, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
         var builder = OperatingSystem.IsAndroidVersionAtLeast(26) ? new Notification.Builder(this, Channel) : new Notification.Builder(this);
+        var powerLine = AndroidBackground.ReadState(ApplicationContext ?? this).Ready
+            ? "Restrictions Android connues non détectées ; accès depuis un autre appareil à vérifier."
+            : "Vérifiez Batterie / arrière-plan dans Android.";
         builder.SetContentTitle("SCOLIA · serveur de l'établissement")
             .SetContentText(currentStatus)
+            .SetStyle(new Notification.BigTextStyle().BigText($"{currentStatus}\n{powerLine}"))
             .SetSmallIcon(Resource.Mipmap.icon)
             .SetOngoing(true);
         if (tap is not null) builder.SetContentIntent(tap);
+        // La permission batterie n'apparaît pas dans Autorisations Android.
+        // Cette action ouvre le vrai écran système, sans accorder de droit.
+        using var batteryIntent = new Intent(Android.Provider.Settings.ActionIgnoreBatteryOptimizationSettings);
+        batteryIntent.AddFlags(ActivityFlags.NewTask);
+        var battery = PendingIntent.GetActivity(this, NotificationId + 1, batteryIntent,
+            PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
+        if (battery is not null)
+        {
+            using var icon = Android.Graphics.Drawables.Icon.CreateWithResource(this, Resource.Mipmap.icon);
+            builder.AddAction(new Notification.Action.Builder(icon, "Batterie", battery).Build()!);
+        }
         return builder.Build()!;
     }
 
@@ -253,7 +323,9 @@ public sealed class ServeurScolia : Service
 
     private void HoldResources()
     {
-        try
+        // Une exception Wi-Fi dépendant du matériel ne doit ni tuer le service,
+        // ni empêcher les autres verrous (CPU et découverte) d'être conservés.
+        TryHold("CPU", () =>
         {
             if (awake is null && GetSystemService(PowerService) is PowerManager power)
             {
@@ -261,35 +333,42 @@ public sealed class ServeurScolia : Service
                 awake?.SetReferenceCounted(false);
             }
             if (awake?.IsHeld != true) awake?.Acquire();
-            if (GetSystemService(WifiService) is WifiManager manager)
-            {
-                if (wifi is null)
-                {
-                    // Depuis Android 34, le verrou FullLowLatency n'est effectif
-                    // qu'écran allumé et application active. La continuité en veille
-                    // dépend du service, du verrou CPU et du réglage batterie utilisateur.
-#pragma warning disable CA1422 // FullHighPerf reste requis sur les anciennes versions d'Android.
-                    wifi = manager.CreateWifiLock(
-                        OperatingSystem.IsAndroidVersionAtLeast(34)
-                            ? Android.Net.WifiMode.FullLowLatency
-                            : Android.Net.WifiMode.FullHighPerf,
-                        "scolia:serveur");
-#pragma warning restore CA1422
-                    wifi?.SetReferenceCounted(false);
-                }
-                if (wifi?.IsHeld != true) wifi?.Acquire();
-                if (multicast is null)
-                {
-                    multicast = manager.CreateMulticastLock("scolia:decouverte");
-                    multicast?.SetReferenceCounted(false);
-                }
-                if (multicast?.IsHeld != true) multicast?.Acquire();
-            }
-        }
-        catch (Java.Lang.SecurityException)
+        });
+        TryHold("Wi-Fi", () =>
         {
-            Android.Util.Log.Warn("SCOLIA", "Android a refusé un verrou de disponibilité du serveur.");
-        }
+            if (GetSystemService(WifiService) is not WifiManager manager) return;
+            if (wifi is null)
+            {
+                // Sur Android 34+, FullHighPerf est converti en FullLowLatency ;
+                // aucun de ces verrous ne garantit le Wi-Fi écran éteint.
+#pragma warning disable CA1422 // FullHighPerf reste requis sur les anciennes versions d'Android.
+                wifi = manager.CreateWifiLock(
+                    OperatingSystem.IsAndroidVersionAtLeast(34)
+                        ? Android.Net.WifiMode.FullLowLatency
+                        : Android.Net.WifiMode.FullHighPerf,
+                    "scolia:serveur");
+#pragma warning restore CA1422
+                wifi?.SetReferenceCounted(false);
+            }
+            if (wifi?.IsHeld != true) wifi?.Acquire();
+        });
+        TryHold("découverte", () =>
+        {
+            if (GetSystemService(WifiService) is not WifiManager manager) return;
+            if (multicast is null)
+            {
+                multicast = manager.CreateMulticastLock("scolia:decouverte");
+                multicast?.SetReferenceCounted(false);
+            }
+            if (multicast?.IsHeld != true) multicast?.Acquire();
+        });
+    }
+
+    private static void TryHold(string resource, Action acquire)
+    {
+        try { acquire(); }
+        catch (Exception ex) when (ex is Java.Lang.RuntimeException or InvalidOperationException)
+        { Android.Util.Log.Warn("SCOLIA-Serveur", $"Verrou {resource} indisponible : {ex.GetType().Name}"); }
     }
 
     private void Release()

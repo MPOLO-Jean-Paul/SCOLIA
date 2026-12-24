@@ -337,8 +337,10 @@ for path in files:
 print(f"{len(files)} captures PNG intègres.")
 PY
 
-# Hébergement réel, sur le même paquet jetable uniquement. L'ordinateur de
-# recette agit comme client HTTP externe via adb forward (pas un test Wi-Fi physique).
+# Hébergement réel, sur le même paquet jetable uniquement. En plus de
+# adb forward (dépannage), interroger l'adresse non-loopback du réseau
+# émulé depuis un autre UID (shell), et la redirection NAT du routeur virtuel.
+# Aucun de ces mécanismes ne reproduit la radio et la surcouche d'un téléphone.
 # Simuler le réglage Batterie volontairement accordé, uniquement dans cet émulateur.
 adb shell dumpsys deviceidle whitelist +"$package" >/dev/null
 adb shell am force-stop "$package"
@@ -354,7 +356,22 @@ PYHOST
 )"
 adb shell input tap "$host_x" "$host_y"
 adb forward tcp:15080 tcp:5080
+# NAT de l'émulateur vers le port du guest, distinct d'adb forward.
+# La commande est limitée au runner CI et à la VM jetable.
+adb emu redir add tcp:15081:5080 | tee "$output/serveur-redir.txt"
+grep -q '^OK' "$output/serveur-redir.txt"
+guest_ip="$(adb shell ip -o -4 addr show up scope global | tr -d '\r' | awk '$2 ~ /^(wlan|eth)/ { sub(/\/.*/, "", $4); print $4; exit }')"
+[[ "$guest_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+printf 'Interface réseau de recette : %s\n' "$guest_ip" > "$output/serveur-guest-ip.txt"
 health() { curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15080/api/sante >/dev/null; }
+virtual_health() { curl --noproxy '*' --max-time 4 -fsS http://127.0.0.1:15081/api/sante >/dev/null; }
+guest_health() {
+  # Une connexion TCP au vrai IP du guest, depuis le shell (UID différent),
+  # pas une requête interne à l'application ni une boucle ADB forward.
+  local reply
+  reply="$(timeout 8 adb shell "printf 'GET /api/sante HTTP/1.1\r\nHost: $guest_ip:5080\r\nConnection: close\r\n\r\n' | toybox nc -w 4 $guest_ip 5080" | tr -d '\r')"
+  grep -Eq '^HTTP/1\.[01] 200' <<< "$reply"
+}
 healthy=0
 for attempt in $(seq 1 60); do
   if health 2>/dev/null; then healthy=1; break; fi
@@ -366,8 +383,8 @@ assert_host() {
   adb shell dumpsys activity services "$package" > "$output/serveur-$label.txt"
   grep -q 'ServeurScolia' "$output/serveur-$label.txt"
   grep -q 'isForeground=true' "$output/serveur-$label.txt"
-  for probe in $(seq 1 5); do health; sleep 2; done
-  echo "API réelle accessible depuis le client de recette : $label."
+  for probe in $(seq 1 5); do health; guest_health; virtual_health; sleep 2; done
+  echo "API accessible via ADB, IP non-loopback (UID shell) et NAT émulé : $label."
 }
 assert_host visible
 adb shell input keyevent KEYCODE_HOME
@@ -382,6 +399,15 @@ sleep 3
 adb shell dumpsys power > "$output/serveur-veille-power.txt"
 grep -Eq 'mWakefulness=Asleep|mWakefulness=Dozing' "$output/serveur-veille-power.txt"
 assert_host ecran-eteint
+# Doze forcé après débranchement simulé : le simple écran éteint
+# ne déclenche pas nécessairement les restrictions réseau d'Android.
+adb shell dumpsys battery unplug
+adb shell dumpsys deviceidle force-idle | tee "$output/serveur-doze.txt"
+adb shell dumpsys deviceidle > "$output/serveur-doze-etat.txt"
+grep -Eq 'mState=IDLE([[:space:]]|$)' "$output/serveur-doze-etat.txt"
+assert_host doze-exemption
+adb shell dumpsys deviceidle unforce
+adb shell dumpsys battery reset
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n "$component"
@@ -408,10 +434,11 @@ assert_host tache-retiree
 # Un arrêt explicite par Android doit rester un arrêt (jamais contourné).
 adb shell am force-stop "$package"
 sleep 3
-if health 2>/dev/null; then echo 'Le serveur a ignoré un arrêt explicite.' >&2; exit 1; fi
+if health 2>/dev/null || virtual_health 2>/dev/null || guest_health 2>/dev/null; then echo 'Le serveur a ignoré un arrêt explicite.' >&2; exit 1; fi
 adb forward --remove tcp:15080
+adb emu redir del tcp:15081
 adb shell dumpsys deviceidle whitelist -"$package" >/dev/null
-echo '{"visible":true,"home":true,"screenOff":true,"taskRemoved":true,"forceStopHonored":true,"transport":"adb-forward-http"}' > "$output/serveur-resultat.json"
+echo '{"visible":true,"home":true,"screenOff":true,"taskRemoved":true,"forceStopHonored":true,"dozeWithUserExemption":true,"guestNonLoopback":true,"virtualNat":true,"transport":"adb-forward+guest-nonloopback+emulator-redir-http"}' > "$output/serveur-resultat.json"
 
 # Ne déclarer la réussite globale qu'après toutes les variantes et l'intégrité PNG.
 printf '{"sdk":36,"package":"%s","startup":true,"swipeWithoutCrash":true,"resumeSameProcess":true,"resumeUsable":true,"systemAnimationsEnabled":true,"lightAndDark":true,"largeText":true,"confirmedFeatureClick":true,"updateStates":true,"confirmedUpdateClick":true,"standaloneProgressLine":true,"pngIntegrity":true,"serverBackground":true}\n' "$package" > "$output/resultat.json"

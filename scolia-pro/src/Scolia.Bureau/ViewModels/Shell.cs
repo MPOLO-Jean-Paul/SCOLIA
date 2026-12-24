@@ -629,7 +629,13 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             return;
         }
         if (RemoteConnection.Load() is { Host: true } && saved?.Mode == ConnectionSettings.Local)
-            RemoteConnection.StartHost(ConnectionStore.LocalAddress);
+        {
+            // Android peut reconstruire sa fenêtre alors que son service héberge
+            // déjà les autres postes. Ne pas jeter les deux sessions relayées
+            // pour une simple recréation de l'interface.
+            if (Platform.IsMobile) RemoteConnection.StartHostIfMissing(ConnectionStore.LocalAddress);
+            else RemoteConnection.StartHost(ConnectionStore.LocalAddress);
+        }
         if (saved is { IsRemote: true })
         {
             if (!Uri.TryCreate(saved.Url, UriKind.Absolute, out var remembered))

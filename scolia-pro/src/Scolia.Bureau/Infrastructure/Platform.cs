@@ -159,6 +159,15 @@ public static class Platform
     /// </summary>
     public static Func<bool>? BackgroundAllowed { get; set; }
 
+    /// <summary>Restrictions effectivement rapportées par le système, distinctes de la notification.</summary>
+    public static Func<HostPowerState>? ReadHostPowerState { get; set; }
+
+    /// <summary>Dernière observation du serveur lorsque sa fenêtre n'était pas visible.</summary>
+    public static Func<string>? HostBackgroundEvidence { get; set; }
+
+    /// <summary>Ouvre la liste Android d'optimisation de la batterie, jamais une autorisation silencieuse.</summary>
+    public static Action? OpenBatterySettings { get; set; }
+
     /// <summary>Demande au système de laisser SCOLIA travailler en arrière-plan, sans économie de batterie.</summary>
     public static Action? AllowBackground { get; set; }
 

@@ -8,7 +8,7 @@
     <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsPhoneClient}"
                Text="Le téléphone travaille sur la base du serveur de l'établissement, par le Wi-Fi ou par Internet. Les dernières pages lues sont gardées pour travailler hors ligne." />
     <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsPhoneServer}"
-               Text="Gardez ce téléphone allumé, branché et sur le Wi-Fi de l'établissement : les autres postes travaillent sur ses données. SCOLIA reste actif en arrière-plan, signalé par une notification." />
+               Text="Gardez ce téléphone allumé, idéalement branché, et connecté au réseau de l'établissement. SCOLIA demande un service Android de premier plan. Les restrictions du fabricant peuvent encore couper l'accès : vérifiez la disponibilité ci-dessous." />
 
     <Border Classes="card">
       <Grid ColumnDefinitions="Auto,*">
@@ -46,7 +46,11 @@
             <TextBlock Text="{Binding BackgroundLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
           </StackPanel>
         </Grid>
+        <TextBlock Text="Serveur en arrière-plan" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock Text="{Binding BackgroundDiagnostic}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
+        <TextBlock Text="{Binding BackgroundEvidence}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
+        <TextBlock Text="{Binding BackgroundPowerDiagnostic}" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
+        <TextBlock Text="L'optimisation de la batterie est un réglage spécial d'Android, pas une autorisation sur la page Micro ou Localisation." Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
         <Button Classes="primary" Command="{Binding VerifyBackgroundServer}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48"
                 AutomationProperties.Name="Vérifier et relancer le serveur local">
@@ -55,7 +59,12 @@
         <Button Classes="primary" Command="{Binding AllowBackground}" IsVisible="{Binding BackgroundBlocked}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" Content="Autoriser l'arrière-plan" />
         <TextBlock Text="{Binding BackgroundHint}" IsVisible="{Binding HasBackgroundHint}" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
-        <Button Command="{Binding OpenAppSettings}" IsVisible="{Binding HasBackgroundHint}"
+        <Button Command="{Binding OpenBatterySettings}" IsVisible="{Binding CanOpenBatterySettings}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48"
+                AutomationProperties.Name="Ouvrir les réglages Batterie d'Android">
+          <TextBlock Text="Ouvrir les réglages Batterie d'Android" TextWrapping="Wrap" TextAlignment="Center" />
+        </Button>
+        <Button Command="{Binding OpenAppSettings}" IsVisible="{Binding CanOpenAppSettings}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" Content="Ouvrir les réglages de SCOLIA" />
       </StackPanel>
     </Border>
