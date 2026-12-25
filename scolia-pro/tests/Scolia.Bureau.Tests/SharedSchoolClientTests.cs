@@ -383,6 +383,45 @@ public sealed class SharedSchoolClientTests
         }
     }
 
+    [Theory]
+    [InlineData(5, true, true)]
+    [InlineData(7, true, false)]
+    [InlineData(4, false, false)]
+    public async Task Pointage_respects_zone_precision_and_refuses_unvalidated_location(double accuracy, bool serverAllows, bool canSign)
+    {
+        var cookies = new CookieContainer();
+        var checks = 0;
+        using var client = new SharedSchoolClient(cookies, new Stub(request =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/api/login":
+                    cookies.SetCookies(request.RequestUri, "__Host-scolia_session=test; Secure; HttpOnly; Path=/");
+                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{}"));
+                case "/api/logout": return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{}"));
+                case "/api/pointage-context":
+                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, """
+                        {"staff_id":"b3a25216-a879-4b04-86cf-cdfa13bc1493","today":"2026-12-23","name":"DEMO","available":true,"writable":true,"canReadRegistry":false,"canConfigure":false,"recorded":false,"radius":15}
+                        """));
+                case "/api/staff-location-check":
+                    checks++;
+                    return Task.FromResult(JsonResponse(serverAllows ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+                        serverAllows ? "{}" : """{"error":"Hors de la zone autorisée."}"""));
+                default: throw new InvalidOperationException("Requête inattendue.");
+            }
+        }));
+        await using var vm = new SharedSchoolViewModel(() => { }, openPointage: true, createClient: () => client,
+            locate: (maximumError, _) =>
+            {
+                Assert.Equal(5.0, maximumError);
+                return Task.FromResult(new Scolia.Bureau.Infrastructure.StaffLocationFix(-11.6, 27.4, accuracy, 1766486400000));
+            }) { School = "ecole", Email = "test@example.invalid", Password = "Fictif" };
+        await vm.SignIn.ExecuteAsync();
+        await vm.CheckPosition.ExecuteAsync();
+        Assert.Equal(accuracy <= 5 ? 1 : 0, checks);
+        Assert.Equal(canSign, vm.CanSign);
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

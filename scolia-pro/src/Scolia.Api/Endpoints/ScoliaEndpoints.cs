@@ -267,6 +267,7 @@ public static class ScoliaEndpoints
             .RequireAuthorization(Permissions.PilotageRead);
         MapAcademics(secured);
         MapDeliberation(secured);
+        MapParentNotifications(secured);
         MapStaff(secured);
         MapAdministration(secured);
     }
@@ -643,6 +644,17 @@ public static class ScoliaEndpoints
         k.MapPost("/arretes", (CashClosingRequest input, CashService c, CancellationToken ct) => c.CloseAsync(input, ct)).RequireAuthorization(Permissions.CashClose);
     }
 
+    private static void MapParentNotifications(RouteGroupBuilder api)
+    {
+        var group=api.MapGroup("/notifications-parents").RequireAuthorization(Permissions.StudentsWrite).RequireAuthorization(Permissions.StudentsRead);
+        group.MapPost("/relance/preparer", (Scolia.Infrastructure.Reports.ParentPreparationService.PrepareInput input, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) =>
+            s.PrepareAsync(input,"arrears",ct)).RequireAuthorization(Permissions.ReportsRead).RequireAuthorization(Permissions.PaymentsRead);
+        group.MapPost("/bulletin/preparer", (Scolia.Infrastructure.Reports.ParentPreparationService.PrepareInput input, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) =>
+            s.PrepareAsync(input,"bulletin",ct)).RequireAuthorization(Permissions.DeliberationManage);
+        group.MapPost("/consentement-automatique", (Scolia.Infrastructure.Reports.ParentPreparationService.AutomaticConsentInput input, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) => s.AuthorizeAutomaticAsync(input,ct));
+        group.MapDelete("/consentement/{inscriptionId:guid}", (Guid inscriptionId, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) => s.RevokeAsync(inscriptionId,ct));
+    }
+
     private static void MapReports(RouteGroupBuilder api)
     {
         var g = api.MapGroup("/rapports").RequireAuthorization(Permissions.ReportsRead);
@@ -929,6 +941,11 @@ public static class ScoliaEndpoints
             Table(await s.RankingAsync(promotionId, periode, ct), format, "palmares", reports));
         g.MapGet("/bulletin.pdf", async (Guid promotionId, string periode, Guid inscriptionId, HttpContext http, IConfiguration config, DeliberationService s, CancellationToken ct) =>
             new InlineFileResult(await s.BulletinPdfAsync(promotionId, periode, inscriptionId, PublicBase(http, config), ct), Pdf, "bulletin-deliberation.pdf"));
+        g.MapGet("/bulletin-parent", (Guid promotionId, string periode, Guid inscriptionId, DeliberationService s, CancellationToken ct) => s.ParentBulletinContactAsync(promotionId, periode, inscriptionId, ct))
+            .RequireAuthorization(Permissions.DeliberationManage).RequireAuthorization(Permissions.StudentsRead);
+        g.MapGet("/bulletin-parent.pdf", async (Guid promotionId, string periode, Guid inscriptionId, DateTime closedAtUtc, HttpContext http, IConfiguration config, DeliberationService s, CancellationToken ct) =>
+            new InlineFileResult(await s.ParentBulletinPdfAsync(promotionId, periode, inscriptionId, closedAtUtc, PublicBase(http, config), ct), Pdf, "bulletin-parent.pdf"))
+            .RequireAuthorization(Permissions.DeliberationManage).RequireAuthorization(Permissions.StudentsRead);
         g.MapGet("/bulletins.pdf", async (Guid promotionId, string periode, HttpContext http, IConfiguration config, DeliberationService s, CancellationToken ct) =>
             new InlineFileResult(await s.BulletinsPdfAsync(promotionId, periode, PublicBase(http, config), ct), Pdf, "bulletins-deliberation.pdf"));
     }

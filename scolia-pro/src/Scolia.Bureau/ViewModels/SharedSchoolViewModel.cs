@@ -341,8 +341,8 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         if (!CanCheck || context?.StaffId is not { } id) return;
         DisarmPosition();
-        Message = "Vérification de la position…";
-        var fix = await LocateAsync(ct);
+        Message = "Acquisition GPS en cours (jusqu’à 45 secondes)…";
+        var fix = await LocateAsync(ct, Math.Min(15, context.Radius!.Value / 3.0));
         await session.AttendanceActionAsync("staff-location-check", id, fix, null, null, null, ct);
         if (!IsCurrent(session)) return;
         positionAllowed = true;
@@ -355,8 +355,8 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
     {
         if (!CanSign || context?.StaffId is not { } id) return;
         DisarmPosition();
-        Message = "Vérification de la position et enregistrement…";
-        var fix = await LocateAsync(ct);
+        Message = "Nouvelle mesure GPS avant enregistrement…";
+        var fix = await LocateAsync(ct, Math.Min(15, context.Radius!.Value / 3.0));
         await session.AttendanceActionAsync("staff-sign", id, fix, kind, null, null, ct);
         if (!IsCurrent(session)) return;
         context = context with { Recorded = true, Day = new PointageDay(kind, null) };
@@ -377,7 +377,7 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
             return;
         }
         DisarmPosition();
-        Message = "Mesure de la position du point de référence…";
+        Message = "Acquisition GPS du point de référence (jusqu’à 45 secondes)…";
         var fix = await LocateAsync(ct, Math.Min(15, meters / 3.0));
         await session.AttendanceActionAsync("staff-geofence-configure", null, fix, null, meters, secret, ct);
         if (!IsCurrent(session)) return;
@@ -386,9 +386,18 @@ public sealed class SharedSchoolViewModel : Observable, IAsyncDisposable
         await LoadContextAsync(session, ct);
     }
 
-    private Task<StaffLocationFix> LocateAsync(CancellationToken token, double maximumError = 15) =>
-        (locateAttendance ?? Platform.LocateForAttendanceAsync)?.Invoke(maximumError, token)
-        ?? throw new InvalidOperationException("Utilisez SCOLIA sur un téléphone avec localisation précise pour cette action.");
+    private async Task<StaffLocationFix> LocateAsync(CancellationToken token, double maximumError = 15)
+    {
+        var locate = locateAttendance ?? Platform.LocateForAttendanceAsync
+            ?? throw new InvalidOperationException("Cet appareil ne fournit pas de GPS précis. Utilisez SCOLIA natif sur le téléphone : aucun navigateur n’est nécessaire.");
+        var fix = await locate(maximumError, token);
+        token.ThrowIfCancellationRequested();
+        if (!double.IsFinite(fix.Latitude) || !double.IsFinite(fix.Longitude) ||
+            Math.Abs(fix.Latitude) > 90 || Math.Abs(fix.Longitude) > 180 ||
+            !double.IsFinite(fix.Accuracy) || fix.Accuracy <= 0 || fix.Accuracy > maximumError)
+            throw new InvalidOperationException("La précision GPS est insuffisante pour la zone de pointage. Réessayez à ciel ouvert.");
+        return fix;
+    }
 
     private async Task RunAsync(Func<SharedSchoolClient, CancellationToken, Task> action, bool keepRegistry = false)
     {
