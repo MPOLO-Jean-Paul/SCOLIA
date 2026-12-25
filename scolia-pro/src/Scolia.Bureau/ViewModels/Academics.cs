@@ -123,7 +123,7 @@ public sealed class GradesPage : PageViewModel
         var courses = await Shell.Api.GetAsync<List<CourseDto>>("api/scolarite/cours" + ScoliaClient.Query(("promotionId", Guid.Parse(chosen.Value))));
         if (Promotion?.Value != chosen.Value) return;
         foreach (var c in courses)
-            Courses.Add(new CourseRowVm(c.Id, c.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), c.Name, c.Coefficient.ToString("0.##"), $"{c.Hours:0.##} h",
+            Courses.Add(new CourseRowVm(c.Id, c.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), c.DisplayName, c.Coefficient.ToString("0.##"), $"{c.Hours:0.##} h",
                 c.MaxScore.ToString("0.##"), c.TeacherName ?? "—", c.AssessmentCount, c));
         subtitle = $"{Format.Count(courses.Count, "cours", "cours")} · {chosen.Label}";
         Raise(nameof(Subtitle));
@@ -273,7 +273,7 @@ public sealed class GradesPage : PageViewModel
         foreach (var p in promotions)
         {
             var list = await shell.Api.GetAsync<List<CourseDto>>("api/scolarite/cours" + ScoliaClient.Query(("promotionId", p.Id)));
-            courses.AddRange(list.Select(c => new ChoiceItem(c.Id.ToString(), $"{p.Code} · {c.Number} · {c.Name}")));
+            courses.AddRange(list.Select(c => new ChoiceItem(c.Id.ToString(), $"{p.Code} · {p.Name} · {c.Number} · {c.DisplayName}")));
         }
         var form = new FormViewModel("Nouvelle évaluation", $"Une évaluation reçoit ensuite les notes de chaque {shell.StudentTerms.Singular}.", async f =>
         {

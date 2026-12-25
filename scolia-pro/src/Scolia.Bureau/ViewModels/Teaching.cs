@@ -81,7 +81,7 @@ public sealed class TeachingPage : PageViewModel
             var courses = await Shell.Api.GetAsync<List<CourseDto>>("api/scolarite/cours" + ScoliaClient.Query(
                 ("promotionId", pid), ("archives", ShowArchived ? "true" : null)));
             foreach (var c in courses)
-                Courses.Add(new TeachingCourseRowVm(c.Id, c.PromotionCode, c.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), c.Name,
+                Courses.Add(new TeachingCourseRowVm(c.Id, Promotion?.Label ?? c.PromotionCode, c.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), c.DisplayName,
                     $"{c.Hours:0.##} h", c.MaxScore.ToString("0.##"), c.TeacherName ?? "Non attribué", c.IsActive ? "Actif" : "Archivé",
                     c.IsActive, c.TeacherId is not null, c));
             var unassigned = courses.Count(c => c.IsActive && c.TeacherId is null);

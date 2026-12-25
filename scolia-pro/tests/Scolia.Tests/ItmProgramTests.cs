@@ -90,9 +90,9 @@ public sealed class ItmProgramTests : IDisposable
             Assert.Equal(1.5m, courses[0].Coefficient);
             Assert.Equal(30m, courses[1].MaxScore);
             Assert.Equal(3m, courses[1].Coefficient);
-            var technique = Assert.Single(courses.Where(x => x.MaxScore == 150m));
+            var technique = Assert.Single(courses, x => x.MaxScore == 150m);
             Assert.Equal(15m, technique.Coefficient);
-            var stage = Assert.Single(courses.Where(x => x.ProgramType == "Stage"));
+            var stage = Assert.Single(courses, x => x.ProgramType == "Stage");
             Assert.Equal(240m, stage.MaxScore);
             Assert.Equal(24m, stage.Coefficient);
             Assert.Empty(await db.Courses.Where(x => x.PromotionId == apcId).ToListAsync());
@@ -105,9 +105,50 @@ public sealed class ItmProgramTests : IDisposable
             Assert.Equal(firstIds, await db.Courses.Where(x => x.PromotionId == apoId).OrderBy(x => x.Number).Select(x => x.Id).ToArrayAsync());
             Assert.Contains("2026-2027", (await db.Promotions.SingleAsync(x => x.Id == apoId)).ItmProgramReference!);
         }
-        var accStage = Assert.Single(ItmPrograms.Find("ACC", 3, "APO")!.Courses.Where(x => x.Type == "Stage"));
+        var accStage = Assert.Single(ItmPrograms.Find("ACC", 3, "APO")!.Courses, x => x.Type == "Stage");
         Assert.Equal(504m, accStage.MaxScore);
         Assert.Equal(50.4m, accStage.Coefficient);
+    }
+
+    [Fact]
+    public async Task Later_classification_seeds_empty_promotion_but_never_overwrites_manual_courses()
+    {
+        var admin = await app.InstalledAdmin();
+        static object Input(string code, string? approach = null) => new
+        {
+            code, name = "Classe historique", itmSectionCode = approach is null ? null : "INF",
+            itmApproach = approach, level = 1, monthlyFee = 1000m, oneTimeFees = Array.Empty<object>(), isActive = true
+        };
+        var manual = await admin.Post("/api/etablissement/promotions", Input("MAN1")).Ok();
+        var manualId = manual.GetProperty("id").GetGuid();
+        var course = await admin.Post("/api/scolarite/cours", new
+        {
+            promotionId = manualId, number = 1, name = "Cours historique", coefficient = 2m, hours = 30m, maxScore = 20m, semester = "Annuel"
+        }).Ok();
+        var courseId = course.GetProperty("id").GetGuid();
+        var empty = await admin.Post("/api/etablissement/promotions", Input("VID1")).Ok();
+        var emptyId = empty.GetProperty("id").GetGuid();
+        await admin.Put($"/api/etablissement/promotions/{manualId}", Input("MAN1", "APO")).Ok();
+        await admin.Put($"/api/etablissement/promotions/{emptyId}", Input("VID1", "APO")).Ok();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+        Assert.Equal(courseId, (await db.Courses.SingleAsync(x => x.PromotionId == manualId)).Id);
+        Assert.Null((await db.Promotions.SingleAsync(x => x.Id == manualId)).ItmProgramReference);
+        Assert.Equal(18, await db.Courses.CountAsync(x => x.PromotionId == emptyId));
+    }
+
+    [Fact]
+    public void Renewal_cannot_infer_a_different_approach_from_another_code()
+    {
+        var apo = new Promotion { Code = "INO1", Level = 1, ItmSectionCode = "INF", ItmApproach = "APO" };
+        var apc = new Promotion { Code = "INA2", Level = 2, ItmSectionCode = "INF", ItmApproach = "APC" };
+        var apoNext = new Promotion { Code = "INO2", Level = 2, ItmSectionCode = "INF", ItmApproach = "APO" };
+        Assert.False(ItmConfiguration.CompatibleDestination(apo, apc));
+        Assert.True(ItmConfiguration.CompatibleDestination(apo, apoNext));
+        Assert.False(ItmConfiguration.CanCreateDestination(apo, apc.Code));
+        Assert.True(ItmConfiguration.CanCreateDestination(apo, apoNext.Code));
+        Assert.True(ItmConfiguration.CanCreateDestination(apo, apo.Code));
+        Assert.False(ItmConfiguration.CompatibleDestination(apo, new Promotion()));
     }
 
     [Fact]

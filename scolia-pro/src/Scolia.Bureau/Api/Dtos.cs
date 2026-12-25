@@ -268,7 +268,10 @@ public sealed record ReEnrollmentItemDto(Guid StudentId, string Matricule, strin
 
 public sealed record CourseDto(
     Guid Id, Guid PromotionId, string PromotionCode, int Number, string Name, decimal Coefficient, decimal Hours, decimal MaxScore,
-    Guid? TeacherId, string? TeacherName, bool IsActive, int AssessmentCount, string Semester = "Annuel", string? ProgramType = null);
+    Guid? TeacherId, string? TeacherName, bool IsActive, int AssessmentCount, string Semester = "Annuel", string? ProgramType = null)
+{
+    public string DisplayName => string.IsNullOrWhiteSpace(ProgramType) ? Name : $"{Name} · type : {ProgramType}";
+}
 
 public sealed record AssignmentHistoryDto(Guid Id, string TeacherName, DateOnly StartedOn, DateOnly? EndedOn, string? EndReason, string AssignedBy, bool IsCurrent);
 

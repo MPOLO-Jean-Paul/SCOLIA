@@ -51,6 +51,17 @@ public static class ItmConfiguration
         return $"{ordinal} {item.Label} ({approach})";
     }
 
+    /// <summary>Une reconduction automatique conserve une classification connue, jamais ne déduit une autre approche du code.</summary>
+    public static bool CompatibleDestination(Promotion source, Promotion destination) =>
+        source.ItmApproach is null || (source.ItmApproach == destination.ItmApproach && source.ItmSectionCode == destination.ItmSectionCode);
+
+    public static bool CanCreateDestination(Promotion source, string code)
+    {
+        if (source.ItmApproach is null || source.Code == code) return true;
+        return source.ItmSectionCode is { } section && source.Level is >= 1 and < 9 &&
+            IsApproach(source.ItmApproach) && code == SuggestedCode(section, source.Level + 1, source.ItmApproach);
+    }
+
     public static string WithApproach(string name, string approach)
     {
         if (!IsApproach(approach)) throw new ArgumentException("Approche ITM/IEM invalide.");
