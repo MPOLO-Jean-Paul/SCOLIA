@@ -929,6 +929,11 @@ public static class ScoliaEndpoints
             Table(await s.RankingAsync(promotionId, periode, ct), format, "palmares", reports));
         g.MapGet("/bulletin.pdf", async (Guid promotionId, string periode, Guid inscriptionId, HttpContext http, IConfiguration config, DeliberationService s, CancellationToken ct) =>
             new InlineFileResult(await s.BulletinPdfAsync(promotionId, periode, inscriptionId, PublicBase(http, config), ct), Pdf, "bulletin-deliberation.pdf"));
+        g.MapGet("/bulletin-parent", (Guid promotionId, string periode, Guid inscriptionId, DeliberationService s, CancellationToken ct) => s.ParentBulletinContactAsync(promotionId, periode, inscriptionId, ct))
+            .RequireAuthorization(Permissions.DeliberationManage).RequireAuthorization(Permissions.StudentsRead);
+        g.MapGet("/bulletin-parent.pdf", async (Guid promotionId, string periode, Guid inscriptionId, DateTime closedAtUtc, HttpContext http, IConfiguration config, DeliberationService s, CancellationToken ct) =>
+            new InlineFileResult(await s.ParentBulletinPdfAsync(promotionId, periode, inscriptionId, closedAtUtc, PublicBase(http, config), ct), Pdf, "bulletin-parent.pdf"))
+            .RequireAuthorization(Permissions.DeliberationManage).RequireAuthorization(Permissions.StudentsRead);
         g.MapGet("/bulletins.pdf", async (Guid promotionId, string periode, HttpContext http, IConfiguration config, DeliberationService s, CancellationToken ct) =>
             new InlineFileResult(await s.BulletinsPdfAsync(promotionId, periode, PublicBase(http, config), ct), Pdf, "bulletins-deliberation.pdf"));
     }

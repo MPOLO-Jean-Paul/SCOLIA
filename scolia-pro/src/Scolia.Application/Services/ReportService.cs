@@ -244,7 +244,7 @@ public sealed partial class ReportService(IAppDbContext db, IClock clock, Accoun
             .Where(x => x.Enrollment.Status is EnrollmentStatus.Actif or EnrollmentStatus.Suspendu)
             .Where(x => x.IsPaying && x.Account.Overdue > 0)
             .Where(x => q.PromotionId is null || x.Promotion.Id == q.PromotionId)
-            .Where(x => q.MinOverdueMonths is null || x.Account.OverdueCount >= q.MinOverdueMonths)
+            .Where(x => q.MinOverdueMonths is null || OverdueMonthlyCount(x.Account) >= q.MinOverdueMonths)
             .Where(x => string.IsNullOrWhiteSpace(q.Bucket) || Aging.Bucket(x.Account.OldestOverdueDate, today) == q.Bucket)
             .Where(x => terms.All(t => x.Enrollment.Student!.SearchText.Contains(t, StringComparison.Ordinal)))
             .OrderByDescending(x => x.Account.Overdue)
@@ -254,9 +254,14 @@ public sealed partial class ReportService(IAppDbContext db, IClock clock, Accoun
                 return new DebtorDto(s.Id, x.Enrollment.Id, AnonymousDisplay.Of(codes, x.Enrollment.Id), s.FullName, x.Promotion.Code, x.Account.Balance, x.Account.Overdue, x.Account.OverdueCount,
                     string.Join(", ", x.Account.Lines.Where(l => l.IsOverdue).Select(l => l.Label)), Aging.Bucket(x.Account.OldestOverdueDate, today),
                     s.GuardianName, s.ParentPhone, Reminders.WhatsApp(school, s, x.Account, AnonymousDisplay.Of(codes, x.Enrollment.Id)), Reminders.Sms(school, s, x.Account, AnonymousDisplay.Of(codes, x.Enrollment.Id)),
-                    CoverageText.Of(x.Coverage));
+                    CoverageText.Of(x.Coverage), OverdueMonthlyCount(x.Account), !string.IsNullOrWhiteSpace(s.GuardianPhone) ? s.GuardianPhone : s.GuardianPhone2);
             }).ToList();
     }
+
+    /// <summary>Les échéances multiples d'un même mois ne comptent qu'une fois; les frais fixes ne sont pas des mensualités.</summary>
+    public static int OverdueMonthlyCount(Scolia.Domain.Finance.StudentAccount account) => account.Lines
+        .Where(l => l.IsOverdue && l.Kind == Scolia.Domain.School.FeeKind.Mensualite && l.Remaining > 0)
+        .Select(l => (l.DueDate.Year, l.DueDate.Month)).Distinct().Count();
 
     // ---------- Exports (PDF ou Excel) ----------
     /// <summary>

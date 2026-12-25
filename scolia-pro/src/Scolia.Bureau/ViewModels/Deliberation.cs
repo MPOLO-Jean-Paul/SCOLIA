@@ -1358,6 +1358,7 @@ public sealed class DeliberationPage : PageViewModel
         {
             Action("Décision du jury", MaterialIconKind.Gavel, DecideAsync, row: true);
             Action("Clôturer la délibération", MaterialIconKind.LockCheck, CloseAsync);
+            if (Shell.Can(Perm.StudentsRead)) Action("Préparer bulletin WhatsApp", MaterialIconKind.Whatsapp, ParentBulletinAsync, row: true);
             Action("Rouvrir", MaterialIconKind.LockOpenVariant, ReopenAsync, danger: true);
             Action("Paramètres de délibération", MaterialIconKind.Tune, () => SettingsAsync(Shell));
             Action("Créer les épreuves du jury", MaterialIconKind.FormatListChecks, CreateJuryEvaluationsAsync);
@@ -1700,6 +1701,32 @@ public sealed class DeliberationPage : PageViewModel
             return Shell.Download($"api/deliberation/{path}" + ScoliaClient.Query(("promotionId", pid), ("periode", PeriodValue), ("format", format)), fileName);
         Shell.Notify("Actualisez les résultats avant de télécharger un document.");
         return Task.CompletedTask;
+    }
+
+    private sealed record ParentBulletinContact(Guid EnrollmentId, string FullName, string Promotion, string AcademicYear, string Period, DateTime ClosedAtUtc, string? ParentPhone);
+
+    private async Task ParentBulletinAsync()
+    {
+        if (!CanExport || !IsClosed || PromotionId is not { } pid || Selected is not { } learner)
+        { Shell.Notify("Sélectionnez un apprenant dans une délibération clôturée."); return; }
+        var account = Shell.Session;
+        var periodId = PeriodValue;
+        bool Current() => account is not null && ReferenceEquals(account, Shell.Session) && !Shell.IsLocked &&
+            Shell.Can(Perm.DeliberationManage) && Shell.Can(Perm.StudentsRead) && CanExport && IsClosed &&
+            PromotionId == pid && PeriodValue == periodId && Selected?.EnrollmentId == learner.EnrollmentId;
+        if (!Current()) return;
+        var query = ScoliaClient.Query(("promotionId", pid), ("periode", periodId), ("inscriptionId", learner.EnrollmentId));
+        var target = await Shell.Api.GetFreshAsync<ParentBulletinContact>("api/deliberation/bulletin-parent" + query);
+        if (!Current() || target.EnrollmentId != learner.EnrollmentId || ParentWhatsApp.Digits(target.ParentPhone) is not { } number)
+        { Shell.Notify("Contact parent manquant, invalide ou sélection modifiée."); return; }
+        if (!await Shell.Confirm("Confirmer le parent du bulletin", $"{target.FullName} · {target.Promotion} · {target.AcademicYear} · {target.Period} · +{number}. Confirmez l’identité et l’autorisation du parent à recevoir ce bulletin confidentiel. Vous devrez joindre le PDF individuel et envoyer vous-même.", "Parent vérifié et consentant") || !Current()) return;
+        var data = await Shell.Api.DownloadAsync("api/deliberation/bulletin-parent.pdf" + ScoliaClient.Query(("promotionId", pid), ("periode", periodId), ("inscriptionId", learner.EnrollmentId), ("closedAtUtc", target.ClosedAtUtc.ToString("O", CultureInfo.InvariantCulture))));
+        var check = await Shell.Api.GetFreshAsync<ParentBulletinContact>("api/deliberation/bulletin-parent" + query);
+        if (!Current() || check.EnrollmentId != target.EnrollmentId || check.ClosedAtUtc != target.ClosedAtUtc || ParentWhatsApp.Digits(check.ParentPhone) != number)
+        { Shell.Notify("Le dossier, son parent ou la clôture a changé. Aucun bulletin préparé."); return; }
+        var path = Files.Save(data, $"bulletin-individuel-{learner.EnrollmentId:N}.pdf");
+        Shell.Notify($"PDF préparé : {path}. Joignez uniquement ce document au chat du parent, puis envoyez. Supprimez la copie locale après usage.");
+        Files.Open(ParentWhatsApp.Link(number, "Bonjour, votre bulletin scolaire est disponible. Ce message est destiné au parent ou tuteur autorisé."));
     }
 
     private Task BulletinAsync()

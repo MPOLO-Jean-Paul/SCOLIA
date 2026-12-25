@@ -1337,6 +1337,31 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         return documents.Report(Bulletin(computation, row, school, authorities, students.GetValueOrDefault(row.EnrollmentId), verificationBaseUrl));
     }
 
+    public sealed record ParentBulletinContact(Guid EnrollmentId, string FullName, string Promotion, string AcademicYear, string Period, DateTime ClosedAtUtc, string? ParentPhone);
+
+    /// <summary>Retourne le parent du seul dossier demandé; jamais un contact apprenant de repli.</summary>
+    public async Task<ParentBulletinContact> ParentBulletinContactAsync(Guid promotionId, string periodText, Guid enrollmentId, CancellationToken ct = default)
+    {
+        var (computation, _, _, students) = await BulletinContextAsync(promotionId, periodText, ct);
+        var board = computation.Board;
+        if (board.Status != "Clôturée" || board.ClosedAtUtc is not { } revision)
+            throw new ConflictException("Les résultats doivent être clôturés.");
+        var row = board.Rows.FirstOrDefault(r => r.EnrollmentId == enrollmentId) ?? throw new NotFoundException("Apprenant absent de cette délibération.");
+        var student = students.GetValueOrDefault(enrollmentId) ?? throw new NotFoundException("Dossier parent inaccessible.");
+        return new(enrollmentId, row.FullName, board.Promotion, board.AcademicYear, board.PeriodLabel, revision,
+            !string.IsNullOrWhiteSpace(student.GuardianPhone) ? student.GuardianPhone : student.GuardianPhone2);
+    }
+
+    public async Task<byte[]> ParentBulletinPdfAsync(Guid promotionId, string periodText, Guid enrollmentId, DateTime closedAtUtc, string? verificationBaseUrl = null, CancellationToken ct = default)
+    {
+        var (computation, school, authorities, students) = await BulletinContextAsync(promotionId, periodText, ct);
+        if (computation.Board.Status != "Clôturée" || computation.Board.ClosedAtUtc != closedAtUtc)
+            throw new ConflictException("La session a été modifiée. Actualisez la publication.");
+        var row = computation.Board.Rows.FirstOrDefault(r => r.EnrollmentId == enrollmentId) ?? throw new NotFoundException("Apprenant absent de cette délibération.");
+        var student = students.GetValueOrDefault(enrollmentId) ?? throw new NotFoundException("Dossier parent inaccessible.");
+        return documents.Report(Bulletin(computation, row, school, authorities, student, verificationBaseUrl));
+    }
+
     /// <summary>Bulletins de toute la promotion dans un seul PDF, un apprenant par page, dans l'ordre du rang (bulletins d'ITMCD).</summary>
     public async Task<byte[]> BulletinsPdfAsync(Guid promotionId, string periodText, string? verificationBaseUrl = null, CancellationToken ct = default)
     {
