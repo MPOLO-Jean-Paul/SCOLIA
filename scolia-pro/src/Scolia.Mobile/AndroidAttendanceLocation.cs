@@ -10,7 +10,9 @@ namespace Scolia.Mobile;
 
 internal static class AndroidAttendanceLocation
 {
-    private const int PermissionRequest = 4821;
+    private const int PermissionRequestStart = 4821;
+    private const int PermissionRequestEnd = 4920;
+    private static int permissionRequest = PermissionRequestStart;
     private static TaskCompletionSource<bool>? permission;
     private static Activity? permissionOwner;
 
@@ -23,14 +25,15 @@ internal static class AndroidAttendanceLocation
             permissionOwner = null;
         }
         var screen = new WeakReference<Activity>(activity);
-        Platform.LocateForAttendanceAsync = (maximumError, cancellationToken) => screen.TryGetTarget(out var owner) && !owner.IsDestroyed
+        Platform.LocateForAttendanceAsync = (maximumError, cancellationToken) => screen.TryGetTarget(out var owner) && !owner.IsDestroyed && !owner.IsFinishing
             ? LocateAsync(owner, maximumError, cancellationToken)
             : Task.FromException<StaffLocationFix>(new InvalidOperationException("Rouvrez le pointage sur le téléphone."));
     }
 
     internal static bool CompletePermission(Activity activity, int code)
     {
-        if (code != PermissionRequest) return false;
+        if (code is < PermissionRequestStart or > PermissionRequestEnd) return false;
+        if (code != permissionRequest) return true;
         if (!ReferenceEquals(permissionOwner, activity)) return true;
         var callback = permission;
         permission = null;
@@ -48,9 +51,10 @@ internal static class AndroidAttendanceLocation
             var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             permission = pending;
             permissionOwner = activity;
+            permissionRequest = permissionRequest == PermissionRequestEnd ? PermissionRequestStart : permissionRequest + 1;
             try
             {
-                activity.RequestPermissions([Manifest.Permission.AccessFineLocation, Manifest.Permission.AccessCoarseLocation], PermissionRequest);
+                activity.RequestPermissions([Manifest.Permission.AccessFineLocation, Manifest.Permission.AccessCoarseLocation], permissionRequest);
             }
             catch (Java.Lang.RuntimeException)
             {
@@ -58,8 +62,23 @@ internal static class AndroidAttendanceLocation
                 permissionOwner = null;
                 throw new InvalidOperationException("Android n’a pas ouvert la demande de localisation.");
             }
-            if (!await pending.Task.WaitAsync(cancellationToken))
-                throw new InvalidOperationException("Autorisez la localisation précise pour le pointage.");
+            try
+            {
+                if (!await pending.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken))
+                    throw new InvalidOperationException("Autorisez la localisation précise (et non approximative) dans les autorisations de SCOLIA.");
+            }
+            catch (TimeoutException)
+            {
+                throw new InvalidOperationException("La demande de localisation Android a expiré. Réessayez.");
+            }
+            finally
+            {
+                if (ReferenceEquals(permission, pending))
+                {
+                    permission = null;
+                    permissionOwner = null;
+                }
+            }
         }
 
         if (activity.GetSystemService(Context.LocationService) is not LocationManager manager ||
@@ -70,11 +89,11 @@ internal static class AndroidAttendanceLocation
         try
         {
             manager.RequestLocationUpdates(LocationManager.GpsProvider, 0L, 0f, listener, Looper.MainLooper);
-            return await listener.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+            return await listener.Task.WaitAsync(TimeSpan.FromSeconds(45), cancellationToken);
         }
         catch (TimeoutException)
         {
-            throw new InvalidOperationException("Position précise indisponible. Réessayez à ciel ouvert.");
+            throw new InvalidOperationException("Position GPS précise indisponible après 45 secondes. Approchez-vous d’une fenêtre ou réessayez à ciel ouvert ; vérifiez que la localisation précise est activée et que l’économie de batterie n’interrompt pas la mesure.");
         }
         catch (Java.Lang.SecurityException)
         {
@@ -82,7 +101,9 @@ internal static class AndroidAttendanceLocation
         }
         finally
         {
-            manager.RemoveUpdates(listener);
+            try { manager.RemoveUpdates(listener); }
+            catch (Java.Lang.SecurityException) { /* The permission may have been revoked during the reading. */ }
+            catch (Java.Lang.IllegalArgumentException) { /* The provider may have been removed during the reading. */ }
         }
     }
 
@@ -96,7 +117,9 @@ internal static class AndroidAttendanceLocation
 #pragma warning disable CS0618 // Propriété exposée par le binding .NET Android.
             var simulated = location.IsFromMockProvider;
 #pragma warning restore CS0618
-            if (simulated || !location.HasAccuracy || location.Accuracy <= 0 ||
+            if (simulated || !location.HasAccuracy || !double.IsFinite(location.Accuracy) || location.Accuracy <= 0 ||
+                !double.IsFinite(location.Latitude) || !double.IsFinite(location.Longitude) ||
+                Math.Abs(location.Latitude) > 90 || Math.Abs(location.Longitude) > 180 ||
                 location.ElapsedRealtimeNanos < started || location.Accuracy > maximumError) return;
             completion.TrySetResult(new StaffLocationFix(location.Latitude, location.Longitude, location.Accuracy, location.Time));
         }
