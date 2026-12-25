@@ -1337,6 +1337,44 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         return documents.Report(Bulletin(computation, row, school, authorities, students.GetValueOrDefault(row.EnrollmentId), verificationBaseUrl));
     }
 
+    public sealed record ParentBulletinContact(Guid EnrollmentId, string FullName, string Promotion, string AcademicYear, string Period, DateTime ClosedAtUtc, string? ParentPhone);
+
+    /// <summary>Retourne le parent du seul dossier demandé; jamais un contact apprenant de repli.</summary>
+    public async Task<ParentBulletinContact> ParentBulletinContactAsync(Guid promotionId, string periodText, Guid enrollmentId, CancellationToken ct = default)
+    {
+        var (computation, _, _, students) = await BulletinContextAsync(promotionId, periodText, ct);
+        var board = computation.Board;
+        if (board.Status != "Clôturée" || board.ClosedAtUtc is not { } revision)
+            throw new ConflictException("Les résultats doivent être clôturés.");
+        var row = board.Rows.FirstOrDefault(r => r.EnrollmentId == enrollmentId) ?? throw new NotFoundException("Apprenant absent de cette délibération.");
+        var student = students.GetValueOrDefault(enrollmentId) ?? throw new NotFoundException("Dossier parent inaccessible.");
+        return new(enrollmentId, row.FullName, board.Promotion, board.AcademicYear, board.PeriodLabel, revision,
+            !string.IsNullOrWhiteSpace(student.GuardianPhone) ? student.GuardianPhone : student.GuardianPhone2);
+    }
+
+    public async Task<byte[]> ParentBulletinPdfAsync(Guid promotionId, string periodText, Guid enrollmentId, DateTime closedAtUtc, string? verificationBaseUrl = null, CancellationToken ct = default)
+    {
+        var (computation, school, authorities, students) = await BulletinContextAsync(promotionId, periodText, ct);
+        if (computation.Board.Status != "Clôturée" || computation.Board.ClosedAtUtc != closedAtUtc)
+            throw new ConflictException("La session a été modifiée. Actualisez la publication.");
+        var row = computation.Board.Rows.FirstOrDefault(r => r.EnrollmentId == enrollmentId) ?? throw new NotFoundException("Apprenant absent de cette délibération.");
+        var student = students.GetValueOrDefault(enrollmentId) ?? throw new NotFoundException("Dossier parent inaccessible.");
+        return documents.Report(Bulletin(computation, row, school, authorities, student, verificationBaseUrl));
+    }
+
+    /// <summary>Serveur local uniquement: génération pour une inscription et une clôture précises.
+    /// Le worker doit vérifier le consentement automatique et le contact actuel avant cet appel;
+    /// aucune route HTTP publique n'expose cette méthode.</summary>
+    public async Task<byte[]> ScheduledParentBulletinPdfAsync(Guid promotionId, string periodText, Guid enrollmentId, DateTime closedAtUtc, CancellationToken ct = default)
+    {
+        var (computation, school, authorities, students) = await BulletinContextAsync(promotionId,periodText,ct,includeStudentForDispatch:true);
+        if (computation.Board.Status != "Clôturée" || computation.Board.ClosedAtUtc != closedAtUtc)
+            throw new ConflictException("Clôture modifiée.");
+        var row=computation.Board.Rows.FirstOrDefault(r=>r.EnrollmentId==enrollmentId) ?? throw new NotFoundException("Inscription absente.");
+        var student=students.GetValueOrDefault(enrollmentId) ?? throw new NotFoundException("Dossier absent.");
+        return documents.Report(Bulletin(computation,row,school,authorities,student,null));
+    }
+
     /// <summary>Bulletins de toute la promotion dans un seul PDF, un apprenant par page, dans l'ordre du rang (bulletins d'ITMCD).</summary>
     public async Task<byte[]> BulletinsPdfAsync(Guid promotionId, string periodText, string? verificationBaseUrl = null, CancellationToken ct = default)
     {
@@ -1370,7 +1408,7 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             DeliberationEngine.Label(found.Final), grade.Length == 0 ? null : grade, found.ClosedAtUtc);
     }
 
-    private async Task<(Computation Computation, Domain.School.SchoolProfile School, AuthoritiesDto Authorities, IReadOnlyDictionary<Guid, Student> Students)> BulletinContextAsync(Guid promotionId, string periodText, CancellationToken ct)
+    private async Task<(Computation Computation, Domain.School.SchoolProfile School, AuthoritiesDto Authorities, IReadOnlyDictionary<Guid, Student> Students)> BulletinContextAsync(Guid promotionId, string periodText, CancellationToken ct, bool includeStudentForDispatch = false)
     {
         var year = await YearContext.CurrentAsync(db, ct);
         var computation = await ComputeAsync(year, promotionId, DeliberationText.Period(periodText), closing: false, ct);
@@ -1378,7 +1416,7 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
         // Les données personnelles supplémentaires du dossier ne sont
         // accessibles qu'aux comptes habilités à lire les dossiers apprenants.
         var students = new Dictionary<Guid, Student>();
-        if (user.HasPermission(Permissions.StudentsRead))
+        if (includeStudentForDispatch || user.HasPermission(Permissions.StudentsRead))
         {
             var enrollments = await db.Enrollments.AsNoTracking().Include(e => e.Student)
                 .Where(e => ids.Contains(e.Id)).ToListAsync(ct);

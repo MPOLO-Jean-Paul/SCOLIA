@@ -19,6 +19,7 @@ public sealed class DebtorsPage : PageViewModel
     private ChoiceItem? promotion;
     private ChoiceItem? bucket;
     private string minMonths = string.Empty;
+    private readonly HashSet<Guid> prepared = [];
     private DebtorRowVm? selected;
     private string subtitle = string.Empty;
     private bool ready;
@@ -26,7 +27,11 @@ public sealed class DebtorsPage : PageViewModel
 
     public DebtorsPage(ShellViewModel shell) : base(shell)
     {
-        Action("Relancer par WhatsApp", MaterialIconKind.Whatsapp, () => OpenLinkAsync(r => r.WhatsAppLink), row: true);
+        if (Shell.Can(Perm.StudentsWrite))
+        {
+            Action("Préparer les relances (2 mois et plus)", MaterialIconKind.Whatsapp, PrepareWhatsAppAsync, primary: true);
+            MenuAction("Retirer le consentement WhatsApp", MaterialIconKind.Whatsapp, RevokeWhatsAppAsync);
+        }
         Action("Relancer par SMS", MaterialIconKind.MessageText, () => OpenLinkAsync(r => r.SmsLink), row: true);
         Action("Excel", MaterialIconKind.FileExcel, () => ExportAsync("xlsx"));
         Action("PDF", MaterialIconKind.FilePdfBox, () => ExportAsync("pdf"));
@@ -95,6 +100,45 @@ public sealed class DebtorsPage : PageViewModel
 
         subtitle = $"{Format.Count(rows.Count, "en retard", "en retard")} · {Money(rows.Sum(r => r.Overdue))} exigibles";
         Raise(nameof(Subtitle));
+    }
+
+    private async Task PrepareWhatsAppAsync()
+    {
+        var session = Shell.Session;
+        if (!Shell.Can(Perm.PaymentsRead) || !Shell.Can(Perm.StudentsWrite) || session is null || Shell.IsLocked) return;
+        var rows = await Shell.Api.GetFreshAsync<List<DebtorDto>>("api/rapports/debiteurs?minOverdueMonths=2");
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked) return;
+        var eligible = rows.Where(r => r.OverdueMonths >= 2 && r.Overdue > 0 && !prepared.Contains(r.EnrollmentId) && ParentWhatsApp.Digits(r.ParentContact) is not null).ToList();
+        if (eligible.Count == 0) { Shell.Notify("Aucune nouvelle relance éligible avec un contact parent valide. Vérifiez les dossiers."); return; }
+        Guid chosen = Guid.Empty;
+        var form = new FormViewModel("Relances WhatsApp à préparer", $"{eligible.Count} dossier(s) · toutes les promotions", f => { chosen = Guid.Parse(f.ChoiceValue("parent")!); return Task.FromResult(true); })
+        { Message = "Sélectionnez un dossier. Les messages sont préparés un par un ; aucun n’est envoyé automatiquement.", SubmitText = "Vérifier le destinataire" };
+        form.AddChoice("parent", "Dossier", eligible.Select(r => new ChoiceItem(r.EnrollmentId.ToString(), $"{r.FullName} · {r.PromotionCode} · {r.OverdueMonths} mois")).ToList(), required: true);
+        if (!await Shell.Ask(form) || !ReferenceEquals(session, Shell.Session) || Shell.IsLocked) return;
+        var row = eligible.FirstOrDefault(r => r.EnrollmentId == chosen);
+        if (row is null || ParentWhatsApp.Digits(row.ParentContact) is not { } number) return;
+        if (!await Shell.Confirm("Vérifier le parent", $"{row.FullName} · {row.PromotionCode} · +{number}. Confirmez que ce parent a autorisé les relances WhatsApp et que ce numéro est vérifié. Le message sera ouvert en brouillon.", "Parent vérifié et consentant")) return;
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked || !Shell.Can(Perm.PaymentsRead)) return;
+        var refreshed = (await Shell.Api.GetFreshAsync<List<DebtorDto>>("api/rapports/debiteurs?minOverdueMonths=2")).FirstOrDefault(r => r.EnrollmentId == chosen);
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked || refreshed is null || refreshed.OverdueMonths < 2 || refreshed.Overdue <= 0 || ParentWhatsApp.Digits(refreshed.ParentContact) != number) { Shell.Notify("Le dossier ou le contact a changé. Actualisez la relance."); return; }
+        var journal = await Shell.Api.SendAsync<ParentPreparationResult>(HttpMethod.Post, "api/notifications-parents/relance/preparer", new { enrollmentId = chosen, expectedParent = number, consentAttested = true });
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked || !Shell.Can(Perm.StudentsWrite)) return;
+        if (journal.Status != "manual-prepared") { Shell.Notify(journal.Notice); return; }
+        Files.Open(ParentWhatsApp.Link(number, "Bonjour, le secrétariat vous invite à consulter la situation des paiements scolaires. Merci de nous contacter."));
+        prepared.Add(chosen);
+        Shell.Notify("Message préparé, pas envoyé. Vérifiez le chat dans WhatsApp et appuyez sur Envoyer.");
+    }
+
+    private async Task RevokeWhatsAppAsync()
+    {
+        if (Selected is not { } selected || !Shell.Can(Perm.StudentsWrite)) return;
+        var account = Shell.Session;
+        var rows = await Shell.Api.GetFreshAsync<List<DebtorDto>>("api/rapports/debiteurs");
+        var row = rows.FirstOrDefault(r => r.StudentId == selected.StudentId);
+        if (row is null || !ReferenceEquals(account, Shell.Session) || Shell.IsLocked) return;
+        if (!await Shell.Confirm("Retirer le consentement", $"{row.FullName} · {row.PromotionCode}. Annuler les futures notifications WhatsApp pour ce dossier ?", "Retirer") || !ReferenceEquals(account,Shell.Session) || Shell.IsLocked) return;
+        await Shell.Api.SendAsync(HttpMethod.Delete, $"api/notifications-parents/consentement/{row.EnrollmentId}", new { });
+        Shell.Notify("Consentement retiré. Les préparations futures exigent une nouvelle autorisation.");
     }
 
     private async Task ExportAsync(string format)

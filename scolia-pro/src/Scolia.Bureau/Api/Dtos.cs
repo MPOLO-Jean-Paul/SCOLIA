@@ -244,7 +244,7 @@ public sealed record SponsorshipListItem(
 
 public sealed record DebtorDto(
     Guid StudentId, Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, decimal Balance, decimal Overdue, int OverdueCount,
-    string Periods, string AgingBucket, string? GuardianName, string? GuardianPhone, string? WhatsAppLink, string? SmsLink, string? Sponsorship = null);
+    string Periods, string AgingBucket, string? GuardianName, string? GuardianPhone, string? WhatsAppLink, string? SmsLink, string? Sponsorship = null, int OverdueMonths = 0, string? ParentContact = null);
 
 public sealed record ExpenseDto(
     Guid Id, string Number, DateOnly Date, string Category, string Beneficiary, string Description, decimal Amount, string Method,
