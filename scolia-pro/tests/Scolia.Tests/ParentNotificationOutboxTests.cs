@@ -1,5 +1,9 @@
 using Microsoft.Data.Sqlite;
 using Scolia.Infrastructure.Reports;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Net;
+using System.Net.Http.Headers;
 
 namespace Scolia.Tests;
 
@@ -59,6 +63,9 @@ public sealed class ParentNotificationOutboxTests
         queue.GrantAutomatic(school,enrollment,"arrears",proof);
         Assert.True(queue.AllowsAutomatic(school,enrollment,"arrears",proof));
         Assert.False(queue.AllowsAutomatic(school,enrollment,"bulletin",proof));
+        queue.GrantAutomatic(school,enrollment,"bulletin",proof);
+        Assert.False(queue.AllowsAutomatic(school,enrollment,"bulletin",proof,DateTime.UtcNow.AddDays(-1)));
+        Assert.True(queue.AllowsAutomatic(school,enrollment,"bulletin",proof,DateTime.UtcNow.AddDays(1)));
         using var restart = new ParentNotificationOutbox(memory.ConnectionString);
         Assert.Equal("manual-prepared",restart.Status(school,enrollment,"arrears","2026-12"));
         Assert.False(restart.Queue(school,enrollment,"arrears","2026-12"));
@@ -78,6 +85,53 @@ public sealed class ParentNotificationOutboxTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => transport.SendAsync(
             new("fixture",Guid.NewGuid(),Guid.NewGuid(),"arrears","2026-12","fixture","fixture"),
             new("fixture","243810000001",null),CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Disabled_worker_never_opens_a_school_scope()
+    {
+        using var http=new HttpClient(new NoNetworkHandler());
+        var transport=new ParentWhatsAppCloudTransport(http,new());
+        using var worker=new ParentNotificationWorker(new NoScopeFactory(),transport,NullLogger<ParentNotificationWorker>.Instance);
+        await worker.StartAsync(CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Official_fixture_uses_document_media_and_template_instead_of_unofficial_account()
+    {
+        using var handler=new FixtureHandler();
+        using var http=new HttpClient(handler);
+        var transport=new ParentWhatsAppCloudTransport(http,new(Enabled:true,CostsApproved:true,TemplatesApproved:true,PhoneNumberId:"100000000000",
+            AccessToken:"fixture-token-not-real",ApiVersion:"v24.0",ArrearsTemplate:"reminder_fixture",BulletinTemplate:"bulletin_fixture"));
+        Assert.True(transport.Enabled);
+        var notice=new ParentNotice("fixture",Guid.NewGuid(),Guid.NewGuid(),"bulletin","fixture","fixture","fixture");
+        var result=await transport.SendAsync(notice,new("fixture","243810000003",[1,2,3]),CancellationToken.None);
+        Assert.Equal("fixture-accepted",result);
+        Assert.Equal(["/v24.0/100000000000/media","/v24.0/100000000000/messages"],handler.Paths);
+        Assert.Contains("bulletin_fixture",handler.LastBody,StringComparison.Ordinal);
+        Assert.Contains("fixture-media",handler.LastBody,StringComparison.Ordinal);
+    }
+
+    private sealed class NoScopeFactory : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope()=>throw new InvalidOperationException("Le worker désactivé ne doit ouvrir aucun dossier.");
+    }
+
+    private sealed class FixtureHandler : HttpMessageHandler
+    {
+        public List<string> Paths {get;}=[];
+        public string LastBody {get;private set;}=string.Empty;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Assert.Equal("graph.facebook.com",request.RequestUri?.Host);
+            Assert.Equal(new AuthenticationHeaderValue("Bearer","fixture-token-not-real"),request.Headers.Authorization);
+            Paths.Add(request.RequestUri!.AbsolutePath);
+            if (Paths.Count==1)
+                return new(HttpStatusCode.OK){Content=new StringContent("{\"id\":\"fixture-media\"}")};
+            LastBody=await request.Content!.ReadAsStringAsync(ct);
+            return new(HttpStatusCode.OK){Content=new StringContent("{\"messages\":[{\"id\":\"fixture-accepted\"}]}")};
+        }
     }
 
     private sealed class FixtureTransport : IParentNoticeTransport

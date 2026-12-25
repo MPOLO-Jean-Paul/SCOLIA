@@ -34,7 +34,7 @@ public sealed class ParentNotificationOutbox : IDisposable
               PRIMARY KEY(school,enrollment)
             );
             CREATE TABLE IF NOT EXISTS parent_auto_consent (
-              school TEXT NOT NULL, enrollment TEXT NOT NULL, purpose TEXT NOT NULL, proof TEXT NOT NULL,
+              school TEXT NOT NULL, enrollment TEXT NOT NULL, purpose TEXT NOT NULL, proof TEXT NOT NULL, granted INTEGER NOT NULL,
               PRIMARY KEY(school,enrollment,purpose)
             );
             CREATE TABLE IF NOT EXISTS parent_notice (
@@ -166,19 +166,19 @@ public sealed class ParentNotificationOutbox : IDisposable
         if (!HasConsent(school,enrollment,proof)) Grant(school,enrollment,proof);
         using var db=Open();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="INSERT INTO parent_auto_consent(school,enrollment,purpose,proof) VALUES($school,$id,$purpose,$proof) ON CONFLICT(school,enrollment,purpose) DO UPDATE SET proof=excluded.proof";
+        cmd.CommandText="INSERT INTO parent_auto_consent(school,enrollment,purpose,proof,granted) VALUES($school,$id,$purpose,$proof,$granted) ON CONFLICT(school,enrollment,purpose) DO UPDATE SET proof=excluded.proof,granted=excluded.granted";
         cmd.Parameters.AddWithValue("$school",school.ToString("N")); cmd.Parameters.AddWithValue("$id",enrollment.ToString("N"));
-        cmd.Parameters.AddWithValue("$purpose",purpose); cmd.Parameters.AddWithValue("$proof",proof);
+        cmd.Parameters.AddWithValue("$purpose",purpose); cmd.Parameters.AddWithValue("$proof",proof);cmd.Parameters.AddWithValue("$granted",DateTime.UtcNow.Ticks);
         cmd.ExecuteNonQuery();
     }
 
-    public bool AllowsAutomatic(Guid school, Guid enrollment, string purpose, string proof)
+    public bool AllowsAutomatic(Guid school, Guid enrollment, string purpose, string proof, DateTime? eventAtUtc = null)
     {
         using var db=Open();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT count(*) FROM parent_auto_consent a JOIN parent_consent c ON a.school=c.school AND a.enrollment=c.enrollment AND a.proof=c.proof WHERE a.school=$school AND a.enrollment=$id AND a.purpose=$purpose AND a.proof=$proof";
+        cmd.CommandText="SELECT count(*) FROM parent_auto_consent a JOIN parent_consent c ON a.school=c.school AND a.enrollment=c.enrollment AND a.proof=c.proof WHERE a.school=$school AND a.enrollment=$id AND a.purpose=$purpose AND a.proof=$proof AND a.granted<=$event";
         cmd.Parameters.AddWithValue("$school",school.ToString("N"));cmd.Parameters.AddWithValue("$id",enrollment.ToString("N"));
-        cmd.Parameters.AddWithValue("$purpose",purpose);cmd.Parameters.AddWithValue("$proof",proof);
+        cmd.Parameters.AddWithValue("$purpose",purpose);cmd.Parameters.AddWithValue("$proof",proof);cmd.Parameters.AddWithValue("$event",eventAtUtc?.Ticks ?? long.MaxValue);
         return Convert.ToInt64(cmd.ExecuteScalar())==1;
     }
 

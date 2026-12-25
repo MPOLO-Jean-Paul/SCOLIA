@@ -65,7 +65,7 @@ public sealed class ParentNotificationWorker(IServiceScopeFactory scopes, Parent
             var digits=ParentPreparationService.Digits(string.IsNullOrWhiteSpace(row.Parent)?row.Parent2:row.Parent);
             if (digits is null || row.ClosedAtUtc is not { } closed) continue;
             var proof=store.Proof(id,row.Enrollment,digits);
-            if (store.Outbox.AllowsAutomatic(id,row.Enrollment,"bulletin",proof))
+            if (store.Outbox.AllowsAutomatic(id,row.Enrollment,"bulletin",proof,closed))
                 store.Outbox.Queue(id,row.Enrollment,"bulletin",ParentPreparationService.BulletinRevision(closed,row.Period.ToString()));
         }
 
@@ -100,7 +100,7 @@ public sealed class ParentNotificationWorker(IServiceScopeFactory scopes, Parent
             var phone=ParentPreparationService.Digits(string.IsNullOrWhiteSpace(found.Parent)?found.Parent2:found.Parent);
             if (phone is null) return null;
             var hash=store.Proof(id,notice.EnrollmentId,phone);
-            if (!store.Outbox.AllowsAutomatic(id,notice.EnrollmentId,"bulletin",hash)) return null;
+            if (!store.Outbox.AllowsAutomatic(id,notice.EnrollmentId,"bulletin",hash,closed)) return null;
             var pdf=await deliberations.ScheduledParentBulletinPdfAsync(found.PromotionId,found.Period.ToString(),notice.EnrollmentId,closed,cancellation);
             // No PDF on disk. Recheck the correct consent after the document has been generated.
             var fresh=await db.Enrollments.AsNoTracking().Where(e=>e.Id==notice.EnrollmentId && e.AcademicYearId==year && e.PromotionId==found.PromotionId)
