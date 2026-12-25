@@ -33,6 +33,10 @@ public sealed class ParentNotificationOutbox : IDisposable
               school TEXT NOT NULL, enrollment TEXT NOT NULL, revision TEXT NOT NULL, proof TEXT NOT NULL,
               PRIMARY KEY(school,enrollment)
             );
+            CREATE TABLE IF NOT EXISTS parent_auto_consent (
+              school TEXT NOT NULL, enrollment TEXT NOT NULL, purpose TEXT NOT NULL, proof TEXT NOT NULL,
+              PRIMARY KEY(school,enrollment,purpose)
+            );
             CREATE TABLE IF NOT EXISTS parent_notice (
               key TEXT PRIMARY KEY, school TEXT NOT NULL, enrollment TEXT NOT NULL,
               purpose TEXT NOT NULL, revision TEXT NOT NULL, consent TEXT NOT NULL, proof TEXT NOT NULL,
@@ -77,6 +81,7 @@ public sealed class ParentNotificationOutbox : IDisposable
         replace.CommandText = """
             INSERT INTO parent_consent(school,enrollment,revision,proof) VALUES($school,$id,$revision,$proof)
             ON CONFLICT(school,enrollment) DO UPDATE SET revision=excluded.revision,proof=excluded.proof;
+            DELETE FROM parent_auto_consent WHERE school=$school AND enrollment=$id;
             UPDATE parent_notice SET state='cancelled' WHERE school=$school AND enrollment=$id AND state='pending';
             """;
         replace.Parameters.AddWithValue("$school", school.ToString("N"));
@@ -122,6 +127,7 @@ public sealed class ParentNotificationOutbox : IDisposable
         using var command = db.CreateCommand();
         command.Transaction = tx;
         command.CommandText = """
+            DELETE FROM parent_auto_consent WHERE school=$school AND enrollment=$id;
             DELETE FROM parent_consent WHERE school=$school AND enrollment=$id;
             UPDATE parent_notice SET state='cancelled' WHERE school=$school AND enrollment=$id AND state='pending';
             """;
@@ -132,7 +138,7 @@ public sealed class ParentNotificationOutbox : IDisposable
     }
 
     // Revision must be deterministic: e.g. year/month for reminders, official closure revision for bulletins.
-    public bool Queue(Guid school, Guid enrollment, string purpose, string revision)
+    public bool Queue(Guid school, Guid enrollment, string purpose, string revision, bool manual = false)
     {
         if (purpose is not ("arrears" or "bulletin") || revision.Length is < 1 or > 96 ||
             revision.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != ':' && c != '.'))
@@ -140,16 +146,40 @@ public sealed class ParentNotificationOutbox : IDisposable
         using var db = Open();
         using var command = db.CreateCommand();
         command.CommandText = """
-            INSERT OR IGNORE INTO parent_notice(key,school,enrollment,purpose,revision,consent,proof)
-            SELECT $key,school,enrollment,$purpose,$revision,revision,proof FROM parent_consent
+            INSERT OR IGNORE INTO parent_notice(key,school,enrollment,purpose,revision,consent,proof,state)
+            SELECT $key,school,enrollment,$purpose,$revision,revision,proof,$state FROM parent_consent
             WHERE school=$school AND enrollment=$id;
             """;
         command.Parameters.AddWithValue("$key", Guid.NewGuid().ToString("N"));
+        command.Parameters.AddWithValue("$state", manual ? "manual-prepared" : "pending");
         command.Parameters.AddWithValue("$school", school.ToString("N"));
         command.Parameters.AddWithValue("$id", enrollment.ToString("N"));
         command.Parameters.AddWithValue("$purpose", purpose);
         command.Parameters.AddWithValue("$revision", revision);
         return command.ExecuteNonQuery() == 1;
+    }
+
+    public void GrantAutomatic(Guid school, Guid enrollment, string purpose, string proof)
+    {
+        if (purpose is not ("arrears" or "bulletin")) throw new ArgumentException("Type de consentement invalide.");
+        ValidateProof(proof);
+        if (!HasConsent(school,enrollment,proof)) Grant(school,enrollment,proof);
+        using var db=Open();
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="INSERT INTO parent_auto_consent(school,enrollment,purpose,proof) VALUES($school,$id,$purpose,$proof) ON CONFLICT(school,enrollment,purpose) DO UPDATE SET proof=excluded.proof";
+        cmd.Parameters.AddWithValue("$school",school.ToString("N")); cmd.Parameters.AddWithValue("$id",enrollment.ToString("N"));
+        cmd.Parameters.AddWithValue("$purpose",purpose); cmd.Parameters.AddWithValue("$proof",proof);
+        cmd.ExecuteNonQuery();
+    }
+
+    public bool AllowsAutomatic(Guid school, Guid enrollment, string purpose, string proof)
+    {
+        using var db=Open();
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT count(*) FROM parent_auto_consent a JOIN parent_consent c ON a.school=c.school AND a.enrollment=c.enrollment AND a.proof=c.proof WHERE a.school=$school AND a.enrollment=$id AND a.purpose=$purpose AND a.proof=$proof";
+        cmd.Parameters.AddWithValue("$school",school.ToString("N"));cmd.Parameters.AddWithValue("$id",enrollment.ToString("N"));
+        cmd.Parameters.AddWithValue("$purpose",purpose);cmd.Parameters.AddWithValue("$proof",proof);
+        return Convert.ToInt64(cmd.ExecuteScalar())==1;
     }
 
     private ParentNotice? Claim(Guid school)
@@ -231,7 +261,7 @@ public sealed class ParentNotificationOutbox : IDisposable
 
 /// <summary>Configuration séparée du rapport journalier. Le jeton doit être injecté depuis un secret sécurisé;
 /// aucun démarrage ni envoi automatique tant que la configuration ne fait pas l'objet d'une validation explicite.</summary>
-public sealed record ParentWhatsAppOptions(bool Enabled = false, bool CostsApproved = false,
+public sealed record ParentWhatsAppOptions(bool Enabled = false, bool CostsApproved = false, bool TemplatesApproved = false,
     string? PhoneNumberId = null, string? AccessToken = null, string? ApiVersion = null,
     string? ArrearsTemplate = null, string? BulletinTemplate = null, string Language = "fr")
 {
@@ -240,7 +270,7 @@ public sealed record ParentWhatsAppOptions(bool Enabled = false, bool CostsAppro
 
 public sealed class ParentWhatsAppCloudTransport(HttpClient http, ParentWhatsAppOptions options) : IParentNoticeTransport
 {
-    public bool Enabled => options.Enabled && options.CostsApproved &&
+    public bool Enabled => options.Enabled && options.CostsApproved && options.TemplatesApproved &&
         options.PhoneNumberId is { Length: > 0 } id && id.All(char.IsAsciiDigit) &&
         !string.IsNullOrWhiteSpace(options.AccessToken) &&
         options.ApiVersion is { } version && System.Text.RegularExpressions.Regex.IsMatch(version, @"^v[0-9]{1,3}\.[0-9]{1,2}$") &&

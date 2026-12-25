@@ -49,6 +49,13 @@ public static class DependencyInjection
         services.AddSingleton<Reports.DailyReportStore>();
         services.AddSingleton(sp => new Reports.ParentPreparationStore(sp.GetRequiredService<IOptions<ScoliaStorageOptions>>().Value.DataDirectory));
         services.AddScoped<Reports.ParentPreparationService>();
+        var parent = configuration.GetSection("Scolia:ParentsWhatsApp");
+        services.AddSingleton(new Reports.ParentWhatsAppOptions(parent.GetValue<bool>("Enabled"),parent.GetValue<bool>("CostsApproved"),parent.GetValue<bool>("TemplatesApproved"),
+            parent["PhoneNumberId"],parent["AccessToken"],parent["ApiVersion"],parent["ArrearsTemplate"],parent["BulletinTemplate"],parent["Language"] ?? "fr"));
+        services.AddHttpClient("parents-whatsapp",c=>c.Timeout=TimeSpan.FromSeconds(60))
+            .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler { AllowAutoRedirect=false });
+        services.AddSingleton(sp=>new Reports.ParentWhatsAppCloudTransport(sp.GetRequiredService<IHttpClientFactory>().CreateClient("parents-whatsapp"),sp.GetRequiredService<Reports.ParentWhatsAppOptions>()));
+        services.AddHostedService<Reports.ParentNotificationWorker>();
         services.AddSingleton<Reports.WhatsAppCloudSender>();
         services.AddSingleton<Reports.EmailReportSender>();
         services.AddSingleton<Reports.DailyReportRunner>();

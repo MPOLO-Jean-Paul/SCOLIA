@@ -868,6 +868,17 @@ public sealed class DeliberationApiTests : IDisposable
         Assert.Equal(a, contact.GetProperty("enrollmentId").GetString());
         Assert.Equal("0812345678", contact.GetProperty("parentPhone").GetString());
         var closedAt = Uri.EscapeDataString(contact.GetProperty("closedAtUtc").GetString()!);
+        var request = new { enrollmentId = a, expectedParent = "243810000000", consentAttested = true,
+            promotionId = setup.PromotionId, period = "S1", closedAtUtc = contact.GetProperty("closedAtUtc").GetString() };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.Post("/api/notifications-parents/bulletin/preparer",request).Fail()).Item1);
+        var verifiedRequest = new { enrollmentId = a, expectedParent = "243812345678", consentAttested = true,
+            promotionId = setup.PromotionId, period = "S1", closedAtUtc = contact.GetProperty("closedAtUtc").GetString() };
+        var prepared = await admin.Post("/api/notifications-parents/bulletin/preparer",verifiedRequest).Ok();
+        Assert.Equal("manual-prepared",prepared.GetProperty("status").GetString());
+        var repeated = await admin.Post("/api/notifications-parents/bulletin/preparer",verifiedRequest).Ok();
+        Assert.Equal("already-manual-prepared",repeated.GetProperty("status").GetString());
+        Assert.True((await admin.DeleteAsync($"/api/notifications-parents/consentement/{a}")).IsSuccessStatusCode);
+
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"{D}/bulletin-parent.pdf?promotionId={setup.PromotionId}&periode=S1&inscriptionId={a}&closedAtUtc={closedAt}")).StatusCode);
         var anonymous = app.Client();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);

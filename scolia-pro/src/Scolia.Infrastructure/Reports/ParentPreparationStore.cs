@@ -54,7 +54,7 @@ public sealed class ParentPreparationService(IAppDbContext db, ReportService rep
     public sealed record PrepareInput(Guid EnrollmentId, string ExpectedParent, bool ConsentAttested, Guid? PromotionId = null, string? Period = null, DateTime? ClosedAtUtc = null);
     public sealed record PreparationResult(string Status, string Notice);
 
-    private static string? Digits(string? raw)
+    internal static string? Digits(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var phone=raw.Trim();
@@ -62,6 +62,8 @@ public sealed class ParentPreparationService(IAppDbContext db, ReportService rep
         if (phone.Length==10 && phone[0]=='0') phone="243"+phone[1..];
         return phone.Length==12 && phone.StartsWith("243",StringComparison.Ordinal) && phone[3]!='0' && phone.All(char.IsAsciiDigit) ? phone : null;
     }
+
+    internal static string BulletinRevision(DateTime closed,string period) => closed.ToString("yyyyMMddHHmmssfffffff",System.Globalization.CultureInfo.InvariantCulture)+"-"+period;
 
     public async Task<PreparationResult> PrepareAsync(PrepareInput input,string purpose,CancellationToken ct)
     {
@@ -84,7 +86,7 @@ public sealed class ParentPreparationService(IAppDbContext db, ReportService rep
             var target=await deliberations.ParentBulletinContactAsync(promotion,period,input.EnrollmentId,ct);
             if (target.ClosedAtUtc!=closed) throw new ConflictException("La clôture a été modifiée.");
             actual=Digits(target.ParentPhone);
-            revision=target.ClosedAtUtc.ToString("yyyyMMddHHmmssfffffff",System.Globalization.CultureInfo.InvariantCulture)+"-"+period;
+            revision=BulletinRevision(target.ClosedAtUtc,period);
         }
         else throw new DomainException("type","Type de notification inconnu.");
         if (actual is null || actual!=Digits(input.ExpectedParent))
@@ -93,18 +95,34 @@ public sealed class ParentPreparationService(IAppDbContext db, ReportService rep
         if (!store.Outbox.HasConsent(school,input.EnrollmentId,proof))
         {
             store.Outbox.Grant(school,input.EnrollmentId,proof);
-            audit.Record("parents.whatsapp.consentement","Inscription",input.EnrollmentId,"Consentement WhatsApp attesté par le secrétariat.");
+            audit.Record("parents.whatsapp.consentement","Inscription",input.EnrollmentId.ToString("D"),"Consentement WhatsApp attesté par le secrétariat.");
         }
-        if (!store.Outbox.Queue(school,input.EnrollmentId,purpose,revision))
+        if (!store.Outbox.Queue(school,input.EnrollmentId,purpose,revision,manual:true))
         {
             await db.SaveChangesAsync(ct);
             return new("already-" + (store.Outbox.Status(school,input.EnrollmentId,purpose,revision) ?? "cancelled"),"Dossier déjà préparé ou annulé. Aucun nouvel envoi automatique.");
         }
-        if (!store.Outbox.MarkPrepared(school,input.EnrollmentId,purpose,revision))
-            throw new ConflictException("Le consentement a été retiré.");
-        audit.Record("parents.whatsapp.preparation","Inscription",input.EnrollmentId,$"Préparation manuelle : {purpose}. Aucun envoi confirmé.");
+        audit.Record("parents.whatsapp.preparation","Inscription",input.EnrollmentId.ToString("D"),$"Préparation manuelle : {purpose}. Aucun envoi confirmé.");
         await db.SaveChangesAsync(ct);
         return new("manual-prepared","Préparé dans le journal; aucun message envoyé.");
+    }
+
+    public sealed record AutomaticConsentInput(Guid EnrollmentId, string ExpectedParent, string Purpose, bool ExplicitAutomaticConsent);
+    public async Task<PreparationResult> AuthorizeAutomaticAsync(AutomaticConsentInput input,CancellationToken ct)
+    {
+        if (!input.ExplicitAutomaticConsent || input.Purpose is not ("arrears" or "bulletin"))
+            throw new DomainException("consentement","L'autorisation explicite du parent et le type de notification sont requis.");
+        var school=await db.Schools.AsNoTracking().Select(s=>s.Id).SingleAsync(ct);
+        var year=await db.AcademicYears.AsNoTracking().Where(y=>y.IsCurrent).Select(y=>y.Id).SingleAsync(ct);
+        var enrollment=await db.Enrollments.AsNoTracking().Include(e=>e.Student).SingleOrDefaultAsync(e=>e.Id==input.EnrollmentId && e.AcademicYearId==year,ct)
+            ?? throw new NotFoundException("Inscription courante introuvable.");
+        var parent=enrollment.Student;
+        var actual=Digits(string.IsNullOrWhiteSpace(parent?.GuardianPhone)?parent?.GuardianPhone2:parent?.GuardianPhone);
+        if (actual is null || actual!=Digits(input.ExpectedParent)) throw new ConflictException("Contact parent modifié.");
+        store.Outbox.GrantAutomatic(school,enrollment.Id,input.Purpose,store.Proof(school,enrollment.Id,actual));
+        audit.Record("parents.whatsapp.automatique","Inscription",enrollment.Id.ToString("D"),$"Consentement parental explicite attesté pour {input.Purpose}.");
+        await db.SaveChangesAsync(ct);
+        return new("consent-recorded","Consentement enregistré. Aucun envoi n’a été déclenché par cette action.");
     }
 
     public async Task RevokeAsync(Guid enrollment,CancellationToken ct)
@@ -112,7 +130,7 @@ public sealed class ParentPreparationService(IAppDbContext db, ReportService rep
         var school=await db.Schools.AsNoTracking().Select(s=>s.Id).SingleAsync(ct);
         if (!await db.Enrollments.AsNoTracking().AnyAsync(e=>e.Id==enrollment,ct)) throw new NotFoundException("Inscription introuvable.");
         store.Outbox.Revoke(school,enrollment);
-        audit.Record("parents.whatsapp.retrait","Inscription",enrollment,"Consentement WhatsApp retiré.");
+        audit.Record("parents.whatsapp.retrait","Inscription",enrollment.ToString("D"),"Consentement WhatsApp retiré.");
         await db.SaveChangesAsync(ct);
     }
 }

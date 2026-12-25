@@ -651,6 +651,7 @@ public static class ScoliaEndpoints
             s.PrepareAsync(input,"arrears",ct)).RequireAuthorization(Permissions.ReportsRead).RequireAuthorization(Permissions.PaymentsRead);
         group.MapPost("/bulletin/preparer", (Scolia.Infrastructure.Reports.ParentPreparationService.PrepareInput input, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) =>
             s.PrepareAsync(input,"bulletin",ct)).RequireAuthorization(Permissions.DeliberationManage);
+        group.MapPost("/consentement-automatique", (Scolia.Infrastructure.Reports.ParentPreparationService.AutomaticConsentInput input, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) => s.AuthorizeAutomaticAsync(input,ct));
         group.MapDelete("/consentement/{inscriptionId:guid}", (Guid inscriptionId, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) => s.RevokeAsync(inscriptionId,ct));
     }
 

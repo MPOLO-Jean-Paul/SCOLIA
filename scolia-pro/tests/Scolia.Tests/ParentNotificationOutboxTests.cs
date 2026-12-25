@@ -54,14 +54,18 @@ public sealed class ParentNotificationOutboxTests
         var proof = ParentNotificationOutbox.ContactProof(new byte[32],school,enrollment,"243810000002");
         queue.Grant(school,enrollment,proof);
         Assert.True(queue.HasConsent(school,enrollment,proof));
-        Assert.True(queue.Queue(school,enrollment,"arrears","2026-12"));
-        Assert.True(queue.MarkPrepared(school,enrollment,"arrears","2026-12"));
+        Assert.True(queue.Queue(school,enrollment,"arrears","2026-12",manual:true));
+        Assert.False(queue.AllowsAutomatic(school,enrollment,"arrears",proof));
+        queue.GrantAutomatic(school,enrollment,"arrears",proof);
+        Assert.True(queue.AllowsAutomatic(school,enrollment,"arrears",proof));
+        Assert.False(queue.AllowsAutomatic(school,enrollment,"bulletin",proof));
         using var restart = new ParentNotificationOutbox(memory.ConnectionString);
         Assert.Equal("manual-prepared",restart.Status(school,enrollment,"arrears","2026-12"));
         Assert.False(restart.Queue(school,enrollment,"arrears","2026-12"));
         Assert.False(await restart.DispatchOneAsync(school,(_,_)=>throw new InvalidOperationException("Sans résolution"),new FixtureTransport {Active=true}));
         restart.Revoke(school,enrollment);
         Assert.False(restart.HasConsent(school,enrollment,proof));
+        Assert.False(restart.AllowsAutomatic(school,enrollment,"arrears",proof));
         Assert.False(restart.Queue(school,enrollment,"arrears","2027-01"));
     }
 

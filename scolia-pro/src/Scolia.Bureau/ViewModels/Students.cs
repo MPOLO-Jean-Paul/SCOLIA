@@ -596,7 +596,11 @@ public sealed class StudentDetailPage : PageViewModel
         if (Shell.Can(Perm.StudentsWrite)) Action("Changer de promotion", MaterialIconKind.SwapHorizontal, ChangePromotionAsync);
         if (Shell.Can(Perm.SponsorshipManage)) Action("Prise en charge", MaterialIconKind.ShieldAccount, NewSponsorshipAsync);
         if (Shell.Can(Perm.PaymentsRead) && Shell.Can(Perm.StudentsWrite)) Action("Préparer une relance WhatsApp", MaterialIconKind.Whatsapp, RemindAsync);
-        if (Shell.Can(Perm.StudentsWrite)) MenuAction("Retirer le consentement WhatsApp", MaterialIconKind.Whatsapp, WithdrawParentWhatsAppAsync);
+        if (Shell.Can(Perm.StudentsWrite))
+        {
+            MenuAction("Autoriser les notifications automatiques WhatsApp", MaterialIconKind.Whatsapp, AuthorizeParentWhatsAppAsync);
+            MenuAction("Retirer le consentement WhatsApp", MaterialIconKind.Whatsapp, WithdrawParentWhatsAppAsync);
+        }
         if (StudentsPage.CanDelete(Shell)) Action("Supprimer le dossier", MaterialIconKind.Delete, DeleteAsync, danger: true);
         ActionRefresh();
     }
@@ -690,6 +694,27 @@ public sealed class StudentDetailPage : PageViewModel
             ? "Aucun contact parent sur la fiche : ajoutez-le avec « Modifier »."
             : "Rien à relancer : aucun mois en retard.");
         return Task.CompletedTask;
+    }
+
+    private async Task AuthorizeParentWhatsAppAsync()
+    {
+        if (enrollment is not { } current || !Shell.Can(Perm.StudentsWrite) ||
+            ParentWhatsApp.Digits(string.IsNullOrWhiteSpace(student?.GuardianPhone) ? student?.GuardianPhone2 : student?.GuardianPhone) is not { } digits)
+        { Shell.Notify("Ajoutez un contact parent valide."); return; }
+        var account = Shell.Session;
+        var form = new FormViewModel("Consentement WhatsApp du parent", $"{title} · {current.PromotionCode} · +{digits}", async f =>
+        {
+            if (!ReferenceEquals(account,Shell.Session) || Shell.IsLocked || enrollment?.Id!=current.Id) return false;
+            if (!f.Flag("consentement")) throw new InvalidOperationException("Le parent doit autoriser expressément ces notifications automatiques.");
+            var result=await Shell.Api.SendAsync<ParentPreparationResult>(HttpMethod.Post,"api/notifications-parents/consentement-automatique",
+                new { enrollmentId=current.Id, expectedParent=digits, purpose=f.ChoiceValue("type"), explicitAutomaticConsent=true });
+            Shell.Notify(result.Notice);
+            return true;
+        })
+        { Message = "Le parent a demandé et accepté ce canal, ce numéro et ce type de contenu. Il peut retirer son consentement auprès du secrétariat.", SubmitText = "Enregistrer le consentement" };
+        form.AddChoice("type","Notifications autorisées",[new("arrears","Relances de paiement"),new("bulletin","Bulletins PDF après clôture")],required:true);
+        form.AddFlag("consentement","Je confirme l’autorisation explicite du parent",false);
+        await Shell.Ask(form);
     }
 
     private async Task WithdrawParentWhatsAppAsync()
