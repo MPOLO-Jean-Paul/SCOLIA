@@ -1,5 +1,7 @@
 namespace Scolia.Bureau.Infrastructure;
 
+internal sealed record ParentPreparationResult(string Status, string Notice);
+
 /// <summary>Uniquement contact parent vérifié de RDC, jamais téléphone personnel de l'apprenant.</summary>
 internal static class ParentWhatsApp
 {

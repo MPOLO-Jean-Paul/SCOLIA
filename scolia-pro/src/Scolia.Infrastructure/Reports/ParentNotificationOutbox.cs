@@ -87,6 +87,34 @@ public sealed class ParentNotificationOutbox : IDisposable
         tx.Commit();
     }
 
+    public bool HasConsent(Guid school, Guid enrollment, string proof)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM parent_consent WHERE school=$school AND enrollment=$id AND proof=$proof";
+        cmd.Parameters.AddWithValue("$school",school.ToString("N"));
+        cmd.Parameters.AddWithValue("$id",enrollment.ToString("N"));
+        cmd.Parameters.AddWithValue("$proof",proof);
+        return Convert.ToInt64(cmd.ExecuteScalar()) == 1;
+    }
+
+    /// <summary>Manual handoff explicitly distinguished from network acceptance or delivery.</summary>
+    public bool MarkPrepared(Guid school, Guid enrollment, string purpose, string revision)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            UPDATE parent_notice SET state='manual-prepared' WHERE school=$school AND enrollment=$id AND purpose=$purpose AND revision=$revision
+            AND state='pending' AND EXISTS(SELECT 1 FROM parent_consent c WHERE c.school=parent_notice.school AND c.enrollment=parent_notice.enrollment
+            AND c.revision=parent_notice.consent AND c.proof=parent_notice.proof);
+            """;
+        cmd.Parameters.AddWithValue("$school",school.ToString("N"));
+        cmd.Parameters.AddWithValue("$id",enrollment.ToString("N"));
+        cmd.Parameters.AddWithValue("$purpose",purpose);
+        cmd.Parameters.AddWithValue("$revision",revision);
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
     public void Revoke(Guid school, Guid enrollment)
     {
         using var db = Open();

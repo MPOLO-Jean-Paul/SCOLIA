@@ -267,6 +267,7 @@ public static class ScoliaEndpoints
             .RequireAuthorization(Permissions.PilotageRead);
         MapAcademics(secured);
         MapDeliberation(secured);
+        MapParentNotifications(secured);
         MapStaff(secured);
         MapAdministration(secured);
     }
@@ -641,6 +642,16 @@ public static class ScoliaEndpoints
         k.MapGet("/situation", (DateOnly? date, CashService c, CancellationToken ct) => c.SituationAsync(date, ct));
         k.MapGet("/arretes", (CashService c, CancellationToken ct) => c.ClosingsAsync(ct));
         k.MapPost("/arretes", (CashClosingRequest input, CashService c, CancellationToken ct) => c.CloseAsync(input, ct)).RequireAuthorization(Permissions.CashClose);
+    }
+
+    private static void MapParentNotifications(RouteGroupBuilder api)
+    {
+        var group=api.MapGroup("/notifications-parents").RequireAuthorization(Permissions.StudentsWrite).RequireAuthorization(Permissions.StudentsRead);
+        group.MapPost("/relance/preparer", (Scolia.Infrastructure.Reports.ParentPreparationService.PrepareInput input, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) =>
+            s.PrepareAsync(input,"arrears",ct)).RequireAuthorization(Permissions.ReportsRead).RequireAuthorization(Permissions.PaymentsRead);
+        group.MapPost("/bulletin/preparer", (Scolia.Infrastructure.Reports.ParentPreparationService.PrepareInput input, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) =>
+            s.PrepareAsync(input,"bulletin",ct)).RequireAuthorization(Permissions.DeliberationManage);
+        group.MapDelete("/consentement/{inscriptionId:guid}", (Guid inscriptionId, Scolia.Infrastructure.Reports.ParentPreparationService s, CancellationToken ct) => s.RevokeAsync(inscriptionId,ct));
     }
 
     private static void MapReports(RouteGroupBuilder api)

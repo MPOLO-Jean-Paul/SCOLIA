@@ -47,6 +47,8 @@ public static class DependencyInjection
         // Rapport journalier : PDF du jour à l'heure choisie, envoyé par WhatsApp si l'établissement l'a configuré.
         services.AddHttpClient("whatsapp", c => c.Timeout = TimeSpan.FromSeconds(60));
         services.AddSingleton<Reports.DailyReportStore>();
+        services.AddSingleton(sp => new Reports.ParentPreparationStore(sp.GetRequiredService<IOptions<ScoliaStorageOptions>>().Value.DataDirectory));
+        services.AddScoped<Reports.ParentPreparationService>();
         services.AddSingleton<Reports.WhatsAppCloudSender>();
         services.AddSingleton<Reports.EmailReportSender>();
         services.AddSingleton<Reports.DailyReportRunner>();

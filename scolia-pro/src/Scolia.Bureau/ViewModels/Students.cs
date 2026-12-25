@@ -595,7 +595,8 @@ public sealed class StudentDetailPage : PageViewModel
         if (Shell.Can(Perm.StudentsWrite)) Action("Changer le statut", MaterialIconKind.AccountSwitch, ChangeStatusAsync);
         if (Shell.Can(Perm.StudentsWrite)) Action("Changer de promotion", MaterialIconKind.SwapHorizontal, ChangePromotionAsync);
         if (Shell.Can(Perm.SponsorshipManage)) Action("Prise en charge", MaterialIconKind.ShieldAccount, NewSponsorshipAsync);
-        if (Shell.Can(Perm.PaymentsRead)) Action("Relancer par WhatsApp", MaterialIconKind.Whatsapp, RemindAsync);
+        if (Shell.Can(Perm.PaymentsRead) && Shell.Can(Perm.StudentsWrite)) Action("Préparer une relance WhatsApp", MaterialIconKind.Whatsapp, RemindAsync);
+        if (Shell.Can(Perm.StudentsWrite)) MenuAction("Retirer le consentement WhatsApp", MaterialIconKind.Whatsapp, WithdrawParentWhatsAppAsync);
         if (StudentsPage.CanDelete(Shell)) Action("Supprimer le dossier", MaterialIconKind.Delete, DeleteAsync, danger: true);
         ActionRefresh();
     }
@@ -684,11 +685,20 @@ public sealed class StudentDetailPage : PageViewModel
     /// <summary>Relance du parent depuis la fiche : le message cite le reste exigible et les mois en retard.</summary>
     private Task RemindAsync()
     {
-        if (whatsAppLink is { Length: > 0 } link) Files.Open(link);
+        if (whatsAppLink is { Length: > 0 }) return Shell.Open(() => new DebtorsPage(Shell));
         else Shell.Notify(student?.GuardianPhone is null && student?.GuardianPhone2 is null
             ? "Aucun contact parent sur la fiche : ajoutez-le avec « Modifier »."
             : "Rien à relancer : aucun mois en retard.");
         return Task.CompletedTask;
+    }
+
+    private async Task WithdrawParentWhatsAppAsync()
+    {
+        if (enrollment is not { } current || !Shell.Can(Perm.StudentsWrite)) return;
+        var account = Shell.Session;
+        if (!await Shell.Confirm("Retirer le consentement WhatsApp", $"{title} · {current.PromotionCode}. Annuler toute notification future pour cette inscription ?", "Retirer") || !ReferenceEquals(account,Shell.Session) || Shell.IsLocked || enrollment?.Id != current.Id) return;
+        await Shell.Api.SendAsync(HttpMethod.Delete,$"api/notifications-parents/consentement/{current.Id}",new { });
+        Shell.Notify("Consentement retiré. Une nouvelle autorisation sera requise.");
     }
 
     public Guid StudentId => studentId;

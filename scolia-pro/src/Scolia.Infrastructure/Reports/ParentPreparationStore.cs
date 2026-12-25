@@ -1,0 +1,118 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Scolia.Application.Abstractions;
+using Scolia.Application.Dtos;
+using Scolia.Application.Services;
+using Scolia.Domain.Common;
+using Scolia.Infrastructure.Backup;
+using System.Security.Cryptography;
+
+namespace Scolia.Infrastructure.Reports;
+
+/// <summary>Stockage local dédié au secrétariat. Secret HMAC distinct du rapport journalier et des sauvegardes.</summary>
+public sealed class ParentPreparationStore : IDisposable
+{
+    private readonly byte[] key;
+    public ParentNotificationOutbox Outbox { get; }
+    public ParentPreparationStore(string dataDirectory)
+    {
+        var folder = Path.Combine(dataDirectory,"parent-notifications");
+        Directory.CreateDirectory(folder);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var path = Path.Combine(folder,"consent-v1.key");
+        if (!File.Exists(path))
+        {
+            var generated = RandomNumberGenerator.GetBytes(32);
+            try
+            {
+                using var file = LocalBackupProtection.CreatePrivate(path);
+                file.Write(generated);
+                file.Flush(true);
+            }
+            finally { CryptographicOperations.ZeroMemory(generated); }
+        }
+        if (new FileInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Clé de consentement invalide.");
+        key = File.ReadAllBytes(path);
+        if (key.Length != 32) throw new IOException("Clé de consentement invalide.");
+        var db = Path.Combine(folder,"metadata.sqlite");
+        var builder = new SqliteConnectionStringBuilder { DataSource=db };
+        Outbox = new(builder.ConnectionString);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(db,UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    public string Proof(Guid school,Guid enrollment,string digits) => ParentNotificationOutbox.ContactProof(key,school,enrollment,digits);
+    public void Dispose()
+    {
+        Outbox.Dispose();
+        CryptographicOperations.ZeroMemory(key);
+    }
+}
+
+public sealed class ParentPreparationService(IAppDbContext db, ReportService reports, DeliberationService deliberations,
+    IClock clock, ParentPreparationStore store, IAuditLog audit)
+{
+    public sealed record PrepareInput(Guid EnrollmentId, string ExpectedParent, bool ConsentAttested, Guid? PromotionId = null, string? Period = null, DateTime? ClosedAtUtc = null);
+    public sealed record PreparationResult(string Status, string Notice);
+
+    private static string? Digits(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var phone=raw.Trim();
+        if (phone.StartsWith('+')) phone=phone[1..];
+        if (phone.Length==10 && phone[0]=='0') phone="243"+phone[1..];
+        return phone.Length==12 && phone.StartsWith("243",StringComparison.Ordinal) && phone[3]!='0' && phone.All(char.IsAsciiDigit) ? phone : null;
+    }
+
+    public async Task<PreparationResult> PrepareAsync(PrepareInput input,string purpose,CancellationToken ct)
+    {
+        if (!input.ConsentAttested) throw new DomainException("consentement","Le consentement du parent doit être attesté.");
+        var school=await db.Schools.AsNoTracking().Select(s=>s.Id).SingleAsync(ct);
+        string? actual;
+        string revision;
+        if (purpose=="arrears")
+        {
+            var rows=await reports.DebtorsAsync(new DebtorQuery(null,2,null,null),ct);
+            var row=rows.FirstOrDefault(r=>r.EnrollmentId==input.EnrollmentId && r.OverdueMonths>=2 && r.Overdue>0)
+                ?? throw new ConflictException("Cette inscription ne présente plus deux mois de retard.");
+            actual=Digits(row.ParentContact);
+            revision=clock.Today.ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else if (purpose=="bulletin")
+        {
+            if (input.PromotionId is not { } promotion || input.Period is not { } period || input.ClosedAtUtc is not { } closed)
+                throw new DomainException("bulletin","Publication clôturée requise.");
+            var target=await deliberations.ParentBulletinContactAsync(promotion,period,input.EnrollmentId,ct);
+            if (target.ClosedAtUtc!=closed) throw new ConflictException("La clôture a été modifiée.");
+            actual=Digits(target.ParentPhone);
+            revision=target.ClosedAtUtc.ToString("yyyyMMddHHmmssfffffff",System.Globalization.CultureInfo.InvariantCulture)+"-"+period;
+        }
+        else throw new DomainException("type","Type de notification inconnu.");
+        if (actual is null || actual!=Digits(input.ExpectedParent))
+            throw new ConflictException("Le contact parent a changé ou n’est pas valide.");
+        var proof=store.Proof(school,input.EnrollmentId,actual);
+        if (!store.Outbox.HasConsent(school,input.EnrollmentId,proof))
+        {
+            store.Outbox.Grant(school,input.EnrollmentId,proof);
+            audit.Record("parents.whatsapp.consentement","Inscription",input.EnrollmentId,"Consentement WhatsApp attesté par le secrétariat.");
+        }
+        if (!store.Outbox.Queue(school,input.EnrollmentId,purpose,revision))
+        {
+            await db.SaveChangesAsync(ct);
+            return new("already-" + (store.Outbox.Status(school,input.EnrollmentId,purpose,revision) ?? "cancelled"),"Dossier déjà préparé ou annulé. Aucun nouvel envoi automatique.");
+        }
+        if (!store.Outbox.MarkPrepared(school,input.EnrollmentId,purpose,revision))
+            throw new ConflictException("Le consentement a été retiré.");
+        audit.Record("parents.whatsapp.preparation","Inscription",input.EnrollmentId,$"Préparation manuelle : {purpose}. Aucun envoi confirmé.");
+        await db.SaveChangesAsync(ct);
+        return new("manual-prepared","Préparé dans le journal; aucun message envoyé.");
+    }
+
+    public async Task RevokeAsync(Guid enrollment,CancellationToken ct)
+    {
+        var school=await db.Schools.AsNoTracking().Select(s=>s.Id).SingleAsync(ct);
+        if (!await db.Enrollments.AsNoTracking().AnyAsync(e=>e.Id==enrollment,ct)) throw new NotFoundException("Inscription introuvable.");
+        store.Outbox.Revoke(school,enrollment);
+        audit.Record("parents.whatsapp.retrait","Inscription",enrollment,"Consentement WhatsApp retiré.");
+        await db.SaveChangesAsync(ct);
+    }
+}
