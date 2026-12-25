@@ -6,6 +6,7 @@ using Scolia.Application.Abstractions;
 using Scolia.Application.Dtos;
 using Scolia.Application.Services;
 using Scolia.Domain.Deliberation;
+using Scolia.Domain.Common;
 using Scolia.Infrastructure.Persistence;
 using System.Globalization;
 
