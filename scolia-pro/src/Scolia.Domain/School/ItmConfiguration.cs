@@ -39,7 +39,7 @@ public static class ItmConfiguration
         var item = FindSection(section) ?? throw new ArgumentException("Section ITM/IEM inconnue.");
         if (level is < 1 or > 9 || !IsApproach(approach)) throw new ArgumentException("Niveau ou approche ITM/IEM invalide.");
         // Quatre caractères, distincts des codes historiques INF1, ACC1, TLM1.
-        return item.ShortPrefix + (approach == "APC" ? "C" : "O") + level;
+        return item.ShortPrefix + (approach == "APC" ? "A" : "O") + level;
     }
 
     public static string PromotionName(string section, int level, string approach)

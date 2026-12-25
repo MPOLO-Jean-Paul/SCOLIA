@@ -24,20 +24,20 @@ public sealed class ItmProgramTests : IDisposable
         };
         var legacy = await admin.Post("/api/etablissement/promotions", Input("LEG9", "Classe historique")).Ok();
         Assert.Equal("LEG9", legacy.GetProperty("code").GetString());
-        var first = await admin.Post("/api/etablissement/promotions", Input("AEC9", "Classe", "APC", "AE")).Ok();
+        var first = await admin.Post("/api/etablissement/promotions", Input("AEA9", "Classe", "APC", "AE")).Ok();
         var second = await admin.Post("/api/etablissement/promotions", Input("AEO9", "Classe", "APO", "AE")).Ok();
         var id = first.GetProperty("id").GetGuid();
         var secondId = second.GetProperty("id").GetGuid();
         Assert.NotEqual(id, second.GetProperty("id").GetGuid());
         Assert.Equal("Classe (APC)", first.GetProperty("name").GetString());
         Assert.Equal("Classe (APO)", second.GetProperty("name").GetString());
-        await admin.Put($"/api/etablissement/promotions/{id}", Input("AEC9", "Classe", "APC", "AE")).Ok();
+        await admin.Put($"/api/etablissement/promotions/{id}", Input("AEA9", "Classe", "APC", "AE")).Ok();
         // An old client omits the approach: it may update the name/frais, not erase the method/section.
-        var edit = await admin.Put($"/api/etablissement/promotions/{id}", Input("AEC9", "Classe")).Ok();
+        var edit = await admin.Put($"/api/etablissement/promotions/{id}", Input("AEA9", "Classe")).Ok();
         Assert.Equal("APC", edit.GetProperty("itmApproach").GetString());
         Assert.EndsWith("(APC)", edit.GetProperty("name").GetString());
         Assert.Equal(System.Net.HttpStatusCode.BadRequest,
-            (await admin.Put($"/api/etablissement/promotions/{id}", Input("AEC9", "Classe", "APO", "AE")).Fail()).Item1);
+            (await admin.Put($"/api/etablissement/promotions/{id}", Input("AEA9", "Classe", "APO", "AE")).Fail()).Item1);
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
         Assert.Null((await db.Promotions.SingleAsync(x => x.Code == "LEG9")).ItmApproach);
@@ -77,7 +77,7 @@ public sealed class ItmProgramTests : IDisposable
         };
         var apo = await admin.Post("/api/etablissement/promotions", Input("INO1", "APO")).Ok();
         var apoId = apo.GetProperty("id").GetGuid();
-        var apc = await admin.Post("/api/etablissement/promotions", Input("INC1", "APC")).Ok();
+        var apc = await admin.Post("/api/etablissement/promotions", Input("INA1", "APC")).Ok();
         var apcId = apc.GetProperty("id").GetGuid();
         Guid[] firstIds;
         using (var scope = app.Services.CreateScope())
@@ -129,5 +129,6 @@ public sealed class ItmProgramTests : IDisposable
         Assert.Throws<DomainException>(() => ItmPrograms.Build(promotion, fixture with { Courses = [row, row] }));
         Assert.Null(ItmPrograms.Find("AE", 9, "APO"));
         Assert.NotEqual(ItmConfiguration.SuggestedCode("ACC", 1, "APC"), ItmConfiguration.SuggestedCode("ACC", 1, "APO"));
+        Assert.NotEqual("ACC1", ItmConfiguration.SuggestedCode("ACC", 1, "APC"));
     }
 }
