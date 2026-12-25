@@ -863,7 +863,14 @@ public sealed class DeliberationApiTests : IDisposable
         }
         Assert.Equal(12, code.Length);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"{D}/bulletin.pdf?promotionId={setup.PromotionId}&periode=S1&inscriptionId={a}")).StatusCode);
+        var path = $"{D}/bulletin-parent?promotionId={setup.PromotionId}&periode=S1&inscriptionId={a}";
+        var contact = await admin.GetAsync(path).Ok();
+        Assert.Equal(a, contact.GetProperty("enrollmentId").GetString());
+        Assert.Equal("0812345678", contact.GetProperty("parentPhone").GetString());
+        var closedAt = Uri.EscapeDataString(contact.GetProperty("closedAtUtc").GetString()!);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"{D}/bulletin-parent.pdf?promotionId={setup.PromotionId}&periode=S1&inscriptionId={a}&closedAtUtc={closedAt}")).StatusCode);
         var anonymous = app.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);
         var verified = await anonymous.GetAsync($"/api/verifier-bulletin/{code}").Ok();
         Assert.True(verified.GetProperty("found").GetBoolean());
         Assert.Equal("MUKENDI K. G.", verified.GetProperty("student").GetString());
@@ -871,6 +878,8 @@ public sealed class DeliberationApiTests : IDisposable
         Assert.False((await anonymous.GetAsync("/api/verifier-bulletin/ZZZZZZZZZZZZ").Ok()).GetProperty("found").GetBoolean());
         await admin.Post($"{D}/reouverture", new { promotionId = setup.PromotionId, period = "S1", password = "Scolia2026!", reason = "Erreur de report sur une copie" }).Ok();
         Assert.False((await anonymous.GetAsync($"/api/verifier-bulletin/{code}").Ok()).GetProperty("found").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync($"{D}/bulletin-parent.pdf?promotionId={setup.PromotionId}&periode=S1&inscriptionId={a}&closedAtUtc={closedAt}")).StatusCode);
     }
 
     [Fact]

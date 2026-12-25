@@ -1,0 +1,76 @@
+using Microsoft.Data.Sqlite;
+using Scolia.Infrastructure.Reports;
+
+namespace Scolia.Tests;
+
+public sealed class ParentNotificationOutboxTests
+{
+    [Fact]
+    public async Task Consent_dedup_revalidation_and_unknown_delivery_remain_safe_across_restart()
+    {
+        using var connection = new SqliteConnection("Data Source=parent-notification-fixture;Mode=Memory;Cache=Shared");
+        connection.Open();
+        using var q = new ParentNotificationOutbox(connection.ConnectionString);
+        using var restarted = new ParentNotificationOutbox(connection.ConnectionString);
+        var school = Guid.NewGuid();
+        var pupil = Guid.NewGuid();
+        var proof = ParentNotificationOutbox.ContactProof(new byte[32],school,pupil,"243810000001");
+        var transport = new FixtureTransport();
+        Task<ParentNoticeDelivery?> Resolve(ParentNotice n, CancellationToken ct)
+            => Task.FromResult<ParentNoticeDelivery?>(new(proof,"243810000001",[1,2,3]));
+        Assert.False(q.Queue(school,pupil,"arrears","2026-12"));
+        q.Grant(school,pupil,proof);
+        Assert.True(q.Queue(school,pupil,"arrears","2026-12"));
+        Assert.False(q.Queue(school,pupil,"arrears","2026-12"));
+        Assert.False(await q.DispatchOneAsync(school,Resolve,transport));
+        transport.Active = true;
+        Assert.True(await restarted.DispatchOneAsync(school,Resolve,transport));
+        Assert.Equal("accepted",q.Status(school,pupil,"arrears","2026-12"));
+        Assert.Equal(1,transport.Sends);
+        Assert.False(await q.DispatchOneAsync(school,Resolve,transport));
+        Assert.True(q.Queue(school,pupil,"bulletin","S1:2026-12-25"));
+        Assert.True(await q.DispatchOneAsync(school,(_,_) => Task.FromResult<ParentNoticeDelivery?>(null),transport));
+        Assert.Equal("cancelled",q.Status(school,pupil,"bulletin","S1:2026-12-25"));
+        Assert.True(q.Queue(school,pupil,"bulletin","S1:2026-12-26"));
+        transport.Fail = true;
+        await Assert.ThrowsAsync<IOException>(()=>q.DispatchOneAsync(school,Resolve,transport));
+        Assert.Equal("review",q.Status(school,pupil,"bulletin","S1:2026-12-26"));
+        Assert.False(await new ParentNotificationOutbox(connection.ConnectionString).DispatchOneAsync(school,Resolve,transport));
+        Assert.True(q.Queue(school,pupil,"arrears","2027-01"));
+        q.Revoke(school,pupil);
+        Assert.False(await q.DispatchOneAsync(school,Resolve,transport));
+        Assert.Equal(2,transport.Sends);
+        Assert.Equal("cancelled",q.Status(school,pupil,"arrears","2027-01"));
+    }
+
+    [Fact]
+    public async Task Official_transport_is_disabled_by_default_and_does_not_call_network()
+    {
+        using var http = new HttpClient(new NoNetworkHandler());
+        var transport = new ParentWhatsAppCloudTransport(http,new());
+        Assert.False(transport.Enabled);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transport.SendAsync(
+            new("fixture",Guid.NewGuid(),Guid.NewGuid(),"arrears","2026-12","fixture","fixture"),
+            new("fixture","243810000001",null),CancellationToken.None));
+    }
+
+    private sealed class FixtureTransport : IParentNoticeTransport
+    {
+        public bool Active { get; set; }
+        public bool Fail { get; set; }
+        public bool Enabled => Active;
+        public int Sends { get; private set; }
+        public Task<string> SendAsync(ParentNotice notice,ParentNoticeDelivery delivery,CancellationToken ct)
+        {
+            Sends++;
+            if (Fail) throw new IOException("synthetic timeout");
+            return Task.FromResult("fixture-accepted");
+        }
+    }
+
+    private sealed class NoNetworkHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+            => throw new Exception("Aucune requête réelle.");
+    }
+}

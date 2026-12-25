@@ -7,7 +7,7 @@ internal static class ParentWhatsApp
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var phone = raw.Trim();
-        if (phone.StartsWith("+", StringComparison.Ordinal)) phone = phone[1..];
+        if (phone.StartsWith('+')) phone = phone[1..];
         if (phone.Length == 10 && phone[0] == '0') phone = "243" + phone[1..];
         if (phone.Length != 12 || !phone.StartsWith("243", StringComparison.Ordinal) || phone[3] == '0' || phone.Any(c => c < '0' || c > '9')) return null;
         return phone;
