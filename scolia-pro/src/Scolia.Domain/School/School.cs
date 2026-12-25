@@ -137,6 +137,9 @@ public sealed class Section : Entity
 public sealed class Promotion : Entity
 {
     public Guid AcademicYearId { get; set; }
+    public string? ItmSectionCode { get; set; }
+    public string? ItmApproach { get; set; }
+    public string? ItmProgramReference { get; set; }
     /// <summary>Cycle du complexe scolaire, absent des promotions ITM historiques.</summary>
     public Guid? SchoolCycleId { get; set; }
     /// <summary>Université LMD : filière, parcours ou spécialité de la promotion.</summary>

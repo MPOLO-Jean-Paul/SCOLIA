@@ -7,6 +7,7 @@ public sealed class Course : Entity
 {
     public Guid AcademicYearId { get; set; }
     public Guid PromotionId { get; set; }
+    public string? ProgramType { get; set; }
     /// <summary>Numéro du cours dans la promotion, de 1 à 9999. Il reste réservé même après archivage.</summary>
     public int Number { get; set; }
     public string Name { get; set; } = string.Empty;

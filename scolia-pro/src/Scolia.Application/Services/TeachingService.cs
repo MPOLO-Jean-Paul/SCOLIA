@@ -263,7 +263,7 @@ public sealed class TeachingService(IAppDbContext db, IWriteGate gate, IAuditLog
         {
             Guid? teacher = current.TryGetValue(c.Id, out var t) ? t : null;
             return new CourseDto(c.Id, c.PromotionId, codes.GetValueOrDefault(c.PromotionId) ?? string.Empty, c.Number, c.Name, c.Coefficient, c.Hours, c.MaxScore,
-                teacher, teacher is { } id ? names.GetValueOrDefault(id) : null, c.IsActive, counts.GetValueOrDefault(c.Id), DeliberationText.Semester(c.Semester));
+                teacher, teacher is { } id ? names.GetValueOrDefault(id) : null, c.IsActive, counts.GetValueOrDefault(c.Id), DeliberationText.Semester(c.Semester), c.ProgramType);
         }).ToList();
     }
 }

@@ -269,7 +269,14 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border Background="{DynamicResource Surface2Brush}" CornerRadius="6" Padding="10" Margin="0,0,0,8">
-                      <Grid ColumnDefinitions="90,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="{DynamicResource ContentGap8}">
+                      <StackPanel Spacing="8"><StackPanel IsVisible="{Binding IsItm}" Spacing="5">
+                                <TextBlock Text="Section" Classes="muted" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding ItmSections}" SelectedItem="{Binding ItmSection}" HorizontalAlignment="Stretch" AutomationProperties.Name="Section ITM IEM" />
+                                <TextBlock Text="Approche pédagogique" Classes="muted" />
+                                <ComboBox ItemsSource="{Binding ItmApproaches}" SelectedItem="{Binding ItmApproach}" HorizontalAlignment="Stretch" AutomationProperties.Name="Approche APC ou APO" />
+                                <TextBlock Text="Niveau" Classes="muted" />
+                                <ComboBox ItemsSource="{Binding ItmLevels}" SelectedItem="{Binding ItmLevel}" HorizontalAlignment="Stretch" AutomationProperties.Name="Niveau ITM IEM" />
+                              </StackPanel><Grid ColumnDefinitions="90,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="{DynamicResource ContentGap8}">
                         <TextBox Classes="w11" Text="{Binding Code}" PlaceholderText="INF1" MaxLength="4" AutomationProperties.Name="Code de la promotion" />
                         <TextBox Classes="w11" Grid.Column="1" Text="{Binding Fee}" PlaceholderText="Montant" AutomationProperties.Name="Montant des frais" />
                         <Button Grid.Column="2" Classes="toolicon" Command="{Binding Remove}" AutomationProperties.Name="Retirer cette promotion" VerticalAlignment="Center"><PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" Width="16" Height="16" /></Button>
@@ -298,7 +305,7 @@
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
                       </Grid>
-                    </Border>
+                    </StackPanel></Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

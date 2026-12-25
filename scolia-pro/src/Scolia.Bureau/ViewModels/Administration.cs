@@ -1630,6 +1630,7 @@ public sealed class SettingsPage : PageViewModel
         // chaque classe, sans le déduire du code ou de la section.
         var plan = await shell.Api.GetAsync<SchoolCycleConfigurationDto>("api/etablissement/cycles");
         var schoolUsesCycles = InstitutionProfiles.UsesSchoolCycles(plan.InstitutionType);
+        var itm = InstitutionProfiles.Canonicalize(plan.InstitutionType) == InstitutionProfiles.ItmIm;
         var schoolIsPublic = plan.Governance == "Public";
         var allowsZeroMonthly = schoolUsesCycles || schoolIsPublic
             || plan.InstitutionType == InstitutionProfiles.SuperieurLmd;
@@ -1664,6 +1665,12 @@ public sealed class SettingsPage : PageViewModel
                     ? "Associez la classe au bon cycle ; vous pouvez laisser la mensualité à zéro si elle ne s'applique pas."
                     : "La mensualité est obligatoire. Pour chaque catégorie, laissez le montant vide si elle ne concerne pas cette classe.", async f =>
         {
+            if (itm && (existing is null || f.ChoiceValue("itmsection") is not null || f.ChoiceValue("itmapproach") is not null)
+                && (ItmConfiguration.FindSection(f.ChoiceValue("itmsection")) is null || !ItmConfiguration.IsApproach(f.ChoiceValue("itmapproach"))))
+            {
+                f.Find("itmapproach").Error = "Choisissez explicitement la section et l’approche APC ou APO.";
+                return false;
+            }
             var monthly = university ? 0m : f.Amount("mensualite");
             decimal total = 0;
             int count = 0;
@@ -1704,7 +1711,9 @@ public sealed class SettingsPage : PageViewModel
             {
                 code = f.Text("code"),
                 name = f.Text("nom"),
-                sectionId = f.ChoiceValue("section") is { } s ? Guid.Parse(s) : (Guid?)null,
+                sectionId = itm ? existing?.SectionId : f.ChoiceValue("section") is { } s ? Guid.Parse(s) : (Guid?)null,
+                itmSectionCode = itm ? f.ChoiceValue("itmsection") : null,
+                itmApproach = itm ? f.ChoiceValue("itmapproach") : null,
                 level = (int)f.Amount("niveau"),
                 capacity,
                 isActive = f.Flag("actif"),
@@ -1724,6 +1733,15 @@ public sealed class SettingsPage : PageViewModel
             shell.Notify(existing is null ? "Promotion créée." : "Promotion enregistrée.");
             return true;
         });
+        if (itm)
+        {
+            form.AddChoice("itmsection", "Section ITM/IEM", ItmConfiguration.Sections.Select(x => new ChoiceItem(x.Code, x.Label)).ToList(),
+                existing?.ItmSectionCode, required: existing is null);
+            form.AddChoice("itmapproach", "Approche pédagogique", new[] { new ChoiceItem("APC", ItmConfiguration.ApproachLabel("APC")),
+                new ChoiceItem("APO", ItmConfiguration.ApproachLabel("APO")) }, existing?.ItmApproach, required: existing is null);
+            form.AddHeader("Programme pédagogique", existing?.ItmProgramReference ??
+                "Le programme vérifié correspondant est ajouté automatiquement s’il est disponible et la promotion ne contient pas déjà de cours. Sinon, aucun cours fictif n’est ajouté.");
+        }
         form.Add("code", "Code (4 caractères)", value: existing?.Code, required: true);
         form.Add("nom", "Désignation", value: existing?.Name, required: true);
         if (schoolUsesCycles)
@@ -1733,7 +1751,7 @@ public sealed class SettingsPage : PageViewModel
         if (university)
             form.AddChoice("filiere", "Filière, parcours ou spécialité", filiereChoices,
                 existing?.AcademicUnitId?.ToString(), required: filiereChoices.Count > 0);
-        form.AddChoice("section", "Section", sectionChoices, existing?.SectionId?.ToString());
+        if (!itm) form.AddChoice("section", "Section", sectionChoices, existing?.SectionId?.ToString());
         form.Add("niveau", university ? "Niveau (1 à 3 : L1 à L3 ; 4 et 5 : M1, M2)" : "Niveau", FieldKind.Amount,
             existing?.Level.ToString() ?? "1", required: true);
         form.Add("capacite", "Capacité", FieldKind.Amount, existing?.Capacity?.ToString());
@@ -1763,7 +1781,27 @@ public sealed class SettingsPage : PageViewModel
             form.Add($"categorie-{category.Id:N}", category.Name + (category.IsActive ? string.Empty : " (désactivée)"), FieldKind.Amount,
                 value?.ToString("0.##", CultureInfo.InvariantCulture), hint: $"{CategoryScheduleLabel(category)} · Montant par échéance : {Format.Money(category.Amount, shell.Session?.CurrencySymbol ?? string.Empty)}");
         }
-        await PredictPromotionAsync(shell, form, sections, existing);
+        if (itm)
+        {
+            var auto = false;
+            form.Changed = field =>
+            {
+                if (auto || existing is not null || field.Key is not ("itmsection" or "itmapproach" or "niveau")) return;
+                var selectedSection = form.ChoiceValue("itmsection");
+                var selectedApproach = form.ChoiceValue("itmapproach");
+                var selectedLevel = (int)form.Amount("niveau");
+                if (ItmConfiguration.FindSection(selectedSection) is null || !ItmConfiguration.IsApproach(selectedApproach) ||
+                    selectedLevel is < 1 or > 9) return;
+                auto = true;
+                try
+                {
+                    form.Find("code").Text = ItmConfiguration.SuggestedCode(selectedSection!, selectedLevel, selectedApproach!);
+                    form.Find("nom").Text = ItmConfiguration.PromotionName(selectedSection!, selectedLevel, selectedApproach!);
+                }
+                finally { auto = false; }
+            };
+        }
+        else await PredictPromotionAsync(shell, form, sections, existing);
         if (university && !schoolIsPublic)
         {
             var annualField = form.Find("annuel");

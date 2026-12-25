@@ -106,11 +106,17 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
                 var copy = new Promotion
                 {
                     AcademicYearId = year.Id, Code = old.Code, Name = old.Name, SectionId = old.SectionId, SchoolCycleId = old.SchoolCycleId,
+                    ItmSectionCode = old.ItmSectionCode, ItmApproach = old.ItmApproach,
                     Level = old.Level, Capacity = old.Capacity,
                     IsActive = old.IsActive, NextPromotionCode = old.NextPromotionCode,
                 };
                 PromotionFeeCopy.Into(old, previous, copy, year, categories);
                 db.Promotions.Add(copy);
+                if (copy.IsActive && ItmPrograms.Find(copy.ItmSectionCode, copy.Level, copy.ItmApproach) is { } official)
+                {
+                    db.Courses.AddRange(ItmPrograms.Build(copy, official));
+                    copy.ItmProgramReference = official.Version + " · " + official.Source;
+                }
             }
         }
         if (input.MakeCurrent || previous is null)
@@ -346,7 +352,7 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
         p.Fees.Where(f => f.Kind == FeeKind.Mensualite).Select(f => f.Amount).DefaultIfEmpty(0).Max(),
         p.Fees.Sum(f => f.Amount), count,
         p.Fees.OrderBy(f => f.DueDate).ThenBy(f => f.Order).Select(f => new FeeItemDto(f.Id, f.Kind.ToString(), f.Label, f.Amount, f.DueDate, f.Order, f.PeriodId, f.CategoryId)).ToList(),
-        p.SchoolCycleId, p.AcademicUnitId);
+        p.SchoolCycleId, p.AcademicUnitId, p.ItmSectionCode, p.ItmApproach, p.ItmProgramReference);
 
     public static IEnumerable<FeeItem> MonthlyFees(Guid promotionId, AcademicYear year, decimal monthly) =>
         year.Periods.OrderBy(p => p.Order).Select(p => new FeeItem
@@ -459,8 +465,51 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
                 wanted.Add((category, FeeKind.Autre, amounts[i], dates[i]));
             }
         }
+        // ITM/IEM : une classification absente signifie « historique non classé », pas APO ou APC.
+        // Les anciens clients n'envoient aucune classification et n'effacent jamais celle déjà choisie.
+        Section? newItmSection = null;
+        var explicitlyItm = input.ItmSectionCode is not null || input.ItmApproach is not null;
+        if (explicitlyItm || promotion.ItmApproach is not null)
+        {
+            if (InstitutionProfiles.Canonicalize(school.InstitutionType) != InstitutionProfiles.ItmIm)
+                throw new DomainException("approche", "La classification APC/APO est réservée aux ITM/IEM.");
+            var sectionCode = input.ItmSectionCode ?? promotion.ItmSectionCode;
+            var approach = input.ItmApproach ?? promotion.ItmApproach;
+            var option = ItmConfiguration.FindSection(sectionCode)
+                ?? throw new DomainException("section", "Choisissez une des cinq sections ITM/IEM.");
+            if (!ItmConfiguration.IsApproach(approach) || input.Level is < 1 or > 9)
+                throw new DomainException("approche", "Choisissez explicitement l’approche APC ou APO et un niveau de 1 à 9.");
+            if (promotion.ItmApproach is not null &&
+                (promotion.ItmSectionCode != sectionCode || promotion.ItmApproach != approach || promotion.Level != input.Level))
+                throw new DomainException("approche", "Cette classification est déjà enregistrée. Créez une promotion distincte pour un autre programme.");
+            if (id is not null && promotion.Code != code)
+                throw new DomainException("code", "La classification préserve le code historique et les matricules de cette promotion.");
+            if (id is not null && promotion.Level != input.Level)
+                throw new DomainException("niveau", "La classification ne doit pas changer le niveau historique.");
+            var canonical = await db.Sections.FirstOrDefaultAsync(x => x.Code == option.Code, ct);
+            if (canonical is null)
+            {
+                if (input.SectionId is not null || promotion.SectionId is not null)
+                    throw new DomainException("section", "La section historique n’a pas le code officiel choisi. Conservez-la sans classification ou vérifiez sa correspondance avant de créer une nouvelle promotion.");
+                canonical = new Section { Code = option.Code, Name = option.Label };
+                newItmSection = canonical;
+                db.Sections.Add(canonical);
+            }
+            if (!ItmConfiguration.SectionMatches(canonical, option))
+                throw new DomainException("section", "Le code de section existe avec une désignation différente. Vérifiez sa correspondance avant de classer la promotion.");
+            if (!canonical.IsActive && promotion.SectionId != canonical.Id)
+                throw new DomainException("section", "La section choisie est désactivée.");
+            if ((input.SectionId is { } requested && requested != canonical.Id)
+                || (promotion.SectionId is { } historical && historical != canonical.Id))
+                throw new DomainException("section", "La classification ne peut pas déplacer une promotion vers une autre section historique.");
+            var caption = ItmConfiguration.WithApproach(input.Name, approach!);
+            if (caption.Length > 120) throw new DomainException("name", "Désignation trop longue avec le suffixe de l’approche.");
+            input = input with { SectionId = canonical.Id, Name = caption };
+            promotion.ItmSectionCode = option.Code;
+            promotion.ItmApproach = approach;
+        }
         // Section : elle doit exister ; une section désactivée ne reçoit plus de nouvelle promotion (l'ancienne reste).
-        if (input.SectionId is { } sectionId && sectionId != promotion.SectionId)
+        if (input.SectionId is { } sectionId && sectionId != promotion.SectionId && newItmSection is null)
         {
             var chosen = await db.Sections.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sectionId, ct)
                 ?? throw new DomainException("sectionId", "La section choisie n'existe plus : actualisez la liste.");
@@ -605,6 +654,16 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
             };
             promotion.Fees.Add(item);
             db.FeeItems.Add(item);
+        }
+        // Même transaction SaveChanges que la promotion et ses frais. Aucun cours existant
+        // (y compris archivé) n'est remplacé, ni un programme injecté deux fois.
+        if (promotion.ItmProgramReference is null && promotion.ItmApproach is not null &&
+            promotion.IsActive && year.IsCurrent && !await db.Courses.AnyAsync(c => c.PromotionId == promotion.Id, ct)
+            && !await db.DeliberationSessions.AnyAsync(d => d.PromotionId == promotion.Id, ct)
+            && ItmPrograms.Find(promotion.ItmSectionCode, promotion.Level, promotion.ItmApproach) is { } program)
+        {
+            db.Courses.AddRange(ItmPrograms.Build(promotion, program));
+            promotion.ItmProgramReference = program.Version + " · " + program.Source;
         }
         audit.Record(id is null ? "promotion.creee" : "promotion.modifiee", "Promotion", promotion.Id.ToString(),
             $"Promotion {promotion.Code} ({year.Label}) : mensualité {Money.Display(input.MonthlyFee, school.CurrencySymbol)}.");
