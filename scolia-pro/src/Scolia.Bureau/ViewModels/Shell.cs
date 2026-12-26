@@ -2415,14 +2415,30 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             return "Paramètres";
         if (name is "Nouveau membre" or "Pointage")
             return "Personnel";
+        if (name == "Inventaire du matériel") return "Ressources et stocks";
+        if (name == "Mon emploi du temps") return "Espace enseignant";
 
         if (name is "Nouvelle inscription" or "Modifier" or "Liste des apprenants" or "Liste des élèves" or "Liste des étudiants")
             return "Secrétariat";
-        if (name is "Nouveau cours" or "Nouvelle évaluation" or "Nouvel incident")
-            return "Scolarité";
-        if (name is "Nouvelle dépense" or "Arrêter la caisse" or "Annuler le reçu"
-            or "Vérifier en ligne" or "Relevé de compte")
-            return "Finances";
+        if (name is "Nouveau cours" or "Nouvelle évaluation") return "Scolarité";
+        if (name == "Nouvel incident") return "Vie scolaire";
+        if (name is "Nouvelle dépense" or "Arrêter la caisse") return "Caisse et dépenses";
+        if (name is "Annuler le reçu" or "Vérifier en ligne" or "Encaisser" or "Encaissement par lot"
+            or "Journal des reçus" or "Reçus (Excel)" or "Reçus (PDF)") return "Encaissements";
+        if (name is "Relevé de compte" or "Situation (PDF)" or "Débiteurs (Excel)" or "Débiteurs (PDF)"
+            or "Recouvrement" or "Suivi mensuel" or "Prises en charge") return "Suivi des frais";
+        if (name is "Apprenants (Excel)" or "Élèves (Excel)" or "Étudiants (Excel)") return "Secrétariat";
+        if (ribbonGroup == "Enseignants et cours") return "Enseignants et cours";
+        if (ribbonGroup == "Préparation" && originalTab == "Délibérations") return "Préparation des délibérations";
+        if (ribbonGroup is "Encodage" or "Jury") return "Cotes et bulletins";
+        if (ribbonGroup == "Vie de classe") return "Vie scolaire";
+        if (originalTab == "Finances") return ribbonGroup switch
+        {
+            "Encaissement" => "Encaissements",
+            "Suivi" => "Suivi des frais",
+            "Caisse" => "Caisse et dépenses",
+            _ => "Encaissements"
+        };
 
         // Un seul groupe par finalité, comme dans le volet : regarder les chiffres (Pilotage),
         // protéger les données (Données : sauvegardes, contrôle et effacement).
@@ -2432,9 +2448,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         return originalTab switch
         {
             "Apprenant" or "Élève" or "Étudiant" => "Secrétariat",
-            "Reçu" => "Finances",
+            "Reçu" => "Encaissements",
             "Affichage" => "Paramètres",
             "Administration" => "Personnel",
+            "Mon espace" => "Espace enseignant",
+            "Délibérations" => "Cotes et bulletins",
             _ => originalTab
         };
     }
@@ -2443,6 +2461,10 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     {
         "Journal des reçus" => "Paiements",
         "Délibération" or "Délibération de fin d'année" => "Délibération et bulletins",
+        "Mes cours et cotes" => "Encodage des cotes",
+        "Liste des apprenants" => "Apprenants",
+        "Liste des élèves" => "Élèves",
+        "Liste des étudiants" => "Étudiants",
         _ => label.Trim(),
     };
 
