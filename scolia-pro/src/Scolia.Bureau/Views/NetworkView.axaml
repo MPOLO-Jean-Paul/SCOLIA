@@ -13,7 +13,8 @@
           <TextBlock Text="Réseau et activité" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Sync.StatusText}" Foreground="{Binding Sync.StatusBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
         </StackPanel>
-        <Button Grid.Column="2" Classes="closex" Command="{Binding Close}"><PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" /></Button>
+        <Button Grid.Column="2" Classes="closex" Command="{Binding Close}" AutomationProperties.Name="Fermer Réseau et activité"
+                ToolTip.Tip="Fermer"><PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" /></Button>
       </Grid>
 
       <ScrollViewer Grid.Row="1" MaxHeight="560" HorizontalScrollBarVisibility="Disabled" Padding="18,0,18,8">
@@ -164,12 +165,12 @@
         </StackPanel>
       </ScrollViewer>
 
-      <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="16,10,16,12">
-        <Button Classes="primary" Command="{Binding Sync.SyncNow}" IsEnabled="{Binding Sync.CanSyncNow}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44"
+      <Grid x:Name="NetworkFooter" Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8" RowSpacing="8" Margin="16,10,16,12" infra:Adaptive.StackBelow="340">
+        <Button x:Name="NetworkSyncNow" Classes="primary" Command="{Binding Sync.SyncNow}" IsEnabled="{Binding Sync.CanSyncNow}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48"
                 AutomationProperties.Name="Synchroniser" ToolTip.Tip="Envoyer et recevoir maintenant les changements des autres postes">
           <TextBlock Text="Synchroniser" TextWrapping="Wrap" TextAlignment="Center" />
         </Button>
-        <Button Grid.Column="1" Content="Fermer" Command="{Binding Close}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44" />
+        <Button Grid.Column="1" Content="Fermer" Command="{Binding Close}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
       </Grid>
     </Grid>
   </Border>
