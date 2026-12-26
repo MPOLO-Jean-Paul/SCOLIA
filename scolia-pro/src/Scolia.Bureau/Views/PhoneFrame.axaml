@@ -151,12 +151,15 @@
     <!-- Barre du haut -->
     <Border Grid.Row="0" Classes="phonebar">
       <StackPanel>
-      <Grid x:Name="PhoneHeaderGrid" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto" IsVisible="{Binding !HeaderSearch.IsOpen}">
+      <!-- Les 12 dp ajoutés aux 4 dp du cadre alignent le logo, le titre et les cartes à 16 dp. -->
+      <Grid x:Name="PhoneHeaderGrid" Margin="12,4,12,0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto" IsVisible="{Binding !HeaderSearch.IsOpen}">
         <Button x:Name="PhoneBack" Classes="phoneicon" Click="OnPageBackClick" IsVisible="{Binding CanGoBack}" ToolTip.Tip="Retour" AutomationProperties.Name="Retour">
           <mi:MaterialIcon Kind="ArrowLeft" />
         </Button>
-        <Border Width="48" Height="48" CornerRadius="12" Background="{DynamicResource PhoneSurfaceBrush}" IsVisible="{Binding !CanGoBack}">
-          <Image Source="{DynamicResource ScoliaMark}" Width="32" Height="32" />
+        <Border x:Name="PhoneBrandMark" Width="40" Height="40" CornerRadius="12" Background="{DynamicResource PhoneSurfaceBrush}"
+                VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="{Binding !CanGoBack}">
+          <Image Source="{DynamicResource ScoliaMark}" Width="28" Height="28" Stretch="Uniform"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" />
         </Border>
         <TextBlock x:Name="PhonePageHeading" Text="{Binding PhonePage.Heading}"
                    TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
@@ -191,13 +194,13 @@
         </Button>
         <!-- Le contexte dispose de toute la largeur, même lorsque les commandes sont nombreuses. -->
         <Border x:Name="PhoneContextLine" Grid.Row="2" Grid.ColumnSpan="6">
-          <TextBlock Text="{Binding PhonePage.Subtitle}" Classes="mobiledetail" Margin="12,4,12,8"
+          <TextBlock Text="{Binding PhonePage.Subtitle}" Classes="mobiledetail" Margin="0,4,0,8"
                      IsVisible="{Binding PhonePage.Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </Border>
       </Grid>
       <!-- Filtre de la page active : la barre de la recherche de l'accueil, façon Google, à la place de l'en-tête.
            Retour pour fermer, champ, croix, micro. Aucun mélange avec la recherche du menu. -->
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding HeaderSearch.IsOpen}" MinHeight="48">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="12,4,12,0" IsVisible="{Binding HeaderSearch.IsOpen}" MinHeight="48">
         <Button Classes="baricon" Command="{Binding HeaderSearch.Close}" ToolTip.Tip="Fermer le filtre" AutomationProperties.Name="Fermer le filtre">
           <mi:MaterialIcon Kind="ArrowLeft" />
         </Button>
@@ -233,7 +236,7 @@
                                    Classes.withsticky="{Binding PhonePage.Sticky.IsVisible, FallbackValue=False}" />
     </ScrollViewer>
     <!-- Premier chargement un peu long : silhouettes à la place d'une page vide -->
-    <views:SkeletonView Classes.anim="{Binding Prefs.Animations}" Grid.Row="1" Background="{DynamicResource PhoneBgBrush}" VerticalAlignment="Stretch"
+    <views:SkeletonView Classes.anim="{Binding Prefs.EffectiveAnimations}" Grid.Row="1" Background="{DynamicResource PhoneBgBrush}" VerticalAlignment="Stretch"
                         IsVisible="{Binding PhonePage.ShowSkeleton, FallbackValue=False}" />
     <!-- Barre d'action fixe de la page : le total et le bouton qui valide, toujours visibles en bas -->
     <Border x:Name="PhoneStickyBar" Grid.Row="1" Classes="stickybar" VerticalAlignment="Bottom" IsVisible="{Binding PhonePage.Sticky.IsVisible, FallbackValue=False}">
@@ -257,11 +260,13 @@
     <ProgressBar Grid.Row="1" IsIndeterminate="True" IsVisible="{Binding PhonePage.Busy}" VerticalAlignment="Top" Height="2" MinHeight="2" />
     <!-- L'activité en arrière-plan est signalée par le point de présence dans l'en-tête. -->
     <!-- Des données ont changé ailleurs pendant une saisie : rien ne bouge tant qu'on ne le demande pas -->
-    <Button Grid.Row="1" Classes="remotechip" Command="{Binding ApplyRemoteCommand}" IsVisible="{Binding RemoteWaiting}" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,10,0,0">
-      <StackPanel Orientation="Horizontal" Spacing="6">
-        <mi:MaterialIcon Kind="ArrowDownBoldCircleOutline" Width="16" Height="16" />
-        <TextBlock Text="Nouvelles données · Afficher" />
-      </StackPanel>
+    <Button Grid.Row="1" Classes="remotechip" Command="{Binding ApplyRemoteCommand}" IsVisible="{Binding RemoteWaiting}"
+            VerticalAlignment="Top" HorizontalAlignment="Center" Margin="16,10,16,0" MinHeight="48"
+            AutomationProperties.Name="Nouvelles données, afficher">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+        <mi:MaterialIcon Kind="ArrowDownBoldCircleOutline" Width="16" Height="16" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="Nouvelles données · Afficher" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </Grid>
     </Button>
 
     <!-- Menu : tous les outils, le compte et la déconnexion -->
@@ -284,16 +289,16 @@
           </StackPanel>
           <Border Classes="phonesearchopen" Margin="0,4,0,8" IsVisible="{Binding SettingsSearch.IsOpen}">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-              <Button Classes="baricon settingssearchcontrol" Command="{Binding SettingsSearch.Toggle}" ToolTip.Tip="Fermer la recherche">
+              <Button Classes="baricon settingssearchcontrol" Command="{Binding SettingsSearch.Toggle}" ToolTip.Tip="Fermer la recherche" AutomationProperties.Name="Fermer la recherche">
                 <mi:MaterialIcon Kind="ArrowLeft" />
               </Button>
               <TextBox x:Name="MenuSearchBox" Grid.Column="1" Classes="searchfield" MinWidth="0" AutomationProperties.Name="{Binding SettingsSearch.Placeholder}" Text="{Binding SettingsSearch.Query, Mode=TwoWay}"
                        PlaceholderText="{Binding SettingsSearch.Placeholder}" KeyDown="OnSettingsSearchKeyDown" TextInputOptions.ReturnKeyType="Search" />
-              <Button Grid.Column="2" Classes="baricon" Command="{Binding SettingsSearch.Clear}" IsVisible="{Binding SettingsSearch.HasQuery}" ToolTip.Tip="Effacer">
+              <Button Grid.Column="2" Classes="baricon" Command="{Binding SettingsSearch.Clear}" IsVisible="{Binding SettingsSearch.HasQuery}" ToolTip.Tip="Effacer" AutomationProperties.Name="Effacer la recherche du menu">
                 <mi:MaterialIcon Kind="Close" />
               </Button>
               <Button Grid.Column="3" Classes="baricon mic" Classes.listening="{Binding SettingsSearch.Listening}" Command="{Binding SettingsSearch.Listen}"
-                      IsVisible="{Binding SettingsSearch.VoiceAvailable}" ToolTip.Tip="{Binding SettingsSearch.VoiceTip}">
+                      IsVisible="{Binding SettingsSearch.VoiceAvailable}" ToolTip.Tip="{Binding SettingsSearch.VoiceTip}" AutomationProperties.Name="{Binding SettingsSearch.VoiceTip}">
                 <Grid>
                   <mi:MaterialIcon Kind="MicrophoneOutline" IsVisible="{Binding !SettingsSearch.Listening}" />
                   <mi:MaterialIcon Kind="StopOutline" IsVisible="{Binding SettingsSearch.Listening}" />
@@ -334,7 +339,7 @@
           </Border>
 
           <!-- Les résultats sont filtrés localement parmi les réglages autorisés. -->
-          <StackPanel IsVisible="{Binding SettingsSearch.HasQuery}" Margin="-12,0,-12,4">
+          <StackPanel IsVisible="{Binding SettingsSearch.HasQuery}" Margin="0,0,0,4">
             <!-- Même format compact que les icônes des rubriques, titre et pastille. -->
             <ItemsControl ItemsSource="{Binding SettingsSearch.Results}" IsVisible="{Binding SettingsSearch.HasResults}" Margin="0,6,0,0">
               <ItemsControl.ItemTemplate>
