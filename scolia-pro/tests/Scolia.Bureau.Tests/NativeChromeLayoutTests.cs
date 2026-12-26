@@ -1,0 +1,83 @@
+using System.Xml.Linq;
+using Xunit;
+
+namespace Scolia.Bureau.Tests;
+
+/// <summary>Le cadre de travail mobile doit garder la même grille que le contenu, sans régression de navigation.</summary>
+public sealed class NativeChromeLayoutTests
+{
+    private static string Source(string relative)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Scolia.sln")))
+            dir = dir.Parent;
+        return Path.Combine(dir?.FullName ?? throw new DirectoryNotFoundException("Scolia.sln introuvable."),
+            "src", "Scolia.Bureau", relative);
+    }
+
+    private static string? Attr(XElement node, string key) =>
+        node.Attributes().FirstOrDefault(a => a.Name.LocalName == key)?.Value;
+
+    private static XElement Named(XDocument document, string name) =>
+        Assert.Single(document.Descendants(), e => Attr(e, "Name") == name);
+
+    private static string? StyleValue(XDocument document, string selector, string property) =>
+        Attr(Assert.Single(Assert.Single(document.Descendants(), e => Attr(e, "Selector") == selector)
+            .Elements(), e => Attr(e, "Property") == property), "Value");
+
+    [Fact]
+    public void Le_logo_et_le_titre_sont_alignes_au_contenu_avec_un_vrai_retrait()
+    {
+        var frame = XDocument.Load(Source("Views/PhoneFrame.axaml"));
+        var styles = XDocument.Load(Source("Themes/PhonePremium.axaml"));
+        Assert.Equal("4,2,4,6", StyleValue(styles, "LayoutTransformControl.phone Border.phonebar", "Padding"));
+        Assert.Equal("12,4,12,0", Attr(Named(frame, "PhoneHeaderGrid"), "Margin"));
+        Assert.Equal("0,4,0,0", StyleValue(styles, "LayoutTransformControl.phone TextBlock#PhonePageHeading", "Margin"));
+        Assert.Equal("16,14,16,24", StyleValue(styles, "LayoutTransformControl.phone TransitioningContentControl#PhoneHost", "Margin"));
+        var brand = Named(frame, "PhoneBrandMark");
+        Assert.Equal("40", Attr(brand, "Width"));
+        Assert.Equal("40", Attr(brand, "Height"));
+        Assert.Equal("Center", Attr(brand, "VerticalAlignment"));
+        Assert.Equal("{Binding !CanGoBack}", Attr(brand, "IsVisible"));
+        var image = Assert.Single(brand.Elements());
+        Assert.Equal("{DynamicResource ScoliaMark}", Attr(image, "Source"));
+        Assert.Equal("28", Attr(image, "Width"));
+        Assert.Equal("28", Attr(image, "Height"));
+        Assert.Equal("Uniform", Attr(image, "Stretch"));
+        Assert.Equal("True", Attr(image, "UseLayoutRounding"));
+        var context = Assert.Single(Named(frame, "PhoneContextLine").Elements());
+        Assert.Equal("0,4,0,8", Attr(context, "Margin"));
+        // Seul le logo, qui n'est pas un bouton, est compacté ; les actions restent tactiles.
+        Assert.Equal("48", StyleValue(styles, "LayoutTransformControl.phone Button.phoneicon", "Width"));
+        Assert.Equal("48", StyleValue(styles, "LayoutTransformControl.phone Button.phoneicon", "Height"));
+        Assert.Equal("{Binding CanGoBack}", Attr(Named(frame, "PhoneBack"), "IsVisible"));
+    }
+
+    [Fact]
+    public void Le_menu_et_les_messages_restent_lisibles_sur_petit_ecran()
+    {
+        var frame = XDocument.Load(Source("Views/PhoneFrame.axaml"));
+        var results = Assert.Single(frame.Descendants(), e => e.Name.LocalName == "StackPanel" &&
+            Attr(e, "IsVisible") == "{Binding SettingsSearch.HasQuery}");
+        Assert.Equal("0,0,0,4", Attr(results, "Margin"));
+        var remote = Assert.Single(frame.Descendants(), e => Attr(e, "Classes") == "remotechip");
+        Assert.Equal("16,10,16,0", Attr(remote, "Margin"));
+        Assert.Equal("48", Attr(remote, "MinHeight"));
+        var label = Assert.Single(remote.Descendants(), e => e.Name.LocalName == "TextBlock");
+        Assert.Equal("Wrap", Attr(label, "TextWrapping"));
+        var styles = XDocument.Load(Source("Themes/Phone.axaml"));
+        Assert.Equal("{DynamicResource OnAccentBrush}", StyleValue(styles, "Button.remotechip", "Foreground"));
+        foreach (var hint in new[] { "Fermer la recherche", "Effacer la recherche du menu", "{Binding SettingsSearch.VoiceTip}" })
+            Assert.Contains(frame.Descendants(), e => Attr(e, "AutomationProperties.Name") == hint);
+    }
+
+    [Fact]
+    public void Le_cadre_mobile_respecte_aussi_la_reduction_des_mouvements_systeme()
+    {
+        var frame = File.ReadAllText(Source("Views/PhoneFrame.axaml.cs"));
+        Assert.Contains("!shell.Prefs.EffectiveAnimations", frame, StringComparison.Ordinal);
+        Assert.Contains("nameof(Infrastructure.Preferences.EffectiveAnimations)", frame, StringComparison.Ordinal);
+        var view = XDocument.Load(Source("Views/PhoneFrame.axaml"));
+        Assert.Contains(view.Descendants(), e => Attr(e, "Classes.anim") == "{Binding Prefs.EffectiveAnimations}");
+    }
+}
