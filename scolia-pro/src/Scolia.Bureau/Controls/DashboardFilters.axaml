@@ -56,9 +56,8 @@
         </infra:AdaptiveTiles>
       </Expander>
       <Button Classes="link" Command="{Binding Reset}" IsVisible="{Binding HasSelection}"
-              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" infra:Icons.Lead="FilterRemoveOutline">
-        <TextBlock Text="Réinitialiser les filtres" TextWrapping="Wrap" />
-      </Button>
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" infra:Icons.Lead="FilterRemoveOutline"
+              Content="Réinitialiser les filtres" />
       <TextBlock Text="{Binding SupportMessage}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
     </StackPanel>
   </Border>

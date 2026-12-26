@@ -120,9 +120,8 @@
         <TextBlock Text="Mises à jour de SCOLIA Pro" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock Text="Une nouvelle version est recherchée automatiquement à l'ouverture. Vous pouvez aussi vérifier maintenant, sans attendre le contrôle périodique." Classes="muted" TextWrapping="Wrap" />
         <TextBlock Text="{Binding MobileUpdateStatus}" Classes="muted" TextWrapping="Wrap" />
-        <Button infra:Icons.Lead="Update" Classes="primary" Command="{Binding CheckMobileUpdates}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" AutomationProperties.Name="Vérifier les mises à jour">
-          <TextBlock Text="Vérifier les mises à jour" TextWrapping="Wrap" TextAlignment="Center" />
-        </Button>
+        <Button infra:Icons.Lead="Update" Classes="primary" Command="{Binding CheckMobileUpdates}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" AutomationProperties.Name="Vérifier les mises à jour"
+                Content="Vérifier les mises à jour" />
       </StackPanel>
     </Border>
 
@@ -134,9 +133,8 @@
     </Border>
 
     <Button infra:Icons.Lead="Magnify" Command="{Binding Search}" IsEnabled="{Binding NotSearching}"
-            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" AutomationProperties.Name="Rechercher SCOLIA sur le réseau">
-          <TextBlock Text="Rechercher SCOLIA sur le réseau" TextWrapping="Wrap" TextAlignment="Center" />
-        </Button>
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" AutomationProperties.Name="Rechercher SCOLIA sur le réseau"
+            Content="Rechercher SCOLIA sur le réseau" />
     <ProgressBar AutomationProperties.Name="Recherche des serveurs" IsIndeterminate="True" IsVisible="{Binding Searching}" Height="2" MinHeight="2" />
     <TextBlock Text="{Binding SearchLine}" IsVisible="{Binding HasSearchLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
 

@@ -86,6 +86,17 @@ public sealed class NativeChromeLayoutTests
     }
 
     [Fact]
+    public void Les_boutons_a_icone_fluent_ne_rendent_jamais_un_nom_de_type_a_la_place_du_libelle()
+    {
+        // Icons.Lead construit déjà son TextBlock à partir de Content.ToString().
+        // Un TextBlock enfant ne doit donc pas lui servir de contenu.
+        foreach (var folder in new[] { "Views", "Controls" })
+        foreach (var path in Directory.EnumerateFiles(Source(folder), "*.axaml", SearchOption.AllDirectories))
+        foreach (var button in XDocument.Load(path).Descendants().Where(e => e.Name.LocalName == "Button" && Attr(e, "Icons.Lead") is not null))
+            Assert.DoesNotContain(button.Elements(), e => e.Name.LocalName == "TextBlock");
+    }
+
+    [Fact]
     public void Le_cadre_mobile_respecte_aussi_la_reduction_des_mouvements_systeme()
     {
         var frame = File.ReadAllText(Source("Views/PhoneFrame.axaml.cs"));
