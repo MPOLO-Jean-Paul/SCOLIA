@@ -39,18 +39,12 @@
           <TextBox Text="{Binding Radius, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" PlaceholderText="50" MaxLength="2" MinHeight="48"
                    AutomationProperties.Name="Rayon de présence en mètres" />
           <Button Classes="primary" Command="{Binding Capture}" IsEnabled="{Binding CanCapture}"
-                  infra:Icons.Lead="CellphoneCheck" HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Mesurer le point GPS" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
+                  infra:Icons.Lead="CellphoneCheck" HorizontalAlignment="Stretch" MinHeight="48" Content="Mesurer le point GPS" />
           <TextBlock Text="{Binding DraftDetails}" TextWrapping="Wrap" Classes="muted" />
           <Button Command="{Binding Save}" IsEnabled="{Binding CanSave}" infra:Icons.Lead="ContentSaveOutline"
-                  HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Enregistrer la zone" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
+                  HorizontalAlignment="Stretch" MinHeight="48" Content="Enregistrer la zone" />
           <Button Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="CheckCircleOutline"
-                  HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Tester la zone enregistrée" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
+                  HorizontalAlignment="Stretch" MinHeight="48" Content="Tester la zone enregistrée" />
           <TextBlock Text="Le serveur vérifie les limites, la date et la précision GPS. Le test ne crée aucune signature." Classes="muted" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
@@ -59,12 +53,8 @@
           <TextBlock Text="Personnel et registre" Classes="heading" TextWrapping="Wrap"/>
           <TextBlock Text="Les enseignants utilisent leur fiche déjà associée à leur compte. Pour les autres travailleurs, reliez explicitement leur fiche au compte scolaire. Les signatures apparaissent dans le registre existant." Classes="muted" TextWrapping="Wrap"/>
           <Button Command="{Binding LinkAccount}" IsEnabled="{Binding CanLink}" infra:Icons.Lead="AccountCogOutline"
-                  HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Associer un compte au personnel" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
-          <Button Command="{Binding Register}" infra:Icons.Lead="CalendarCheck" HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Ouvrir le registre des présences" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
+                  HorizontalAlignment="Stretch" MinHeight="48" Content="Associer un compte au personnel" />
+          <Button Command="{Binding Register}" infra:Icons.Lead="CalendarCheck" HorizontalAlignment="Stretch" MinHeight="48" Content="Ouvrir le registre des présences" />
         </StackPanel>
       </Border>
     </StackPanel>
@@ -84,17 +74,11 @@
             </StackPanel>
           </Grid>
           <Button Classes="ghost" Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="CellphoneCheck"
-                  HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Vérifier ma position" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
+                  HorizontalAlignment="Stretch" MinHeight="48" Content="Vérifier ma position" />
           <Button Classes="primary" Command="{Binding Entry}" IsEnabled="{Binding CanEntry}" infra:Icons.Lead="LoginVariant"
-                  HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Signer mon entrée" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
+                  HorizontalAlignment="Stretch" MinHeight="48" Content="Signer mon entrée" />
           <Button Command="{Binding Exit}" IsEnabled="{Binding CanExit}" infra:Icons.Lead="LogoutVariant"
-                  HorizontalAlignment="Stretch" MinHeight="48">
-            <TextBlock Text="Signer ma sortie" TextWrapping="Wrap" TextAlignment="Center"/>
-          </Button>
+                  HorizontalAlignment="Stretch" MinHeight="48" Content="Signer ma sortie" />
           <TextBlock Text="La position n'est demandée que pour une vérification ou une signature. Aucun suivi permanent et aucune signature hors connexion." Classes="muted" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
