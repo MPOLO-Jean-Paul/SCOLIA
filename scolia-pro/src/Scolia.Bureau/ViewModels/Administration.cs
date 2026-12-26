@@ -367,6 +367,7 @@ public sealed class SettingsPage : PageViewModel
     public AsyncCommand ConfigureBackupSchedule { get; }
     public AsyncCommand OpenAttendanceAdministration { get; }
     public NativeAttendanceViewModel AttendanceConfiguration { get; }
+    private bool attendanceOpened;
     public AsyncCommand BrowseBackups { get; }
     public AsyncCommand CreateSection { get; }
     public RelayCommand<SectionRowVm> EditSectionOnPhone { get; }
@@ -745,7 +746,7 @@ public sealed class SettingsPage : PageViewModel
 
     public override void Entered()
     {
-        if (IsAttendanceAdministration && SettingsDetailVisible) _ = AttendanceConfiguration.RefreshIfIdleAsync();
+        if (attendanceOpened && IsAttendanceAdministration && SettingsDetailVisible) _ = AttendanceConfiguration.RefreshIfIdleAsync();
     }
 
     public override async Task LoadAsync()
@@ -757,6 +758,7 @@ public sealed class SettingsPage : PageViewModel
         {
             subtitle = "Zone de pointage du personnel";
             Raise(nameof(Subtitle));
+            attendanceOpened = true;
             await AttendanceConfiguration.RefreshIfIdleAsync();
             return;
         }

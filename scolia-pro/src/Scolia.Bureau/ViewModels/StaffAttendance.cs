@@ -31,8 +31,8 @@ public sealed class StaffAttendancePage : PageViewModel
         Action("Mon pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
         if (Shell.Can(Perm.StaffManage))
         {
-            Action("Entrée", MaterialIconKind.LoginVariant, () => MarkAsync("Entree"), primary: true, row: true);
-            Action("Sortie", MaterialIconKind.LogoutVariant, () => MarkAsync("Sortie"), row: true);
+            Action("Entrée manuelle", MaterialIconKind.LoginVariant, () => MarkAsync("Entree"), primary: true, row: true);
+            Action("Sortie manuelle", MaterialIconKind.LogoutVariant, () => MarkAsync("Sortie"), row: true);
             Action("Justifier une absence", MaterialIconKind.FileCheck, JustifyAsync, row: true);
             Action("Historique des justifications", MaterialIconKind.CalendarRange, HistoryAsync, row: true);
             Action("Annuler une justification", MaterialIconKind.CloseCircle, CancelJustificationAsync, row: true);

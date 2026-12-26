@@ -110,18 +110,15 @@ public sealed class NativeAttendanceViewModel : Observable
             throw new InvalidOperationException("L'établissement a changé. Reconnectez votre compte scolaire avant le pointage.");
     }
 
-    private async Task ReadAsync(CancellationToken ct, bool resetDraft)
+    private async Task ReadAsync(CancellationToken ct)
     {
         if (Administration)
         {
             var updated = await shell.Api.GetFreshAsync<NativeAttendanceZoneDto>("api/localisation/zone", ct);
             if (!Current) return;
             EnsureSchool(updated.SchoolId);
-            if (resetDraft)
-            {
-                Radius = (updated.RadiusMeters ?? 50).ToString(CultureInfo.InvariantCulture);
-                draft = null;
-            }
+            Radius = (updated.RadiusMeters ?? 50).ToString(CultureInfo.InvariantCulture);
+            draft = null;
             zone = updated;
             ready = true;
             Message = updated.Version.HasValue
@@ -144,7 +141,7 @@ public sealed class NativeAttendanceViewModel : Observable
         RaiseAll();
     }
 
-    internal Task LoadAsync() => RunAsync(ct => ReadAsync(ct, resetDraft: true), invalidateOnError: true);
+    internal Task LoadAsync() => RunAsync(ct => ReadAsync(ct), invalidateOnError: true);
     internal Task RefreshIfIdleAsync() => draft is null ? LoadAsync() : Task.CompletedTask;
 
     private async Task<StaffLocationFix> LocateAsync(int meters, CancellationToken ct)
@@ -183,7 +180,7 @@ public sealed class NativeAttendanceViewModel : Observable
                 try
                 {
                     result = await shell.Api.SendAsync<NativeAttendanceZoneDto>(HttpMethod.Put, "api/localisation/zone",
-                        new { schoolId = saved.SchoolId, expectedVersion = saved.Version, radiusMeters = meters, fix, currentPassword = f.Text("code") }, ct);
+                        new { schoolId = saved.SchoolId, expectedVersion = saved.Version, radiusMeters = meters, fix, currentPassword = f.Find("code").Text }, ct);
                 }
                 catch (OperationCanceledException) { return false; }
                 if (!Current) return false;
@@ -230,7 +227,7 @@ public sealed class NativeAttendanceViewModel : Observable
         var confirmed = $"{(kind == "Entree" ? "Entrée" : "Sortie")} confirmée par le serveur à {mark.Time}.";
         Message = confirmed;
         ready = false; RaiseAll();
-        try { await ReadAsync(ct, resetDraft: true); if (Current) Message = confirmed; }
+        try { await ReadAsync(ct); if (Current) Message = confirmed; }
         catch (Exception ex) when (ex is ApiException or HttpRequestException or IOException or System.Text.Json.JsonException)
         { if (Current) Message = confirmed + " Actualisez pour relire la journée."; }
     }, invalidateOnError: true);
@@ -254,7 +251,7 @@ public sealed class NativeAttendanceViewModel : Observable
                 try
                 {
                     if (!await shell.Api.SendAsync<bool>(HttpMethod.Post, $"api/localisation/comptes/{selected}",
-                        new { schoolId = saved.SchoolId, staffMemberId = staffId, currentPassword = f.Text("code") }, ct))
+                        new { schoolId = saved.SchoolId, staffMemberId = staffId, currentPassword = f.Find("code").Text }, ct))
                         throw new InvalidOperationException("Association non confirmée.");
                 }
                 catch (OperationCanceledException) { return false; }
@@ -318,7 +315,15 @@ public sealed class NativePointagePage : PageViewModel
     public override string Title => "Mon pointage";
     public override string Subtitle => "Entrée et sortie du jour";
     public override MaterialIconKind Glyph => MaterialIconKind.ClockCheckOutline;
-    public override Task LoadAsync() => Panel.LoadAsync();
+    private bool loaded;
+    public override Task LoadAsync()
+    {
+        loaded = true;
+        return Panel.LoadAsync();
+    }
     public override void Left() => Panel.Cancel();
-    public override void Entered() => _ = Panel.LoadAsync();
+    public override void Entered()
+    {
+        if (loaded) _ = Panel.LoadAsync();
+    }
 }
