@@ -1009,6 +1009,21 @@ public static class ScoliaEndpoints
     private static void MapStaff(RouteGroupBuilder api)
     {
         var g = api.MapGroup("/personnel").RequireAuthorization(Permissions.StaffRead);
+        // Session native du serveur scolaire. Aucun identifiant d'employé fourni par le téléphone pour sa propre signature.
+        var localisation = api.MapGroup("/localisation");
+        var zone = localisation.MapGroup("/zone").RequireAuthorization(Permissions.SettingsWrite, Permissions.StaffManage);
+        zone.MapGet("", (NativeAttendanceZoneService s, CancellationToken ct) => s.ReadAsync(ct));
+        zone.MapPut("", (NativeAttendanceZoneInput input, NativeAttendanceZoneService s, CancellationToken ct) => s.ConfigureAsync(input, ct))
+            .RequireRateLimiting("connexion");
+        zone.MapPost("/test", (NativeAttendancePositionInput input, NativeAttendanceZoneService s, CancellationToken ct) => s.CheckZoneAsync(input, ct));
+        localisation.MapPost("/comptes/{id:guid}", (Guid id, NativeAttendanceLinkInput input, NativeAttendanceZoneService s, CancellationToken ct)
+            => s.LinkAsync(id, input, ct)).RequireAuthorization(Permissions.SettingsWrite, Permissions.StaffManage, Permissions.UsersManage)
+            .RequireRateLimiting("connexion");
+        localisation.MapGet("/moi", (StaffAttendanceService s, CancellationToken ct) => s.OwnStatusAsync(ct));
+        localisation.MapPost("/moi/test", (NativeAttendancePositionInput input, NativeAttendanceZoneService s, CancellationToken ct) => s.CheckOwnPositionAsync(input, ct));
+        localisation.MapPost("/moi/signature/{kind}", (string kind, NativeAttendancePositionInput input, StaffAttendanceService s, CancellationToken ct)
+            => s.MarkOwnAsync(kind, input, ct));
+
         // Pointage : signatures d'entrée et de sortie, justifications, statut des journées et bilan pour la paie.
         g.MapPost("/{id:guid}/signature/{kind}", (Guid id, string kind, StaffAttendanceService s, CancellationToken ct) => s.MarkAsync(id, kind, ct)).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/{id:guid}/pointage", (Guid id, DateOnly du, DateOnly au, StaffAttendanceService s, CancellationToken ct) => s.DaysAsync(id, du, au, ct));

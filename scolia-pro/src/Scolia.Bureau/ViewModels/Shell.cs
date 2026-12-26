@@ -1745,24 +1745,20 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     internal Task OpenPointageAsync()
     {
-        if (!StudentOnly)
-        {
-            PhoneMenuOpen = false;
-            OpenSharedSchool(true);
-        }
-        return Task.CompletedTask;
+        if (StudentOnly || session is not { MustChangePassword: false } || IsLocked) return Task.CompletedTask;
+        PhoneMenuOpen = false;
+        return Open(() => new NativePointagePage(this));
     }
 
     internal Task OpenAttendanceAdministrationAsync()
     {
-        if (session is not { MustChangePassword: false } || !Can(Perm.SettingsWrite) || !Can(Perm.StaffManage))
+        if (session is not { MustChangePassword: false } || !Can(Perm.SettingsWrite) || !Can(Perm.StaffManage) || IsLocked)
         {
             Notify("L’administration des présences est réservée au secrétariat autorisé.");
             return Task.CompletedTask;
         }
         PhoneMenuOpen = false;
-        OpenSharedSchool(true, administerAttendance: true);
-        return Task.CompletedTask;
+        return Open(() => new SettingsPage(this, "presences"));
     }
 
     internal async Task OpenSchoolPortalAsync()

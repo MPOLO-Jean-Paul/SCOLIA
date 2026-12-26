@@ -12,7 +12,7 @@
       </Border>
     </Border>
     <StackPanel Grid.Row="1" IsVisible="{Binding Phone}" Spacing="8">
-      <TextBlock Text="Sélectionnez un membre pour signer son entrée, sa sortie ou justifier une absence." Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !ShowSummary}"/>
+      <TextBlock Text="Sélectionnez un membre pour une signature administrative manuelle (sans GPS) ou une justification." Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !ShowSummary}"/>
       <ListBox IsVisible="{Binding !ShowSummary}" ItemsSource="{Binding Members}" SelectedItem="{Binding Selected}" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Présences du personnel">
         <ListBox.ItemTemplate>
           <DataTemplate>

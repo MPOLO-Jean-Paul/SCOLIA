@@ -172,7 +172,13 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
             if (others == 0) throw new DomainException("role", "Au moins un compte secrétariat actif doit être conservé : c'est lui qui administre SCOLIA.");
         }
         if (id == current.Id && !input.IsActive) throw new DomainException("isActive", "Vous ne pouvez pas désactiver votre propre compte.");
-        var staffMemberId = input.IsActive || role != Role.Enseignant ? await TeacherLinkAsync(role, input.StaffMemberId, id, ct) : input.StaffMemberId ?? user.StaffMemberId;
+        var staffMemberId = role != Role.Enseignant && role == user.Role
+            ? user.StaffMemberId // Le lien du pointage non-enseignant se règle dans Localisation.
+            : input.IsActive || role != Role.Enseignant
+                ? await TeacherLinkAsync(role, input.StaffMemberId, id, ct) : input.StaffMemberId ?? user.StaffMemberId;
+        if (input.IsActive && staffMemberId is { } linkedStaff && await db.Users.AnyAsync(u =>
+                u.IsActive && u.Id != id && u.StaffMemberId == linkedStaff, ct))
+            throw new ConflictException("Cette fiche du personnel est déjà reliée à un autre compte actif.");
         var juryAccess = role == Role.Enseignant && input.JuryAccess;
         // Le privilège jury s'accorde ou se retire à tout moment ; les cotes déjà encodées restent dans la base.
         if (juryAccess != user.JuryAccess)

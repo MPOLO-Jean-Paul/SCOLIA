@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddScoped<WeeklySlotService>();
         services.AddScoped<DeliberationService>();
         services.AddScoped<TeacherAccountService>();
+        services.AddScoped<NativeAttendanceZoneService>();
         services.AddScoped<StaffAttendanceService>();
         services.AddScoped<CardService>();
         services.AddScoped<StaffService>();

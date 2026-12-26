@@ -366,6 +366,8 @@ public sealed class SettingsPage : PageViewModel
     /// <summary>Actions directes, accessibles sans le menu « … » sur Android.</summary>
     public AsyncCommand ConfigureBackupSchedule { get; }
     public AsyncCommand OpenAttendanceAdministration { get; }
+    public NativeAttendanceViewModel AttendanceConfiguration { get; }
+    private bool attendanceOpened;
     public AsyncCommand BrowseBackups { get; }
     public AsyncCommand CreateSection { get; }
     public RelayCommand<SectionRowVm> EditSectionOnPhone { get; }
@@ -376,6 +378,7 @@ public sealed class SettingsPage : PageViewModel
     public bool TryBackToMobileSections()
     {
         if (!Phone || !mobileDetailsShown) return false;
+        if (IsAttendanceAdministration) AttendanceConfiguration.Cancel();
         mobileDetailsShown = false;
         subtitle = string.Empty;
         Raise(nameof(Subtitle));
@@ -404,8 +407,10 @@ public sealed class SettingsPage : PageViewModel
             ]
             : [];
         if (Shell.Can(Perm.SettingsWrite) && Shell.Can(Perm.StaffManage))
-            SchoolSections = [.. SchoolSections, new BackstageItemVm("presences", "Administrer les présences", MaterialIconKind.ClockCheckOutline, "ToneTeal")];
+            SchoolSections = [.. SchoolSections, new BackstageItemVm("presences", "Localisation et présences", MaterialIconKind.ClockCheckOutline, "ToneTeal")];
         OpenAttendanceAdministration = new AsyncCommand(Shell.OpenAttendanceAdministrationAsync);
+        AttendanceConfiguration = new NativeAttendanceViewModel(Shell, administration: true, () =>
+            ReferenceEquals(Shell.Current, this) && IsAttendanceAdministration && SettingsDetailVisible);
         if (Shell.IsServerComputer && Shell.Can(Perm.SettingsWrite))
             SchoolSections = [.. SchoolSections,
                 new BackstageItemVm("licence", "Licence SCOLIA Pro",
@@ -649,7 +654,9 @@ public sealed class SettingsPage : PageViewModel
         get => section;
         set
         {
+            var wasAttendance = IsAttendanceAdministration;
             if (!Set(ref section, value)) return;
+            if (wasAttendance) AttendanceConfiguration.Cancel();
             foreach (var name in new[] { nameof(IsSchool), nameof(IsBackupSchedule), nameof(IsAttendanceAdministration), nameof(IsYears), nameof(IsSections), nameof(IsPromotions), nameof(IsFees), nameof(IsAppearance), nameof(IsText),
                          nameof(IsWindows), nameof(IsAnimations), nameof(IsSounds), nameof(IsSecurity), nameof(IsAbout), nameof(IsLicense), nameof(IsPoste), nameof(ShowResetLink), nameof(SchoolSection), nameof(PosteSection), nameof(SectionTitle), nameof(SectionHint) })
                 Raise(name);
@@ -735,6 +742,13 @@ public sealed class SettingsPage : PageViewModel
     public ObservableCollection<FeeCategoryRowVm> Categories { get; } = [];
     public FeeCategoryRowVm? SelectedCategory { get => selectedCategory; set => Set(ref selectedCategory, value); }
 
+    public override void Left() => AttendanceConfiguration.Cancel();
+
+    public override void Entered()
+    {
+        if (attendanceOpened && IsAttendanceAdministration && SettingsDetailVisible) _ = AttendanceConfiguration.RefreshIfIdleAsync();
+    }
+
     public override async Task LoadAsync()
     {
         // La liste de rubriques est disponible hors ligne : charger uniquement
@@ -744,6 +758,8 @@ public sealed class SettingsPage : PageViewModel
         {
             subtitle = "Zone de pointage du personnel";
             Raise(nameof(Subtitle));
+            attendanceOpened = true;
+            await AttendanceConfiguration.RefreshIfIdleAsync();
             return;
         }
         if (IsBackupSchedule)

@@ -1,0 +1,10 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scolia.Bureau.ViewModels"
+             xmlns:views="using:Scolia.Bureau.Views"
+             x:Class="Scolia.Bureau.Views.NativePointageView"
+             x:DataType="vm:NativePointagePage">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <views:NativeAttendanceView DataContext="{Binding Panel}" Margin="0,0,0,12"/>
+  </ScrollViewer>
+</UserControl>
