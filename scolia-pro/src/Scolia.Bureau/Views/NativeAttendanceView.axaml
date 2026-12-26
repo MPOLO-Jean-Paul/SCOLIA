@@ -39,7 +39,7 @@
           <TextBox Text="{Binding Radius, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" Watermark="50" MaxLength="2" MinHeight="48"
                    AutomationProperties.Name="Rayon de présence en mètres" />
           <Button Classes="primary" Command="{Binding Capture}" IsEnabled="{Binding CanCapture}"
-                  infra:Icons.Lead="CrosshairsGps" HorizontalAlignment="Stretch" MinHeight="48">
+                  infra:Icons.Lead="CellphoneCheck" HorizontalAlignment="Stretch" MinHeight="48">
             <TextBlock Text="Mesurer le point GPS" TextWrapping="Wrap" TextAlignment="Center"/>
           </Button>
           <TextBlock Text="{Binding DraftDetails}" TextWrapping="Wrap" Classes="muted" />
@@ -47,7 +47,7 @@
                   HorizontalAlignment="Stretch" MinHeight="48">
             <TextBlock Text="Enregistrer la zone" TextWrapping="Wrap" TextAlignment="Center"/>
           </Button>
-          <Button Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="MapMarkerCheckOutline"
+          <Button Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="CheckCircleOutline"
                   HorizontalAlignment="Stretch" MinHeight="48">
             <TextBlock Text="Tester la zone enregistrée" TextWrapping="Wrap" TextAlignment="Center"/>
           </Button>
@@ -83,7 +83,7 @@
               <TextBlock Text="{Binding ExitLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
             </StackPanel>
           </Grid>
-          <Button Classes="ghost" Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="CrosshairsGps"
+          <Button Classes="ghost" Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="CellphoneCheck"
                   HorizontalAlignment="Stretch" MinHeight="48">
             <TextBlock Text="Vérifier ma position" TextWrapping="Wrap" TextAlignment="Center"/>
           </Button>
