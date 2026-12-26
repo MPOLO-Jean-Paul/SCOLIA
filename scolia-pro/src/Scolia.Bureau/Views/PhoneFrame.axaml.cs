@@ -119,7 +119,7 @@ public partial class PhoneFrame : UserControl
     /// </summary>
     private void ApplyTransition()
     {
-        if (subscribedShell is not { } shell || shell.PhoneTabSwitch || !shell.Prefs.Animations || !shell.Prefs.PageTransitions)
+        if (subscribedShell is not { } shell || shell.PhoneTabSwitch || !shell.Prefs.EffectiveAnimations || !shell.Prefs.PageTransitions)
         {
             PhoneHost.PageTransition = null;
             return;
@@ -135,7 +135,7 @@ public partial class PhoneFrame : UserControl
 
     private void OnPreferencesChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(Infrastructure.Preferences.Animations) or nameof(Infrastructure.Preferences.PageTransitions) or nameof(Infrastructure.Preferences.Speed))
+        if (args.PropertyName is nameof(Infrastructure.Preferences.EffectiveAnimations) or nameof(Infrastructure.Preferences.PageTransitions) or nameof(Infrastructure.Preferences.Speed))
             ApplyTransition();
     }
 
