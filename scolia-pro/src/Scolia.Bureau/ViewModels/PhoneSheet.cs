@@ -134,14 +134,35 @@ public sealed class PhoneSettingsSearchVm : Observable
         return words.Length > 0 && words.All(word => haystack.Contains(word, StringComparison.Ordinal));
     }
 
+    internal static string NavigationKeywords(NavItemVm item, ShellViewModel shell)
+    {
+        var extra = item.PageType == typeof(StudentsPage)
+            ? "dossier inscription " +
+                (shell.Can(Perm.UsersManage) ? "accès parental responsable parent compte parent " : "") +
+                (shell.Can(Perm.StudentsWrite) ? "certificat attestation documents officiels" : "")
+            : item.PageType == typeof(TeachingPage) ? "cahier de matières emploi du temps horaire créneaux progression cours"
+            : item.PageType == typeof(MarksPage) && shell.TeacherOnly ? "cahier de matières progression cours encodage des cotes"
+            : item.PageType == typeof(ParentPortalPage) ? "enfant résultats publiés solde présence"
+            : item.PageType == typeof(ReceiptsPage) ? "journal des reçus encaissements payés paiement"
+            : item.PageType == typeof(DeliberationPage) ? "jury bulletins de cotes résultats délibération"
+            : string.Empty;
+        return item.TabLabel + " " + extra;
+    }
+
     private void Refresh()
     {
         Raise(nameof(HasQuery));
         if (!HasQuery) { Results = []; return; }
         var catalog = new List<PhoneSettingsResultVm>();
+        var session = shell.Session;
+        bool Current() => ReferenceEquals(session, shell.Session) && !shell.IsLocked;
+        ICommand Guard(ICommand command) => new RelayCommand(() =>
+        {
+            if (Current() && command.CanExecute(null)) command.Execute(null);
+        });
 
         void Add(string name, string section, MaterialIconKind icon, string tone, string keywords, ICommand command)
-            => catalog.Add(new PhoneSettingsResultVm(name, section, icon, ThemeBrush.Get(tone), keywords, command));
+            => catalog.Add(new PhoneSettingsResultVm(name, section, icon, ThemeBrush.Get(tone), keywords, Guard(command)));
 
         // Naviguer d'abord : Shell.Current ferme lui-même le menu après avoir choisi
         // le nouvel écran. Effacer les résultats avant de naviguer pouvait retirer
@@ -150,9 +171,23 @@ public sealed class PhoneSettingsSearchVm : Observable
             shell.Run(() => shell.Open(() => new SettingsPage(shell, section))));
         ICommand Account(string key) => new RelayCommand(() =>
         {
-            shell.OpenBackstage();
             shell.PhoneMenuOpen = false;
-            shell.Backstage.Section = shell.Backstage.Items.First(i => i.Value == key);
+            if (shell.Phone || Platform.IsMobile)
+            {
+                // Les vues Android gardent leur fenêtre de compte existante.
+                // Le shell peut être simulé en mode téléphone sur desktop dans
+                // les tests : l'entrée est alors créée à la demande.
+                shell.OpenBackstage();
+                shell.Backstage.Section = shell.Backstage.Items.FirstOrDefault(i => i.Value == key)
+                    ?? new BackstageItemVm(key, key == "poste" ? "Poste et réseau" : "Sécurité du compte",
+                        key == "poste" ? MaterialIconKind.LanConnect : MaterialIconKind.ShieldLockOutline,
+                        key == "poste" ? "ToneGreen" : "ToneOrange");
+                return;
+            }
+            if (key == "poste")
+                _ = shell.Run(() => shell.Open(() => new NetworkHubPage(shell)));
+            else
+                _ = shell.Run(() => shell.Open(() => new SettingsPage(shell, "securite")));
         });
         ICommand OpenPage(Func<PageViewModel> page) => new AsyncCommand(() =>
             shell.Run(() => shell.Open(page)));
@@ -162,7 +197,7 @@ public sealed class PhoneSettingsSearchVm : Observable
         Add("Thème et couleurs", "Cet appareil", MaterialIconKind.Palette, "TonePurple",
             "clair sombre noir blanc nuit mode couleur accent fonds", Page("apparence"));
         Add("Texte et polices", "Cet appareil", MaterialIconKind.FormatFont, "ToneBlue",
-            "taille lettres caractere police texte agrandir zoom typographie", Page("texte"));
+            "taille lettres caractere police texte agrandir zoom typographie interligne espacement espaces lecture densite", Page("texte"));
         if (!Platform.IsMobile)
             Add("Fenêtres et affichage", "Cet appareil", MaterialIconKind.WindowMaximize, "ToneTeal",
                 "fenetre volet ruban barre", Page("fenetres"));
@@ -170,12 +205,31 @@ public sealed class PhoneSettingsSearchVm : Observable
             "transition mouvement vitesse rapidite animation performance", Page("animations"));
         Add("Sons", "Cet appareil", MaterialIconKind.VolumeHigh, "TonePink",
             "audio musique notifications notification banniere bannieres alerte alertes encaissement sauvegarde volume silence activation son", Page("sons"));
-        Add("Sécurité du compte", "Mon compte", MaterialIconKind.ShieldLockOutline, "ToneTeal",
+        Add("Sécurité du compte", shell.Phone || Platform.IsMobile ? "Mon compte" : "Paramètres",
+            MaterialIconKind.ShieldLockOutline, "ToneTeal",
             "biometrie empreinte digitale identification connexion authentification code secret mot de passe veille mise en veille verrouillage verrouiller ecran inactivite",
             Account("mot-de-passe"));
-        Add("Poste et réseau", "Mon compte", MaterialIconKind.LanConnect, "ToneGreen",
+        if (ManagementModePage.CanAccess(shell))
+            Add("Type de gestion", "Mon compte", MaterialIconKind.AccountSwitch, "ToneBlue",
+                "gestion mixte separee separation roles secretariat comptabilite organisation", OpenPage(() => new ManagementModePage(shell)));
+        if (!shell.StudentOnly)
+        {
+            Add("Connectivité", "Connectivité", MaterialIconKind.LanConnect, "ToneGreen",
+                "reseau wifi internet serveur console administrateur jp-services acces connexions",
+                OpenPage(() => new ConnectivityPage(shell)));
+            Add("Accès client", "Connectivité", MaterialIconKind.ShieldAccountOutline, "ToneBlue",
+                "invitation code parametres client liaison jp-services console ecoles etablissements",
+                OpenPage(() => new ClientAccessPage(shell)));
+        }
+        Add("Réseau", shell.Phone || Platform.IsMobile ? "Mon compte" : "Connectivité",
+            MaterialIconKind.LanConnect, "ToneGreen",
             "tailscale vpn wifi internet serveur partage reseaux connexion poste magicdns",
             Account("poste"));
+
+        if (!shell.Phone && !Platform.IsMobile)
+            Add("À propos et mises à jour", "Paramètres", MaterialIconKind.InformationOutline, "ToneIndigo",
+                "version application logiciel developpeur editeur mise a jour actualisation telecharger",
+                Page("apropos"));
 
         if (shell.Can(Perm.SettingsWrite))
         {
@@ -187,6 +241,11 @@ public sealed class PhoneSettingsSearchVm : Observable
                 "section filiere options infirmiere laboratoire", Page("sections"));
             Add("Promotions et frais", "Établissement", MaterialIconKind.School, "ToneBlue",
                 "classes promotions mensualite cout frais scolarite", Page("promotions"));
+            Add("Catégories de frais", "Établissement", MaterialIconKind.TagMultipleOutline, "ToneGreen",
+                "categorie frais inscription examen tenue carte montant", Page("frais"));
+            if (shell.Can(Perm.StaffManage))
+                Add("Administrer les présences", "Établissement", MaterialIconKind.ClockCheckOutline, "ToneTeal",
+                    "presence pointage geolocalisation gps zone distance rayon travailleurs", Page("presences"));
             Add("Nouvelle promotion", "Établissement", MaterialIconKind.FolderPlusOutline, "ToneBlue",
                 "ajouter creer classe promotion frais", new AsyncCommand(async () => { shell.PhoneMenuOpen = false; await shell.Run(() => SettingsPage.NewPromotionAsync(shell)); }));
             Add("Nouvelle année", "Établissement", MaterialIconKind.CalendarPlusOutline, "ToneRed",
@@ -203,16 +262,16 @@ public sealed class PhoneSettingsSearchVm : Observable
         {
             foreach (var item in group.Items)
             {
-                if (item.PageType == typeof(SettingsPage) || item.PageType == typeof(UsersPage))
+                if (item.PageType == typeof(SettingsPage) || item.PageType == typeof(UsersPage) || item.PageType == typeof(ConnectivityPage))
                     continue; // déjà indexés plus haut avec leurs rubriques ciblées
                 var destination = item;
                 var category = string.IsNullOrWhiteSpace(group.Title) ? "Navigation" : group.Title;
                 catalog.Add(new PhoneSettingsResultVm(destination.Label, category, destination.Icon,
-                    destination.Brush, destination.TabLabel,
+                    destination.Brush, NavigationKeywords(destination, shell),
                     new RelayCommand(() =>
                     {
                         // Même commande que dans le volet natif, sans retour intermédiaire à Accueil.
-                        if (destination.Open.CanExecute(null)) destination.Open.Execute(null);
+                        if (Current() && destination.Open.CanExecute(null)) destination.Open.Execute(null);
                     })));
             }
         }
@@ -228,7 +287,7 @@ public sealed class PhoneSettingsSearchVm : Observable
                 catalog.Add(new PhoneSettingsResultVm(action.Label, group.Title, action.Icon,
                     action.Brush, action.Label, new RelayCommand(() =>
                     {
-                        if (!action.Command.CanExecute(null)) return;
+                        if (!Current() || !action.Command.CanExecute(null)) return;
                         action.Command.Execute(null);
                         // Une commande non navigante (formulaire/export) doit aussi fermer le menu.
                         if (shell.PhoneMenuOpen) shell.PhoneMenuOpen = false;
@@ -315,9 +374,12 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
 
         // Mêmes blocs que le volet de l'ordinateur, dans le même ordre.
         Add("VUE D’ENSEMBLE", ["", "Pilotage"], ["Pilotage", "Exports", "Export", "Rapports"]);
-        Add("GESTION SCOLAIRE", ["Secrétariat", "Scolarité"], ["Secrétariat", "Scolarité", "Apprenants"]);
-        Add("GESTION FINANCIÈRE", ["Finances"], ["Finances", "Paiements"]);
-        Add("ORGANISATION", ["Personnel"], ["Personnel"]);
+        Add("ESPACE ENSEIGNANT", ["Espace enseignant"], ["Espace enseignant", "Mon espace"]);
+        Add("GESTION SCOLAIRE", ["Secrétariat", "Scolarité", "Vie scolaire", "Organisation pédagogique"], ["Secrétariat", "Scolarité", "Vie scolaire", "Apprenants", "Organisation pédagogique"]);
+        Add("GESTION FINANCIÈRE", ["Encaissements", "Suivi des frais", "Caisse et dépenses"], ["Encaissements", "Suivi des frais", "Caisse et dépenses", "Finances", "Paiements"]);
+        Add("GESTION DES DÉLIBÉRATIONS", ["Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins"], ["Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins", "Délibérations"]);
+        Add("PERSONNEL ET RESSOURCES", ["Personnel"], ["Personnel", "Ressources et stocks"]);
+        Add("CONNECTIVITÉ", ["Connectivité"], []);
         Add("RÉGLAGES ET DONNÉES", ["Paramètres", "Données"], ["Paramètres", "Affichage", "Sécurité", "Données", "Sauvegardes", "Contrôle", "Effacement"]);
         Add("AIDE", [], ["Aide"]);
 
@@ -358,9 +420,11 @@ public sealed record PhoneToolBlockVm(string Title, IReadOnlyList<PhoneToolGroup
             blocks.Add(new PhoneToolBlockVm(title, entries));
         }
         Add("VUE D’ENSEMBLE", "Pilotage", "Rapports", "Export", "Exports");
-        Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Apprenants");
-        Add("GESTION FINANCIÈRE", "Finances", "Paiements");
-        Add("ORGANISATION", "Personnel");
+        Add("ESPACE ENSEIGNANT", "Espace enseignant", "Mon espace");
+        Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Vie scolaire", "Apprenants", "Organisation pédagogique");
+        Add("GESTION FINANCIÈRE", "Encaissements", "Suivi des frais", "Caisse et dépenses", "Finances", "Paiements");
+        Add("GESTION DES DÉLIBÉRATIONS", "Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins", "Délibérations");
+        Add("PERSONNEL ET RESSOURCES", "Personnel", "Ressources et stocks");
         Add("RÉGLAGES ET DONNÉES", "Paramètres", "Affichage", "Sécurité", "Données", "Sauvegardes", "Contrôle", "Effacement");
         Add("AIDE", "Aide");
         var extra = groups.Where(g => !used.Contains(g)).ToArray();

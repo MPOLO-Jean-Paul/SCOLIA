@@ -104,6 +104,124 @@ public sealed class LiveTests : IDisposable
         await phone.Post("/api/direct/verrous", new { key, label = "Encaissement de MUKENDI" }).Ok();
     }
 
+    [Theory]
+    [InlineData("Promoteur")]
+    [InlineData("Enseignant")]
+    public async Task Restricted_roles_never_receive_named_live_activity_or_reserve_financial_locks(string role)
+    {
+        var admin = As(await app.InstalledAdmin(), "bureau-admin", "PC Secrétariat");
+        string? staffMemberId = null;
+        if (role == "Enseignant")
+        {
+            var staff = await admin.Post("/api/personnel", new
+            {
+                lastName = "PROF", middleName = "", firstName = "Test", gender = "M", function = "Enseignant",
+                phone = "0812345678", email = (string?)null, hireDate = new DateOnly(2020, 1, 1),
+                exitDate = (DateOnly?)null, baseSalary = 300000m, isActive = true,
+            }).Ok();
+            staffMemberId = staff.GetProperty("id").GetString();
+        }
+        await admin.Post("/api/utilisateurs", new
+        {
+            userName = "controle", displayName = "Compte limité", role, password = "Provisoire1", staffMemberId,
+        }).Ok();
+        var limited = As(await app.FirstLogin("controle", "Provisoire1", "Personnel2026!"), "bureau-admin", "Poste déclaré");
+        const string key = "encaissement:demonstration";
+        await admin.Post("/api/direct/presence", new { page = "Encaisser", activity = "Dossier NOMSYNTHETIQUE" }).Ok();
+        await admin.Post("/api/direct/verrous", new { key, label = "Dossier NOMSYNTHETIQUE" }).Ok();
+
+        // Les trois formes de consultation appliquent le même filtre, même si
+        // l'identifiant déclaré correspond au poste autorisé.
+        foreach (var snapshot in new[]
+        {
+            await limited.GetAsync("/api/direct/etat").Ok(),
+            await limited.Post("/api/direct/presence", new { page = "Autre", locks = new[] { key } }).Ok(),
+        })
+        {
+            Assert.Empty(snapshot.GetProperty("presence").EnumerateArray());
+            Assert.Empty(snapshot.GetProperty("locks").EnumerateArray());
+        }
+        using var response = await limited.GetAsync("/api/direct", HttpCompletionOption.ResponseHeadersRead);
+        using var stream = new StreamReader(await response.Content.ReadAsStreamAsync());
+        var initial = await NextEvent(stream, "etat");
+        Assert.Empty(initial.GetProperty("presence").EnumerateArray());
+        Assert.Empty(initial.GetProperty("locks").EnumerateArray());
+        await admin.Post("/api/etablissement/promotions", Promotion("DIR2")).Ok();
+        var change = await NextEvent(stream, "donnees");
+        Assert.Equal(JsonValueKind.Null, change.GetProperty("summary").ValueKind);
+        Assert.Equal(JsonValueKind.Null, change.GetProperty("user").ValueKind);
+        Assert.Equal(JsonValueKind.Null, change.GetProperty("deviceId").ValueKind);
+        Assert.Empty(change.GetProperty("topics").EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await limited.Post("/api/direct/verrous", new { key, label = "Interdit" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await limited.DeleteAsync($"/api/direct/verrous?cle={Uri.EscapeDataString(key)}")).StatusCode);
+        await limited.DeleteAsync("/api/direct/presence");
+        var retained = await admin.GetAsync("/api/direct/etat").Ok();
+        Assert.Single(retained.GetProperty("presence").EnumerateArray(), p =>
+            p.GetProperty("activity").GetString() == "Dossier NOMSYNTHETIQUE");
+        Assert.Single(retained.GetProperty("locks").EnumerateArray(), l => l.GetProperty("key").GetString() == key);
+    }
+
+    [Fact]
+    public async Task Another_authorized_account_cannot_release_or_bypass_a_lock_by_reusing_the_device_id()
+    {
+        var admin = As(await app.InstalledAdmin(), "bureau-admin", "PC Secrétariat");
+        await admin.Post("/api/utilisateurs", new
+        {
+            userName = "comptable", displayName = "Comptable", role = "Comptabilite", password = "Provisoire1",
+        }).Ok();
+        var accountant = As(await app.FirstLogin("comptable", "Provisoire1", "Personnel2026!"), "bureau-admin", "Autre poste");
+        const string key = "encaissement:demonstration";
+        await admin.Post("/api/direct/verrous", new { key, label = "Dossier fictif" }).Ok();
+        var (status, _) = await accountant.Post("/api/direct/verrous", new { key, label = "Autre compte" }).Fail();
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        accountant.DefaultRequestHeaders.Add("X-Scolia-Verrou", Uri.EscapeDataString(key));
+        var (writeStatus, _) = await accountant.Post("/api/paiements", new { }).Fail();
+        Assert.Equal(HttpStatusCode.Conflict, writeStatus);
+        accountant.DefaultRequestHeaders.Remove("X-Scolia-Verrou");
+        Assert.Equal(HttpStatusCode.NoContent, (await accountant.DeleteAsync($"/api/direct/verrous?cle={Uri.EscapeDataString(key)}")).StatusCode);
+        await accountant.DeleteAsync("/api/direct/presence");
+        var retained = await admin.GetAsync("/api/direct/etat").Ok();
+        Assert.Single(retained.GetProperty("locks").EnumerateArray(), l => l.GetProperty("key").GetString() == key);
+    }
+
+    [Fact]
+    public void Aggregated_or_mixed_live_events_do_not_expose_confidential_summary()
+    {
+        var teaching = new Scolia.Infrastructure.Live.LiveEvent("donnees", 1, "bureau", "PC", "Auteur",
+            "Remise de cotes", ["RemiseCotes"], DateTime.UtcNow);
+        var promoter = Scolia.Api.Endpoints.LiveEndpoints.ForRestricted(teaching, teaching: false)!;
+        Assert.Null(promoter.Summary);
+        Assert.Empty(promoter.Topics);
+        var mixed = Scolia.Api.Endpoints.LiveEndpoints.ForRestricted(teaching with
+        {
+            Summary = "Remise de cotes et opérations confidentielles", Topics = ["RemiseCotes", "Recu"]
+        })!;
+        Assert.Null(mixed.Summary);
+        Assert.Empty(mixed.Topics);
+    }
+
+    [Fact]
+    public async Task Active_stream_closes_when_the_account_is_disabled()
+    {
+        var admin = As(await app.InstalledAdmin(), "bureau-admin", "Secrétariat");
+        var account = await admin.Post("/api/utilisateurs", new
+        {
+            userName = "controle", displayName = "Compte limité", role = "Promoteur", password = "Provisoire1",
+        }).Ok();
+        var userId = account.GetProperty("id").GetString();
+        var limited = As(await app.FirstLogin("controle", "Provisoire1", "Personnel2026!"), "poste-controle", "Poste");
+        using var response = await limited.GetAsync("/api/direct", HttpCompletionOption.ResponseHeadersRead);
+        using var stream = new StreamReader(await response.Content.ReadAsStreamAsync());
+        await NextEvent(stream, "etat");
+
+        await admin.Put($"/api/utilisateurs/{userId}", new { displayName = "Compte limité", role = "Promoteur", isActive = false }).Ok();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (await stream.ReadLineAsync(timeout.Token) is { } line)
+            Assert.False(line.StartsWith("event: donnees", StringComparison.Ordinal));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await limited.GetAsync("/api/direct/etat")).StatusCode);
+    }
+
     [Fact]
     public async Task A_write_replayed_with_the_same_key_is_applied_only_once()
     {

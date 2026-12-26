@@ -9,6 +9,20 @@ namespace Scolia.Bureau.Tests;
 public sealed class NativeSearchNavigationTests
 {
     [Fact]
+    public void Un_reglage_est_affiche_pendant_la_saisie_sans_attendre_de_minuterie()
+    {
+        using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+        var shell = new ShellViewModel(api, new Preferences());
+        var finder = new SearchViewModel(shell, settingsOnly: true) { Query = "police" };
+
+        Assert.Contains(finder.Results, item => item.Title == "Texte et polices");
+        Assert.True(finder.SearchAsync().IsCompletedSuccessfully);
+        finder.Query = "xyz-introuvable";
+        Assert.Empty(finder.Results);
+        Assert.True(finder.IsEmptyResult);
+    }
+
+    [Fact]
     public void Un_seul_clic_sur_un_resultat_ouvre_son_identifiant_exact()
     {
         string? destination = null;
@@ -133,5 +147,50 @@ public sealed class NativeSearchNavigationTests
         Assert.False(shell.HeaderSearch.IsContextual);
         Assert.Equal("Ctrl+K", shell.HeaderSearch.ShortcutText);
         Assert.Equal(string.Empty, shell.HeaderSearch.Query);
+    }
+
+    [Fact]
+    public async Task Retour_android_ferme_le_filtre_et_conserve_la_recherche_active()
+    {
+        using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = true };
+        await shell.Open(() => new HomePage(shell));
+        var students = new StudentsPage(shell);
+        await shell.Open(() => students);
+        shell.HeaderSearch.Open();
+        shell.HeaderSearch.Query = "Matricule test";
+
+        Assert.True(shell.TryGoBackOnPhone());
+
+        Assert.Same(students, shell.Current);
+        Assert.True(shell.CanGoBack);
+        Assert.False(shell.HeaderSearch.IsOpen);
+        Assert.Equal("Matricule test", shell.HeaderSearch.Query);
+        Assert.Contains("Filtre actif", shell.HeaderSearch.SearchHint);
+    }
+
+    [Fact]
+    public async Task L_actualisation_de_la_barre_ne_confirme_pas_un_chargement_en_echec()
+    {
+        using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+        var shell = new ShellViewModel(api, new Preferences());
+        var page = new ReloadProbe(shell);
+        await shell.Open(() => page);
+        page.Fails = true;
+        var restored = false;
+        shell.KeepScrollPosition = () => () => restored = true;
+
+        await shell.Reload();
+
+        Assert.Equal("Le serveur SCOLIA ne répond pas.", shell.Notice);
+        Assert.True(restored);
+        Assert.False(page.Busy);
+    }
+
+    private sealed class ReloadProbe(ShellViewModel shell) : PageViewModel(shell)
+    {
+        public override string Title => "Recette d’actualisation";
+        public bool Fails { get; set; }
+        public override Task LoadAsync() => Fails ? Task.FromException(new HttpRequestException()) : Task.CompletedTask;
     }
 }

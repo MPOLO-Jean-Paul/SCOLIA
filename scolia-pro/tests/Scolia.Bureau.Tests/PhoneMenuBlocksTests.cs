@@ -17,7 +17,7 @@ public sealed class PhoneMenuBlocksTests
         NavGroupVm[] navigation =
         [
             new("Pilotage", []), new("Secrétariat", []), new("Scolarité", []),
-            new("Finances", []), new("Personnel", []), new("Paramètres", []), new("Données", []),
+            new("Encaissements", []), new("Suivi des frais", []), new("Caisse et dépenses", []), new("Personnel", []), new("Paramètres", []), new("Données", []),
         ];
         PhoneToolGroupVm[] commands =
         [
@@ -25,10 +25,10 @@ public sealed class PhoneMenuBlocksTests
             new("Sauvegardes", [Command("Sauvegarder")]),
             new("Contrôle", [Command("Vérifier la base")]),
             new("Effacement", [Command("Effacer des dossiers")]),
-            new("Exports", [Command("Situation (PDF)")]),
+            new("Suivi des frais", [Command("Situation (PDF)")]),
             new("Secrétariat", [Command("Nouvelle inscription")]),
             new("Scolarité", [Command("Nouveau cours")]),
-            new("Finances", [Command("Nouvelle dépense")]),
+            new("Caisse et dépenses", [Command("Nouvelle dépense")]),
             new("Personnel", [Command("Nouveau membre")]),
             new("Paramètres", [Command("Thème")]),
             new("Aide", [Command("À propos")]),
@@ -46,6 +46,10 @@ public sealed class PhoneMenuBlocksTests
         Assert.Equal(original.Length, visible.Length);
         Assert.Equal(original.Length, visible.Select(c => c.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(original, cmd => Assert.Single(visible, rendered => ReferenceEquals(cmd, rendered)));
+        var finance = Assert.Single(blocks, b => b.Title == "GESTION FINANCIÈRE");
+        Assert.Equal(new[] { "Encaissements", "Suivi des frais", "Caisse et dépenses" }, finance.NavigationGroups.Select(g => g.Title));
+        Assert.Contains(finance.NavigationGroups.Single(g => g.Title == "Suivi des frais").SupplementalCommands, c => c.Label == "Situation (PDF)");
+        Assert.Contains(finance.NavigationGroups.Single(g => g.Title == "Caisse et dépenses").SupplementalCommands, c => c.Label == "Nouvelle dépense");
     }
 
     [Fact]
@@ -70,4 +74,32 @@ public sealed class PhoneMenuBlocksTests
         Assert.Contains(backups, data.SupplementalCommands);
         Assert.Single(blocks, b => b.Title == "RÉGLAGES ET DONNÉES");
     }
+    [Fact]
+    public void Organisation_pedagogique_rejoint_la_scolarite_sans_doublonner_les_reglages()
+    {
+        NavGroupVm[] navigation =
+        [
+            new("Secrétariat", []), new("Scolarité", []),
+            new("Organisation pédagogique", []),
+            new("Enseignants et cours", []), new("Préparation des délibérations", []), new("Cotes et bulletins", []),
+            new("Encaissements", []), new("Suivi des frais", []), new("Caisse et dépenses", []), new("Paramètres", []), new("Données", [])
+        ];
+        var blocks = Sidebar.Blocks(navigation);
+        var education = Assert.Single(blocks, b => b.Title == "GESTION SCOLAIRE");
+        Assert.Equal(new[] { "Secrétariat", "Scolarité", "Organisation pédagogique" },
+            education.Groups.Select(group => group.Title));
+        Assert.All(navigation, item =>
+            Assert.Single(blocks.SelectMany(block => block.Groups), group => ReferenceEquals(item, group)));
+        var settings = Assert.Single(blocks, b => b.Title == "RÉGLAGES ET DONNÉES");
+        Assert.Equal(new[] { "Paramètres", "Données" }, settings.Groups.Select(group => group.Title));
+        Assert.Equal(MaterialIconKind.SchoolOutline, FeatureVisuals.Icon("Organisation pédagogique"));
+        Assert.Equal(MaterialIconKind.LanConnect, FeatureVisuals.Icon("Réseau et postes"));
+        // Le regroupement doit être identique sur téléphone : la rubrique ne
+        // doit pas se retrouver isolée sous « AUTRES OUTILS ».
+        var phoneBlocks = PhoneMenuBlockVm.Build(navigation, []);
+        Assert.DoesNotContain(phoneBlocks, block => block.Title == "AUTRES OUTILS");
+        var mobileSchool = Assert.Single(phoneBlocks, block => block.Title == "GESTION SCOLAIRE");
+        Assert.Equal(education.Groups, mobileSchool.NavigationGroups);
+    }
+
 }

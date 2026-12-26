@@ -19,6 +19,11 @@ public static class PhoneFit
     private const double LabelColumn = 60;
 
     private static bool installed;
+    private sealed class SegmentState
+    {
+        public bool Queued;
+    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Border, SegmentState> SegmentStates = new();
 
     public static void Install()
     {
@@ -71,27 +76,45 @@ public static class PhoneFit
 
     private static void OnBorderLoaded(Border border, RoutedEventArgs e)
     {
-        if (PhoneLayout.Active && border.Classes.Contains("band")) FoldFilters(border);
+        if (PhoneLayout.Active && border.Classes.Contains("band") && !border.Classes.Contains("nofold")) FoldFilters(border);
         if (!PhoneLayout.Active || !border.Classes.Contains("segmented") || border.Child is not StackPanel { Orientation: Orientation.Horizontal } row) return;
+        if (SegmentStates.TryGetValue(border, out _)) return;
+        var state = new SegmentState();
+        SegmentStates.Add(border, state);
         border.SetValue(Layoutable.HorizontalAlignmentProperty, HorizontalAlignment.Stretch, BindingPriority.Animation);
         void Share()
         {
+            state.Queued = false;
+            if (!PhoneLayout.Active || !border.IsEffectivelyVisible || border.Child != row) return;
             var segments = row.Children.OfType<Control>().Where(c => c.IsVisible).ToList();
             var width = border.Bounds.Width - border.Padding.Left - border.Padding.Right - border.BorderThickness.Left - border.BorderThickness.Right;
             if (segments.Count == 0 || width <= 0) return;
-            var each = Math.Floor(width / segments.Count) - row.Spacing;
+            var each = SegmentWidth(width, segments.Count, row.Spacing);
             foreach (var segment in segments)
             {
-                segment.SetValue(Layoutable.WidthProperty, each, BindingPriority.Animation);
-                segment.SetValue(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center, BindingPriority.Animation);
+                if (double.IsNaN(segment.Width) || Math.Abs(segment.Width - each) > 0.5)
+                    segment.SetValue(Layoutable.WidthProperty, each, BindingPriority.Animation);
+                if (segment is ContentControl content && content.HorizontalContentAlignment != HorizontalAlignment.Center)
+                    content.SetValue(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center, BindingPriority.Animation);
             }
+        }
+        void QueueShare()
+        {
+            if (state.Queued) return;
+            state.Queued = true;
+            Avalonia.Threading.Dispatcher.UIThread.Post(Share, Avalonia.Threading.DispatcherPriority.Loaded);
         }
         border.SizeChanged += (_, args) =>
         {
-            if (Math.Abs(args.NewSize.Width - args.PreviousSize.Width) > 0.5) Avalonia.Threading.Dispatcher.UIThread.Post(Share);
+            if (Math.Abs(args.NewSize.Width - args.PreviousSize.Width) > 0.5) QueueShare();
         };
-        Avalonia.Threading.Dispatcher.UIThread.Post(Share, Avalonia.Threading.DispatcherPriority.Loaded);
+        border.AttachedToVisualTree += (_, _) => QueueShare();
+        QueueShare();
     }
+
+    /// <summary>Partage la largeur disponible, sans largeur négative ni débordement dû aux espaces.</summary>
+    public static double SegmentWidth(double width, int count, double spacing) =>
+        count <= 0 ? 0 : Math.Max(0, Math.Floor((width - Math.Max(0, spacing) * (count - 1)) / count));
 
     /// <summary>Nombre de champs de filtre au-delà duquel le téléphone replie les filtres secondaires.</summary>
     private const int FoldFrom = 3;
@@ -106,11 +129,16 @@ public static class PhoneFit
         if (band.Child is not Panel panel || panel.Children.OfType<Button>().Any(b => b.Classes.Contains("filtertoggle"))) return;
         var fields = panel.Children.OfType<StackPanel>().Where(f => f.Classes.Contains("field")).ToList();
         if (fields.Count < FoldFrom) return;
-        var primary = fields.FirstOrDefault(f => f.Children.OfType<TextBox>().Any()) ?? fields[0];
-        var folded = panel.Children.OfType<Control>().Where(c => c != primary && c.IsVisible).ToList();
+        var primary = fields.FirstOrDefault(f => f.IsVisible && f.Children.OfType<TextBox>().Any())
+            ?? fields.FirstOrDefault(f => f.IsVisible) ?? fields[0];
+        var folded = panel.Children.OfType<Control>().Where(c => c != primary).ToList();
+        // Ne jamais remplacer les expressions IsVisible des champs conditionnels.
+        // La valeur temporaire de priorité Animation masque aussi un champ qui devient applicable
+        // pendant que le volet est replié ; sa suppression restitue exactement la liaison initiale.
+        var hidden = new List<IDisposable>();
         var toggle = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
         toggle.Classes.Add("filtertoggle");
-        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var icon = new Material.Icons.Avalonia.MaterialIcon { Kind = Material.Icons.MaterialIconKind.FilterVariant, Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) };
         var chevron = new Material.Icons.Avalonia.MaterialIcon { Kind = Material.Icons.MaterialIconKind.ChevronDown, Width = 18, Height = 18 };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -137,11 +165,22 @@ public static class PhoneFit
         int Active() => baseline is null ? 0 : inputs.Count(c => !Equals(Read(c), baseline[c]));
         void Show()
         {
-            foreach (var control in folded) control.IsVisible = open;
+            if (open)
+            {
+                foreach (var mask in hidden) mask.Dispose();
+                hidden.Clear();
+            }
+            else if (hidden.Count == 0)
+            {
+                foreach (var control in folded)
+                    if (control.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation) is { } mask)
+                        hidden.Add(mask);
+            }
             var active = Active();
             label.Text = open ? "Masquer les filtres" : active > 0 ? $"Filtres · {active} actif{(active > 1 ? "s" : string.Empty)}" : "Filtres";
             chevron.Kind = open ? Material.Icons.MaterialIconKind.ChevronUp : Material.Icons.MaterialIconKind.ChevronDown;
             toggle.Classes.Set("active", !open && active > 0);
+            Avalonia.Automation.AutomationProperties.SetName(toggle, label.Text);
         }
         toggle.Click += (_, _) =>
         {
@@ -156,6 +195,7 @@ public static class PhoneFit
                 case ComboBox box: box.SelectionChanged += (_, _) => { if (!open) Show(); }; break;
                 case CalendarDatePicker date: date.SelectedDateChanged += (_, _) => { if (!open) Show(); }; break;
                 case CheckBox check: check.IsCheckedChanged += (_, _) => { if (!open) Show(); }; break;
+                case TextBox text: text.TextChanged += (_, _) => { if (!open) Show(); }; break;
             }
         panel.Children.Insert(panel.Children.IndexOf(primary) + 1, toggle);
         Show();

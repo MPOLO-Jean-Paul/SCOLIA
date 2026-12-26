@@ -52,10 +52,25 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     };
 
     private static readonly (Role, string)[] RoleLabels =
-        [(Role.Secretariat, "Secrétariat"), (Role.Comptabilite, "Comptabilité"), (Role.Promoteur, "Promoteur / Responsable")];
+        [(Role.Secretariat, "Secrétariat"), (Role.Comptabilite, "Comptabilité"), (Role.Promoteur, "Promoteur / Responsable"), (Role.Enseignant, "Enseignant")];
 
-    public static UserDto ToDto(AppUser u, DateTime now) => new(u.Id, u.UserName, u.DisplayName, u.Role.ToString(), Permissions.Label(u.Role), u.IsActive,
-        u.MustChangePassword, u.LastLoginUtc, u.LockoutEndUtc is not null && u.LockoutEndUtc > now);
+    public static UserDto ToDto(AppUser u, DateTime now) => new(u.Id, u.UserName, u.DisplayName, u.Role.ToString(), Permissions.Label(u), u.IsActive,
+        u.MustChangePassword, u.LastLoginUtc, u.LockoutEndUtc is not null && u.LockoutEndUtc > now, u.StaffMemberId, u.JuryAccess);
+
+    /// <summary>
+    /// Un compte enseignant est relié à une fiche du personnel en fonction, et une fiche n'a qu'un compte actif :
+    /// l'enseignant n'encode que les cours attribués à cette fiche. Les autres rôles n'ont pas de fiche.
+    /// </summary>
+    private async Task<Guid?> TeacherLinkAsync(Role role, Guid? staffMemberId, Guid? userId, CancellationToken ct)
+    {
+        if (role != Role.Enseignant) return null;
+        if (staffMemberId is not { } id) throw new DomainException("staffMemberId", "Choisissez la fiche du personnel de l'enseignant : il n'encodera que les cours qui lui sont attribués.");
+        var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw new NotFoundException("Fiche du personnel introuvable.");
+        if (!staff.IsActive) throw new DomainException("staffMemberId", $"{staff.FullName} n'est plus en fonction : réactivez sa fiche avant de lui ouvrir un compte.");
+        if (await db.Users.AnyAsync(u => u.StaffMemberId == id && u.IsActive && u.Id != userId, ct))
+            throw new ConflictException($"{staff.FullName} a déjà un compte enseignant actif.");
+        return id;
+    }
 
     /// <summary>Authentifie un utilisateur. Message identique pour un identifiant inconnu ou un mot de passe faux.
     /// Les échecs sont enregistrés (transaction validée) avant le refus : le verrouillage est donc effectif.
@@ -110,11 +125,13 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     private static Role AssignableRole(string? value)
     {
         var role = EnumText.Parse(value, "role", RoleLabels);
-        return Permissions.Assignable.Contains(role) ? role : throw new DomainException("role", "Rôle : secrétariat, comptabilité ou promoteur uniquement.");
+        return Permissions.Assignable.Contains(role) ? role : throw new DomainException("role", "Rôle : secrétariat, comptabilité, promoteur ou enseignant uniquement.");
     }
 
     public async Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken ct = default) =>
-        (await db.Users.AsNoTracking().OrderBy(u => u.DisplayName).ToListAsync(ct)).Select(u => ToDto(u, clock.UtcNow)).ToList();
+        // Les accès étudiants se gèrent dans Secrétariat › Comptes étudiants, pas avec le personnel.
+        (await db.Users.AsNoTracking().Where(u => u.Role != Role.Etudiant && u.Role != Role.Parent).OrderBy(u => u.DisplayName).ToListAsync(ct))
+            .Select(u => ToDto(u, clock.UtcNow)).ToList();
 
     public Task<UserDto> CreateAsync(UserCreate input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
@@ -128,13 +145,15 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         var role = AssignableRole(input.Role);
         var normalized = TextKey.Normalize(name);
         if (await db.Users.AnyAsync(u => u.NormalizedUserName == normalized, ct)) throw new ConflictException("Cet identifiant existe déjà.");
+        var staffMemberId = await TeacherLinkAsync(role, input.StaffMemberId, null, ct);
         var user = new AppUser
         {
             UserName = name, NormalizedUserName = normalized, DisplayName = input.DisplayName.Trim(), Role = role,
-            PasswordHash = passwords.Hash(input.Password), MustChangePassword = true,
+            PasswordHash = passwords.Hash(input.Password), MustChangePassword = true, StaffMemberId = staffMemberId,
+            JuryAccess = role == Role.Enseignant && input.JuryAccess,
         };
         db.Users.Add(user);
-        audit.Record("utilisateur.cree", "Utilisateur", user.Id.ToString(), $"Compte {name} ({Permissions.Label(role)}) créé.");
+        audit.Record("utilisateur.cree", "Utilisateur", user.Id.ToString(), $"Compte {name} ({Permissions.Label(user)}) créé.");
         await db.SaveChangesAsync(ct);
         return ToDto(user, clock.UtcNow);
     }, ct);
@@ -142,6 +161,8 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     public Task<UserDto> UpdateAsync(Guid id, UserUpdate input, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct) ?? throw new NotFoundException("Utilisateur introuvable.");
+        if (user.Role is Role.Etudiant or Role.Parent)
+            throw new DomainException("role", "Un accès étudiant se gère dans Secrétariat › Comptes étudiants : il ne devient jamais un compte du personnel.");
         var role = AssignableRole(input.Role);
         if (string.IsNullOrWhiteSpace(input.DisplayName)) throw new DomainException("displayName", "Nom affiché obligatoire.");
         // Le secrétariat administre SCOLIA : il en reste toujours au moins un actif.
@@ -151,12 +172,20 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
             if (others == 0) throw new DomainException("role", "Au moins un compte secrétariat actif doit être conservé : c'est lui qui administre SCOLIA.");
         }
         if (id == current.Id && !input.IsActive) throw new DomainException("isActive", "Vous ne pouvez pas désactiver votre propre compte.");
-        var changedSecurity = user.Role != role || user.IsActive != input.IsActive;
+        var staffMemberId = input.IsActive || role != Role.Enseignant ? await TeacherLinkAsync(role, input.StaffMemberId, id, ct) : input.StaffMemberId ?? user.StaffMemberId;
+        var juryAccess = role == Role.Enseignant && input.JuryAccess;
+        // Le privilège jury s'accorde ou se retire à tout moment ; les cotes déjà encodées restent dans la base.
+        if (juryAccess != user.JuryAccess)
+            audit.Record(juryAccess ? "utilisateur.jury.accorde" : "utilisateur.jury.retire", "Utilisateur", id.ToString(),
+                $"Privilège jury {(juryAccess ? "accordé à" : "retiré à")} {user.UserName}.");
+        var changedSecurity = user.Role != role || user.IsActive != input.IsActive || user.StaffMemberId != staffMemberId || user.JuryAccess != juryAccess;
         user.DisplayName = input.DisplayName.Trim();
         user.Role = role;
         user.IsActive = input.IsActive;
+        user.StaffMemberId = staffMemberId;
+        user.JuryAccess = juryAccess;
         if (changedSecurity) user.SecurityStamp = Guid.NewGuid().ToString("N");
-        audit.Record("utilisateur.modifie", "Utilisateur", id.ToString(), $"Compte {user.UserName} : {Permissions.Label(role)}, {(input.IsActive ? "actif" : "désactivé")}.");
+        audit.Record("utilisateur.modifie", "Utilisateur", id.ToString(), $"Compte {user.UserName} : {Permissions.Label(user)}, {(input.IsActive ? "actif" : "désactivé")}.");
         await db.SaveChangesAsync(ct);
         return ToDto(user, clock.UtcNow);
     }, ct);
@@ -210,41 +239,62 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     }, ct);
 }
 
-public sealed class AuditService(IAppDbContext db)
+public sealed class AuditService(IAppDbContext db, ICurrentUser current)
 {
+    // La comptabilité voit les opérations financières uniquement, jamais les cotes, dossiers ou identifiants techniques.
+    private bool FullAccess => current.HasPermission(Permissions.UsersManage);
+    private IQueryable<AuditEntry> VisibleEntries()
+    {
+        var q = db.AuditEntries.AsNoTracking();
+        if (FullAccess) return q;
+        var sponsorship = current.HasPermission(Permissions.SponsorshipManage);
+        var payroll = current.HasPermission(Permissions.PayrollManage);
+        return q.Where(a => a.Action.StartsWith("paiement.") || a.Action.StartsWith("depense.") || a.Action.StartsWith("caisse.")
+            || a.Action.StartsWith("frais.") || (sponsorship && a.Action.StartsWith("priseencharge.")) || (payroll && a.Action.StartsWith("paie.")));
+    }
+
     /// <summary>Export CSV (séparateur point-virgule, comme Excel en français) de toutes les entrées filtrées, dans l'ordre chronologique.</summary>
     public async Task<string> ExportCsvAsync(string? search, string? entityType, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
-        var q = db.AuditEntries.AsNoTracking().AsQueryable();
+        var q = VisibleEntries();
         if (!string.IsNullOrWhiteSpace(entityType)) q = q.Where(a => a.EntityType == entityType);
         if (from is not null) { var f = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc >= f); }
         if (to is not null) { var t = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc < t); }
-        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search));
+        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search) || (a.EntityId != null && a.EntityId.Contains(search)));
         var rows = await q.OrderBy(a => a.Id)
             .Select(a => new { a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, a.IpAddress })
             .ToListAsync(ct);
-        static string Cell(string? value) => "\"" + (value ?? string.Empty).Replace("\"", "\"\"") + "\"";
+        static string Cell(string? value)
+        {
+            var safe = value ?? string.Empty;
+            var first = safe.TrimStart();
+            // Une cellule CSV provenant d'un nom ou d'un motif n'est jamais une formule Excel.
+            if (safe.StartsWith('\t') || safe.StartsWith('\r') || safe.StartsWith('\n') ||
+                (first.Length > 0 && first[0] is '=' or '+' or '-' or '@')) safe = "'" + safe;
+            return "\"" + safe.Replace("\"", "\"\"") + "\"";
+        }
         var sb = new System.Text.StringBuilder();
         sb.Append("Numéro;Date UTC;Utilisateur;Action;Type;Identifiant;Résumé;Adresse IP\r\n");
         foreach (var r in rows)
             sb.Append(r.Id).Append(';').Append(Cell(r.AtUtc.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture))).Append(';')
               .Append(Cell(r.UserName)).Append(';').Append(Cell(r.Action)).Append(';').Append(Cell(r.EntityType)).Append(';')
-              .Append(Cell(r.EntityId)).Append(';').Append(Cell(r.Summary)).Append(';').Append(Cell(r.IpAddress)).Append("\r\n");
+              .Append(Cell(r.EntityId)).Append(';').Append(Cell(r.Summary)).Append(';').Append(Cell(FullAccess ? r.IpAddress : null)).Append("\r\n");
         return sb.ToString();
     }
 
     public async Task<PagedResult<AuditDto>> ListAsync(string? search, string? entityType, DateOnly? from, DateOnly? to, int page, int pageSize, CancellationToken ct = default)
     {
-        var q = db.AuditEntries.AsNoTracking().AsQueryable();
+        var q = VisibleEntries();
         if (!string.IsNullOrWhiteSpace(entityType)) q = q.Where(a => a.EntityType == entityType);
         if (from is not null) { var f = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc >= f); }
         if (to is not null) { var t = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(a => a.AtUtc < t); }
-        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search));
+        if (!string.IsNullOrWhiteSpace(search)) q = q.Where(a => a.Summary.Contains(search) || a.UserName.Contains(search) || a.Action.Contains(search) || (a.EntityId != null && a.EntityId.Contains(search)));
         var total = await q.CountAsync(ct);
         pageSize = Math.Clamp(pageSize, 1, 500);
         page = Math.Max(1, page);
+        var fullAccess = FullAccess;
         var items = await q.OrderByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(a => new AuditDto(a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, a.IpAddress)).ToListAsync(ct);
+            .Select(a => new AuditDto(a.Id, a.AtUtc, a.UserName, a.Action, a.EntityType, a.EntityId, a.Summary, fullAccess ? a.IpAddress : null)).ToListAsync(ct);
         return new PagedResult<AuditDto>(items, total, page, pageSize);
     }
 
@@ -270,18 +320,34 @@ public sealed class AuditService(IAppDbContext db)
 
 public sealed class SearchService(IAppDbContext db)
 {
-    public async Task<IReadOnlyList<SearchHit>> SearchAsync(string? text, CancellationToken ct = default)
+    public async Task<IReadOnlyList<SearchHit>> SearchAsync(string? text, bool includeReceipts, CancellationToken ct = default)
     {
         var terms = TextKey.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (terms.Length == 0) return [];
         var students = db.Students.AsNoTracking().AsQueryable();
-        foreach (var term in terms) { var t = term; students = students.Where(s => s.SearchText.Contains(t)); }
-        var hits = (await students.OrderBy(s => s.LastName).Take(8).ToListAsync(ct))
-            .Select(s => new SearchHit("Apprenant", $"{s.FullName}", $"Matricule {s.Matricule}", $"/apprenants/{s.Id}")).ToList();
+        foreach (var term in terms)
+        {
+            var t = term;
+            // Nom, ou code anonyme actif d'une inscription de l'apprenant.
+            students = students.Where(s => s.SearchText.Contains(t) || db.AnonymousCodes.Any(c => c.IsActive && c.Code.Contains(t)
+                && db.Enrollments.Any(e => e.Id == c.EnrollmentId && e.StudentId == s.Id)));
+        }
+        var found = await students.OrderBy(s => s.LastName).Take(8).ToListAsync(ct);
+        var foundIds = found.Select(s => s.Id).ToList();
+        var latest = (await db.Enrollments.AsNoTracking().Where(e => foundIds.Contains(e.StudentId))
+                .Select(e => new { e.StudentId, e.Id, e.EnrolledOn }).ToListAsync(ct))
+            .GroupBy(e => e.StudentId).ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.EnrolledOn).First().Id);
+        var codes = await AnonymousDisplay.CodesAsync(db, latest.Values, ct);
+        var hits = found.Select(s =>
+        {
+            var code = latest.TryGetValue(s.Id, out var enrollment) ? AnonymousDisplay.Of(codes, enrollment) : AnonymousDisplay.Pending;
+            return new SearchHit("Apprenant", s.FullName, string.IsNullOrWhiteSpace(code) ? "" : $"Matricule {code}", $"/apprenants/{s.Id}");
+        }).ToList();
+        if (!includeReceipts) return hits;
         var number = string.Join(' ', terms);
         var receipts = await db.Receipts.AsNoTracking().Where(r => r.Number.Contains(number)).OrderByDescending(r => r.Date).Take(5)
             .Select(r => new { r.Id, r.Number, r.Date, r.Amount }).ToListAsync(ct);
-        hits.AddRange(receipts.Select(r => new SearchHit("Reçu", r.Number, $"{r.Date:dd/MM/yyyy} · {r.Amount:N0}", $"/paiements/recus/{r.Id}")));
+        hits.AddRange(receipts.Select(r => new SearchHit("Reçu", r.Number, $"{r.Date:dd/MM/yyyy} · {Scolia.Domain.Finance.Money.Number(r.Amount)}", $"/paiements/recus/{r.Id}")));
         return hits;
     }
 }

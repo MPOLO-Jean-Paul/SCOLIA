@@ -91,10 +91,20 @@ public static class Platform
     public static Func<bool>? IsInForeground { get; set; }
 
     /// <summary>
+    /// Android : demande à WorkManager une reprise durable dès que le réseau est disponible,
+    /// après une écriture mise en attente. Aucune promesse de synchronisation immédiate.
+    /// Inactif sur Windows/iOS tant qu'aucun adaptateur natif n'est configuré.
+    /// </summary>
+    public static Action? RequestBackgroundSync { get; set; }
+
+    /// <summary>
     /// Recherche à la voix : le système écoute (Google sur Android, reconnaissance vocale d'Apple sur iPhone) et rend
     /// le texte dicté, ou rien si la personne annule. Vide sur l'ordinateur : le micro n'y est pas proposé.
     /// </summary>
     public static Func<Task<string?>>? RecognizeSpeechAsync { get; set; }
+
+    /// <summary>Reconnaissance annulable pour Windows : un second clic coupe immédiatement le processus et le microphone.</summary>
+    public static Func<CancellationToken, Task<string?>>? RecognizeSpeechWithCancellationAsync { get; set; }
 
     /// <summary>Vrai si l'appareil sait reconnaître la voix (service vocal présent).</summary>
     public static Func<bool>? CanRecognizeSpeech { get; set; }
@@ -113,6 +123,9 @@ public static class Platform
     /// <summary>Vibration légère du téléphone (toucher, réussite, refus), selon les réglages de vibration du système.</summary>
     public static Action<HapticKind>? Haptic { get; set; }
 
+    /// <summary>Respecte la préférence de mouvement du système lorsqu’elle est disponible.</summary>
+    public static Func<bool> SystemAnimationsEnabled { get; set; } = () => true;
+
     /// <summary>
     /// Serveur que ce téléphone peut porter lui-même, quand l'établissement n'a pas d'ordinateur : fourni par l'application
     /// Android. Null sur un appareil qui ne peut que rejoindre un serveur.
@@ -125,6 +138,18 @@ public static class Platform
     /// <summary>Le serveur ASP.NET local écoute effectivement sur l'appareil.</summary>
     public static Func<bool>? IsHostApiServing { get; set; }
 
+    /// <summary>Résultat des tests de santé du téléphone serveur après minimisation, sans exposer de données scolaires.</summary>
+    public static Func<string>? HostNetworkDiagnostic { get; set; }
+
+    /// <summary>Relance un test de santé explicite, indépendant de la fenêtre.</summary>
+    public static Func<Task>? CheckHostNetworkAsync { get; set; }
+
+    /// <summary>Contrôle manuel GitHub Releases, disponible sur Android depuis Poste et réseau.</summary>
+    public static Func<Task>? CheckAppUpdatesAsync { get; set; }
+
+    /// <summary>Message de diagnostic de la dernière vérification Android.</summary>
+    public static Func<string>? AppUpdateStatus { get; set; }
+
     /// <summary>Répare l'hébergement sur demande depuis une interface visible, jamais depuis un client.</summary>
     public static Action? EnsureHostAvailable { get; set; }
 
@@ -133,6 +158,15 @@ public static class Platform
     /// batterie. Null sur un appareil où la question ne se pose pas.
     /// </summary>
     public static Func<bool>? BackgroundAllowed { get; set; }
+
+    /// <summary>Restrictions effectivement rapportées par le système, distinctes de la notification.</summary>
+    public static Func<HostPowerState>? ReadHostPowerState { get; set; }
+
+    /// <summary>Dernière observation du serveur lorsque sa fenêtre n'était pas visible.</summary>
+    public static Func<string>? HostBackgroundEvidence { get; set; }
+
+    /// <summary>Ouvre la liste Android d'optimisation de la batterie, jamais une autorisation silencieuse.</summary>
+    public static Action? OpenBatterySettings { get; set; }
 
     /// <summary>Demande au système de laisser SCOLIA travailler en arrière-plan, sans économie de batterie.</summary>
     public static Action? AllowBackground { get; set; }
@@ -143,11 +177,17 @@ public static class Platform
     /// <summary>Réglage propre à la marque du téléphone, qui peut couper SCOLIA malgré tout ; vide sinon.</summary>
     public static string BackgroundHint { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Photo prise avec l'appareil photo du téléphone, pour lire un code QR : les octets de l'image, ou null si
-    /// l'utilisateur annule. Null sur un ordinateur, qui lit plutôt une image enregistrée ou un code collé.
-    /// </summary>
+    /// <summary>Mesure la position à la demande pour le pointage, avec une précision maximale en mètres.</summary>
+    public static Func<double, CancellationToken, Task<StaffLocationFix>>? LocateForAttendanceAsync { get; set; }
+
+    /// <summary>Ouvre l’appareil photo pour lire un QR.</summary>
     public static Func<Task<byte[]?>>? CaptureImageAsync { get; set; }
+
+    /// <summary>Lecture QR en direct par l'appareil photo ; les photos restent un secours hors ligne.</summary>
+    public static Func<Task<string?>>? ScanQrAsync { get; set; }
+
+    /// <summary>Ouvre les photos du téléphone pour importer un QR sans accès global à la galerie.</summary>
+    public static Func<Task<byte[]?>>? PickQrImageAsync { get; set; }
 
     /// <summary>Vrai quand ce poste peut être le serveur de l'établissement : tout ordinateur, et le téléphone qui en a les moyens.</summary>
     public static bool CanHostServer => !IsMobile || LocalServer is not null;
@@ -157,6 +197,8 @@ public static class Platform
 }
 
 /// <summary>Issue d'une installation lancée par SCOLIA.</summary>
+public sealed record StaffLocationFix(double Latitude, double Longitude, double Accuracy, long MeasuredAt);
+
 public enum TailscaleInstallOutcome { Installed, WaitingForUser, NeedsPermission, Refused, Failed }
 
 public sealed record TailscaleInstallResult(TailscaleInstallOutcome Outcome, string Message);

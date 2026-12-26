@@ -5,11 +5,12 @@ using Avalonia.Threading;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Ribbon;
 using Scolia.Bureau.Infrastructure;
+using Scolia.Domain.School;
 
 namespace Scolia.Bureau.ViewModels;
 
 /// <summary>Fenêtre principale : ruban, écran courant, boîtes de dialogue, notifications et barre d'état.</summary>
-public sealed class ShellViewModel : Observable
+public sealed class ShellViewModel : Observable, IAsyncDisposable
 {
     /// <summary>Délai entre deux vérifications de la révision des données, pour voir les écritures des autres postes.</summary>
     private static readonly TimeSpan RevisionInterval = TimeSpan.FromSeconds(5);
@@ -18,6 +19,11 @@ public sealed class ShellViewModel : Observable
     private readonly DispatcherTimer revisionTimer;
     private readonly List<(string Label, Func<PageViewModel> Open)> recents = [];
     private long knownRevision = -1;
+    private DateTime nextLicenseCheckUtc = DateTime.MinValue;
+    private DateTime nextCentralSyncUtc = DateTime.MinValue;
+    private DateTime nextCentralCatalogSyncUtc = DateTime.MinValue;
+    private int centralSyncBusy;
+    private CancellationTokenSource? centralSyncCancellation;
     private SessionDto? session;
     private PageViewModel? current;
     private object? dialog;
@@ -27,6 +33,7 @@ public sealed class ShellViewModel : Observable
     private RibbonTabVm? selectedTab;
     private ILocalServer? localServer;
     private bool choosingServer;
+    private SharedSchoolViewModel? sharedSchool;
 
     public ShellViewModel(ScoliaClient api, Preferences prefs)
     {
@@ -35,15 +42,28 @@ public sealed class ShellViewModel : Observable
         Login = new LoginViewModel(api);
         Setup = new SetupViewModel(this);
         Connection = new ConnectionViewModel(this);
+        Connection.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(ConnectionViewModel.PairingInProgress)) return;
+            Raise(nameof(ShowConnection));
+            Raise(nameof(ShowLogin));
+        };
         Login.LoggedIn += s => _ = OpenSessionAsync(s);
         Login.ResumeRequested += ReturnToLockedSession;
         Login.ChangeServerRequested += () => _ = ChooseServerAsync();
+        Login.SharedSchoolRequested += OpenSharedSchool;
+        Login.ConfirmAccountRemoval = account => Confirm("Retirer le compte de cet appareil",
+            $"Le compte « {account} » ne sera plus proposé à la connexion et son accès hors ligne sera effacé. Son compte sur le serveur et ses cotes resteront intacts.",
+            "Retirer ce compte", danger: true);
+        Login.ForgetLinkedServerRequested += ForgetLinkedServerAsync;
         Sync = new SyncCenter(this, api);
+        License = new SchoolLicenseViewModel(this);
         // Connexion réussie : le compte est gardé sur l'appareil pour une connexion hors ligne, et en mémoire pour
         // rouvrir seul la session quand l'ordinateur principal revient après une coupure.
         Login.Authenticated += (user, secret, s) =>
         {
-            api.Offline = new OfflineStore(api.Server) { User = s.UserName };
+            api.Offline = new OfflineStore(ConnectionStore.CacheAddress(api.Server)) { User = s.UserName };
+            api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
             api.Offline.SaveCredential(user, secret, s, api.SessionCookie);
             api.Offline.RememberAccount(s.UserName);
             Login.RememberAccount(s.UserName);
@@ -63,12 +83,14 @@ public sealed class ShellViewModel : Observable
         revisionTimer.Start();
         prefs.PropertyChanged += (_, args) =>
         {
+            if (args.PropertyName == nameof(Preferences.EffectiveAnimations)) return; // valeur dérivée, ne pas enregistrer deux fois
             if (args.PropertyName == nameof(Preferences.Sidebar)) Raise(nameof(SidebarShown));
             if (args.PropertyName == nameof(Preferences.StatusBar)) Raise(nameof(ShowStatusBar));
             // Les sons et la vitesse de transition ne changent pas les ressources
             // graphiques : les réappliquer ici reconstruirait inutilement toute l'interface.
             if (args.PropertyName is nameof(Preferences.Theme) or nameof(Preferences.Accent)
                 or nameof(Preferences.Font) or nameof(Preferences.Scale)
+                or nameof(Preferences.LineSpacing) or nameof(Preferences.ContentSpacing)
                 or nameof(Preferences.Compact) or nameof(Preferences.Grid))
                 prefs.Apply();
             prefs.Save();
@@ -88,6 +110,50 @@ public sealed class ShellViewModel : Observable
     public ScoliaClient Api => api;
     public Preferences Prefs { get; }
     public LoginViewModel Login { get; }
+    public SharedSchoolViewModel? SharedSchool => sharedSchool;
+    public bool HasSharedSchool => sharedSchool is not null;
+
+    internal void OpenSharedSchool() => OpenSharedSchool(false);
+
+    private void OpenSharedSchool(bool pointage, bool administerAttendance = false)
+    {
+        if (HasSharedSchool || locked || Opening || Connection.PairingInProgress || Login.Busy ||
+            (!pointage && IsLoggedIn) || session is { MustChangePassword: true }) return;
+        sharedSchool = new SharedSchoolViewModel(CloseSharedSchool, SaveWorkbookAsync, pointage,
+            () => PickFileHandler?.Invoke([".xlsx"]) ?? Task.FromResult<PickedFile?>(null), administerAttendance: administerAttendance);
+        NoteActivity();
+        StartIdleWatch();
+        RaiseSharedSchool();
+    }
+
+    internal void CloseSharedSchool() => _ = CloseSharedSchoolAsync();
+
+    private async Task CloseSharedSchoolAsync()
+    {
+        if (sharedSchool is not { } previous) return;
+        sharedSchool = null;
+        RaiseSharedSchool();
+        await previous.DisposeAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        revisionTimer.Stop();
+        idleTimer?.Stop();
+        Platform.AppResumed -= CheckIdleOnResume;
+        await CloseSharedSchoolAsync();
+    }
+
+    private void RaiseSharedSchool()
+    {
+        Raise(nameof(SharedSchool));
+        Raise(nameof(HasSharedSchool));
+        Raise(nameof(ShowSetup));
+        Raise(nameof(ShowLogin));
+        Raise(nameof(ShowConnection));
+        Raise(nameof(ShowApp));
+        Raise(nameof(CompactWindow));
+    }
 
     /// <summary>Menu Fichier : informations, mot de passe, préférences, déconnexion.</summary>
     public BackstageViewModel Backstage { get; private set; } = null!;
@@ -98,9 +164,9 @@ public sealed class ShellViewModel : Observable
     public RelayCommand SearchCommand { get; private set; } = null!;
     /// <summary>Bandeau de la page : recherche limitée au métier ou aux réglages actifs.</summary>
     public RelayCommand ContextSearchCommand { get; }
-    public bool ContextSearchAvailable => Current is HomePage or PromoterDashboardPage or SettingsPage ||
+    public bool ContextSearchAvailable => Current is StartPage or HomePage or PromoterDashboardPage or SettingsPage ||
                                           PhoneHeaderSearchVm.Scope(Current).Length > 0;
-    public string ContextSearchPlaceholder => Current is HomePage or PromoterDashboardPage
+    public string ContextSearchPlaceholder => Current is StartPage or HomePage or PromoterDashboardPage
         ? "Recherche générale : dossiers, reçus, fonctionnalités…"
         : HeaderSearch.Placeholder;
     /// <summary>Recherche locale des réglages dans le bandeau mobile, jamais dans les apprenants.</summary>
@@ -108,22 +174,27 @@ public sealed class ShellViewModel : Observable
     public PhoneHeaderSearchVm HeaderSearch { get; }
     public RelayCommand ToggleSidebarCommand { get; private set; } = null!;
     public SessionDto? Session => session;
+    /// <summary>Vocabulaire partagé par Windows et Android, conservé hors ligne dans la session.</summary>
+    public InstitutionTerminology StudentTerms => InstitutionTerminology.For(session?.InstitutionType);
+    public string GlobalSearchTip => $"Dossiers des {StudentTerms.Plural}, reçus, pages et réglages";
 
     private Avalonia.Media.Imaging.Bitmap? schoolLogo;
 
     /// <summary>Logo de l'établissement, servi par le serveur : il figure sur l'écran de connexion et en tête du volet.</summary>
     /// <summary>Travail à plusieurs postes et hors ligne : direct, présence, verrous, envois en attente.</summary>
     public SyncCenter Sync { get; }
+    public SchoolLicenseViewModel License { get; }
 
     /// <summary>La vue dit si l'utilisateur est en train d'écrire : une mise à jour venue d'ailleurs attend alors.</summary>
     public Func<bool>? IsTyping { get; set; }
 
     private bool remoteWaiting;
+    private bool awaitingResumeInteraction;
 
     /// <summary>Des données ont changé ailleurs pendant une saisie : un bouton discret propose de les afficher.</summary>
     public bool RemoteWaiting { get => remoteWaiting; private set => Set(ref remoteWaiting, value); }
 
-    public AsyncCommand ApplyRemoteCommand => applyRemote ??= new AsyncCommand(RefreshQuietlyAsync);
+    public AsyncCommand ApplyRemoteCommand => applyRemote ??= new AsyncCommand(() => RefreshQuietlyAsync(requested: true));
     private AsyncCommand? applyRemote;
 
     /// <summary>
@@ -132,34 +203,43 @@ public sealed class ShellViewModel : Observable
     /// </summary>
     private void OnRemoteChange(LiveEventDto change)
     {
-        if (Infrastructure.Alerts.From(change, Prefs) is { } alert) ShowAlert(alert);
+        if (Infrastructure.Alerts.From(change, Prefs, Can) is { } alert) ShowAlert(alert);
         knownRevision = Math.Max(knownRevision, change.Revision);
-        if (MustWait) RemoteWaiting = true;
-        else _ = RefreshQuietlyAsync();
+        _ = RefreshQuietlyAsync();
     }
 
-    private bool MustWait => HasDialog || BackstageOpen || HasSheet || PhoneMenuOpen || IsTyping?.Invoke() == true
-        || Current?.Busy == true || running > 0
+    private bool CanRefreshPage => IsLoggedIn && !IsLocked && !Opening && !HasSharedSchool
+        && Platform.IsInForeground?.Invoke() != false;
+
+    private bool HasPageOverlay => HasDialog || BackstageOpen || HasSheet || PhoneMenuOpen;
+
+    private bool MustWait => awaitingResumeInteraction || Current?.Busy == true || running > 0 || HasPageOverlay || IsTyping?.Invoke() == true
         || Current is CashierPage { HasStudent: true } or BatchPaymentPage;
 
     /// <summary>Recharge l'écran sans notification ni perte de la ligne choisie, ni de la hauteur où il était lu.</summary>
     private bool refreshingQuietly;
     private bool quietRefreshRequested;
 
-    public async Task RefreshQuietlyAsync()
+    public Task RefreshQuietlyAsync() => RefreshQuietlyAsync(requested: false);
+
+    private async Task RefreshQuietlyAsync(bool requested)
     {
+        if (Current is not { } page || session is not { } account) return;
+        bool CanContinue() => CanRefreshPage && (!MustWait || requested && !HasPageOverlay && running == 0 && !page.Busy);
+        if (!CanContinue()) { RemoteWaiting = true; return; }
         if (refreshingQuietly) { quietRefreshRequested = true; return; }
         refreshingQuietly = true;
         try
         {
             do
             {
+                if (!ReferenceEquals(Current, page) || !ReferenceEquals(session, account)) return;
+                if (!CanContinue()) { RemoteWaiting = true; return; }
                 quietRefreshRequested = false;
                 RemoteWaiting = false;
-                if (Current is not { } page) return;
                 await page.RefreshQuietlyAsync();
-                // Une rafale d'événements du direct se regroupe en une seule lecture suivante.
-                if (quietRefreshRequested && MustWait) { RemoteWaiting = true; return; }
+                // Un nouvel événement du direct reste soumis aux protections de la saisie.
+                requested = false;
             } while (quietRefreshRequested);
             // Le défilement reste sous le contrôle du doigt : aucune ancienne position n'est réimposée.
         }
@@ -228,7 +308,11 @@ public sealed class ShellViewModel : Observable
     private bool entryChecked;
 
     /// <summary>Un écran neutre apparaît durant la détection, jamais une fausse connexion.</summary>
-    public bool ShowStartup => !entryChecked && !ChoosingServer && !Opening && !IsLoggedIn;
+    private bool launchIntro;
+    private bool launchIntroPlayed;
+    public static readonly TimeSpan LaunchIntroDuration = Motion.LaunchPresentation;
+    public bool ShowOpening => !launchIntro && Opening;
+    public bool ShowStartup => launchIntro || (!entryChecked && !ChoosingServer && !Opening && !IsLoggedIn);
 
     /// <summary>Une réponse vérifiée du serveur décide entre connexion et assistant.</summary>
     public void ApplyInstallationStatus(bool configured)
@@ -248,13 +332,17 @@ public sealed class ShellViewModel : Observable
 
     /// <summary>Premier lancement : aucune configuration sur ce serveur, l'assistant remplace la connexion.</summary>
     public bool IsSetupRequired { get => setupRequired; set { if (Set(ref setupRequired, value)) { RaiseLogin(); Raise(nameof(ShowSetup)); } } }
-    public bool ShowSetup => entryChecked && IsSetupRequired && !Opening;
+    public bool ShowSetup => !HasSharedSchool && !launchIntro && entryChecked && IsSetupRequired && !Opening;
 
     /// <summary>La connexion s'affiche seulement quand une configuration existe et qu'aucune session n'est ouverte.</summary>
-    public bool ShowLogin => entryChecked && (!IsLoggedIn || switchingAccount) && !IsSetupRequired && !ChoosingServer && !Opening;
+    public bool ShowLogin => !HasSharedSchool && !launchIntro && entryChecked && (!IsLoggedIn || switchingAccount) && !IsSetupRequired
+        && !ChoosingServer && !Connection.PairingInProgress && !Opening;
+
+    /// <summary>Conserver l'écran QR visible pendant la vérification, même après bascule vers le serveur reconnu.</summary>
+    public bool ShowConnection => !HasSharedSchool && !launchIntro && (ChoosingServer || (Connection.PairingInProgress && !Opening && !IsLoggedIn));
 
     /// <summary>L'application s'affiche une fois l'ouverture terminée.</summary>
-    public bool ShowApp => IsLoggedIn && !Opening && !switchingAccount;
+    public bool ShowApp => !HasSharedSchool && !launchIntro && IsLoggedIn && !Opening && !switchingAccount;
 
     // ---------- Ouverture : entre la connexion et l'accueil, une roue et les étapes, au moins deux secondes ----------
     /// <summary>Durée minimale de l'écran d'ouverture : le passage à l'accueil reste lisible, sans cassure.</summary>
@@ -271,22 +359,24 @@ public sealed class ShellViewModel : Observable
         private set
         {
             if (!Set(ref opening, value)) return;
-            Raise(nameof(ShowLogin)); Raise(nameof(ShowSetup)); Raise(nameof(ShowStartup)); Raise(nameof(ShowApp)); Raise(nameof(CompactWindow));
+            Raise(nameof(ShowLogin)); Raise(nameof(ShowSetup)); Raise(nameof(ShowStartup)); Raise(nameof(ShowOpening)); Raise(nameof(ShowApp)); Raise(nameof(CompactWindow)); Raise(nameof(ShowConnection));
         }
     }
 
     /// <summary>La petite fenêtre de connexion reste petite pendant l'ouverture qui suit la connexion.</summary>
-    public bool CompactWindow => ShowLogin || (Opening && openingCompact);
+    public bool CompactWindow => ShowStartup || ShowLogin || (Opening && openingCompact);
     public string OpeningStep { get => openingStep; private set => Set(ref openingStep, value); }
     public double OpeningProgress { get => openingProgress; private set => Set(ref openingProgress, value); }
     private string openingTitle = string.Empty;
     public string OpeningTitle { get => openingTitle; private set => Set(ref openingTitle, value); }
+    private string openingContext = string.Empty;
+    /// <summary>Contexte clair entre la reconnaissance du QR et l'arrivée à l'accueil.</summary>
+    public string OpeningContext { get => openingContext; private set => Set(ref openingContext, value); }
 
-    private async Task OpeningStepAsync(string step, double progress, TimeSpan shown)
+    private void SetOpeningStep(string step, double progress)
     {
         OpeningStep = step;
         OpeningProgress = progress;
-        await Task.Delay(shown);
     }
 
     /// <summary>Choix du serveur de l'établissement, affiché quand le choix n'est pas évident.</summary>
@@ -307,7 +397,9 @@ public sealed class ShellViewModel : Observable
         Raise(nameof(ShowLogin));
         Raise(nameof(ShowSetup));
         Raise(nameof(ShowStartup));
+        Raise(nameof(ShowOpening));
         Raise(nameof(ShowApp));
+        Raise(nameof(ShowConnection));
         Raise(nameof(CompactWindow));
     }
 
@@ -320,9 +412,8 @@ public sealed class ShellViewModel : Observable
     public string AccountName => session?.DisplayName ?? string.Empty;
     public string ServerLine => IsServerComputer
         ? $"Serveur de l'établissement · port {api.Server.Port}"
-        : ConnectionStore.Load() is { IsRemote: true } link && TailscaleEndpoint.IsTailnetAddress(api.Server)
-            ? $"Tailscale privé · {link.School ?? link.Machine} · {api.Server.Host}"
-        : ConnectionStore.Load() is { IsRemote: true } direct ? $"Relié à {direct.Machine} · {api.Server.Host}" : $"Serveur {api.Server.Host}:{api.Server.Port}";
+        : api.IsLongDistance ? "Internet chiffré · relais SCOLIA"
+        : ConnectionStore.Load() is { IsRemote: true } direct ? $"Réseau local · {direct.School ?? direct.Machine}" : $"Serveur {api.Server.Host}:{api.Server.Port}";
 
     public PageViewModel? Current
     {
@@ -336,10 +427,18 @@ public sealed class ShellViewModel : Observable
             Notice = null;
             RemoteWaiting = false;
             Raise(nameof(HasPage));
+            Raise(nameof(IsStartPage));
+            Raise(nameof(IsHomePage));
+            Raise(nameof(ShowWorkspaceTab));
+            Raise(nameof(StartNavigation));
+            Raise(nameof(SidebarShown));
             // Le sens du passage est connu avant la nouvelle page : la transition part du bon côté.
             Raise(nameof(NavigatingBack));
+            // Le surlignage de l'onglet précède la construction de la nouvelle vue.
+            MarkNavigation();
             Raise(nameof(DesktopPage));
             Raise(nameof(PhonePage));
+            Raise(nameof(PageScroll));
             HeaderSearch.PageChanged();
             Raise(nameof(ContextSearchAvailable));
             Raise(nameof(ContextSearchPlaceholder));
@@ -347,10 +446,13 @@ public sealed class ShellViewModel : Observable
             Sheet = null;
             // Entrer dans une fonctionnalité referme son accordéon, y compris au clavier.
             CollapseGroups();
-            MarkNavigation();
         }
     }
     public bool HasPage => current is not null;
+    public bool IsStartPage => current is StartPage;
+    public bool IsHomePage => current is HomePage;
+    public bool ShowWorkspaceTab => HasPage && !IsStartPage && !IsHomePage;
+    public StartPage? StartNavigation => current as StartPage;
 
     /// <summary>Boîte de dialogue ouverte : formulaire, recherche. Null quand aucune n'est affichée.</summary>
     public object? Dialog
@@ -358,7 +460,13 @@ public sealed class ShellViewModel : Observable
         get => dialog;
         private set
         {
+            var previousDialog = dialog;
             if (!Set(ref dialog, value)) return;
+            if (previousDialog is SearchViewModel oldSearch)
+            {
+                oldSearch.StopListening();
+                oldSearch.CancelSearch();
+            }
             Raise(nameof(HasDialog));
             Raise(nameof(CenteredDialog));
             Raise(nameof(FullScreenDialog));
@@ -404,7 +512,44 @@ public sealed class ShellViewModel : Observable
     /// <summary>Copie un texte dans le presse-papiers du poste ; fourni par la fenêtre.</summary>
     public Func<string, Task>? CopyHandler { get; set; }
 
-    public bool Can(string permission) => session?.Permissions.Contains(permission) == true;
+    /// <summary>Ne confirme une copie que lorsque le presse-papiers l'a effectivement acceptée.</summary>
+    public async Task<bool> TryCopyAsync(string text)
+    {
+        if (CopyHandler is not { } copy)
+        {
+            Notify("Le presse-papiers est indisponible sur cet appareil.");
+            return false;
+        }
+        try { await copy(text); return true; }
+        catch (OperationCanceledException) { Notify("Copie annulée."); return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        {
+            Notify("Impossible de copier dans le presse-papiers. Réessayez.", SoundKind.Error);
+            return false;
+        }
+    }
+
+    public bool Can(string permission)
+    {
+        if (session is null) return false;
+        if (session.Permissions.Contains(permission)) return true;
+        // Compatibilité avec les serveurs antérieurs au type de gestion ; les serveurs récents restent seuls maîtres des droits.
+        if (session.PermissionPolicyVersion >= 2 || session.ManagementMode != "Mixte") return false;
+        return permission switch
+        {
+            Perm.StudentFinanceRead => session.Permissions.Contains(Perm.PaymentsRead),
+            Perm.StaffRead or Perm.PayrollManage => session.Permissions.Contains(Perm.StaffManage),
+            Perm.SponsorshipManage => session.Permissions.Contains(Perm.StudentsWrite),
+            _ => false
+        };
+    }
+
+    /// <summary>Compte enseignant : son espace se limite à ses cours (encodage et remise des cotes).</summary>
+    public bool TeacherOnly => (Can(Perm.MarksEncode) || Can(Perm.JuryEncode)) && !Can(Perm.AcademicsRead);
+
+    /// <summary>Compte étudiant : consultation de ses résultats publiés seulement, sans synchronisation ni direct.</summary>
+    public bool ParentOnly => Can(Perm.ParentRead);
+    public bool StudentOnly => Can(Perm.OwnResultsRead) || ParentOnly;
 
     /// <summary>Plein écran : la fenêtre gère l'affichage réel, le shell garde l'état pour le ruban.</summary>
     public bool IsFullscreen { get; private set; }
@@ -436,6 +581,27 @@ public sealed class ShellViewModel : Observable
     /// </summary>
     public async Task StartAsync(ILocalServer? server)
     {
+        var animate = !launchIntroPlayed && Prefs.EffectiveAnimations;
+        launchIntroPlayed = true;
+        if (!animate) { await StartCoreAsync(server); return; }
+        launchIntro = true;
+        RaiseLogin();
+        var presentation = Task.Delay(LaunchIntroDuration);
+        try
+        {
+            // La recherche du serveur avance pendant l'animation ; aucun travail n'attend son dessin.
+            await StartCoreAsync(server);
+        }
+        finally
+        {
+            await presentation;
+            launchIntro = false;
+            RaiseLogin();
+        }
+    }
+
+    private async Task StartCoreAsync(ILocalServer? server)
+    {
         localServer = server;
         var forced = Environment.GetEnvironmentVariable("SCOLIA_SERVEUR");
         if (!string.IsNullOrWhiteSpace(forced))
@@ -450,16 +616,27 @@ public sealed class ShellViewModel : Observable
         {
             if (remote.Link.ExpiresUtc <= DateTime.UtcNow)
             {
+                api.UseOfflineAddress(remote.Link.VirtualServer);
+                if (OfferOfflineEntry(remote.School)) return;
                 ShowChooser([], "La liaison Internet a expiré. Demandez au secrétariat de la renouveler, puis collez la nouvelle invitation. Les données et opérations locales restent conservées.");
                 return;
             }
             api.UseRemote(remote.Link);
-            if (await api.IsRunningAsync()) await ShowEntryAsync();
+            // Un compte déjà connu peut ouvrir sa copie locale sans attendre
+            // le réveil des deux relais. La reprise normale garde ses délais.
+            var known = new OfflineStore(ConnectionStore.CacheAddress(api.Server)).HasCredential;
+            if (await api.IsRunningAsync(maximumWait: known ? TimeSpan.FromSeconds(4) : null)) await ShowEntryAsync();
             else if (!OfferOfflineEntry(remote.School)) ShowChooser([], "L'appareil principal est indisponible sur Internet. Vos données locales restent conservées. Vérifiez sa connexion ou rejoignez-le sur le Wi-Fi.");
             return;
         }
         if (RemoteConnection.Load() is { Host: true } && saved?.Mode == ConnectionSettings.Local)
-            RemoteConnection.StartHost(ConnectionStore.LocalAddress);
+        {
+            // Android peut reconstruire sa fenêtre alors que son service héberge
+            // déjà les autres postes. Ne pas jeter les deux sessions relayées
+            // pour une simple recréation de l'interface.
+            if (Platform.IsMobile) RemoteConnection.StartHostIfMissing(ConnectionStore.LocalAddress);
+            else RemoteConnection.StartHost(ConnectionStore.LocalAddress);
+        }
         if (saved is { IsRemote: true })
         {
             if (!Uri.TryCreate(saved.Url, UriKind.Absolute, out var remembered))
@@ -467,11 +644,14 @@ public sealed class ShellViewModel : Observable
                 ShowChooser([], "L'adresse de connexion mémorisée est invalide. Rejoignez de nouveau votre établissement.");
                 return;
             }
-            if (TailscaleEndpoint.IsTailnetAddress(remembered)
-                && !await TailscaleEndpoint.ResolvesPrivatelyAsync(remembered))
+            // Migration des anciens appareils enregistrés avec un VPN : pas
+            // d'ouverture de Tailscale. Seules les invitations WSS déjà vérifiées
+            // peuvent reprendre la session, sinon le responsable renouvelle le QR.
+            if (TailscaleEndpoint.IsTailnetAddress(remembered))
             {
+                if (await TryReconnectRelayAsync()) return;
                 if (OfferOfflineEntry(saved.School ?? string.Empty)) return;
-                ShowChooser([], "Le réseau privé Tailscale ne résout pas le serveur de votre établissement. Vérifiez l'état du VPN et MagicDNS.");
+                ShowChooser([], "Cet appareil utilisait une ancienne adresse privée. Rejoignez de nouveau l'établissement avec un nouveau code QR (Wi-Fi ou Internet).");
                 return;
             }
             api.Retarget(remembered);
@@ -480,21 +660,16 @@ public sealed class ShellViewModel : Observable
                 await ShowEntryAsync();
                 return;
             }
-            // Une adresse Tailscale n'est pas retrouvable par diffusion UDP LAN :
-            // épargner une recherche inutile et préserver l'adresse privée mémorisée.
-            if (TailscaleEndpoint.IsTailnetAddress(api.Server))
-            {
-                if (OfferOfflineEntry(saved.School ?? string.Empty)) return;
-                ShowChooser([], "Le serveur privé Tailscale de votre établissement ne répond pas. Vérifiez le VPN sur les deux appareils, l'approbation Tailscale et le service SCOLIA sur le téléphone principal. Vous pouvez saisir à nouveau son adresse Tailscale.");
-                return;
-            }
+            // Ne pas bloquer l'ouverture de la session locale par une découverte
+            // réseau si cet appareil possède déjà un compte vérifié.
+            // La boucle de reconnexion retrouvera ensuite le serveur authentifié.
+            if (OfferOfflineEntry(saved.School ?? string.Empty)) return;
             Status = $"Recherche du serveur de {saved.School}…";
             var servers = await LanDiscovery.FindAsync();
-            if (servers.FirstOrDefault(s => s.SchoolId == saved.SchoolId) is { } moved)
-            {
-                await JoinAsync(moved);
-                return;
-            }
+            if (servers.Count > 0 && await TryReconnectPairedLanAsync()) return;
+            if (await TryReconnectRelayAsync()) return;
+            // Une annonce UDP peut usurper un nom/identifiant d'établissement.
+            // Jamais de bascule silencieuse sans preuve du jumelage historique.
             if (OfferOfflineEntry(saved.School ?? string.Empty)) return;
             ShowChooser(servers, $"Le serveur de {saved.School} (ordinateur {saved.Machine}) ne répond pas. Allumez-le ou ouvrez SCOLIA dessus, puis recherchez à nouveau.");
             return;
@@ -529,6 +704,18 @@ public sealed class ShellViewModel : Observable
             return;
         }
 
+#if SCOLIA_FLUTTER_EXPERIMENT
+        // Premier lancement de validation : créer un contexte local de test au lieu
+        // de rejoindre automatiquement un établissement réel trouvé sur le Wi-Fi.
+        if (saved is null)
+        {
+            if (!ConnectionStore.TrySave(new ConnectionSettings(ConnectionSettings.Local)))
+                throw new IOException("Impossible d'enregistrer le poste de validation.");
+            api.Retarget(ConnectionStore.LocalAddress);
+            await ShowEntryAsync();
+            return;
+        }
+#endif
         // Premier lancement d'un poste sans base : SCOLIA cherche d'abord l'établissement sur le réseau.
         Status = "Recherche de SCOLIA sur le réseau de l'établissement…";
         var found = await LanDiscovery.FindAsync();
@@ -553,17 +740,20 @@ public sealed class ShellViewModel : Observable
     /// </summary>
     private bool OfferOfflineEntry(string school)
     {
-        var store = new OfflineStore(api.Server);
+        var store = new OfflineStore(ConnectionStore.CacheAddress(api.Server));
         if (!store.HasCredential) return false;
         api.Offline = store;
         if (school.Length > 0) Login.SchoolName = school;
-        Login.Notice = "L'ordinateur principal ne répond pas. Connectez-vous avec le dernier compte utilisé sur cet appareil pour travailler hors ligne : tout sera envoyé à son retour.";
+        Login.Notice = "Serveur historique indisponible · Connectez-vous avec votre compte";
         IsSetupRequired = false;
         ChoosingServer = false;
         MarkEntryChecked();
         Status = "Hors ligne : connexion avec les données de cet appareil.";
         return true;
     }
+
+    /// <summary>Si le QR n'ouvre pas une session, garder le diagnostic et permettre un nouveau scan.</summary>
+    public void ReturnToPairingChooser(string message) => ShowChooser([], message);
 
     private void ShowChooser(IReadOnlyList<DiscoveredServer> servers, string message)
     {
@@ -583,6 +773,42 @@ public sealed class ShellViewModel : Observable
         await Connection.SearchAsync();
     }
 
+    /// <summary>
+    /// Retrait volontaire du serveur mémorisé sur CET appareil, jamais suppression
+    /// de la machine principale ni de ses données. Les opérations hors ligne non
+    /// envoyées rendent ce retrait impossible jusqu'à leur synchronisation.
+    /// </summary>
+    private async Task ForgetLinkedServerAsync()
+    {
+        if (IsServerComputer || IsLoggedIn) return;
+        var oldServer = api.Server;
+        var store = api.Offline ?? new OfflineStore(ConnectionStore.CacheAddress(oldServer));
+        if (store.KnownAccounts.Any(name => store.OutboxFor(name).Count > 0))
+        {
+            Notify("Ce serveur comporte des opérations en attente : synchronisez-les avant de retirer la liaison.");
+            return;
+        }
+        if (!await Confirm("Retirer le serveur de cet appareil",
+                "Ce téléphone ou poste oubliera sa liaison à l'ordinateur principal. Vous devrez le relier à nouveau par QR ou adresse. Le serveur principal, les comptes et les données de l'établissement restent intacts.",
+                "Retirer la liaison", danger: true)) return;
+        var saved = ConnectionStore.Load();
+        if (saved?.Mode == ConnectionSettings.Internet && !RemoteConnection.ForgetClient())
+        {
+            Notify("Impossible de retirer la liaison Internet enregistrée.");
+            return;
+        }
+        if (!ConnectionStore.TryForget())
+        {
+            Notify("Impossible d'oublier le serveur : vérifiez le stockage de cet appareil.");
+            return;
+        }
+        DevicePairingStore.Forget(oldServer);
+        api.Retarget(ConnectionStore.LocalAddress);
+        Login.ChangeAccount.Execute(null);
+        await ChooseServerAsync();
+        Notify("Liaison de ce poste retirée. La base de l'établissement n'a pas été modifiée.");
+    }
+
     /// <summary>Ferme le choix du serveur sans rien changer : retour à la connexion ou à l'application.</summary>
     public void LeaveChooser()
     {
@@ -592,14 +818,16 @@ public sealed class ShellViewModel : Observable
     }
 
     /// <summary>Relie ce poste au serveur choisi et le mémorise.</summary>
-    public async Task JoinAsync(DiscoveredServer server)
+    public Task JoinAsync(DiscoveredServer server) => JoinAsync(server, null);
+
+    private async Task JoinAsync(DiscoveredServer server, ConnectionSettings? rememberedProfile)
     {
         var previous = ConnectionStore.Load();
         // Ne pas abandonner la liaison actuelle si le nouvel établissement ne peut
         // pas être mémorisé : après redémarrage, un changement silencieux serait trompeur.
         if (!ConnectionStore.TrySave(new ConnectionSettings(ConnectionSettings.Remote,
             server.Address.ToString(), server.SchoolId, server.School, server.Machine,
-            previous?.LanPromptDone ?? false)))
+            previous?.LanPromptDone ?? false, rememberedProfile?.CacheUrl)))
             throw new IOException("Impossible d'enregistrer la connexion SCOLIA sur cet appareil. Vérifiez l'espace de stockage et les autorisations.");
         if (IsLoggedIn) await LogoutAsync();
         // Un changement volontaire d'établissement retire le rôle serveur, sur PC
@@ -614,67 +842,228 @@ public sealed class ShellViewModel : Observable
         Notify($"Ce poste est relié à SCOLIA · {server.School} (ordinateur {server.Machine}).");
     }
 
-    private sealed record DevicePairResult(SessionDto Session, Guid GrantId, string DeviceSecret, DateTime ExpiresUtc);
-
-    /// <summary>Un QR approuvé ouvre directement la session du compte invité, sans exposer son mot de passe.</summary>
-    public async Task<string> AcceptDeviceInvitationAsync(string invitationToken)
+    internal async Task JoinRememberedSchoolAsync(ConnectionSettings profile)
     {
-        if (IsServerComputer) return "Ce poste héberge déjà SCOLIA ; il n'a pas besoin d'être invité.";
-        var accepted = await api.SendAsync<DevicePairResult>(HttpMethod.Post, "api/jumelage/accepter", new
-        {
-            invitationToken, deviceId = DeviceIdentity.Id, deviceName = DeviceIdentity.Name,
-        });
-        // L'autorisation est propre à ce serveur et protégée par DPAPI ou Android Keystore.
-        DevicePairingStore.Save(api.Server, new DevicePairingStore.Credential(
-            accepted.GrantId, accepted.DeviceSecret, accepted.ExpiresUtc, accepted.Session.UserName));
-        if (IsLoggedIn) CloseLocalSession();
-        Login.RememberAccount(accepted.Session.UserName);
-        await OpenSessionAsync(accepted.Session);
-        return $"Appareil autorisé pour {accepted.Session.DisplayName} · connexion immédiate sans mot de passe.";
-    }
-
-    /// <summary>Après un premier jumelage, le serveur vérifie la clé de ce poste à chaque nouvelle ouverture.</summary>
-    private async Task<bool> ResumeDeviceSessionAsync()
-    {
-        if (IsServerComputer || DevicePairingStore.Read(api.Server) is not { } saved) return false;
+        if (IsServerComputer || !ChoosingServer || !Uri.TryCreate(profile.Url, UriKind.Absolute, out var address))
+        { Notify("Laissez le serveur local en activité. Ce choix est réservé aux postes clients."); return; }
+        var previous = ConnectionStore.Load();
+        var activeServer = api.Server;
+        var activeSession = Session;
         try
         {
-            var session = await api.SendAsync<SessionDto>(HttpMethod.Post, "api/session/appareil", new
+            if (!Guid.TryParse(profile.SchoolId, out var schoolId) ||
+                !Uri.TryCreate(profile.CacheUrl ?? profile.Url, UriKind.Absolute, out var cacheAddress) ||
+                !new OfflineStore(cacheAddress).IsBoundToSchool(schoolId))
+            { Notify("Le magasin mémorisé ne correspond plus à cet établissement. Utilisez son QR officiel."); return; }
+            var grant = DevicePairingStore.Read(address);
+            using var proof = new ScoliaClient(address);
+            if (grant is null || !await proof.ProvesPairedServerAsync(grant))
+            { Notify("Établissement non reconnu à cette adresse. Reliez-le à nouveau avec son QR officiel."); return; }
+            if (!ChoosingServer || previous != ConnectionStore.Load() || activeServer != api.Server ||
+                !ReferenceEquals(activeSession, Session)) return;
+            await JoinAsync(new DiscoveredServer(address.Host, profile.School ?? "Établissement",
+                profile.Machine ?? address.Host, profile.SchoolId!, address), profile);
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        { Notify("Impossible de vérifier cet établissement. La liaison précédente reste conservée."); }
+    }
+
+    /// <summary>
+    /// Retrouve automatiquement le même serveur après changement de Wi-Fi/IP.
+    /// Le poste ne transmet aucun secret à une annonce UDP non vérifiée.
+    /// Le jeton et le cache restent attachés à l'établissement déjà autorisé.
+    /// </summary>
+    public async Task<bool> TryReconnectPairedLanAsync(CancellationToken ct = default)
+    {
+        var saved = ConnectionStore.Load();
+        if (saved is not { IsRemote: true, Url: { Length: > 0 } url } ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var previous)) return false;
+        var found = await TrustedLanReconnect.FindAsync(saved, ct: ct);
+        if (found is null) return false;
+        try
+        {
+            // Copier d'abord l'autorisation approuvée sous la nouvelle adresse.
+            // Aucune reliaison du compte ni perte des saisies hors ligne.
+            TrustedLanReconnect.PreserveGrant(previous, found.Address);
+            if (!ConnectionStore.TrySave(saved with
+                {
+                    Url = found.Address.ToString(), CacheUrl = saved.CacheUrl ?? saved.Url,
+                    SchoolId = found.SchoolId,
+                    School = found.School, Machine = found.Machine,
+                })) return false;
+            if (api.Offline is null)
             {
-                grantId = saved.GrantId, deviceId = DeviceIdentity.Id, secret = saved.DeviceSecret,
-            });
-            Login.RememberAccount(session.UserName);
-            await OpenSessionAsync(session);
+                var old = new OfflineStore(ConnectionStore.CacheAddress(previous));
+                if (old.HasCredential) api.Offline = old;
+            }
+            api.Retarget(found.Address, sameVerifiedSchool: true);
+            Raise(nameof(ServerLine));
+            if (!IsLoggedIn) await ShowEntryAsync();
             return true;
         }
-        catch (ApiException ex) when (ex.Status is 401 or 403)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.Cryptography.CryptographicException or InvalidOperationException)
         {
-            DevicePairingStore.Forget(api.Server);
-            Login.Notice = "L'autorisation de ce poste est expirée ou révoquée. Demandez un nouveau QR au responsable du serveur.";
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : reprise du serveur déjà jumelé impossible ({ex.GetType().Name}).");
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Réseau local indisponible : utilise seulement le relais du QR officiel
+    /// déjà approuvé, jamais une simple annonce réseau ni une adresse publique
+    /// trouvée automatiquement. Préserve le cache et la file SQLite de ce poste.
+    /// </summary>
+    public async Task<bool> TryReconnectRelayAsync(CancellationToken ct = default)
+    {
+        var saved = ConnectionStore.Load();
+        var remote = RemoteConnection.Load();
+        if (saved is not { IsRemote: true } || remote is not { Host: false, Enabled: true } ||
+            remote.Link.ExpiresUtc <= DateTime.UtcNow || api.IsLongDistance ||
+            DevicePairingStore.Read(remote.Link.VirtualServer) is not { } remoteGrant ||
+            !Uri.TryCreate(saved.Url, UriKind.Absolute, out var lanAddress) ||
+            DevicePairingStore.Read(lanAddress) is not { } lanGrant ||
+            lanGrant.GrantId != remoteGrant.GrantId ||
+            !string.Equals(lanGrant.DeviceSecret, remoteGrant.DeviceSecret, StringComparison.Ordinal) ||
+            (saved.School is { Length: > 0 } && !string.Equals(
+                saved.School.Trim(), remote.School.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return false;
+        try
+        {
+            // Tester d'abord la clé du dispositif sur l'hôte réel via WSS.
+            using var proof = new Api.ScoliaClient(remote.Link.VirtualServer);
+            proof.UseRemote(remote.Link);
+            if (!await proof.IsRunningAsync(ct) || !await proof.VerifyLinkedDeviceAsync(ct))
+                return false;
+
+            // Ne jamais déplacer la sauvegarde, les brouillons et l'outbox vers
+            // l'identifiant virtuel .invalid du relais.
+            if (!ConnectionStore.TrySave(saved with { CacheUrl = saved.CacheUrl ?? saved.Url }))
+                return false;
+            var previousAddress = api.Server;
+            var previousOffline = api.Offline;
+            try
+            {
+                api.UseRemote(remote.Link);
+                api.Offline = previousOffline;
+                if (!await api.VerifyLinkedDeviceAsync(ct))
+                {
+                    api.Retarget(previousAddress, sameVerifiedSchool: true);
+                    api.Offline = previousOffline;
+                    return false;
+                }
+                Raise(nameof(ServerLine));
+                if (!IsLoggedIn) await ShowEntryAsync();
+                return true;
+            }
+            catch
+            {
+                api.Retarget(previousAddress, sameVerifiedSchool: true);
+                api.Offline = previousOffline;
+                throw;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or
+            ApiException or InvalidOperationException or UnauthorizedAccessException or
+            TaskCanceledException or System.Security.Cryptography.CryptographicException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : reconnexion Render indisponible ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    /// <summary>L'invitation atteste le poste, sans ouvrir le compte qui a généré le QR.</summary>
+    public bool DevicePairingSucceeded { get; private set; }
+    public void BeginDevicePairing() => DevicePairingSucceeded = false;
+
+    public async Task<string> AcceptDeviceInvitationAsync(string invitationToken)
+    {
+        if (IsServerComputer)
+            return "Ce poste héberge déjà SCOLIA ; il n'a pas besoin d'être invité.";
+
+        var linked = await api.AcceptDeviceInvitationAsync(invitationToken);
+        return CompleteDeviceInvitation(linked);
+    }
+
+    public string CompleteDeviceInvitation(ScoliaClient.PairedDevice linked)
+    {
+        if (IsLoggedIn) CloseLocalSession();
+
+        // Le nom vient du serveur vérifié et non du QR, qui reste une simple invitation.
+        Login.SchoolName = linked.SchoolName;
+        Login.Password = string.Empty;
+        Login.Notice = "Appareil reconnu par l'établissement. Connectez-vous avec votre propre identifiant et mot de passe.";
+        IsSetupRequired = false;
+        ChoosingServer = false;
+        MarkEntryChecked();
+        DevicePairingSucceeded = true;
+        _ = RefreshLogoAsync();
+        return $"Appareil relié à {linked.SchoolName}. Connexion individuelle requise.";
+    }
+
+    /// <summary>La clé d'appareil peut être vérifiée à la reprise, sans émettre de cookie utilisateur.</summary>
+    private async Task<bool> ResumeDeviceSessionAsync()
+    {
+        if (IsServerComputer || DevicePairingStore.Read(api.Server) is null)
+            return false;
+        try
+        {
+            if (!await api.VerifyLinkedDeviceAsync())
+                Login.Notice = "L'autorisation de cet appareil est expirée ou révoquée. Demandez un nouveau QR au responsable.";
         }
         catch (Exception ex) when (ex is OfflineException or HttpRequestException or TaskCanceledException)
         {
-            Login.Notice = "Le serveur ne répond pas. La reprise automatique nécessitera sa connexion.";
-            return false;
+            Login.Notice = "Hors ligne · Connectez-vous localement";
         }
+        // Même avec un appareil reconnu, seul un mot de passe ouvre la session.
+        return false;
     }
 
-    public async Task JoinInternetAsync(Scolia.Transport.RemoteLink link)
+    public Task JoinInternetAsync(Scolia.Transport.RemoteLink link) => JoinInternetAsync(link, null);
+
+    internal async Task JoinInternetAsync(Scolia.Transport.RemoteLink link, string? verifiedSchool)
     {
+        // Obtenir l'identité et persister la configuration avant de déconnecter
+        // l'utilisateur, arrêter son serveur ou retargeter le client courant.
+        var school = verifiedSchool;
+        if (string.IsNullOrWhiteSpace(school))
+        {
+            using var probe = new ScoliaClient(link.VirtualServer);
+            probe.UseRemote(link);
+            var installation = await probe.GetAsync<SetupStatusDto>("api/installation");
+            school = installation.SchoolName ?? "Établissement";
+        }
+        var previous = ConnectionStore.Load();
+        var next = new ConnectionSettings(ConnectionSettings.Internet, link.VirtualServer.ToString(),
+            School: school, Machine: "Internet chiffré", LanPromptDone: previous?.LanPromptDone ?? false);
+        if (!ConnectionStore.TrySave(next))
+            throw new IOException("Impossible de mémoriser la nouvelle connexion Internet.");
+        try
+        {
+            RemoteConnection.Save(new RemoteConfiguration(link, false, school));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            var restored = previous is null ? ConnectionStore.TryForget() : ConnectionStore.TrySave(previous);
+            throw new IOException(restored
+                ? "Impossible de mémoriser la liaison Internet ; la connexion précédente est conservée."
+                : "La liaison Internet n'a pas été mémorisée et le stockage de l'ancienne connexion n'a pas pu être restauré.", ex);
+        }
+
         if (IsLoggedIn) await LogoutAsync();
         // Aucun effacement de l'établissement précédemment porté par cet appareil.
         localServer?.Stop();
         RemoteConnection.StopHost();
         api.UseRemote(link);
-        var installation = await api.GetAsync<SetupStatusDto>("api/installation");
-        var school = installation.SchoolName ?? "Établissement";
-        RemoteConnection.Save(new RemoteConfiguration(link, false, school));
-        ConnectionStore.Save(new ConnectionSettings(ConnectionSettings.Internet, link.VirtualServer.ToString(), School: school, Machine: "Internet chiffré"));
         ChoosingServer = false;
         await ShowEntryAsync();
         Notify("Liaison Internet sécurisée prête. Connectez-vous avec votre compte habituel.");
     }
+
+    /// <summary>Attente maximale du démarrage du serveur de ce poste ; les tests la raccourcissent.</summary>
+    public static TimeSpan? LocalServerStartLimit { get; set; }
 
     /// <summary>Cet ordinateur, ou ce téléphone, devient (ou redevient) le serveur de l'établissement.</summary>
     public async Task UseThisComputerAsync()
@@ -686,13 +1075,42 @@ public sealed class ShellViewModel : Observable
         if (IsLoggedIn) await LogoutAsync();
         api.Retarget(ConnectionStore.LocalAddress);
         RemoteConnection.StartHost(ConnectionStore.LocalAddress);
+        // L'écran de choix reste affiché pendant le démarrage : la connexion ne doit pas apparaître avant
+        // que le serveur de ce poste réponde (sinon l'utilisateur croit être renvoyé à la connexion).
+        if (localServer is not null && !await api.IsRunningAsync())
+        {
+            Connection.BeginProgress(Platform.IsMobile
+                ? "Démarrage du serveur SCOLIA sur ce téléphone… La première fois, la préparation de la base peut prendre jusqu'à deux minutes."
+                : "Démarrage du serveur SCOLIA sur cet ordinateur…");
+            Status = Connection.Message;
+            localServer.Start();
+            var limit = DateTime.UtcNow + (LocalServerStartLimit ?? (Platform.IsMobile ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(40)));
+            var ready = false;
+            while (!(ready = await api.IsRunningAsync()) && DateTime.UtcNow < limit) await Task.Delay(400);
+            if (!ready)
+            {
+                var detail = localServer.Diagnostic is { Length: > 0 } d ? $" Détail : {d}" : string.Empty;
+                Connection.EndProgress((Platform.IsMobile
+                    ? "Le serveur de ce téléphone n'a pas démarré. Vérifiez l'espace de stockage et autorisez les notifications de SCOLIA, puis touchez à nouveau « Configurer ce téléphone comme serveur »."
+                    : "Le serveur de cet ordinateur n'a pas démarré. Réessayez ou redémarrez SCOLIA.") + detail);
+                Status = "Le serveur SCOLIA ne répond pas.";
+                ChoosingServer = true;
+                return;
+            }
+            Connection.EndProgress("Serveur prêt. Ouverture de la configuration de l'établissement…");
+        }
         ChoosingServer = false;
         await ShowEntryAsync();
+        // Déjà configuré (ce poste a déjà été le serveur) : la connexion s'affiche, avec une explication claire.
+        if (!ChoosingServer && !IsSetupRequired && IsServerComputer)
+            Login.Notice = Platform.IsMobile
+                ? $"Ce téléphone est déjà le serveur de « {Login.SchoolName} ». Connectez-vous avec un compte créé sur ce téléphone (par exemple le compte secrétariat)."
+                : $"Cet ordinateur est déjà le serveur de « {Login.SchoolName} ». Connectez-vous avec un compte de cet établissement.";
     }
 
     /// <summary>
     /// Ouvre ou ferme le réseau de l'établissement et l'applique tout de suite. Windows demande l'autorisation ;
-    /// SCOLIA fait le reste : pare-feu, réseau privé, découverte des postes et relance de son serveur.
+    /// SCOLIA gère la découverte locale et la reconnexion chiffrée par Internet.
     /// </summary>
     public async Task SetNetworkAsync(bool open)
     {
@@ -724,8 +1142,9 @@ public sealed class ShellViewModel : Observable
         ConnectionStore.Save(saved with { LanPromptDone = true });
         var accepted = await Confirm("Partager SCOLIA avec les autres ordinateurs",
             "Les autres ordinateurs de l'établissement qui ont SCOLIA s'y connecteront automatiquement, sans aucun réglage. "
-            + "Windows va vous demander l'autorisation : SCOLIA ouvre alors son port dans le pare-feu et déclare ce réseau comme privé. "
-            + "Vous pourrez changer d'avis dans Fichier > Poste et réseau.",
+            + "Attention : sur le réseau local, SCOLIA utilise HTTP sans chiffrement HTTPS. "
+            + "N'activez le partage que sur un Wi-Fi privé de confiance, jamais sur un réseau public. "
+            + "Windows demandera l'autorisation du pare-feu ; vous pourrez désactiver ce partage dans Fichier > Poste et réseau.",
             "Autoriser");
         if (accepted) await Run(() => SetNetworkAsync(true));
     }
@@ -747,7 +1166,15 @@ public sealed class ShellViewModel : Observable
         Status = ready ? $"Serveur prêt : {api.Server}" : "Le serveur SCOLIA ne répond pas.";
         if (!ready)
         {
-            if (!IsServerComputer && !OfferOfflineEntry(Login.SchoolName))
+            if (IsServerComputer)
+            {
+                // Jamais une page de connexion muette : le choix du serveur explique l'échec et permet de réessayer.
+                var detail = localServer?.Diagnostic is { Length: > 0 } d ? $" Détail : {d}" : string.Empty;
+                ShowChooser([], (Platform.IsMobile
+                    ? "Le serveur SCOLIA de ce téléphone ne répond pas. Touchez « Configurer ce téléphone comme serveur » pour le relancer."
+                    : "Le serveur SCOLIA de cet ordinateur ne répond pas. Touchez « Configurer cet ordinateur comme serveur » pour le relancer.") + detail);
+            }
+            else if (!OfferOfflineEntry(Login.SchoolName))
                 ShowChooser([], "Le serveur de l'établissement ne répond pas. Vérifiez que l'ordinateur principal est allumé, puis recherchez à nouveau.");
             return;
         }
@@ -755,6 +1182,7 @@ public sealed class ShellViewModel : Observable
         try
         {
             var status = await api.GetAsync<SetupStatusDto>("api/installation");
+            if (status.IsConfigured) api.Offline ??= new OfflineStore(ConnectionStore.CacheAddress(api.Server));
             Login.SchoolName = status.SchoolName ?? string.Empty;
             // La proposition d’année et le logo sont accessoires : ils ne bloquent plus la première page.
             if (!status.IsConfigured)
@@ -778,61 +1206,110 @@ public sealed class ShellViewModel : Observable
     /// Ouvre la session : l'écran d'ouverture montre une roue et les étapes, au moins deux secondes,
     /// pendant que le ruban et l'accueil se préparent ; l'accueil apparaît ensuite d'un seul geste.
     /// </summary>
-    public async Task OpenSessionAsync(SessionDto s, bool compact = true)
+    public async Task OpenSessionAsync(SessionDto s, bool compact = true, bool paired = false, bool refreshPermissions = false)
     {
+        CloseSharedSchool();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // Durée choisie dans Paramètres, Animations et fluidité ; l'outil de captures peut la fixer à part.
         // Après la création du premier compte, éviter la séquence d’attente de connexion.
-        var minimum = IsSetupRequired ? TimeSpan.FromMilliseconds(320)
-            : MinimumOpening == TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(Prefs.OpeningSeconds) : MinimumOpening;
-        var pace = minimum / 4;
+        // Hors ligne : conserver la transition sans ajouter une animation de
+        // deux secondes à un chargement déjà local et quasi immédiat.
+        var minimum = Motion.OpeningPresentation(Prefs.EffectiveAnimations, refreshPermissions, api.IsOnline,
+            IsSetupRequired, Prefs.OpeningSeconds, MinimumOpening);
         // Une autre personne vient de se connecter depuis l'écran de veille : la session verrouillée se ferme ici.
         // Le serveur a déjà remplacé l'accès par celui du nouveau compte, il n'y a rien à lui envoyer.
         if (switchingAccount) CloseLocalSession();
         openingCompact = compact;
         session = s;
+        Backstage.RefreshEntries();
+        Vocabulary.Current = StudentTerms;
         knownRevision = -1;
         // Données gardées sur l'appareil, propres à ce compte ; puis le direct avec les autres postes.
-        api.Offline ??= new OfflineStore(api.Server);
+        api.Offline ??= new OfflineStore(ConnectionStore.CacheAddress(api.Server));
         api.Offline.User = s.UserName;
         api.Offline.RememberAccount(s.UserName);
+        // Autoriser la reprise centrale uniquement après ouverture effective
+        // de la session locale. Une déconnexion la désactive par compte.
+        api.Offline.SetCentralBackgroundAllowedFor(
+            s.UserName, !s.MustChangePassword && !s.Permissions.Contains(Perm.ParentRead));
+        nextCentralSyncUtc = DateTime.MinValue;
+        nextCentralCatalogSyncUtc = DateTime.MinValue;
+        api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
         Login.RememberAccount(s.UserName);
-        Sync.Start();
-        OpeningTitle = IsSetupRequired ? "Configuration terminée" : $"Bienvenue, {s.DisplayName}";
+        // Un étudiant ne lit que ses résultats : ni données gardées des autres, ni direct, ni licence.
+        var student = s.Permissions.Contains(Perm.OwnResultsRead) || s.Permissions.Contains(Perm.ParentRead);
+        if (!student)
+        {
+            Sync.Start();
+            // Accès de dépôt en ligne du compte, pour les opérations faites pendant une coupure du serveur.
+            if (api.IsOnline)
+            {
+                _ = api.RefreshCloudAccessAsync();
+                _ = PrepareSchoolPortalAsync(s);
+                if (Can(Perm.StaffRead)) _ = PrepareStaffRegisterAsync(s);
+            }
+            if (api.IsOnline && s.Permissions.Contains(Perm.BackupManage)) _ = RemindRecoveryCodeAsync();
+            nextLicenseCheckUtc = DateTime.MinValue;
+            _ = License.RefreshAsync();
+        }
+        // Une première session Promoteur vérifiée mémorise son appareil :
+        // reconnexion future au même serveur, sans QR et sans privilèges ajoutés.
+        if (s.Permissions.Contains(Perm.PilotageRead) &&
+            !s.Permissions.Contains(Perm.ReportsRead) &&
+            !s.MustChangePassword && !api.Server.IsLoopback && api.IsOnline)
+            _ = RememberPromoterDeviceAsync(s.UserName);
+        OpeningTitle = paired ? "Appareil reconnu"
+            : IsSetupRequired ? "Configuration terminée" : $"Bienvenue, {s.DisplayName}";
+        OpeningContext = paired
+            ? $"Connexion sécurisée à {s.SchoolName} pour {s.DisplayName}."
+            : api.IsOnline ? $"Accès à {s.SchoolName}." : $"Données locales de {s.SchoolName}.";
+        OpeningStep = paired ? "Validation de la liaison…" : "Préparation de votre espace…";
         OpeningProgress = 0;
-        Opening = true;
+        Opening = !refreshPermissions;
         IsSetupRequired = false;
         RaiseLogin();
         try
         {
-            await OpeningStepAsync("Vérification du compte", 20, pace);
+            SetOpeningStep(paired ? "Autorisation confirmée" : "Vérification du compte", 20);
             Raise(nameof(SchoolTitle));
             Raise(nameof(SchoolHeaderTitle));
             Raise(nameof(SchoolYearLine));
-            await OpeningStepAsync($"Chargement de {s.SchoolName}", 45, pace);
-            if (SchoolLogo is null) await RefreshLogoAsync();
+            SetOpeningStep($"Chargement de {s.SchoolName}", 45);
+            if (SchoolLogo is null) _ = RefreshLogoAsync(); // identité facultative : ne pas retarder l'accès aux données
             Raise(nameof(SchoolLine));
+            Raise(nameof(GlobalSearchTip));
             Raise(nameof(UserLine));
             Raise(nameof(UserInitials));
             Raise(nameof(AccountName));
-            Status = $"Connecté : {s.DisplayName} · {s.SchoolName}";
+            Status = api.IsOnline
+                ? $"Connecté : {s.DisplayName} · {s.SchoolName}"
+                : $"Hors ligne · {s.DisplayName} · données locales de {s.SchoolName}";
             Login.Reset();
-            await OpeningStepAsync("Préparation des menus", 70, pace);
+            SetOpeningStep(paired ? "Actualisation de votre espace" : "Préparation des menus", 70);
             RebuildRibbon();
             current = null;
             ClearHistory();
             OpeningStep = "Ouverture de l'accueil";
             OpeningProgress = 90;
-            await Open(() => s.Permissions.Contains(Perm.PilotageRead) &&
-                !s.Permissions.Contains(Perm.ReportsRead)
-                ? new PromoterDashboardPage(this) : new HomePage(this));
+            // L'enseignant d'une école ou d'une université ouvre ses branches et ses EC ; celui d'un ITM, son espace habituel.
+            var teacherOnly = (s.Permissions.Contains(Perm.MarksEncode) || s.Permissions.Contains(Perm.JuryEncode)) && !s.Permissions.Contains(Perm.AcademicsRead);
+            var itmTeacher = Scolia.Domain.School.InstitutionProfiles.Canonicalize(s.InstitutionType) == Scolia.Domain.School.InstitutionProfiles.ItmIm;
+            await Open(() => s.Permissions.Contains(Perm.ParentRead) ? new ParentPortalPage(this)
+                : s.Permissions.Contains(Perm.OwnResultsRead) ? new StudentResultsPage(this)
+                : teacherOnly && !itmTeacher ? new TeacherCurriculumPage(this)
+                : teacherOnly
+                ? new TeacherHomePage(this)
+                : s.Permissions.Contains(Perm.PilotageRead) && !s.Permissions.Contains(Perm.ReportsRead)
+                ? new PromoterDashboardPage(this)
+                : Platform.IsMobile || Preferences.MobileLayout
+                ? new HomePage(this) : new StartPage(this));
             var rest = minimum - watch.Elapsed;
             if (rest > TimeSpan.Zero) await Task.Delay(rest);
             OpeningProgress = 100;
-            await Task.Delay(TimeSpan.FromMilliseconds(minimum > TimeSpan.Zero ? 150 : 0));
         }
         finally { Opening = false; }
         // La mise en veille compte à partir de l'ouverture de la session.
+        awaitingResumeInteraction = false;
         lastActivity = DateTime.UtcNow;
         IsLocked = false;
         StartIdleWatch();
@@ -840,12 +1317,50 @@ public sealed class ShellViewModel : Observable
         // Code provisoire donné par le secrétariat : la personne choisit tout de suite son propre code PIN ou mot de passe.
         if (s.MustChangePassword)
         {
-            OpenBackstage();
-            Backstage.Section = Backstage.Items.First(i => i.Value == "mot-de-passe");
-            Backstage.AskForOwnCode();
+            AskForOwnCode();
             return;
         }
         await OfferNetworkAsync();
+    }
+
+    /// <summary>
+    /// Sauvegarde en ligne active (par l'école ou à la demande de JP-Services) mais code de secours pas encore noté :
+    /// le responsable est prévenu à chaque connexion, sans bloquer son travail.
+    /// </summary>
+    private async Task RemindRecoveryCodeAsync()
+    {
+        try
+        {
+            var cloud = await api.GetAsync<CloudStatusDto>("api/nuage");
+            if (cloud.Enabled && !cloud.RecoveryConfirmed)
+                Notify("Sauvegarde en ligne active : notez le code de secours (Données › Sauvegarde en ligne › Code de secours).");
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : état de la sauvegarde en ligne non lu ({ex.GetType().Name}).");
+        }
+    }
+
+    private async Task RememberPromoterDeviceAsync(string userName)
+    {
+        var established = Session;
+        var endpoint = api.Server;
+        try
+        {
+            await api.EnsurePromoterDeviceGrantAsync(userName);
+            if (established?.SchoolId is not { } schoolId || schoolId == Guid.Empty ||
+                !ReferenceEquals(established, Session) || endpoint != api.Server ||
+                ConnectionStore.Load() is not { IsRemote: true } saved ||
+                saved.Url != endpoint.ToString() || DevicePairingStore.Read(endpoint) is null) return;
+            var profile = saved with { SchoolId = schoolId.ToString("D"), School = established.SchoolName };
+            if (ConnectionStore.RememberAuthenticatedLan(profile)) _ = ConnectionStore.TrySave(profile);
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or
+            TaskCanceledException or IOException or UnauthorizedAccessException or
+            System.Security.Cryptography.CryptographicException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : mémorisation du poste Promoteur différée ({ex.GetType().Name}).");
+        }
     }
 
     /// <summary>Écrans précédents et suivants, comme les flèches des Réglages de macOS. Chaque écran garde sa saisie.</summary>
@@ -860,10 +1375,92 @@ public sealed class ShellViewModel : Observable
     public RelayCommand BackCommand { get; private set; } = null!;
     public RelayCommand ForwardCommand { get; private set; } = null!;
 
+    public bool TryGoBackOnPhone()
+    {
+        if (HeaderSearch.IsOpen)
+        {
+            HeaderSearch.Close.Execute(null);
+            return true;
+        }
+        if (Current is SettingsPage settings && settings.TryBackToMobileSections()) return true;
+        if (!IsLoggedIn || !CanGoBack) return false;
+        GoBack();
+        return true;
+    }
+
+    // Les listes de lecture les plus utilisées gardent brièvement leur modèle et leurs filtres.
+    // Aucun écran de saisie, aucune fiche nominative détaillée, aucun cache inter-session.
+    private readonly Dictionary<Type, (PageViewModel Page, DateTime Used)> phoneTabPages = [];
+    private static readonly TimeSpan PhoneTabReuse = TimeSpan.FromSeconds(30);
+    private static bool IsReusablePhoneRoot(Type type) =>
+        type == typeof(HomePage) || type == typeof(StudentsPage) || type == typeof(ReceiptsPage);
+
+    private bool phoneTabSwitch;
+    public bool PhoneTabSwitch { get => phoneTabSwitch; private set => Set(ref phoneTabSwitch, value); }
+
+    /// <summary>Chaque toucher change immédiatement la destination, sans attendre une requête précédente.</summary>
+    internal async Task OpenPhoneTabAsync(NavItemVm tab, Func<PageViewModel> create)
+    {
+        if (!phone || !CanRefreshPage || !PhoneTabs.Contains(tab) || session is not { } account) return;
+        if (Current?.GetType() == tab.PageType)
+        {
+            PhoneMenuOpen = false;
+            return;
+        }
+        PageViewModel? page = null;
+        try
+        {
+            var now = DateTime.UtcNow;
+            if (IsReusablePhoneRoot(tab.PageType) && phoneTabPages.TryGetValue(tab.PageType, out var cached)
+                && (cached.Page.Busy || now - cached.Used <= PhoneTabReuse))
+                page = cached.Page;
+            else
+                page = create();
+            if (IsReusablePhoneRoot(tab.PageType))
+                phoneTabPages[tab.PageType] = (page, now);
+            Remember(page.Title, create);
+            BackstageOpen = false;
+            if (narrow && narrowSidebarOpen)
+            {
+                narrowSidebarOpen = false;
+                Raise(nameof(SidebarShown));
+            }
+            backStack.RemoveAll(p => ReferenceEquals(p, page));
+            if (Current is { } previous)
+            {
+                backStack.Add(previous);
+                if (backStack.Count > MaxHistory) backStack.RemoveAt(0);
+            }
+            forwardStack.Clear();
+            Show(page, fromPhoneTab: true);
+
+            // Laisser à Avalonia une vraie opportunité de peindre la sélection et la page.
+            // Il ne s'agit pas d'une minuterie : aucune durée forcée, aucune attente réseau.
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            if (!ReferenceEquals(Current, page) || !ReferenceEquals(session, account) || !CanRefreshPage) return;
+            await page.RefreshForPhoneTabAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ReferenceEquals(session, account) && (page is null || ReferenceEquals(Current, page)))
+        {
+            Notify($"Navigation : {ex.Message}", SoundKind.Error);
+        }
+        catch (Exception ex)
+        {
+            // Une ancienne navigation ne doit jamais afficher une erreur dans le nouveau compte.
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : navigation quittée ({ex.GetType().Name}).");
+        }
+    }
+
     /// <summary>Affiche un écran, le mémorise dans les récents et l'historique, puis charge ses données.</summary>
     public async Task Open(Func<PageViewModel> create)
     {
+        // Les chemins métier peuvent changer les catégories, promotions ou droits :
+        // la prochaine visite de l'onglet repart alors d'un modèle neuf.
+        phoneTabPages.Clear();
         var page = create();
+        if (phone && session is not null && page is HomePage)
+            phoneTabPages[typeof(HomePage)] = (page, DateTime.UtcNow);
         Remember(page.Title, create);
         BackstageOpen = false;
         if (narrow && narrowSidebarOpen)
@@ -892,6 +1489,7 @@ public sealed class ShellViewModel : Observable
         navigatingBack = true;
         try { Show(page); }
         finally { navigatingBack = false; }
+        RefreshReturnedFinancePage(page);
     }
 
     private bool navigatingBack;
@@ -928,14 +1526,23 @@ public sealed class ShellViewModel : Observable
         if (forwardStack.Count == 0 || current is null) return;
         backStack.Add(current);
         BackstageOpen = false;
-        Show(forwardStack.Pop());
+        var page = forwardStack.Pop();
+        Show(page);
+        RefreshReturnedFinancePage(page);
+    }
+
+    private void RefreshReturnedFinancePage(PageViewModel page)
+    {
+        if (page is MonthlyPage or HomePage or ReceiptsPage or DashboardPage or StudentsPage or StudentDetailPage or DebtorsPage or CashPage or ManagementModePage)
+            _ = Run(page.RefreshQuietlyAsync);
     }
 
     private bool rowTipShown;
 
-    private void Show(PageViewModel page)
+    private void Show(PageViewModel page, bool fromPhoneTab = false)
     {
         var previous = Current;
+        PhoneTabSwitch = fromPhoneTab;
         Current = page;
         // Le menu mobile est stable : changer de page ne reconstruit pas tous ses boutons.
         // Seules les fiches ont des commandes contextuelles à remplacer.
@@ -954,20 +1561,18 @@ public sealed class ShellViewModel : Observable
 
     private void ClearHistory()
     {
+        // Les raccourcis récents ne doivent jamais passer d'un compte à l'autre.
+        recents.Clear();
+        phoneTabPages.Clear();
+        PhoneTabSwitch = false;
         backStack.Clear();
         forwardStack.Clear();
         Raise(nameof(CanGoBack));
         Raise(nameof(CanGoForward));
     }
 
-    /// <summary>Recharge l'écran courant.</summary>
-    /// <summary>Recharge l'écran affiché et le confirme d'un message discret.</summary>
-    public async Task Reload()
-    {
-        if (Current is not { } page) return;
-        await page.RefreshAsync();
-        Notify($"{page.Title} : données à jour.");
-    }
+    /// <summary>Recharge l'écran affiché et indique le résultat.</summary>
+    public Task Reload() => Current?.ReloadAsync() ?? Task.CompletedTask;
 
     /// <summary>Exécute une action métier : les erreurs deviennent une notification, jamais un plantage.</summary>
     private int running;
@@ -978,7 +1583,7 @@ public sealed class ShellViewModel : Observable
     /// Traitement en cours depuis plus d'un instant : un indicateur s'affiche au centre de la fenêtre, sauf pendant
     /// qu'une boîte de dialogue attend une saisie. Les actions brèves n'affichent rien, pour ne pas faire clignoter l'écran.
     /// </summary>
-    public bool Working => workingDue && running > 0 && !HasDialog && Current?.Busy != true;
+    public bool Working => !IsLocked && workingDue && running > 0 && !HasDialog && Current?.Busy != true;
 
     /// <summary>Délai avant l'affichage de l'indicateur de traitement.</summary>
     private static readonly TimeSpan WorkingDelay = TimeSpan.FromMilliseconds(350);
@@ -1001,6 +1606,7 @@ public sealed class ShellViewModel : Observable
                 Raise(nameof(Working));
             }
             // Nos propres écritures ne doivent pas déclencher un rechargement : on mémorise la révision après l'action.
+            lastOwnActionUtc = DateTime.UtcNow;
             if (IsLoggedIn) _ = RememberRevisionAsync();
         }
     }
@@ -1012,6 +1618,9 @@ public sealed class ShellViewModel : Observable
         workingDue = true;
         Raise(nameof(Working));
     }
+
+    private DateTime lastOwnActionUtc = DateTime.MinValue;
+    private static readonly TimeSpan OwnWriteWindow = TimeSpan.FromSeconds(3);
 
     private async Task RememberRevisionAsync()
     {
@@ -1026,22 +1635,157 @@ public sealed class ShellViewModel : Observable
 
     private async Task CheckRevisionAsync()
     {
-        if (!IsLoggedIn || checkingRevision) return;
+        if (session is not { } account) return;
+        // Le cycle Cloudflare est distinct de la sonde du PC principal :
+        // il fonctionne même quand api/revision est inaccessible. Le service
+        // reste totalement inactif tant qu'aucune origine n'a été approuvée.
+        if (DateTime.UtcNow >= nextCentralSyncUtc &&
+            Interlocked.CompareExchange(ref centralSyncBusy, 1, 0) == 0)
+        {
+            nextCentralSyncUtc = DateTime.UtcNow.AddMinutes(2);
+            _ = SyncCentralQuietlyAsync(account.UserName);
+        }
+        if (checkingRevision) return;
+        if (DateTime.UtcNow >= nextLicenseCheckUtc)
+        {
+            nextLicenseCheckUtc = DateTime.UtcNow.AddMinutes(5);
+            _ = License.RefreshAsync();
+        }
         checkingRevision = true;
         try
         {
             if (await ReadRevisionAsync() is not { } latest) return;
+            if (!ReferenceEquals(session, account)) return;
             if (latest <= knownRevision) return;
-            if (knownRevision < 0)
+            // Révision lue pendant ou juste après une action de ce poste : c'est notre propre écriture
+            // (les changements des autres postes arrivent aussi par le direct, filtré par appareil).
+            if (knownRevision < 0 || running > 0 || DateTime.UtcNow - lastOwnActionUtc < OwnWriteWindow)
             {
                 knownRevision = latest;
                 return;
             }
             knownRevision = latest;
-            if (MustWait) RemoteWaiting = true;
-            else await RefreshQuietlyAsync();
+            await RefreshQuietlyAsync();
         }
         finally { checkingRevision = false; }
+    }
+
+    /// <summary>
+    /// Synchronisation des sections du pilote sur le bureau ET au premier plan
+    /// Android. Ni bannière réseau ni blocage des formulaires. Le cache et
+    /// l'outbox restent gérés par SQLite ; HTTP n'est jamais une condition
+    /// préalable à une saisie locale.
+    /// </summary>
+    private async Task SyncCentralQuietlyAsync(string account)
+    {
+        try
+        {
+            // Même si une minuterie a déjà démarré, une déconnexion
+            // invalide immédiatement sa tentative de synchronisation.
+            if (api.Offline?.CanSyncCentralInBackgroundFor(account) != true)
+                return;
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            centralSyncCancellation = budget;
+            // Une seule année courante, toutes les dix minutes hors rattrapage.
+            // Les écritures en attente sont éligibles à chaque cycle.
+            var refreshCatalog = DateTime.UtcNow >= nextCentralCatalogSyncUtc;
+            var state = await Task.Run(() => api.SyncActiveCentralCopyAsync(
+                account, refreshCatalog, budget.Token), budget.Token);
+            if (session?.UserName != account || budget.IsCancellationRequested) return;
+            if (state is { NeedsRetry: true, Offline: false })
+                nextCentralSyncUtc = DateTime.UtcNow.AddSeconds(30);
+            if (state?.CatalogRefreshed == true)
+                nextCentralCatalogSyncUtc = DateTime.UtcNow.AddMinutes(10);
+        }
+        catch (CentralPairingException exception)
+        {
+            // Appareil révoqué ou jeton refusé : ne pas saturer le service.
+            if (exception.Status is 401 or 403 or 409)
+                nextCentralSyncUtc = DateTime.UtcNow.AddMinutes(30);
+            System.Diagnostics.Trace.WriteLine(
+                $"SCOLIA central : reprise différée ({exception.Status}).");
+        }
+        catch (Exception exception) when (exception is HttpRequestException or
+            TaskCanceledException or IOException or InvalidDataException or
+            System.Security.Cryptography.CryptographicException or
+            UnauthorizedAccessException or InvalidOperationException or
+            ArgumentException or System.Text.Json.JsonException)
+        {
+            System.Diagnostics.Trace.WriteLine(
+                $"SCOLIA central : reprise différée ({exception.GetType().Name}).");
+        }
+        finally
+        {
+            centralSyncCancellation = null;
+            Interlocked.Exchange(ref centralSyncBusy, 0);
+        }
+    }
+
+    private async Task PrepareSchoolPortalAsync(SessionDto account)
+    {
+        if (account.MustChangePassword || !ReferenceEquals(session, account)) return;
+        try { await api.ReadSchoolPortalAsync(); }
+        catch (Exception exception) when (exception is ApiException or HttpRequestException or IOException
+            or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : portail scolaire différé ({exception.GetType().Name}).");
+        }
+    }
+
+    private async Task PrepareStaffRegisterAsync(SessionDto account)
+    {
+        if (account.MustChangePassword || !ReferenceEquals(session, account)) return;
+        try { await api.GetFreshAsync<StaffRegisterDto>(ScoliaClient.StaffRegisterPath); }
+        catch (Exception exception) when (exception is ApiException or HttpRequestException or IOException
+            or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            System.Diagnostics.Trace.WriteLine($"SCOLIA : copie du pointage différée ({exception.GetType().Name}).");
+        }
+    }
+
+    internal Task OpenPointageAsync()
+    {
+        if (!StudentOnly)
+        {
+            PhoneMenuOpen = false;
+            OpenSharedSchool(true);
+        }
+        return Task.CompletedTask;
+    }
+
+    internal Task OpenAttendanceAdministrationAsync()
+    {
+        if (session is not { MustChangePassword: false } || !Can(Perm.SettingsWrite) || !Can(Perm.StaffManage))
+        {
+            Notify("L’administration des présences est réservée au secrétariat autorisé.");
+            return Task.CompletedTask;
+        }
+        PhoneMenuOpen = false;
+        OpenSharedSchool(true, administerAttendance: true);
+        return Task.CompletedTask;
+    }
+
+    internal async Task OpenSchoolPortalAsync()
+    {
+        if (session is not { MustChangePassword: false } account) return;
+        var portal = await api.ReadSchoolPortalAsync();
+        if (!ReferenceEquals(session, account)) return;
+        if (portal is null)
+        {
+            Notify(api.IsOnline ? "L’établissement doit configurer son portail web."
+                : "L’adresse du portail web n’est pas encore disponible sur cet appareil.");
+            return;
+        }
+        Files.Open(portal.AbsoluteUri);
+    }
+
+    internal async Task RefreshCentralCopyAsync(SessionDto account)
+    {
+        if (!ReferenceEquals(session, account)) return;
+        nextCentralCatalogSyncUtc = DateTime.MinValue;
+        nextCentralSyncUtc = DateTime.MinValue;
+        if (Interlocked.CompareExchange(ref centralSyncBusy, 1, 0) == 0)
+            await SyncCentralQuietlyAsync(account.UserName);
     }
 
     private async Task<long?> ReadRevisionAsync()
@@ -1056,6 +1800,19 @@ public sealed class ShellViewModel : Observable
         Dialog = form;
         try { return await form.Completion; }
         finally { Dialog = null; }
+    }
+
+    /// <summary>Une fiche explicite est créée dans un sous-formulaire sans effacer le compte en cours de saisie.</summary>
+    internal async Task<bool> AskChild(FormViewModel parent, FormViewModel child)
+    {
+        if (!ReferenceEquals(Dialog, parent) || parent.Completion.IsCompleted) return false;
+        Dialog = child;
+        try { return await child.Completion; }
+        finally
+        {
+            // Ne pas rouvrir le parent si le compte a changé, si le poste a été verrouillé ou si un autre écran a pris la place.
+            if (ReferenceEquals(Dialog, child)) Dialog = parent.Completion.IsCompleted ? null : parent;
+        }
     }
 
     /// <summary>Demande une confirmation avant une action irréversible ou sensible.</summary>
@@ -1085,11 +1842,12 @@ public sealed class ShellViewModel : Observable
 
     /// <summary>
     /// Ctrl+K et « Rechercher » : sur l'ordinateur, le curseur va dans la barre du haut, sans autre fenêtre.
-    /// Le téléphone, ou une page dont la barre filtre déjà sa liste, garde la fenêtre de recherche.
+    /// Le téléphone et les listes filtrées ouvrent la fenêtre de recherche.
     /// </summary>
     public void FindInHeader()
     {
-        if (!Phone && !HeaderSearch.IsOpen && !HasDialog && !BackstageOpen && HeaderFinderRequested is not null)
+        if (!Phone && !HeaderSearch.IsOpen && !HasDialog
+            && !BackstageOpen && HeaderFinderRequested is not null)
         {
             HeaderFinderOpen = true;
             HeaderFinderRequested();
@@ -1103,7 +1861,9 @@ public sealed class ShellViewModel : Observable
     /// </summary>
     public void FreshHeaderFinder()
     {
-        if (headerFinder is { HasQuery: true }) return;
+        // Conserver la même commande et le même jeton pendant la dictée, sans
+        // reconstruire le champ au premier ou au deuxième clic sur le micro.
+        if (headerFinder is { HasQuery: true } or { Listening: true }) return;
         if (headerFinder is not null) headerFinder.PropertyChanged -= OnHeaderFinderChanged;
         headerFinder = NewHeaderFinder();
         Raise(nameof(HeaderFinder));
@@ -1112,6 +1872,7 @@ public sealed class ShellViewModel : Observable
     /// <summary>Résultat ouvert, page changée : la liste se referme et la barre se vide.</summary>
     public void CloseHeaderFinder()
     {
+        headerFinder?.StopListening();
         HeaderFinderOpen = false;
         if (headerFinder is { HasQuery: true }) headerFinder.Query = string.Empty;
     }
@@ -1150,7 +1911,34 @@ public sealed class ShellViewModel : Observable
     public RelayCommand NetworkCommand => networkCommand ??= new RelayCommand(ShowNetwork);
     private RelayCommand? networkCommand;
 
-    public void OpenBackstage() => BackstageOpen = true;
+    public void OpenBackstage()
+    {
+        Backstage.RefreshEntries();
+        BackstageOpen = true;
+    }
+
+    public async Task ApplyManagementSessionAsync(SessionDto updated, string currentPassword)
+    {
+        if (session?.Id != updated.Id) throw new InvalidOperationException("Le compte connecté a changé. Reconnectez-vous.");
+        api.Offline?.InvalidateReadSnapshotsFor(updated.UserName);
+        api.Offline?.SaveCredential(updated.UserName, currentPassword, updated, api.SessionCookie);
+        CloseBackstage();
+        await OpenSessionAsync(updated, compact: false, refreshPermissions: true);
+    }
+
+    /// <summary>
+    /// Code provisoire remis par le secrétariat : ouvre « Sécurité du compte » pour choisir son propre code.
+    /// Un nouveau compte doit pouvoir le faire même lorsque le menu Compte ne présente plus la sécurité ;
+    /// l'ouverture provisoire reste obligatoire et ne contourne aucun contrôle (le serveur refuse l'encodage avant).
+    /// </summary>
+    public void AskForOwnCode()
+    {
+        OpenBackstage();
+        Backstage.Section = Backstage.Items.FirstOrDefault(i => i.Value == "mot-de-passe")
+            ?? new BackstageItemVm("mot-de-passe", "Sécurité du compte",
+                Material.Icons.MaterialIconKind.ShieldLockOutline, "ToneOrange");
+        Backstage.AskForOwnCode();
+    }
 
     public void CloseBackstage() => BackstageOpen = false;
 
@@ -1158,6 +1946,7 @@ public sealed class ShellViewModel : Observable
     private DateTime lastActivity = DateTime.UtcNow;
     private bool locked;
     private DispatcherTimer? idleTimer;
+    private Action? restoreScrollAfterUnlock;
 
     /// <summary>Écran de verrouillage, au-dessus de tout le reste quand SCOLIA est en veille.</summary>
     public LockScreenViewModel LockScreen => lockScreen ??= new LockScreenViewModel(this);
@@ -1166,7 +1955,12 @@ public sealed class ShellViewModel : Observable
     public bool IsLocked
     {
         get => locked;
-        private set { if (Set(ref locked, value)) Raise(nameof(ShowLockScreen)); }
+        private set
+        {
+            if (!Set(ref locked, value)) return;
+            Raise(nameof(ShowLockScreen));
+            Raise(nameof(Working));
+        }
     }
     public bool ShowLockScreen => locked && IsLoggedIn && !switchingAccount;
 
@@ -1206,7 +2000,9 @@ public sealed class ShellViewModel : Observable
     /// <summary>Un toucher, un clic ou une frappe : le compte à rebours de la mise en veille repart.</summary>
     public void NoteActivity()
     {
-        if (!locked) lastActivity = DateTime.UtcNow;
+        if (locked || Platform.IsInForeground?.Invoke() == false) return;
+        awaitingResumeInteraction = false;
+        lastActivity = DateTime.UtcNow;
     }
 
     /// <summary>
@@ -1215,24 +2011,33 @@ public sealed class ShellViewModel : Observable
     /// </summary>
     public void CheckIdle(DateTime? now = null)
     {
-        if (locked || !IsLoggedIn || Opening || Prefs.LockMinutes <= 0) return;
-        if ((now ?? DateTime.UtcNow) - lastActivity >= TimeSpan.FromMinutes(Prefs.LockMinutes)) LockNow(byRequest: false);
+        if (locked || (!IsLoggedIn && SharedSchool?.SignedIn != true) || Opening || Prefs.LockMinutes <= 0) return;
+        if ((now ?? DateTime.UtcNow) - lastActivity < TimeSpan.FromMinutes(Prefs.LockMinutes)) return;
+        if (IsLoggedIn) LockNow(byRequest: false);
+        else if (HasSharedSchool) CloseSharedSchool();
     }
 
     /// <summary>Met SCOLIA en veille tout de suite : la session reste ouverte, l'écran est caché.</summary>
     public void LockNow(bool byRequest = true)
     {
-        if (!IsLoggedIn) return;
+        if (!IsLoggedIn || IsLocked) return;
+        restoreScrollAfterUnlock = KeepScrollPosition?.Invoke();
         Banner = null;
         LockScreen.Shown(byRequest);
         IsLocked = true;
+        if (Dialog is SearchViewModel) CloseDialog();
+        CloseHeaderFinder();
+        CloseSharedSchool();
     }
 
     /// <summary>Code ou empreinte vérifiés : retour exact là où la personne était.</summary>
     public void Unlock()
     {
-        IsLocked = false;
         lastActivity = DateTime.UtcNow;
+        IsLocked = false;
+        var restore = restoreScrollAfterUnlock;
+        restoreScrollAfterUnlock = null;
+        restore?.Invoke();
     }
 
     private void StartIdleWatch()
@@ -1240,7 +2045,21 @@ public sealed class ShellViewModel : Observable
         if (idleTimer is not null || Avalonia.Application.Current is null) return;
         idleTimer = new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Background, (_, _) => CheckIdle());
         idleTimer.Start();
-        Platform.AppResumed += () => Dispatcher.UIThread.Post(() => CheckIdle());
+        Platform.AppResumed += CheckIdleOnResume;
+    }
+
+    private void CheckIdleOnResume()
+    {
+        // Android reprend sur le thread de l'interface. Vérifier le délai avant le prochain geste.
+        if (Dispatcher.UIThread.CheckAccess()) Resume();
+        else Dispatcher.UIThread.Post(Resume, DispatcherPriority.Input);
+
+        void Resume()
+        {
+            // La synchronisation continue, mais elle ne déplace pas la page que l'utilisateur retrouve.
+            awaitingResumeInteraction = Platform.IsMobile && IsLoggedIn;
+            CheckIdle();
+        }
     }
 
     // ---------- Bannière en haut de l'écran : encaissement ou sauvegarde faits sur un autre poste ----------
@@ -1304,6 +2123,7 @@ public sealed class ShellViewModel : Observable
     /// <summary>Message discret, effacé après quelques secondes.</summary>
     public void Notify(string text, SoundKind sound = SoundKind.Notification)
     {
+        text = Vocabulary.Adapt(text);
         Sounds.Play(Prefs, sound);
         // Le même message relancé se réaffiche et repart pour quatre secondes : un second clic ne paraît pas ignoré.
         var token = ++noticeToken;
@@ -1327,10 +2147,41 @@ public sealed class ShellViewModel : Observable
         SelectedTab = tab;
     }
 
+    internal Func<string, byte[], Func<bool>, CancellationToken, Task<string?>>? SaveWorkbookHandler { get; set; }
+
+    internal async Task<bool> SaveRegistryAsync(bool includePayments, string? promotionId = null, DateOnly? enrolledMonth = null)
+    {
+        var account = session;
+        var store = api.Offline;
+        var generation = store?.ReadGeneration;
+        bool IsCurrent() => ReferenceEquals(session, account) && ReferenceEquals(api.Offline, store)
+            && store?.ReadGeneration == generation && IsLoggedIn && !locked;
+        var query = ScoliaClient.Query(("version", includePayments ? 2 : 1), ("promotionId", promotionId), ("inscritMois", enrolledMonth));
+        var data = await api.DownloadAsync("api/apprenants/registre.xlsx" + query);
+        if (!IsCurrent()) return false;
+        if (includePayments) RegistryWorkbook.RequirePaymentSheets(data);
+        var fileName = includePayments ? "registre-apprenants-scolia.xlsx" : "registre-apprenants-sans-paiements.xlsx";
+        var saved = await SaveWorkbookAsync(fileName, data, IsCurrent, CancellationToken.None);
+        if (saved is not null) Notify($"Classeur enregistré : {saved}");
+        return saved is not null;
+    }
+
+    private Task<string?> SaveWorkbookAsync(byte[] data, Func<bool> isCurrent, CancellationToken cancellationToken) =>
+        SaveWorkbookAsync("registre-apprenants-scolia.xlsx", data, isCurrent, cancellationToken);
+
+    private Task<string?> SaveWorkbookAsync(string fileName, byte[] data, Func<bool> isCurrent, CancellationToken cancellationToken) =>
+        SaveWorkbookHandler is { } handler
+            ? handler(fileName, data, isCurrent, cancellationToken)
+            : throw new IOException("Le sélecteur d’enregistrement est indisponible sur cet appareil.");
+
     /// <summary>Télécharge un document servi par l'API, l'enregistre et l'ouvre.</summary>
     public async Task Download(string apiPath, string fileName)
     {
+        var account = session;
+        var store = api.Offline;
+        var generation = store?.ReadGeneration;
         var data = await api.DownloadAsync(apiPath);
+        if (!ReferenceEquals(session, account) || !ReferenceEquals(api.Offline, store) || store?.ReadGeneration != generation) return;
         var path = Files.Save(data, fileName);
         Notify($"Document enregistré : {path}");
         Files.Open(path);
@@ -1348,6 +2199,7 @@ public sealed class ShellViewModel : Observable
         // La barre latérale suit le rôle et le thème (ses couleurs sont lues au moment de la construction).
         if (rebuildNavigation)
         {
+            phoneTabPages.Clear();
             var expandedTitle = Navigation.FirstOrDefault(g => g.HasTitle && g.IsExpanded)?.Title;
             Navigation = IsLoggedIn ? Sidebar.Build(this) : [];
             if (expandedTitle is not null)
@@ -1399,6 +2251,8 @@ public sealed class ShellViewModel : Observable
         {
             StudentDetailPage => typeof(StudentsPage),
             ReceiptDetailPage => typeof(ReceiptsPage),
+            NetworkHubPage => typeof(ConnectivityPage),
+            ClientAccessPage => typeof(ConnectivityPage),
             _ => Current?.GetType(),
         };
         NavItemVm? match = null;
@@ -1409,7 +2263,7 @@ public sealed class ShellViewModel : Observable
                 if (item.IsSelected) match = item;
             }
         // L'icône de la page reprend celle de son outil dans le volet latéral, avec la même couleur.
-        CurrentIcon = match?.Icon ?? Current?.Glyph ?? Material.Icons.MaterialIconKind.FileDocument;
+        CurrentIcon = match?.Icon ?? Current?.FeatureGlyph ?? Material.Icons.MaterialIconKind.FileDocument;
         CurrentIconBrush = match?.Brush ?? ThemeBrush.Get("ToneNeutral");
         Raise(nameof(CurrentIcon));
         Raise(nameof(CurrentIconBrush));
@@ -1449,6 +2303,7 @@ public sealed class ShellViewModel : Observable
         set
         {
             if (!Set(ref phone, value)) return;
+            Raise(nameof(SidebarShown));
             Raise(nameof(FullScreenDialog));
             Raise(nameof(CenteredDialog));
             Raise(nameof(CenteredDialogContent));
@@ -1471,12 +2326,16 @@ public sealed class ShellViewModel : Observable
     public IReadOnlyList<NavItemVm> PhoneTabs { get; private set; } = [];
 
     private static readonly Type[] PhoneTabOrder =
-        [typeof(HomePage), typeof(PromoterDashboardPage), typeof(StudentsPage), typeof(CashierPage), typeof(ReceiptsPage), typeof(MonthlyPage), typeof(DebtorsPage), typeof(CashPage)];
+        [typeof(StartPage), typeof(HomePage), typeof(PromoterDashboardPage), typeof(TeacherHomePage), typeof(TeacherCurriculumPage), typeof(StudentResultsPage), typeof(ParentPortalPage), typeof(StudentsPage), typeof(ReceiptsPage),
+            typeof(MonthlyPage), typeof(DebtorsPage), typeof(CashPage), typeof(MarksPage)];
 
     private void RebuildPhoneTabs()
     {
         var items = Navigation.SelectMany(g => g.Items).ToList();
-        PhoneTabs = PhoneTabOrder.Select(t => items.FirstOrDefault(i => i.PageType == t)).OfType<NavItemVm>().Take(phoneWidth >= 600 ? 6 : 4).ToList();
+        var nativeMobile = Platform.IsMobile || Preferences.MobileLayout;
+        var limit = phoneWidth >= 600 ? (nativeMobile ? 5 : 6) : (nativeMobile ? 3 : 4);
+        PhoneTabs = PhoneTabOrder.Where(t => !nativeMobile || t != typeof(StartPage))
+            .Select(t => items.FirstOrDefault(i => i.PageType == t)).OfType<NavItemVm>().Take(limit).ToList();
         Raise(nameof(PhoneTabs));
         RebuildPhoneTools();
     }
@@ -1556,14 +2415,30 @@ public sealed class ShellViewModel : Observable
             return "Paramètres";
         if (name is "Nouveau membre" or "Pointage")
             return "Personnel";
+        if (name == "Inventaire du matériel") return "Ressources et stocks";
+        if (name == "Mon emploi du temps") return "Espace enseignant";
 
-        if (name is "Nouvelle inscription" or "Modifier" or "Liste des apprenants")
+        if (name is "Nouvelle inscription" or "Modifier" or "Liste des apprenants" or "Liste des élèves" or "Liste des étudiants")
             return "Secrétariat";
-        if (name is "Nouveau cours" or "Nouvelle évaluation" or "Nouvel incident")
-            return "Scolarité";
-        if (name is "Nouvelle dépense" or "Arrêter la caisse" or "Annuler le reçu"
-            or "Vérifier en ligne" or "Relevé de compte")
-            return "Finances";
+        if (name is "Nouveau cours" or "Nouvelle évaluation") return "Scolarité";
+        if (name == "Nouvel incident") return "Vie scolaire";
+        if (name is "Nouvelle dépense" or "Arrêter la caisse") return "Caisse et dépenses";
+        if (name is "Annuler le reçu" or "Vérifier en ligne" or "Encaisser" or "Encaissement par lot"
+            or "Journal des reçus" or "Reçus (Excel)" or "Reçus (PDF)") return "Encaissements";
+        if (name is "Relevé de compte" or "Situation (PDF)" or "Débiteurs (Excel)" or "Débiteurs (PDF)"
+            or "Recouvrement" or "Suivi mensuel" or "Prises en charge") return "Suivi des frais";
+        if (name is "Apprenants (Excel)" or "Élèves (Excel)" or "Étudiants (Excel)") return "Secrétariat";
+        if (ribbonGroup == "Enseignants et cours") return "Enseignants et cours";
+        if (ribbonGroup == "Préparation" && originalTab == "Délibérations") return "Préparation des délibérations";
+        if (ribbonGroup is "Encodage" or "Jury") return "Cotes et bulletins";
+        if (ribbonGroup == "Vie de classe") return "Vie scolaire";
+        if (originalTab == "Finances") return ribbonGroup switch
+        {
+            "Encaissement" => "Encaissements",
+            "Suivi" => "Suivi des frais",
+            "Caisse" => "Caisse et dépenses",
+            _ => "Encaissements"
+        };
 
         // Un seul groupe par finalité, comme dans le volet : regarder les chiffres (Pilotage),
         // protéger les données (Données : sauvegardes, contrôle et effacement).
@@ -1572,17 +2447,30 @@ public sealed class ShellViewModel : Observable
 
         return originalTab switch
         {
-            "Apprenant" => "Secrétariat",
-            "Reçu" => "Finances",
+            "Apprenant" or "Élève" or "Étudiant" => "Secrétariat",
+            "Reçu" => "Encaissements",
             "Affichage" => "Paramètres",
             "Administration" => "Personnel",
+            "Mon espace" => "Espace enseignant",
+            "Délibérations" => "Cotes et bulletins",
             _ => originalTab
         };
     }
 
+    internal static string PhoneNavigationKey(string label) => label.Trim() switch
+    {
+        "Journal des reçus" => "Paiements",
+        "Délibération" or "Délibération de fin d'année" => "Délibération et bulletins",
+        "Mes cours et cotes" => "Encodage des cotes",
+        "Liste des apprenants" => "Apprenants",
+        "Liste des élèves" => "Élèves",
+        "Liste des étudiants" => "Étudiants",
+        _ => label.Trim(),
+    };
+
     private void RebuildPhoneTools()
     {
-        var pages = Navigation.SelectMany(g => g.Items).Select(i => i.Label).ToHashSet(StringComparer.Ordinal);
+        var pages = Navigation.SelectMany(g => g.Items).Select(i => PhoneNavigationKey(i.Label)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var expandedTitle = PhoneTools.FirstOrDefault(g => g.IsExpanded)?.Title;
         var groups = new List<PhoneToolGroupVm>();
         // Attribution canonique : une fonction n'appartient qu'à un seul groupe,
@@ -1591,7 +2479,7 @@ public sealed class ShellViewModel : Observable
         var entries = Tabs.Where(t => t.Id is not ("fichier" or "accueil"))
             .SelectMany(tab => tab.Groups.SelectMany(g => g.Commands
                 .Select(command => (Tab: tab, Group: g, Command: command))))
-            .Where(x => !DesktopOnly.Contains(x.Command.Label) && !pages.Contains(x.Command.Label))
+            .Where(x => !DesktopOnly.Contains(x.Command.Label) && !pages.Contains(PhoneNavigationKey(x.Command.Label)))
             .Select(x => (x.Tab, x.Group, Command: x.Command.Label == "Raccourcis clavier"
                 ? new RibbonCommandVm("Aide et gestes", Material.Icons.MaterialIconKind.GestureTap, string.Empty, x.Command.Command, false, "ToneBlue")
                 : x.Command))
@@ -1728,18 +2616,26 @@ public sealed class ShellViewModel : Observable
         ShowSheet(page.Heading, page.Subtitle, page.HeaderActions.Where(a => !a.Row).Select(a => (a.Label, a.Icon, a.Command, a.Danger, a.IsPrimary)));
     }
 
-    /// <summary>Défilement de la page entière : sur téléphone seulement.</summary>
+    /// <summary>
+    /// Les pages bureautiques defilent dans leurs tableaux. La preparation des cartes,
+    /// avec ses filtres et son panneau d'impression, peut toutefois depasser une petite
+    /// fenetre Windows : permettre son defilement sans toucher aux autres rubriques.
+    /// </summary>
     public Avalonia.Controls.Primitives.ScrollBarVisibility PageScroll =>
-        phone ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        phone || Current is CardsPage
+            ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+            : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
 
     /// <summary>La barre d'état suit la préférence, sauf sur un téléphone où la place manque.</summary>
     public bool ShowStatusBar => Prefs.StatusBar && !phone;
 
     /// <summary>Volet affiché : le choix enregistré en fenêtre large, une ouverture passagère en fenêtre étroite.</summary>
-    public bool SidebarShown => narrow ? narrowSidebarOpen : Prefs.Sidebar;
+    public bool SidebarShown => IsStartPage && !Phone || (narrow ? narrowSidebarOpen : Prefs.Sidebar);
 
     public void ToggleSidebar()
     {
+        // Sur Démarrer, le volet contient les seules commandes : il reste accessible.
+        if (IsStartPage && !Phone) return;
         if (narrow)
         {
             narrowSidebarOpen = !narrowSidebarOpen;
@@ -1779,12 +2675,43 @@ public sealed class ShellViewModel : Observable
         return true;
     }
 
+    private bool loggingOut;
+
+    /// <summary>
+    /// Déconnexion individuelle, même lorsque le réseau a disparu ou que le
+    /// serveur a déjà invalidé la session. L'autorisation QR de l'appareil
+    /// reste intacte : seul le compte courant est fermé.
+    /// </summary>
     public async Task LogoutAsync()
     {
-        try { await api.LogoutAsync(); }
-        catch (HttpRequestException) { }
-        DevicePairingStore.Forget(api.Server);
-        CloseLocalSession();
+        if (!IsLoggedIn || loggingOut) return;
+        loggingOut = true;
+        try
+        {
+            // Arrêter la reconnexion silencieuse AVANT d'invalider le cookie.
+            Sync.Stop();
+            Sync.Forget();
+            try
+            {
+                // Une coupure Wi-Fi ou VPN ne doit pas figer le bouton Android.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await api.LogoutAsync(timeout.Token);
+            }
+            catch (Exception ex) when (ex is ApiException or OfflineException or OfflineQueuedException
+                or HttpRequestException or TaskCanceledException or IOException
+                or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException
+                or InvalidOperationException)
+            {
+                System.Diagnostics.Trace.WriteLine($"SCOLIA : déconnexion distante indisponible ({ex.GetType().Name}). Session locale fermée.");
+            }
+        }
+        finally
+        {
+            // Ne jamais retirer DevicePairingStore : il identifie le poste, pas
+            // l'utilisateur. Un nouvel identifiant et mot de passe restent exigés.
+            try { CloseLocalSession(); }
+            finally { loggingOut = false; }
+        }
     }
 
     /// <summary>Ferme la session sur cet appareil : pages, onglets, direct et verrou. Le serveur n'est pas prévenu.</summary>
@@ -1795,6 +2722,24 @@ public sealed class ShellViewModel : Observable
         Raise(nameof(SwitchingAccount));
         Sync.Stop();
         Sync.Forget();
+        try { centralSyncCancellation?.Cancel(); }
+        catch (ObjectDisposedException) { }
+        // Déconnexion locale : bloquer D1 et effacer le cookie persistant de
+        // CET utilisateur atomiquement. Ne pas dépendre de store.User : une
+        // authentification du compte suivant peut déjà avoir commencé.
+        // Les données et opérations hors ligne restent accessibles après
+        // une nouvelle authentification avec le secret du compte.
+        try
+        {
+            if (session is { } leaving && api.Offline is { } store)
+                store.SuspendBackgroundAccessFor(leaving.UserName);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.WriteLine(
+                $"SCOLIA central : arrêt de fond non persisté ({exception.GetType().Name}).");
+        }
+        restoreScrollAfterUnlock = null;
         session = null;
         IsLocked = false;
         if (HasDialog) CloseDialog();
@@ -1810,6 +2755,7 @@ public sealed class ShellViewModel : Observable
         SelectedTab = null;
         Current = null;
         BackstageOpen = false;
+        Login.Reset(); // Effacer PIN, codes de secours et états de récupération de la vue précédente.
         RaiseLogin();
         Raise(nameof(SchoolLine));
         Raise(nameof(UserLine));

@@ -4,49 +4,209 @@
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.StudentsView">
+  <UserControl.Styles>
+    <Style Selector="Border.registrycommands">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="Button.studentcard">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="88" />
+      <Setter Property="Margin" Value="0,0,0,9" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,*">
-    <Border Grid.Row="0" Classes="band" Margin="0,0,0,10">
-      <!-- Filtres à gauche, pagination à droite, comme l'Explorateur et Outlook -->
-      <Grid ColumnDefinitions="*,Auto" infra:Adaptive.StackBelow="640">
-      <WrapPanel>
-        <StackPanel Classes="field pagesearch">
-          <TextBlock Text="Rechercher" Classes="fieldlabel" />
-          <TextBox Classes="search clearButton" Width="300" Text="{Binding Search}" PlaceholderText="Rechercher un nom ou un matricule" />
+    <!-- Barre de commande WinUI 3 : titre, filtres adaptatifs, navigation sur sa propre ligne.
+         Evite que les boutons de pagination recouvrent les champs aux petites largeurs. -->
+    <Border Grid.Row="0" Classes="registrycommands" Margin="0,0,0,12" Padding="12">
+      <StackPanel Spacing="{DynamicResource ContentGap10}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" infra:Adaptive.StackBelow="320">
+          <Grid ColumnDefinitions="3,*" ColumnSpacing="9" VerticalAlignment="Center">
+            <Border Background="{DynamicResource AccentBrush}" CornerRadius="1.5" />
+            <TextBlock Grid.Column="1" Text="{Binding EffectifText}" FontSize="{DynamicResource FsPageHeading}"
+                       FontWeight="SemiBold" TextWrapping="Wrap" />
+          </Grid>
+          <Button Grid.Column="1" Classes="ghost" infra:Icons.Lead="MicrosoftExcel" Content="Exporter Excel" MinHeight="44" Padding="8,5"
+                  HorizontalAlignment="Left" Command="{Binding ExportRegistry}" IsVisible="{Binding CanExportRegistry}" />
+        </Grid>
+        <StackPanel Spacing="3">
+          <TextBlock Text="{Binding FilterScope}" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding PaymentScope}" Classes="muted" IsVisible="{Binding HasPaymentScope}" TextWrapping="Wrap" />
         </StackPanel>
-        <StackPanel Classes="field">
-          <TextBlock Text="Promotion" Classes="fieldlabel" />
-          <ComboBox Width="230" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" />
-        </StackPanel>
-        <StackPanel Classes="field">
-          <TextBlock Text="Statut" Classes="fieldlabel" />
-          <ComboBox Width="190" ItemsSource="{Binding StatusChoices}" SelectedItem="{Binding Status}" />
-        </StackPanel>
-        <Button Classes="ghost" Command="{Binding ClearFilters}" VerticalAlignment="Bottom" Margin="0,0,12,12"
-                ToolTip.Tip="Affiche à nouveau tous les apprenants, sans filtre">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <mi:MaterialIcon Kind="FilterRemoveOutline" Width="17" Height="17" />
-            <TextBlock Text="Effacer les filtres" VerticalAlignment="Center" />
+        <Border Height="1" Background="{DynamicResource LineBrush}" />
+        <Expander Header="Effectif par promotion" IsVisible="{Binding HasPromotionCounts}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <ListBox ItemsSource="{Binding PromotionCounts}" MaxHeight="158" AutomationProperties.Name="Effectifs du registre">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock Text="{Binding Code}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Text="{Binding Count}" FontWeight="SemiBold" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Expander>
+        <WrapPanel IsVisible="{Binding NotPhone}">
+          <StackPanel Classes="field pagesearch">
+            <TextBlock Text="Rechercher" Classes="fieldlabel" />
+            <TextBox Classes="search clearButton" Width="300" Text="{Binding Search}" PlaceholderText="Rechercher un nom ou un code anonyme" AutomationProperties.Name="Rechercher par nom ou code anonyme" />
           </StackPanel>
-        </Button>
-      </WrapPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom" Margin="0,0,0,12">
-        <TextBlock Text="{Binding PageText}" Classes="muted" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <Button Classes="toolicon" Command="{Binding PreviousPage}" IsEnabled="{Binding CanPrevious}" ToolTip.Tip="Page précédente">
-          <mi:MaterialIcon Kind="ChevronLeft" Width="20" Height="20" />
-        </Button>
-        <Button Classes="toolicon" Command="{Binding NextPage}" IsEnabled="{Binding CanNext}" ToolTip.Tip="Page suivante">
-          <mi:MaterialIcon Kind="ChevronRight" Width="20" Height="20" />
-        </Button>
+          <StackPanel Classes="field">
+            <TextBlock Text="Promotion" Classes="fieldlabel" />
+            <ComboBox Width="230" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Filtrer par promotion" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Text="Mois d’inscription" Classes="fieldlabel" />
+            <ComboBox Width="190" ItemsSource="{Binding EnrollmentMonths}" SelectedItem="{Binding EnrollmentMonth}"
+                      AutomationProperties.Name="Mois d’inscription" />
+          </StackPanel>
+          <StackPanel Classes="field" IsVisible="{Binding HasSections}">
+            <TextBlock Text="Section" Classes="fieldlabel" />
+            <ComboBox Width="220" ItemsSource="{Binding Sections}" SelectedItem="{Binding SectionChoice}" AutomationProperties.Name="Filtrer par section" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Text="Statut" Classes="fieldlabel" />
+            <ComboBox Width="190" ItemsSource="{Binding StatusChoices}" SelectedItem="{Binding Status}" AutomationProperties.Name="Filtrer par statut" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Text="Sexe" Classes="fieldlabel" />
+            <ComboBox Width="190" ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" AutomationProperties.Name="Filtrer par sexe" />
+          </StackPanel>
+          <!-- Paiement : en ordre, en retard, jamais payé ou pris en charge ; puis un mois précis si besoin -->
+          <StackPanel Classes="field">
+            <TextBlock Text="Paiement" Classes="fieldlabel" />
+            <ComboBox Width="245" ItemsSource="{Binding PaymentChoices}" SelectedItem="{Binding Payment}" AutomationProperties.Name="Filtrer par paiement" />
+          </StackPanel>
+          <StackPanel Classes="field" IsVisible="{Binding HasMonthFilter}">
+            <TextBlock Text="Mois des frais" Classes="fieldlabel" />
+            <ComboBox Width="170" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Mois des frais" />
+          </StackPanel>
+          <Button Classes="ghost" Command="{Binding ClearFilters}" VerticalAlignment="Bottom" Margin="0,0,12,12"
+                  ToolTip.Tip="{Binding ResetFiltersTooltip}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <mi:MaterialIcon Kind="FilterRemoveOutline" Width="18" Height="18" />
+              <TextBlock Text="Effacer les filtres" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+        <Expander x:Name="RegistryFiltersExpander" Header="Filtrer les apprenants" IsVisible="{Binding Phone}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
+        <Grid x:Name="PrimaryRegistryFilters" ColumnDefinitions="*,*" ColumnSpacing="8"
+              infra:Adaptive.StackBelow="300">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Promotion" Classes="fieldlabel" />
+            <ComboBox Classes="w11" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Filtrer par promotion" MinHeight="44" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="4">
+            <TextBlock Text="Mois d’inscription" Classes="fieldlabel" TextWrapping="Wrap" />
+            <ComboBox Classes="w11" ItemsSource="{Binding EnrollmentMonths}" SelectedItem="{Binding EnrollmentMonth}"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Mois d’inscription" MinHeight="44" />
+          </StackPanel>
+        </Grid>
+        <Expander Header="Paiements et autres filtres" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <StackPanel Spacing="{DynamicResource ContentGap10}" Margin="0,8,0,0">
+              <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasSections}">
+                <TextBlock Text="Section" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Sections}" SelectedItem="{Binding SectionChoice}" AutomationProperties.Name="Filtrer par section" />
+              </StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
+                <TextBlock Text="Statut" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding StatusChoices}" SelectedItem="{Binding Status}" AutomationProperties.Name="Filtrer par statut" />
+              </StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
+                <TextBlock Text="Sexe" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding GenderChoices}" SelectedItem="{Binding Gender}" AutomationProperties.Name="Filtrer par sexe" />
+              </StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap4}">
+                <TextBlock Text="Paiement" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding PaymentChoices}" SelectedItem="{Binding Payment}" AutomationProperties.Name="Filtrer par paiement" />
+              </StackPanel>
+              <StackPanel Spacing="{DynamicResource ContentGap4}" IsVisible="{Binding HasMonthFilter}">
+                <TextBlock Text="Mois des frais" Classes="fieldlabel" />
+                <ComboBox Classes="w11" HorizontalAlignment="Stretch" ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" AutomationProperties.Name="Mois des frais" />
+                <TextBlock Text="Mois de l’échéance portée sur le reçu." Classes="muted" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Classes="ghost" Command="{Binding ClearFilters}" HorizontalAlignment="Stretch" Content="Effacer les filtres" />
+          </StackPanel>
+        </Expander>
+          </StackPanel>
+        </Expander>
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center" Margin="0,0,0,2">
+          <TextBlock Text="{Binding PageText}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button Grid.Column="1" Classes="toolicon" Command="{Binding PreviousPage}" IsEnabled="{Binding CanPrevious}"
+                  AutomationProperties.Name="Page précédente" ToolTip.Tip="Page précédente" MinWidth="44" MinHeight="44">
+            <mi:MaterialIcon Kind="ChevronLeft" Width="20" Height="20" />
+          </Button>
+          <Button Grid.Column="2" Classes="toolicon" Command="{Binding NextPage}" IsEnabled="{Binding CanNext}"
+                  AutomationProperties.Name="Page suivante" ToolTip.Tip="Page suivante" MinWidth="44" MinHeight="44">
+            <mi:MaterialIcon Kind="ChevronRight" Width="20" Height="20" />
+          </Button>
+        </Grid>
       </StackPanel>
-      </Grid>
     </Border>
-    <DataGrid Grid.Row="1" x:Name="StudentGrid" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
-              AutoGenerateColumns="False" IsReadOnly="True">
+    <!-- Android : cartes individuelles au lieu d'un tableau trop large pour un téléphone. -->
+    <ItemsControl Grid.Row="1" ItemsSource="{Binding Items}" IsVisible="{Binding Phone}" Margin="0,0,4,16">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Button Classes="studentcard" AutomationProperties.Name="{Binding Name}"
+                  Command="{Binding $parent[ItemsControl].DataContext.OpenStudentOnPhone}"
+                  CommandParameter="{Binding}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Width="40" Height="40" CornerRadius="20" Background="{DynamicResource PhoneCapsuleBrush}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name, Converter={x:Static infra:TextCase.Initials}}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="16" VerticalAlignment="Center" />
+                </Grid>
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Promotion}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding CodeCaption}" IsVisible="{Binding HasCodeCaption}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding EnrollmentDate, StringFormat='Inscription le {0}'}" IsVisible="{Binding HasEnrollmentDate}"
+                             Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding PaymentForMonth}" IsVisible="{Binding HasPaymentForMonth}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Status}" Classes="muted" FontSize="{DynamicResource FsSmall}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" infra:Adaptive.StackBelow="230">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="Solde" Classes="caption" />
+                    <TextBlock Text="{Binding Balance}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Text="Retard" Classes="caption" />
+                    <TextBlock Text="{Binding Overdue}" Foreground="{Binding OverdueBrush}"
+                               FontWeight="SemiBold" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+              <mi:MaterialIcon Grid.Column="1" Kind="ChevronRight" Foreground="{DynamicResource AccentBrush}"
+                               Width="22" Height="22" VerticalAlignment="Center" />
+            </Grid>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <DataGrid Grid.Row="1" x:Name="StudentGrid" AutomationProperties.Name="{Binding Title}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
+              AutoGenerateColumns="False" IsReadOnly="True" infra:GridPriority.Adaptive="True" IsVisible="{Binding NotPhone}">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" Width="Auto" MinWidth="130" />
-        <DataGridTextColumn Header="Nom complet" Binding="{Binding Name}" Width="*" MinWidth="140" />
-        <DataGridTextColumn infra:GridPriority.Level="3" Header="Sexe" Binding="{Binding Gender}" Width="Auto" MinWidth="110" />
+        <DataGridTextColumn infra:GridPriority.Level="2" Header="Matricule" Binding="{Binding Matricule}" Width="Auto" MinWidth="120" />
+        <DataGridTextColumn Header="Nom complet" Binding="{Binding Name}" Width="*" MinWidth="210" />
+        <DataGridTextColumn infra:GridPriority.Level="3" Header="Sexe" Binding="{Binding Gender}" Width="Auto" MinWidth="100" />
         <DataGridTextColumn infra:GridPriority.Level="2" Header="Promotion" Binding="{Binding Promotion}" Width="Auto" MinWidth="130" />
+        <DataGridTextColumn infra:GridPriority.Level="3" Header="Inscription" Binding="{Binding EnrollmentDate}" Width="Auto" MinWidth="100" />
         <DataGridTemplateColumn infra:GridPriority.Level="1" Header="Statut" Width="Auto" MinWidth="120">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
@@ -59,10 +219,13 @@
         </DataGridTemplateColumn>
         <DataGridTextColumn infra:GridPriority.Level="3" Header="Téléphone" Binding="{Binding Phone}" Width="Auto" MinWidth="160" />
         <DataGridTextColumn infra:GridPriority.Level="2" Header="Solde" Binding="{Binding Balance}" Width="Auto" MinWidth="150" />
-        <DataGridTemplateColumn infra:GridPriority.Level="2" Header="Retard" Width="Auto" MinWidth="130">
+        <DataGridTemplateColumn infra:GridPriority.Level="2" Header="Retard" Width="Auto" MinWidth="190">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
-              <TextBlock Text="{Binding Overdue}" Foreground="{Binding OverdueBrush}" VerticalAlignment="Center" />
+              <StackPanel Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Overdue}" Foreground="{Binding OverdueBrush}" />
+                <TextBlock Text="{Binding PaymentForMonth}" IsVisible="{Binding HasPaymentForMonth}" />
+              </StackPanel>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>

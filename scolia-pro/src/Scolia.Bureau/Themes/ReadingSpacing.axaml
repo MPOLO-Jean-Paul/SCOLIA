@@ -1,0 +1,36 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Valeurs habituelles avant le chargement des préférences du poste. -->
+  <x:Double x:Key="ReadingLineSpacing">0</x:Double>
+  <x:Double x:Key="ContentGap1">1</x:Double>
+  <x:Double x:Key="ContentGap2">2</x:Double>
+  <x:Double x:Key="ContentGap3">3</x:Double>
+  <x:Double x:Key="ContentGap4">4</x:Double>
+  <x:Double x:Key="ContentGap5">5</x:Double>
+  <x:Double x:Key="ContentGap6">6</x:Double>
+  <x:Double x:Key="ContentGap7">7</x:Double>
+  <x:Double x:Key="ContentGap8">8</x:Double>
+  <x:Double x:Key="ContentGap9">9</x:Double>
+  <x:Double x:Key="ContentGap10">10</x:Double>
+  <x:Double x:Key="ContentGap11">11</x:Double>
+  <x:Double x:Key="ContentGap12">12</x:Double>
+  <x:Double x:Key="ContentGap13">13</x:Double>
+  <x:Double x:Key="ContentGap14">14</x:Double>
+  <x:Double x:Key="ContentGap15">15</x:Double>
+  <x:Double x:Key="ContentGap16">16</x:Double>
+  <x:Double x:Key="ContentGap17">17</x:Double>
+  <x:Double x:Key="ContentGap18">18</x:Double>
+  <x:Double x:Key="ContentGap19">19</x:Double>
+  <x:Double x:Key="ContentGap20">20</x:Double>
+  <x:Double x:Key="ContentGap21">21</x:Double>
+  <x:Double x:Key="ContentGap22">22</x:Double>
+  <x:Double x:Key="ContentGap23">23</x:Double>
+  <x:Double x:Key="ContentGap24">24</x:Double>
+  <x:Double x:Key="ContentGap25">25</x:Double>
+  <x:Double x:Key="ContentGap26">26</x:Double>
+  <x:Double x:Key="ContentGap27">27</x:Double>
+  <x:Double x:Key="ContentGap28">28</x:Double>
+  <x:Double x:Key="ContentGap29">29</x:Double>
+  <x:Double x:Key="ContentGap30">30</x:Double>
+  <x:Double x:Key="ContentGap31">31</x:Double>
+  <x:Double x:Key="ContentGap32">32</x:Double>
+</ResourceDictionary>

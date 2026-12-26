@@ -7,6 +7,16 @@ namespace Scolia.Bureau.Tests;
 public sealed class RemoteProtocolTests
 {
     [Fact]
+    public void Accepted_websocket_upgrade_does_not_mask_the_later_connection_failure()
+    {
+        Assert.Equal("délai dépassé", RemoteHost.DescribeStatus(new OperationCanceledException(), 101));
+        Assert.Equal("IOException", RemoteHost.DescribeStatus(new IOException(), 101));
+        Assert.Equal("HTTP 403", RemoteHost.DescribeStatus(new IOException(), 403));
+        Assert.Equal("HTTP 503", RemoteHost.DescribeStatus(new IOException(), 503));
+        Assert.Equal("réseau indisponible", RemoteHost.DescribeStatus(new HttpRequestException(), 0));
+    }
+
+    [Fact]
     public void Invitation_never_discloses_host_identity_and_requires_secure_relay()
     {
         var link = RemoteLink.Create("wss://relay.example/");
@@ -29,6 +39,23 @@ public sealed class RemoteProtocolTests
         Assert.Equal(original.HostToken, renewed.HostToken);
         Assert.NotEqual(original.ClientToken, renewed.ClientToken);
         Assert.NotEqual(original.Key, renewed.Key);
+    }
+
+    [Fact]
+    public void Reactivation_after_an_internet_outage_keeps_the_same_room_and_device_keys()
+    {
+        var linked = RemoteLink.Create("wss://relay.example/");
+        var historical = linked with { ExpiresUtc = DateTime.UtcNow.AddDays(-1) };
+        var resumed = historical.Resume();
+        Assert.Equal(linked.Room, resumed.Room);
+        Assert.Equal(linked.VirtualServer, resumed.VirtualServer);
+        Assert.Equal(linked.Key, resumed.Key);
+        Assert.Equal(linked.ClientToken, resumed.ClientToken);
+        Assert.Equal(linked.HostToken, resumed.HostToken);
+        Assert.Equal(DateTime.MaxValue, resumed.ExpiresUtc);
+        Assert.Equal(linked.Room, RemoteLink.Parse(resumed.Invitation()).Room);
+        Assert.Throws<InvalidOperationException>(() =>
+            RemoteLink.Parse(resumed.Invitation()).Resume());
     }
 
     [Fact]

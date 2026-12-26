@@ -279,6 +279,10 @@ table.data tfoot td { background: var(--surface-2); border-top: 1px solid var(--
 .auth-card h2 { font-weight: 500; }
 
 /* ---------- Préférences : densité, animations, info-bulles, quadrillage ---------- */
+/* Une seule apparition à l'ouverture ; aucun mouvement lors du défilement des cartes. */
+@keyframes content-reveal { from { opacity: .88; } to { opacity: 1; } }
+.page-reveal { animation: content-reveal 160ms ease-out; }
+.modal { animation: content-reveal 180ms ease-out; }
 [data-density="compact"] .btn { height: 32px; }
 [data-density="compact"] .input, [data-density="compact"] .select { height: 34px; }
 [data-density="compact"] table.data td { padding: 5px 10px; }
@@ -387,10 +391,18 @@ table.data tfoot td { background: var(--surface-2); border-top: 1px solid var(--
 .payment-allocation .data th, .payment-allocation .data td { white-space: normal; overflow-wrap: anywhere; }
 .signin-screen {
   overflow: visible;
+  background: radial-gradient(ellipse at 12% 0%, var(--blue-soft), transparent 55%), radial-gradient(ellipse at 100% 90%, var(--green-soft), transparent 55%), var(--bg);
   padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   gap: 24px;
 }
 .signin-foot { position: static; flex: none; }
+.signin:not(.startup-content) { width: min(440px, 100%); padding: 30px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); box-shadow: 0 16px 48px -24px #152c4d35; }
+.signin.signin-wide { width: min(720px, 100%); }
+.signin-title { font-weight: 650; letter-spacing: -.025em; line-height: 1.2; }
+.signin-label { text-align: left; color: var(--text-2); font-size: 13px; font-weight: 600; margin-top: 5px; }
+.signin-input { min-height: 50px; border-radius: 10px; }
+@media(max-width:600px) { .signin:not(.startup-content) { padding: 16px 0; border: 0; box-shadow: none; background: transparent; } }
+@media(hover:none) { .signin-input:hover { border-color: var(--border-strong); } .signin-icon:hover { background: transparent; color: var(--muted); } }
 .signin, .startup-content { animation: signin-enter 220ms cubic-bezier(.2, 0, 0, 1); }
 .signin-input { font-size: max(16px, calc(15px * var(--fs, 1))); }
 .signin-pass .signin-input { height: 50px; padding-right: 100px; }

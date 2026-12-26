@@ -19,6 +19,7 @@ public sealed class DebtorsPage : PageViewModel
     private ChoiceItem? promotion;
     private ChoiceItem? bucket;
     private string minMonths = string.Empty;
+    private readonly HashSet<Guid> prepared = [];
     private DebtorRowVm? selected;
     private string subtitle = string.Empty;
     private bool ready;
@@ -26,7 +27,11 @@ public sealed class DebtorsPage : PageViewModel
 
     public DebtorsPage(ShellViewModel shell) : base(shell)
     {
-        Action("Relancer par WhatsApp", MaterialIconKind.Whatsapp, () => OpenLinkAsync(r => r.WhatsAppLink), row: true);
+        if (Shell.Can(Perm.StudentsWrite))
+        {
+            Action("Préparer les relances (2 mois et plus)", MaterialIconKind.Whatsapp, PrepareWhatsAppAsync, primary: true);
+            MenuAction("Retirer le consentement WhatsApp", MaterialIconKind.Whatsapp, RevokeWhatsAppAsync);
+        }
         Action("Relancer par SMS", MaterialIconKind.MessageText, () => OpenLinkAsync(r => r.SmsLink), row: true);
         Action("Excel", MaterialIconKind.FileExcel, () => ExportAsync("xlsx"));
         Action("PDF", MaterialIconKind.FilePdfBox, () => ExportAsync("pdf"));
@@ -40,7 +45,7 @@ public sealed class DebtorsPage : PageViewModel
     {
         if (Selected is null)
         {
-            Shell.Notify("Sélectionnez un apprenant dans la liste.");
+            Shell.Notify($"Sélectionnez un {Shell.StudentTerms.Singular} dans la liste.");
             return Task.CompletedTask;
         }
         return work(Selected.StudentId);
@@ -89,11 +94,51 @@ public sealed class DebtorsPage : PageViewModel
         var rows = await Shell.Api.GetAsync<List<DebtorDto>>("api/rapports/debiteurs" + ScoliaClient.Query(
             ("promotionId", Promotion?.Value), ("minOverdueMonths", months), ("bucket", Bucket?.Value), ("search", Search.Trim())));
 
-        CollectionSync.Apply(Items, rows.Select(d => new DebtorRowVm(d.StudentId, d.Matricule, d.FullName, d.PromotionCode, Money(d.Balance), Money(d.Overdue),
+        CollectionSync.Apply(Items, rows.Select(d => new DebtorRowVm(d.StudentId, d.Matricule,
+                d.FullName + (d.Sponsorship is { Length: > 0 } ? " (prise en charge partielle)" : string.Empty), d.PromotionCode, Money(d.Balance), Money(d.Overdue),
                 $"{d.OverdueCount}", d.Periods, d.AgingBucket, d.GuardianName ?? "—", d.GuardianPhone ?? "—", d.WhatsAppLink, d.SmsLink)));
 
         subtitle = $"{Format.Count(rows.Count, "en retard", "en retard")} · {Money(rows.Sum(r => r.Overdue))} exigibles";
         Raise(nameof(Subtitle));
+    }
+
+    private async Task PrepareWhatsAppAsync()
+    {
+        var session = Shell.Session;
+        if (!Shell.Can(Perm.PaymentsRead) || !Shell.Can(Perm.StudentsWrite) || session is null || Shell.IsLocked) return;
+        var rows = await Shell.Api.GetFreshAsync<List<DebtorDto>>("api/rapports/debiteurs?minOverdueMonths=2");
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked) return;
+        var eligible = rows.Where(r => r.OverdueMonths >= 2 && r.Overdue > 0 && !prepared.Contains(r.EnrollmentId) && ParentWhatsApp.Digits(r.ParentContact) is not null).ToList();
+        if (eligible.Count == 0) { Shell.Notify("Aucune nouvelle relance éligible avec un contact parent valide. Vérifiez les dossiers."); return; }
+        Guid chosen = Guid.Empty;
+        var form = new FormViewModel("Relances WhatsApp à préparer", $"{eligible.Count} dossier(s) · toutes les promotions", f => { chosen = Guid.Parse(f.ChoiceValue("parent")!); return Task.FromResult(true); })
+        { Message = "Sélectionnez un dossier. Les messages sont préparés un par un ; aucun n’est envoyé automatiquement.", SubmitText = "Vérifier le destinataire" };
+        form.AddChoice("parent", "Dossier", eligible.Select(r => new ChoiceItem(r.EnrollmentId.ToString(), $"{r.FullName} · {r.PromotionCode} · {r.OverdueMonths} mois")).ToList(), required: true);
+        if (!await Shell.Ask(form) || !ReferenceEquals(session, Shell.Session) || Shell.IsLocked) return;
+        var row = eligible.FirstOrDefault(r => r.EnrollmentId == chosen);
+        if (row is null || ParentWhatsApp.Digits(row.ParentContact) is not { } number) return;
+        if (!await Shell.Confirm("Vérifier le parent", $"{row.FullName} · {row.PromotionCode} · +{number}. Confirmez que ce parent a autorisé les relances WhatsApp et que ce numéro est vérifié. Le message sera ouvert en brouillon.", "Parent vérifié et consentant")) return;
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked || !Shell.Can(Perm.PaymentsRead)) return;
+        var refreshed = (await Shell.Api.GetFreshAsync<List<DebtorDto>>("api/rapports/debiteurs?minOverdueMonths=2")).FirstOrDefault(r => r.EnrollmentId == chosen);
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked || refreshed is null || refreshed.OverdueMonths < 2 || refreshed.Overdue <= 0 || ParentWhatsApp.Digits(refreshed.ParentContact) != number) { Shell.Notify("Le dossier ou le contact a changé. Actualisez la relance."); return; }
+        var journal = await Shell.Api.SendAsync<ParentPreparationResult>(HttpMethod.Post, "api/notifications-parents/relance/preparer", new { enrollmentId = chosen, expectedParent = number, consentAttested = true });
+        if (!ReferenceEquals(session, Shell.Session) || Shell.IsLocked || !Shell.Can(Perm.StudentsWrite)) return;
+        if (journal.Status != "manual-prepared") { Shell.Notify(journal.Notice); return; }
+        Files.Open(ParentWhatsApp.Link(number, "Bonjour, le secrétariat vous invite à consulter la situation des paiements scolaires. Merci de nous contacter."));
+        prepared.Add(chosen);
+        Shell.Notify("Message préparé, pas envoyé. Vérifiez le chat dans WhatsApp et appuyez sur Envoyer.");
+    }
+
+    private async Task RevokeWhatsAppAsync()
+    {
+        if (Selected is not { } selected || !Shell.Can(Perm.StudentsWrite)) return;
+        var account = Shell.Session;
+        var rows = await Shell.Api.GetFreshAsync<List<DebtorDto>>("api/rapports/debiteurs");
+        var row = rows.FirstOrDefault(r => r.StudentId == selected.StudentId);
+        if (row is null || !ReferenceEquals(account, Shell.Session) || Shell.IsLocked) return;
+        if (!await Shell.Confirm("Retirer le consentement", $"{row.FullName} · {row.PromotionCode}. Annuler les futures notifications WhatsApp pour ce dossier ?", "Retirer") || !ReferenceEquals(account,Shell.Session) || Shell.IsLocked) return;
+        await Shell.Api.SendAsync(HttpMethod.Delete, $"api/notifications-parents/consentement/{row.EnrollmentId}", new { });
+        Shell.Notify("Consentement retiré. Les préparations futures exigent une nouvelle autorisation.");
     }
 
     private async Task ExportAsync(string format)
@@ -123,7 +168,7 @@ public sealed class DebtorsPage : PageViewModel
 }
 
 /// <summary>Ligne des prises en charge : bourses, sponsors et exonérations.</summary>
-public sealed record SponsorshipRowVm(Guid Id, Guid EnrollmentId, string Matricule, string Name, string Promotion, string Sponsor, string Reason, string Since, string Covered, string Status, IBrush StatusBrush);
+public sealed record SponsorshipRowVm(Guid Id, Guid EnrollmentId, string Matricule, string Name, string Promotion, string Sponsor, string Reason, string Since, string Covered, string Status, IBrush StatusBrush, string Type);
 
 /// <summary>Prises en charge de l'année : liste et fin d'une prise en charge.</summary>
 public sealed class SponsorshipsPage : PageViewModel
@@ -133,7 +178,7 @@ public sealed class SponsorshipsPage : PageViewModel
 
     public SponsorshipsPage(ShellViewModel shell) : base(shell)
     {
-        if (Shell.Can(Perm.PaymentsRead)) Action("Terminer la prise en charge", MaterialIconKind.ShieldOff, EndSelectedAsync, row: true);
+        if (Shell.Can(Perm.SponsorshipManage)) Action("Terminer la prise en charge", MaterialIconKind.ShieldOff, EndSelectedAsync, row: true);
         ActionRefresh();
     }
 
@@ -148,10 +193,16 @@ public sealed class SponsorshipsPage : PageViewModel
     {
         var rows = await Shell.Api.GetAsync<List<SponsorshipListItem>>("api/prises-en-charge");
         Items.Clear();
-        foreach (var s in rows)
+        // Rangées par promotion, avec le total couvert : les pris en charge ont leur propre récapitulatif.
+        foreach (var s in rows.OrderBy(r => r.Promotion, StringComparer.Ordinal).ThenByDescending(r => r.IsActive).ThenBy(r => r.FullName, StringComparer.CurrentCulture))
             Items.Add(new SponsorshipRowVm(s.Id, s.EnrollmentId, s.Matricule, s.FullName, s.Promotion, s.SponsorName, s.Reason,
-                Format.Date(s.EffectiveFrom), Money(s.Covered), s.IsActive ? "Active" : "Terminée", ThemeBrush.Get(s.IsActive ? "ToneGreen" : "ToneNeutral")));
-        subtitle = $"{Format.Count(rows.Count, "prise en charge", "prises en charge")} · {rows.Count(r => r.IsActive)} active(s)";
+                Format.Date(s.EffectiveFrom), Money(s.Covered), s.IsActive ? "Active" : "Terminée", ThemeBrush.Get(s.IsActive ? "ToneGreen" : "ToneNeutral"),
+                s.Type == "Partielle (reste fixe)" ? $"Partielle · {Money(s.MonthlyAmount)}/mois à payer" : s.Type));
+        var active = rows.Where(r => r.IsActive).ToList();
+        var byPromotion = string.Join(", ", active.GroupBy(r => r.Promotion).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}"));
+        // Sur le téléphone, le sous-titre reste court ; le détail par promotion se lit dans la liste, rangée par promotion.
+        subtitle = $"{Format.Count(active.Count, "prise en charge active", "prises en charge actives")} · total couvert {Money(active.Sum(r => r.Covered))}"
+            + (byPromotion.Length > 0 && !Phone ? $" · {byPromotion}" : string.Empty);
         Raise(nameof(Subtitle));
     }
 
@@ -201,6 +252,7 @@ public sealed class CashPage : PageViewModel
 
     public ObservableCollection<KpiVm> Figures { get; } = [];
     public ObservableCollection<MovementRowVm> Movements { get; } = [];
+    public ObservableCollection<InfoLine> MethodSummaries { get; } = [];
     public ObservableCollection<ClosingRowVm> Closings { get; } = [];
 
     public DateTime? Day
@@ -221,6 +273,11 @@ public sealed class CashPage : PageViewModel
         Figures.Add(new KpiVm("Dépenses en espèces", Money(situation.CashExpenses), "Sorties de caisse de la période", ThemeBrush.Get("ToneRed"), MaterialIconKind.CashMinus));
         Figures.Add(new KpiVm("Espèces attendues", Money(situation.ExpectedCash), $"Au {Format.Date(date)}", ThemeBrush.Get("ToneBlue"), MaterialIconKind.CashCheck));
 
+        MethodSummaries.Clear();
+        var byMethod = situation.Methods ?? situation.Movements.GroupBy(m => m.Method, StringComparer.Ordinal)
+            .Select(g => new CashMethodDto(g.Key, g.Sum(m => m.In), g.Sum(m => m.Out), g.Sum(m => m.In - m.Out))).ToList();
+        foreach (var m in byMethod)
+            MethodSummaries.Add(new InfoLine(Labels.Method(m.Method), $"Entrées {Money(m.Receipts)} · sorties {Money(m.Expenses)} · flux net {Money(m.NetMovements)}"));
         Movements.Clear();
         foreach (var m in situation.Movements)
             Movements.Add(new MovementRowVm(Format.Date(m.Date), m.Type, m.Number, m.Label, Labels.Method(m.Method),
@@ -239,26 +296,48 @@ public sealed class CashPage : PageViewModel
     /// <summary>Compte les espèces et verrouille la période.</summary>
     public static async Task ClosingAsync(ShellViewModel shell)
     {
+        // L'arrêté de caisse se fait sur un seul poste à la fois. La situation est lue une fois le verrou pris,
+        // pour qu'aucun encaissement d'un autre poste ne s'intercale entre l'affichage et l'arrêté.
+        if (await shell.Sync.WithLockAsync("caisse:arrete", "Arrêté de caisse", () => AskClosingAsync(shell)) && shell.Current is CashPage page)
+            await page.RefreshAsync();
+    }
+
+    private static async Task<bool> AskClosingAsync(ShellViewModel shell)
+    {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var situation = await shell.Api.GetAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", today)));
+        var situation = await shell.Api.GetFreshAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", today)));
         var money = shell.Session?.CurrencySymbol ?? string.Empty;
-        var form = new FormViewModel("Arrêter la caisse", $"Espèces attendues en caisse : {Format.Money(situation.ExpectedCash, money)}", async f =>
+        DateOnly? confirmedDay = null;
+        decimal? confirmedCount = null;
+        string? confirmedKey = null;
+        var form = new FormViewModel("Arrêter la caisse", $"Espèces attendues au {Format.Date(today)} : {Format.Money(situation.ExpectedCash, money)}. Vérifiez le compte physique, puis confirmez.",
+            async f =>
         {
-            await shell.Api.SendAsync(HttpMethod.Post, "api/caisse/arretes", new
+            var day = f.Day("date");
+            if (day is null || day > today) throw new InvalidOperationException("Choisissez une date actuelle ou passée.");
+            var counted = f.Amount("compte");
+            if (counted < 0) throw new InvalidOperationException("Les espèces comptées ne peuvent pas être négatives.");
+            var fresh = await shell.Api.GetFreshAsync<CashSituationDto>("api/caisse/situation" + ScoliaClient.Query(("date", day)));
+            if (string.IsNullOrWhiteSpace(fresh.ReviewKey))
+                throw new InvalidOperationException("Le serveur ne prend pas encore en charge le contrôle de clôture. Mettez-le à jour.");
+            var difference = counted - fresh.ExpectedCash;
+            if (difference != 0 && string.IsNullOrWhiteSpace(f.OptionalText("note")))
+                throw new InvalidOperationException("Justifiez l'écart entre les espèces comptées et attendues.");
+            // Un changement de date, montant ou mouvement exige une nouvelle validation.
+            if (confirmedDay != day || confirmedCount != counted || confirmedKey != fresh.ReviewKey)
             {
-                date = f.Day("date"),
-                countedCash = f.Amount("compte"),
-                note = f.OptionalText("note"),
-            });
+                confirmedDay = day; confirmedCount = counted; confirmedKey = fresh.ReviewKey;
+                f.Message = $"Au {Format.Date(day.Value)} : attendu {Format.Money(fresh.ExpectedCash, money)} · compté {Format.Money(counted, money)} · écart {Format.Money(difference, money)}. Cliquez à nouveau pour confirmer cet arrêté.";
+                return false;
+            }
+            await shell.Api.SendAsync(HttpMethod.Post, "api/caisse/arretes", new { date = day, countedCash = counted, note = f.OptionalText("note"), reviewKey = fresh.ReviewKey });
             shell.Notify("Caisse arrêtée. La période est verrouillée.");
             return true;
-        })
-        { SubmitText = "Arrêter la caisse", Danger = true };
+        }) { SubmitText = "Arrêter la caisse", Danger = true };
         form.AddDay("date", "Date de l'arrêté", today, required: true);
         form.Add("compte", "Espèces comptées", FieldKind.Amount, required: true);
         form.Add("note", "Observation (obligatoire en cas d'écart)", FieldKind.Multiline);
-        // L'arrêté de caisse se fait sur un seul poste à la fois.
-        if (await shell.Sync.WithLockAsync("caisse:arrete", "Arrêté de caisse", () => shell.Ask(form)) && shell.Current is CashPage page) await page.RefreshAsync();
+        return await shell.Ask(form);
     }
 }
 
@@ -276,11 +355,46 @@ public sealed class ExpensesPage : PageViewModel
     private string subtitle = string.Empty;
     private bool ready;
     private DispatcherTimer? timer;
+    private const int PageSize = 200;
+    private int pageNumber = 1;
+    private int total;
+    private (string Search, DateOnly? From, DateOnly? To, string? Category) Criteria => (Search.Trim(), ToDayOrNull(From), ToDayOrNull(To), Category?.Value);
+    public AsyncCommand PreviousPage { get; }
+    public AsyncCommand NextPage { get; }
+    public bool CanPrevious => !Busy && pageNumber > 1;
+    public bool CanNext => !Busy && (long)pageNumber * PageSize < total;
+    public bool HasPages => total > PageSize;
+    public string PageText => $"Page {pageNumber} sur {Math.Max(1, (int)Math.Ceiling((double)total / PageSize))}";
+
+    private void NotifyPages()
+    {
+        Raise(nameof(CanPrevious)); Raise(nameof(CanNext)); Raise(nameof(HasPages)); Raise(nameof(PageText));
+    }
+
+    private void ResetPage()
+    {
+        pageNumber = 1;
+        Selected = null;
+        NotifyPages();
+    }
+
+    private async Task ChangePageAsync(int direction)
+    {
+        if (direction < 0 ? !CanPrevious : !CanNext) return;
+        pageNumber += direction;
+        Selected = null;
+        await RefreshAsync();
+    }
 
     public ExpensesPage(ShellViewModel shell) : base(shell)
     {
+        PreviousPage = new AsyncCommand(() => Shell.Run(() => ChangePageAsync(-1)));
+        NextPage = new AsyncCommand(() => Shell.Run(() => ChangePageAsync(1)));
+        PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) NotifyPages(); };
         if (Shell.Can(Perm.ExpensesWrite)) Action("Nouvelle dépense", MaterialIconKind.CashMinus, () => NewExpenseAsync(Shell), primary: true);
-        if (Shell.Can(Perm.ExpensesWrite)) Action("Annuler la dépense", MaterialIconKind.CloseCircle, CancelSelectedAsync, row: true);
+        Action("Budget par catégorie", MaterialIconKind.ChartBar, () => ExpenseBudgetDialog.OpenAsync(Shell));
+        Action("Inventaire du matériel", MaterialIconKind.Archive, () => InventoryDialog.OpenAsync(Shell));
+        if (Shell.Can(Perm.PaymentsCancel)) Action("Annuler la dépense", MaterialIconKind.CloseCircle, CancelSelectedAsync, row: true);
         ActionRefresh();
     }
 
@@ -297,6 +411,7 @@ public sealed class ExpensesPage : PageViewModel
         set
         {
             if (!Set(ref search, value)) return;
+            ResetPage();
             timer?.Stop();
             timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
             timer.Tick += async (_, _) => { timer?.Stop(); await Shell.Run(RefreshAsync); };
@@ -304,9 +419,9 @@ public sealed class ExpensesPage : PageViewModel
         }
     }
 
-    public DateTime? From { get => from; set { if (Set(ref from, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public DateTime? To { get => to; set { if (Set(ref to, value) && ready) _ = Shell.Run(RefreshAsync); } }
-    public ChoiceItem? Category { get => category; set { if (Set(ref category, value) && ready) _ = Shell.Run(RefreshAsync); } }
+    public DateTime? From { get => from; set { if (Set(ref from, value) && ready) { ResetPage(); _ = Shell.Run(RefreshAsync); } } }
+    public DateTime? To { get => to; set { if (Set(ref to, value) && ready) { ResetPage(); _ = Shell.Run(RefreshAsync); } } }
+    public ChoiceItem? Category { get => category; set { if (Set(ref category, value) && ready) { ResetPage(); _ = Shell.Run(RefreshAsync); } } }
     public ExpenseRowVm? Selected { get => selected; set => Set(ref selected, value); }
 
     public override async Task LoadAsync()
@@ -321,18 +436,33 @@ public sealed class ExpensesPage : PageViewModel
             ready = true;
         }
 
-        var page = await Shell.Api.GetAsync<PagedResult<ExpenseDto>>("api/depenses" + ScoliaClient.Query(
-            ("du", ToDayOrNull(From)), ("au", ToDayOrNull(To)), ("categorie", Category?.Value), ("q", Search.Trim()), ("page", 1), ("taille", 200)));
-
+        var criteria = Criteria;
+        var requestedPage = pageNumber;
+        var result = await ReadPageAsync(requestedPage, criteria);
+        if (criteria != Criteria || requestedPage != pageNumber) return;
+        var lastPage = Math.Max(1, (int)Math.Ceiling((double)result.Total / PageSize));
+        if (requestedPage > lastPage)
+        {
+            pageNumber = requestedPage = lastPage;
+            result = await ReadPageAsync(requestedPage, criteria);
+            if (criteria != Criteria || requestedPage != pageNumber) return;
+        }
+        var selectedId = Selected?.Id;
         Items.Clear();
-        foreach (var e in page.Items)
+        foreach (var e in result.Items)
             Items.Add(new ExpenseRowVm(e.Id, e.Number, Format.Date(e.Date), e.Category, e.Beneficiary, e.Description, Money(e.Amount),
                 Labels.Method(e.Method), Labels.Status(e.Status), ThemeBrush.Get(e.Status == "Valide" ? "ToneGreen" : "ToneRed"), e.Reference, e.RecordedBy));
-
-        var total = page.Items.Where(e => e.Status == "Valide").Sum(e => e.Amount);
-        subtitle = $"{Format.Count(page.Total, "dépense", "dépenses")} · total valide {Money(total)}";
+        Selected = Items.FirstOrDefault(e => e.Id == selectedId);
+        total = result.Total;
+        var sum = result.Sum ?? result.Items.Where(e => e.Status == "Valide").Sum(e => e.Amount);
+        subtitle = $"{Format.Count(total, "dépense", "dépenses")} · total valide {Money(sum)}";
         Raise(nameof(Subtitle));
+        NotifyPages();
     }
+
+    private Task<PagedResult<ExpenseDto>> ReadPageAsync(int page, (string Search, DateOnly? From, DateOnly? To, string? Category) criteria) =>
+        Shell.Api.GetAsync<PagedResult<ExpenseDto>>("api/depenses" + ScoliaClient.Query(
+            ("du", criteria.From), ("au", criteria.To), ("categorie", criteria.Category), ("q", criteria.Search), ("page", page), ("taille", PageSize)));
 
     private static DateOnly? ToDayOrNull(DateTime? value) => value is null ? null : ToDay(value);
 
@@ -421,6 +551,7 @@ public sealed class ReEnrollmentPage : PageViewModel
     private ChoiceItem? year;
     private string subtitle = string.Empty;
     private bool ready;
+    private string? loadedYear;
     private IReadOnlyList<ChoiceItem> promotions = [];
 
     public ReEnrollmentPage(ShellViewModel shell) : base(shell)
@@ -446,11 +577,30 @@ public sealed class ReEnrollmentPage : PageViewModel
 
     public ObservableCollection<ReEnrollRowVm> Items { get; } = [];
     public IReadOnlyList<ChoiceItem> Years { get; private set; } = [];
+    public string SelectionSummary => $"{Items.Count(i => i.Selected)} sélectionné(s) sur {Items.Count}";
+
+    private void SelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ReEnrollRowVm.Selected)) Raise(nameof(SelectionSummary));
+    }
+
+    private void ClearPlan()
+    {
+        foreach (var row in Items) row.PropertyChanged -= SelectionChanged;
+        Items.Clear();
+        Raise(nameof(SelectionSummary));
+    }
 
     public ChoiceItem? Year
     {
         get => year;
-        set { if (Set(ref year, value) && ready) _ = Shell.Run(RefreshAsync); }
+        set
+        {
+            if (!Set(ref year, value) || !ready) return;
+            loadedYear = null;
+            ClearPlan();
+            _ = Shell.Run(RefreshAsync);
+        }
     }
 
     public override async Task LoadAsync()
@@ -458,62 +608,118 @@ public sealed class ReEnrollmentPage : PageViewModel
         if (!ready)
         {
             var years = await Shell.Api.GetAsync<List<AcademicYearDto>>("api/etablissement/annees");
-            Years = years.Select(y => new ChoiceItem(y.Id.ToString(), $"{y.Label}{(y.IsCurrent ? " (courante)" : string.Empty)}")).ToList();
+            Years = years.Where(y => y.Status != "Closed" && years.Any(previous => previous.StartDate < y.StartDate))
+                .OrderByDescending(y => y.StartDate).Select(y => new ChoiceItem(y.Id.ToString(), $"{y.Label}{(y.IsCurrent ? " (courante)" : string.Empty)}")).ToList();
             Raise(nameof(Years));
-            // L'année cible est la suivante : par défaut, la première qui n'est pas la courante.
-            year = Years.FirstOrDefault(y => !y.Label.EndsWith("(courante)")) ?? (Years.Count > 0 ? Years[0] : null);
+            // Proposer l'année la plus récente, indépendamment de son statut « courante ».
+            // Le serveur retrouve toujours l'année précédente à cette cible.
+            year = Years.Count == 0 ? null : Years[0];
             Raise(nameof(Year));
             ready = true;
         }
-        if (Year is null) return;
-
-        // Première année de l'établissement : rien à reconduire tant que l'année suivante n'existe pas.
-        if (Years.Count < 2)
+        if (Year is null)
         {
-            Items.Clear();
-            EmptyHint = "Une seule année scolaire existe. Créez l'année suivante avec « Nouvelle année », puis revenez ici pour reconduire les apprenants.";
-            subtitle = "Aucune année suivante pour le moment";
+            loadedYear = null;
+            ClearPlan();
+            EmptyHint = "Créez ou choisissez une année scolaire cible pour préparer les réinscriptions.";
+            subtitle = "Aucune année scolaire cible";
             Raise(nameof(Subtitle));
             return;
         }
+
         EmptyHint = "Les dossiers à reconduire apparaissent ici une fois l'année précédente clôturée.";
 
-        promotions = await PromotionChoicesFor(Guid.Parse(Year.Value));
-        var plan = await Shell.Api.GetAsync<List<ReEnrollmentItemDto>>("api/reinscriptions/plan" + ScoliaClient.Query(("anneeId", Year.Value)));
-        Items.Clear();
+        var requestedYear = Year.Value;
+        var promotionTask = PromotionChoicesFor(Guid.Parse(requestedYear));
+        var planTask = Shell.Api.GetAsync<List<ReEnrollmentItemDto>>("api/reinscriptions/plan" + ScoliaClient.Query(("anneeId", requestedYear)));
+        await Task.WhenAll(promotionTask, planTask);
+        if (Year?.Value != requestedYear) return;
+        var allPromotions = await promotionTask;
+        promotions = allPromotions.Where(p => p.IsActive && (p.Capacity is null || p.StudentCount < p.Capacity.Value)).Select(Choices.Promotion).ToList();
+        var plan = await planTask;
+        // Une proposition virtuelle apparaît lorsque la promotion cible n'existe pas.
+        // La création réelle intervient seulement lorsque l'utilisateur confirme le lot.
+        var choices = promotions.ToList();
+        foreach (var code in plan.Select(p => p.ToPromotion).Where(c => !string.IsNullOrWhiteSpace(c))
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            // Une classe déjà existante, mais complète ou désactivée, n'est jamais recréée virtuellement.
+            if (!allPromotions.Any(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase)))
+                choices.Add(new ChoiceItem("auto:" + code, code + " · Créer automatiquement"));
+        }
+        promotions = choices;
+        // Une actualisation de la même année conserve les choix explicites du lecteur.
+        var previous = loadedYear == requestedYear ? Items.ToDictionary(r => r.StudentId) : new Dictionary<Guid, ReEnrollRowVm>();
+        ClearPlan();
         foreach (var p in plan)
         {
-            // Le libellé d'une promotion commence par son code : on retrouve la promotion suivante par ce code.
-            var target = promotions.FirstOrDefault(c => p.ToPromotion is not null && c.Label.StartsWith($"{p.ToPromotion} ·", StringComparison.Ordinal))
-                ?? (promotions.Count > 0 ? promotions[0] : null);
-            Items.Add(new ReEnrollRowVm(p.StudentId, p.Matricule, p.FullName, p.FromPromotion, Money(p.PreviousBalance), p.Selected, target, promotions));
+            var target = promotions.FirstOrDefault(c => p.ToPromotion is not null
+                && c.Label.StartsWith(p.ToPromotion + " ·", StringComparison.OrdinalIgnoreCase));
+            // La décision du jury annuel clôturé guide la proposition : admis, promotion suivante ; ajourné, redoublement.
+            var selected = p.Selected && target is not null;
+            if (previous.TryGetValue(p.StudentId, out var old))
+            {
+                target = old.Target is null ? null : promotions.FirstOrDefault(c => c.Value == old.Target.Value);
+                selected = old.Selected && target is not null;
+            }
+            var juryText = p.JuryDecision is { } jury ? jury : "Jury non clôturé · à vérifier";
+            var from = $"{p.FromPromotion} · {juryText}" + (target is null ? " · Choisir une classe disponible" : "");
+            var row = new ReEnrollRowVm(p.StudentId, p.Matricule, p.FullName, from,
+                Money(p.PreviousBalance), selected, target, promotions);
+            row.PropertyChanged += SelectionChanged;
+            Items.Add(row);
         }
-        subtitle = $"{Format.Count(plan.Count, "apprenant à reconduire", "apprenants à reconduire")} · {Items.Count(i => i.Selected)} sélectionné(s)";
+        loadedYear = requestedYear;
+        Raise(nameof(SelectionSummary));
+        subtitle = Format.Count(plan.Count, $"{Shell.StudentTerms.Singular} à reconduire", $"{Shell.StudentTerms.Plural} à reconduire");
         Raise(nameof(Subtitle));
     }
 
-    private async Task<IReadOnlyList<ChoiceItem>> PromotionChoicesFor(Guid yearId)
-    {
-        var list = await Shell.Api.GetAsync<List<PromotionDto>>("api/etablissement/promotions" + ScoliaClient.Query(("anneeId", yearId)));
-        return list.Select(Choices.Promotion).ToList();
-    }
+    private async Task<IReadOnlyList<PromotionDto>> PromotionChoicesFor(Guid yearId)
+        => await Shell.Api.GetAsync<List<PromotionDto>>("api/etablissement/promotions" + ScoliaClient.Query(("anneeId", yearId)));
 
     private async Task ApplyAsync()
     {
-        if (Year is null) return;
-        var choices = Items.Where(i => i.Selected && i.Target is not null)
-            .Select(i => new { studentId = i.StudentId, promotionId = Guid.Parse(i.Target!.Value) })
-            .ToList();
-        if (choices.Count == 0)
+        var targetYear = Year;
+        if (targetYear is null || loadedYear != targetYear.Value || Busy)
         {
-            Shell.Notify("Sélectionnez au moins un apprenant et sa promotion cible.");
+            Shell.Notify("Attendez le chargement du plan de réinscription de l’année choisie.");
             return;
         }
+        var selected = Items.Where(i => i.Selected).ToList();
+        if (selected.Count == 0)
+        {
+            Shell.Notify($"Sélectionnez au moins un {Shell.StudentTerms.Singular} à réinscrire.");
+            return;
+        }
+        if (selected.Any(i => i.Target is null))
+        {
+            Shell.Notify($"Certains {Shell.StudentTerms.Plural} n'ont pas de promotion cible. Choisissez leur classe avant de continuer.");
+            return;
+        }
+        var newPromotions = selected.Select(i => i.Target!.Value)
+            .Where(v => v.StartsWith("auto:", StringComparison.Ordinal))
+            .Select(v => v["auto:".Length..]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var choices = selected.Select(i => new
+        {
+            studentId = i.StudentId,
+            promotionId = Guid.TryParse(i.Target!.Value, out var id) ? (Guid?)id : null,
+            promotionCode = i.Target!.Value.StartsWith("auto:", StringComparison.Ordinal)
+                ? i.Target.Value["auto:".Length..] : null,
+        }).ToList();
+        var automatic = newPromotions.Count == 0 ? string.Empty
+            : $" {newPromotions.Count} promotion(s) absente(s) seront créées automatiquement ({string.Join(", ", newPromotions)}). Leurs frais seront repris comme paramètres initiaux et pourront être vérifiés dans Configuration.";
         var confirmed = await Shell.Confirm("Lancer les réinscriptions",
-            $"{Format.Count(choices.Count, "apprenant sera inscrit", "apprenants seront inscrits")} dans l'année {Year.Label}. Les soldes restent reportés sur le compte.",
+            $"{Format.Count(choices.Count, $"{Shell.StudentTerms.Singular} sera inscrit", $"{Shell.StudentTerms.Plural} seront inscrits")} dans l'année {targetYear.Label}. Les soldes restent attachés aux dossiers.{automatic}",
             "Réinscrire");
         if (!confirmed) return;
-        var created = await Shell.Api.SendAsync<int>(HttpMethod.Post, "api/reinscriptions", new { targetYearId = Guid.Parse(Year.Value), choices });
+        if (Year?.Value != targetYear.Value || loadedYear != targetYear.Value)
+        {
+            Shell.Notify("L’année cible a changé. Vérifiez le nouveau plan avant de confirmer.");
+            return;
+        }
+        var created = await Shell.Api.SendAsync<int>(HttpMethod.Post, "api/reinscriptions", new { targetYearId = Guid.Parse(targetYear.Value), choices });
+        loadedYear = null;
         Shell.Notify($"{created} réinscription(s) enregistrée(s).");
         await RefreshAsync();
     }

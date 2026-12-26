@@ -31,6 +31,7 @@ export default defineConfig({
       Scolia__Stockage__DataDirectory: dataDirectory,
       Scolia__Reseau__Port: String(port),
       Scolia__OuvrirNavigateur: 'false',
+      Scolia__Licence__AutomaticRegistration: 'false',
     },
   },
 });

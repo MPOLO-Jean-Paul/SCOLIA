@@ -57,16 +57,32 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
     public Task<StaffJustificationDto> JustifyAsync(Guid staffId, DateOnly date, string reason, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
         var member = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Membre du personnel introuvable.");
-        if (date > clock.Today) throw new DomainException("pointage", "Une absence future ne se justifie pas.");
+        if (date >= clock.Today) throw new DomainException("pointage", "Attendez la clôture de la journée pour justifier une absence.");
         var motif = StaffAttendanceRules.Reason(reason);
         if (await db.StaffJustifications.AnyAsync(j => j.StaffMemberId == staffId && j.Date == date && j.CancelReason == null, ct))
             throw new ConflictException("Cette journée est déjà justifiée.");
+        var day = (await DaysAsync(member.Id, date, date, ct))[0];
+        if (day.Status != "Absent" && !day.Conversion)
+            throw new DomainException("pointage", "Seule une absence constatée ou une conversion de retards peut être justifiée.");
         var justification = new StaffDayJustification { StaffMemberId = staffId, Date = date, Reason = motif, AccountName = user.Name };
         db.StaffJustifications.Add(justification);
         audit.Record("pointage.justification", "Personnel", staffId.ToString(), $"Journée du {date:dd/MM/yyyy} justifiée : {motif}");
         await db.SaveChangesAsync(ct);
         return new StaffJustificationDto(justification.Id, date, motif, justification.AccountName, null);
     }, ct);
+
+    /// <summary>Historique des justificatifs, y compris ceux annulés, pour la gestion du personnel.</summary>
+    public async Task<IReadOnlyList<StaffJustificationDto>> JustificationsAsync(Guid staffId, DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        CheckRange(from, to);
+        if (!await db.Staff.AnyAsync(s => s.Id == staffId, ct))
+            throw new NotFoundException("Membre du personnel introuvable.");
+        return await db.StaffJustifications.AsNoTracking()
+            .Where(j => j.StaffMemberId == staffId && j.Date >= from && j.Date <= to)
+            .OrderByDescending(j => j.Date).ThenBy(j => j.Id)
+            .Select(j => new StaffJustificationDto(j.Id, j.Date, j.Reason, j.AccountName, j.CancelReason))
+            .ToListAsync(ct);
+    }
 
     /// <summary>Annule une justification. Le motif initial reste dans le registre, avec le motif d'annulation.</summary>
     public Task<StaffJustificationDto> CancelJustificationAsync(Guid id, string reason, CancellationToken ct = default) => gate.RunAsync(async () =>
@@ -84,47 +100,77 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
     {
         CheckRange(from, to);
         var member = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Membre du personnel introuvable.");
-        var marks = await db.StaffMarks.AsNoTracking().Where(m => m.StaffMemberId == staffId && m.Date >= from && m.Date <= to).ToListAsync(ct);
-        var justified = await JustifiedDatesAsync(staffId, from, to, ct);
+        var (weekFrom, weekTo) = FullWeeks(from, to);
+        var marks = await db.StaffMarks.AsNoTracking()
+            .Where(m => m.StaffMemberId == staffId && m.Date >= weekFrom && m.Date <= weekTo).ToListAsync(ct);
+        var justified = await JustifiedDatesAsync(staffId, weekFrom, weekTo, ct);
         return Build(member, marks, justified, from, to, clock.Today).Days;
     }
 
-    /// <summary>Journée de tous les membres actifs à une date, en une requête : l'écran Pointage s'ouvre d'un coup.</summary>
+    /// <summary>Journée de tous les membres actifs à la date demandée.</summary>
     public async Task<IReadOnlyList<StaffTodayDto>> DayOfAllAsync(DateOnly date, CancellationToken ct = default)
     {
-        var members = await db.Staff.AsNoTracking().Where(s => s.IsActive).ToListAsync(ct);
-        var ids = members.Select(m => m.Id).ToList();
-        var marks = await db.StaffMarks.AsNoTracking().Where(m => ids.Contains(m.StaffMemberId) && m.Date == date).ToListAsync(ct);
-        var justifications = await db.StaffJustifications.AsNoTracking()
-            .Where(j => ids.Contains(j.StaffMemberId) && j.Date == date && j.CancelReason == null).ToListAsync(ct);
         var today = clock.Today;
-        return members.Select(member =>
-        {
-            var mine = marks.Where(m => m.StaffMemberId == member.Id).ToList();
-            var justified = justifications.Where(j => j.StaffMemberId == member.Id).Select(j => j.Date).ToHashSet();
-            var days = Build(member, mine, justified, date, date, today).Days;
-            return new StaffTodayDto(member.Id, days.Count > 0 ? days[0] : null);
-        }).ToList();
+        var facts = await ReadRegisterAsync(date, date, ct);
+        return facts.Select(member => new StaffTodayDto(member.Member.Id,
+            Build(member.Member, member.Marks, member.Justified, date, date, today).Days[0])).ToList();
     }
 
-    /// <summary>Bilan de tous les membres actifs : présences, retards, absences et jours déductibles pour la paie.</summary>
+    /// <summary>Bilan de tous les membres actifs dans la période demandée.</summary>
     public async Task<IReadOnlyList<StaffBilanDto>> BilanAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
     {
         CheckRange(from, to);
-        var members = await db.Staff.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.LastName).ToListAsync(ct);
-        var ids = members.Select(m => m.Id).ToList();
-        var marks = await db.StaffMarks.AsNoTracking().Where(m => ids.Contains(m.StaffMemberId) && m.Date >= from && m.Date <= to).ToListAsync(ct);
-        var justifications = await db.StaffJustifications.AsNoTracking()
-            .Where(j => ids.Contains(j.StaffMemberId) && j.Date >= from && j.Date <= to && j.CancelReason == null).ToListAsync(ct);
         var today = clock.Today;
-        return members.Select(member =>
-        {
-            var mine = marks.Where(m => m.StaffMemberId == member.Id).ToList();
-            var justified = justifications.Where(j => j.StaffMemberId == member.Id).Select(j => j.Date).ToHashSet();
-            var built = Build(member, mine, justified, from, to, today);
-            return new StaffBilanDto(member.Id, member.FullName, built.Present, built.Late, built.Absent, built.Justified, built.Conversions, built.Deductible);
-        }).ToList();
+        var facts = await ReadRegisterAsync(from, to, ct);
+        return facts.Select(member => BuildBilan(member, from, to, today)).ToList();
     }
+
+    /// <summary>Copie de consultation datée, sans coordonnées ni informations salariales.</summary>
+    public async Task<StaffRegisterDto> SnapshotAsync(CancellationToken ct = default)
+    {
+        var stamp = clock.UtcNow;
+        var today = clock.Today;
+        var current = new DateOnly(today.Year, today.Month, 1);
+        var previous = current.AddMonths(-1);
+        var facts = await ReadRegisterAsync(previous, today, ct);
+        return new StaffRegisterDto(today, stamp,
+            facts.Select(fact => new StaffRegisterMemberDto(fact.Member.Id, fact.Member.FullName,
+                fact.Member.Function, Build(fact.Member, fact.Marks, fact.Justified, today, today, today).Days[0])).ToList(),
+            facts.Select(fact => BuildBilan(fact, current, today, today)).ToList(),
+            facts.Select(fact => BuildBilan(fact, previous, current.AddDays(-1), today)).ToList());
+    }
+
+    private sealed record RegisterFacts(StaffMember Member, IReadOnlyCollection<StaffAttendanceMark> Marks,
+        ISet<DateOnly> Justified);
+
+    private async Task<List<RegisterFacts>> ReadRegisterAsync(DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var (weekFrom, weekTo) = FullWeeks(from, to);
+        var members = await db.Staff.AsNoTracking().Where(s => s.IsActive)
+            .OrderBy(s => s.LastName).ThenBy(s => s.MiddleName).ThenBy(s => s.FirstName).ThenBy(s => s.Id).ToListAsync(ct);
+        if (members.Count == 0) return [];
+        var ids = members.Select(m => m.Id).ToList();
+        var marks = await db.StaffMarks.AsNoTracking()
+            .Where(m => ids.Contains(m.StaffMemberId) && m.Date >= weekFrom && m.Date <= weekTo).ToListAsync(ct);
+        var justifications = await db.StaffJustifications.AsNoTracking()
+            .Where(j => ids.Contains(j.StaffMemberId) && j.Date >= weekFrom && j.Date <= weekTo && j.CancelReason == null)
+            .Select(j => new { j.StaffMemberId, j.Date }).ToListAsync(ct);
+        var byMember = marks.ToLookup(m => m.StaffMemberId);
+        var justifiedByMember = justifications.ToLookup(j => j.StaffMemberId, j => j.Date);
+        return members.Select(m => new RegisterFacts(m, byMember[m.Id].ToList(),
+            justifiedByMember[m.Id].ToHashSet())).ToList();
+    }
+
+    private static StaffBilanDto BuildBilan(RegisterFacts facts, DateOnly from, DateOnly to, DateOnly today)
+    {
+        var result = Build(facts.Member, facts.Marks, facts.Justified, from, to, today);
+        return new StaffBilanDto(facts.Member.Id, facts.Member.FullName, result.Present, result.Late,
+            result.Absent, result.Justified, result.Conversions, result.Deductible);
+    }
+
+    private static (DateOnly Start, DateOnly End) FullWeeks(DateOnly from, DateOnly to) =>
+        (StaffAttendanceRules.WeekStart(from), DateOnly.FromDayNumber(
+            Math.Min(StaffAttendanceRules.WeekStart(to).DayNumber + 6, DateOnly.MaxValue.DayNumber)));
 
     private async Task<HashSet<DateOnly>> JustifiedDatesAsync(Guid staffId, DateOnly from, DateOnly to, CancellationToken ct) =>
         (await db.StaffJustifications.AsNoTracking()
@@ -141,8 +187,10 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
     {
         var byDate = marks.GroupBy(m => m.Date).ToDictionary(g => g.Key, g => g.ToList());
         var statuses = new List<(DateOnly Date, StaffDayStatus Status, StaffAttendanceMark? Entry, StaffAttendanceMark? Exit, bool Justified)>();
-        for (var day = from; day <= to; day = day.AddDays(1))
+        var (weekFrom, weekTo) = FullWeeks(from, to);
+        for (var number = weekFrom.DayNumber; number <= weekTo.DayNumber; number++)
         {
+            var day = DateOnly.FromDayNumber(number);
             byDate.TryGetValue(day, out var signed);
             var entry = signed?.FirstOrDefault(m => m.Kind == StaffMark.Entree);
             var exit = signed?.FirstOrDefault(m => m.Kind == StaffMark.Sortie);
@@ -154,7 +202,9 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
 
         // Seuls les retards de journées closes entrent dans la conversion.
         var closedLates = statuses.Where(s => s.Status == StaffDayStatus.PresentEnRetard && s.Date < today).Select(s => s.Date);
-        var conversions = StaffAttendanceRules.Conversions(closedLates);
+        var conversions = StaffAttendanceRules.Conversions(closedLates)
+            .Where(c => c.Date >= from && c.Date <= to).ToList();
+        statuses.RemoveAll(s => s.Date < from || s.Date > to);
         var conversionDates = conversions.Select(c => c.Date).ToHashSet();
         var unjustifiedConversions = conversions.Where(c => !justified.Contains(c.Date)).Select(c => c.Date);
         var deductible = statuses.Where(s => s.Status == StaffDayStatus.Absent).Select(s => s.Date).Concat(unjustifiedConversions).Distinct().Count();
