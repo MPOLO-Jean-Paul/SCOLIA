@@ -16,6 +16,8 @@ public sealed class StaffAttendanceMark : Entity
     public string AccountName { get; set; } = string.Empty;
     /// <summary>Vrai pour une entrée après 08:00:00 (08:00:00 est ponctuel).</summary>
     public bool IsLate { get; set; }
+    /// <summary>Horodatage de la mesure GPS déjà utilisée, sans conserver sa position.</summary>
+    public long? LocationMeasuredAt { get; set; }
 }
 
 /// <summary>Justification d'une journée d'absence. Une annulation garde le motif initial et le motif d'annulation.</summary>

@@ -20,7 +20,7 @@ public sealed class AppUser : Entity
     public int FailedLoginCount { get; set; }
     public DateTime? LockoutEndUtc { get; set; }
     public DateTime? LastLoginUtc { get; set; }
-    /// <summary>Compte enseignant : fiche du personnel dont il encode les cours attribués (délibération).</summary>
+    /// <summary>Fiche de personnel pour le pointage personnel ; seuls les enseignants encodent leurs cours attribués.</summary>
     public Guid? StaffMemberId { get; set; }
     /// <summary>
     /// Privilège jury d'un compte enseignant : il encode aussi les épreuves du jury (le jury est un comité).

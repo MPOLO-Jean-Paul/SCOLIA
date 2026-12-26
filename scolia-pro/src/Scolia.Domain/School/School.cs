@@ -45,6 +45,13 @@ public sealed class SchoolProfile : Entity
     public string? LogoContentType { get; set; }
     /// <summary>Indicatif téléphonique international utilisé pour les rappels WhatsApp/SMS.</summary>
     public string PhoneCountryCode { get; set; } = "243";
+    // Zone de présence du serveur scolaire natif. Les écoles historiques restent non configurées.
+    public Guid? StaffAttendanceZoneVersion { get; set; }
+    public double? StaffAttendanceLatitude { get; set; }
+    public double? StaffAttendanceLongitude { get; set; }
+    public int? StaffAttendanceRadiusMeters { get; set; }
+    public double? StaffAttendanceAccuracyMeters { get; set; }
+    public DateTime? StaffAttendanceUpdatedUtc { get; set; }
 }
 
 public enum AcademicYearStatus { Preparation = 0, Open = 1, Closed = 2 }

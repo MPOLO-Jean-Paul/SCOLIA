@@ -3019,54 +3019,57 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             if (previousSettings is null) File.Delete(settings); else File.WriteAllText(settings, previousSettings);
         }
     }
-    // Pointage central : aucun appel internet. Une session et une zone de démonstration
-    // permettent de vérifier le vrai formulaire natif, y compris le bouton en bas de l'écran.
+    // Le parcours de présence doit conserver le compte local déjà ouvert. Le GPS de recette
+    // est synthétique et n'est jamais fourni au système hors de cette exécution de captures.
     if (strict && (onlyPages is null || onlyPages.Length == 0))
     {
+        var previousLocation = Platform.LocateForAttendanceAsync;
+        Platform.LocateForAttendanceAsync = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new StaffLocationFix(-11.42, 27.31, 3, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        };
         try
         {
             Wait(shell.Open(() => new SettingsPage(shell, "presences")));
-            if (shell.Current is not SettingsPage { IsAttendanceAdministration: true })
+            if (shell.Current is not SettingsPage { IsAttendanceAdministration: true } settingsPage)
                 throw new InvalidOperationException("La rubrique de présence est introuvable.");
+            var panel = settingsPage.AttendanceConfiguration;
+            Wait(panel.Refresh.ExecuteAsync());
+            if (shell.HasSharedSchool || !panel.CanCapture)
+                throw new InvalidOperationException("La configuration de l'établissement exige un autre compte ou ne répond pas.");
             Save(window, $"configuration-presences-{suffix}.png");
-            var cookies = new System.Net.CookieContainer();
-            using var central = new SharedSchoolClient(cookies, new AttendanceCaptureHandler(cookies));
-            var model = new SharedSchoolViewModel(() => { }, createClient: () => central,
-                administerAttendance: true)
-            {
-                School = "institut-demo", Email = "secretariat@example.invalid", Password = "Fictif-2026!"
-            };
-            var view = new SharedSchoolView { DataContext = model };
-            var fixture = new Window { Content = view, Width = window.Bounds.Width,
-                Height = window.Bounds.Height, MinWidth = 0, MinHeight = 0 };
-            try
-            {
-                fixture.Show();
-                // Pas de mot de passe fictif affiché dans la capture avant authentification.
-                model.Password = "";
-                Save(fixture, $"pointage-admin-connexion-{suffix}.png");
-                model.Password = "Fictif-2026!";
-                Wait(model.SignIn.ExecuteAsync());
-                if (!model.CanConfigure || !model.PointageShown || model.RegistryShown)
-                    throw new InvalidOperationException("Le mode administratif natif est incorrect.");
-                Save(fixture, $"pointage-admin-zone-{suffix}.png");
-                var body = view.FindControl<ScrollViewer>("PointageContent")
-                    ?? throw new InvalidOperationException("Contenu de pointage introuvable.");
-                body.Offset = new Vector(0, Math.Max(0, body.Extent.Height - body.Viewport.Height));
-                Save(fixture, $"pointage-admin-validation-{suffix}.png");
-                var submit = view.GetVisualDescendants().OfType<Button>()
-                    .Single(b => ReferenceEquals(b.Command, model.ConfigureZone) && b.IsEffectivelyVisible);
-                if (submit.TransformToVisual(fixture) is not { } transform)
-                    throw new InvalidOperationException("Le bouton de configuration est introuvable.");
-                var bounds = new Rect(submit.Bounds.Size).TransformToAABB(transform);
-                if (bounds.Left < -1 || bounds.Top < -1 || bounds.Right > fixture.Bounds.Width + 1
-                    || bounds.Bottom > fixture.Bounds.Height + 1)
-                    throw new InvalidOperationException("Le bouton de configuration reste hors écran après défilement.");
-                visited.Add("NativeAttendanceAdministration");
-            }
-            finally { fixture.Close(); Wait(model.DisposeAsync().AsTask()); }
+            Wait(panel.Capture.ExecuteAsync());
+            if (!panel.CanSave) throw new InvalidOperationException("La mesure synthétique ne permet pas d'enregistrer la zone.");
+            Save(window, $"pointage-admin-zone-{suffix}.png");
+            var saving = panel.Save.ExecuteAsync();
+            for (var i = 0; i < 150 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(20));
+            if (shell.Dialog is not FormViewModel confirmation || confirmation.Title != "Enregistrer la zone de présence")
+                throw new InvalidOperationException("La confirmation du compte scolaire courant est absente.");
+            Save(window, $"pointage-admin-validation-{suffix}.png");
+            confirmation.Find("code").Text = password;
+            Wait(confirmation.Submit.ExecuteAsync());
+            if (shell.Dialog is not null)
+                throw new InvalidOperationException("La zone n'a pas été enregistrée : " + confirmation.Error);
+            Wait(saving);
+            Wait(panel.Check.ExecuteAsync());
+            if (!panel.Message.Contains("Position autorisée", StringComparison.Ordinal))
+                throw new InvalidOperationException("Le serveur scolaire n'a pas vérifié la zone : " + panel.Message);
+            Save(window, $"pointage-admin-configuration-enregistree-{suffix}.png");
+            Wait(shell.OpenPointageAsync());
+            if (shell.HasSharedSchool || shell.Current is not NativePointagePage pointage)
+                throw new InvalidOperationException("Le pointage ouvre encore une autre authentification.");
+            Wait(pointage.Panel.Refresh.ExecuteAsync());
+            Save(window, $"pointage-personnel-natif-{suffix}.png");
+            visited.Add("NativeAttendanceAdministration");
+            visited.Add("NativePersonalAttendance");
         }
         catch (Exception ex) { failures.Add($"VISITE NativeAttendanceAdministration : {ex.GetBaseException().Message}"); }
+        finally
+        {
+            Platform.LocateForAttendanceAsync = previousLocation;
+            if (shell.HasDialog) shell.CloseDialog();
+        }
     }
     File.WriteAllLines(Path.Combine(output, "interfaces-verifiees.txt"),
         [$"{visited.Count} interfaces rendues, {failures.Count} échec(s).", .. visited, .. failures]);
