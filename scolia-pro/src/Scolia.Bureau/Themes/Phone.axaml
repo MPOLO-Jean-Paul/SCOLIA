@@ -323,7 +323,7 @@
   <!-- Pastille « Nouvelles données » : elle flotte au-dessus de la page, sans la déplacer -->
   <Style Selector="Button.remotechip">
     <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     <Setter Property="CornerRadius" Value="18" />
     <Setter Property="Padding" Value="14,7" />
     <Setter Property="BorderThickness" Value="0" />
