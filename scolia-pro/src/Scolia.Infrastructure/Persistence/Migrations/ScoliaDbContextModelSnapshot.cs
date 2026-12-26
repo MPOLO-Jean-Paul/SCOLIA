@@ -2738,6 +2738,24 @@ namespace Scolia.Infrastructure.Persistence.Migrations
                     b.Property<bool>("WholeAmountsOnly")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double?>("StaffAttendanceAccuracyMeters")
+                        .HasColumnType("REAL");
+
+                    b.Property<double?>("StaffAttendanceLatitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double?>("StaffAttendanceLongitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<int?>("StaffAttendanceRadiusMeters")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("StaffAttendanceUpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("StaffAttendanceZoneVersion")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.ToTable("Etablissement", (string)null);
@@ -2995,6 +3013,9 @@ namespace Scolia.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LocationMeasuredAt")
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid>("StaffMemberId")

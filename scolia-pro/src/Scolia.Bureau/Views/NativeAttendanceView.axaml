@@ -1,0 +1,103 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             xmlns:infra="using:Scolia.Bureau.Infrastructure"
+             xmlns:vm="using:Scolia.Bureau.ViewModels"
+             x:Class="Scolia.Bureau.Views.NativeAttendanceView"
+             x:DataType="vm:NativeAttendanceViewModel">
+  <StackPanel Spacing="12">
+    <Border Classes="card mobilecard">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+        <Border Classes="appicon medium" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+          <mi:MaterialIcon Kind="ClockCheckOutline" Width="24" Height="24" />
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="4">
+          <TextBlock Text="{Binding AccountName}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding SchoolName}" Classes="muted" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding ZoneLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Border Classes="band">
+      <StackPanel Spacing="7">
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="4" />
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button Classes="ghost" Command="{Binding Refresh}" IsEnabled="{Binding !Busy}"
+                infra:Icons.Lead="Refresh" MinHeight="44" HorizontalAlignment="Stretch" Content="Actualiser depuis le serveur" />
+      </StackPanel>
+    </Border>
+    <Border Classes="card mobilecard" IsVisible="{Binding GpsUnavailable}">
+      <TextBlock Text="GPS précis indisponible sur cet appareil. Utilisez l'application native sur un téléphone associé à cet établissement. Aucune position approximative ni adresse IP ne remplace une mesure GPS." Classes="muted" TextWrapping="Wrap"/>
+    </Border>
+    <StackPanel IsVisible="{Binding Administration}" Spacing="12">
+      <Border Classes="card mobilecard">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Point de référence et rayon" Classes="heading" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding ZoneDetails}" Classes="muted" TextWrapping="Wrap"/>
+          <TextBlock Text="Placez-vous au centre de la zone de présence, avec le GPS activé." TextWrapping="Wrap"/>
+          <TextBlock Text="Rayon autorisé (15 à 50 m)" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBox Text="{Binding Radius, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" Watermark="50" MaxLength="2" MinHeight="48"
+                   AutomationProperties.Name="Rayon de présence en mètres" />
+          <Button Classes="primary" Command="{Binding Capture}" IsEnabled="{Binding CanCapture}"
+                  infra:Icons.Lead="CrosshairsGps" HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Mesurer le point GPS" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+          <TextBlock Text="{Binding DraftDetails}" TextWrapping="Wrap" Classes="muted" />
+          <Button Command="{Binding Save}" IsEnabled="{Binding CanSave}" infra:Icons.Lead="ContentSaveOutline"
+                  HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Enregistrer la zone" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+          <Button Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="MapMarkerCheckOutline"
+                  HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Tester la zone enregistrée" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+          <TextBlock Text="Le serveur vérifie les limites, la date et la précision GPS. Le test ne crée aucune signature." Classes="muted" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+      <Border Classes="card mobilecard">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Personnel et registre" Classes="heading" TextWrapping="Wrap"/>
+          <TextBlock Text="Les enseignants utilisent leur fiche déjà associée à leur compte. Pour les autres travailleurs, reliez explicitement leur fiche au compte scolaire. Les signatures apparaissent dans le registre existant." Classes="muted" TextWrapping="Wrap"/>
+          <Button Command="{Binding LinkAccount}" IsEnabled="{Binding CanLink}" infra:Icons.Lead="AccountCogOutline"
+                  HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Associer un compte au personnel" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+          <Button Command="{Binding Register}" infra:Icons.Lead="CalendarCheck" HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Ouvrir le registre des présences" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+    <StackPanel IsVisible="{Binding Personal}" Spacing="12">
+      <Border Classes="card mobilecard">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding PersonLabel}" Classes="heading" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding TodayLabel}" Classes="muted" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Entrée" Classes="muted" />
+              <TextBlock Text="{Binding EntryLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+              <TextBlock Text="Sortie" Classes="muted" />
+              <TextBlock Text="{Binding ExitLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Grid>
+          <Button Classes="ghost" Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="CrosshairsGps"
+                  HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Vérifier ma position" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+          <Button Classes="primary" Command="{Binding Entry}" IsEnabled="{Binding CanEntry}" infra:Icons.Lead="LoginVariant"
+                  HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Signer mon entrée" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+          <Button Command="{Binding Exit}" IsEnabled="{Binding CanExit}" infra:Icons.Lead="LogoutVariant"
+                  HorizontalAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Signer ma sortie" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Button>
+          <TextBlock Text="La position n'est demandée que pour une vérification ou une signature. Aucun suivi permanent et aucune signature hors connexion." Classes="muted" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </StackPanel>
+</UserControl>

@@ -12,12 +12,31 @@ namespace Scolia.Application.Services;
 /// Pointage des enseignants et du personnel (version 79) : signatures d'entrée et de sortie, retards à partir de 08:00:00,
 /// justifications, conversion des retards en absences par semaine et bilan pour la paie.
 /// </summary>
-public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IAuditLog audit, IClock clock, ICurrentUser user)
+public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IAuditLog audit, IClock clock, ICurrentUser user, NativeAttendanceZoneService nativeAttendance)
 {
     private const int MaxRangeDays = 366;
 
     /// <summary>Signe l'entrée ou la sortie du jour. L'heure est celle du poste, au moment de la signature.</summary>
-    public Task<StaffMarkDto> MarkAsync(Guid staffId, string kind, CancellationToken ct = default) => gate.RunAsync(async () =>
+    public Task<StaffMarkDto> MarkAsync(Guid staffId, string kind, CancellationToken ct = default)
+        => gate.RunAsync(() => MarkCoreAsync(staffId, kind, locationMeasuredAt: null, ct), ct);
+
+    public async Task<NativeAttendanceStatusDto> OwnStatusAsync(CancellationToken ct = default)
+    {
+        var (school, staff) = await nativeAttendance.OwnAsync(ct);
+        var today = staff is null ? null : (await DaysAsync(staff.Id, clock.Today, clock.Today, ct))[0];
+        return new NativeAttendanceStatusDto(school.Id, school.StaffAttendanceZoneVersion,
+            school.StaffAttendanceRadiusMeters, staff?.FullName,
+            staff is not null && StaffAttendanceRules.InActivity(staff, clock.Today), today);
+    }
+
+    public Task<StaffMarkDto> MarkOwnAsync(string kind, NativeAttendancePositionInput input, CancellationToken ct = default)
+        => gate.RunAsync(async () =>
+    {
+        var (staff, _) = await nativeAttendance.VerifyOwnAsync(input, ct);
+        return await MarkCoreAsync(staff.Id, kind, locationMeasuredAt: input.Fix!.MeasuredAt, ct);
+    }, ct);
+
+    private async Task<StaffMarkDto> MarkCoreAsync(Guid staffId, string kind, long? locationMeasuredAt, CancellationToken ct)
     {
         var member = await db.Staff.FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Membre du personnel introuvable.");
         var today = clock.Today;
@@ -35,6 +54,8 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
             if (todays.Any(m => m.Kind == StaffMark.Sortie)) throw new ConflictException("La sortie est déjà signée aujourd'hui.");
         }
 
+        if (locationMeasuredAt is { } measuredAt && todays.Any(m => m.LocationMeasuredAt is { } previous && previous >= measuredAt))
+            throw new DomainException("localisation", "Une nouvelle mesure GPS est nécessaire pour signer.");
         var now = clock.UtcNow;
         var local = TimeOnly.FromDateTime(now.ToLocalTime());
         // Un retour en arrière de l'horloge ne peut pas faire valider une sortie antérieure à l'entrée.
@@ -45,13 +66,14 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
             StaffMemberId = member.Id, Date = today, Kind = mark, Time = local,
             UtcOffsetMinutes = (int)TimeZoneInfo.Local.GetUtcOffset(now).TotalMinutes, AccountName = user.Name,
             IsLate = mark == StaffMark.Entree && StaffAttendanceRules.IsLate(local),
+            LocationMeasuredAt = locationMeasuredAt,
         };
         db.StaffMarks.Add(signature);
-        audit.Record("pointage.signature", "Personnel", member.Id.ToString(),
+        audit.Record(locationMeasuredAt.HasValue ? "pointage.signature-gps" : "pointage.signature", "Personnel", member.Id.ToString(),
             $"{(mark == StaffMark.Entree ? "Entrée" : "Sortie")} signée à {local:HH\\:mm\\:ss}{(signature.IsLate ? " (en retard)" : string.Empty)}.");
         await db.SaveChangesAsync(ct);
         return new StaffMarkDto(signature.Id, mark.ToString(), local.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), signature.IsLate);
-    }, ct);
+    }
 
     /// <summary>Justifie une journée d'absence. Le motif est obligatoire et la date ne peut pas être future.</summary>
     public Task<StaffJustificationDto> JustifyAsync(Guid staffId, DateOnly date, string reason, CancellationToken ct = default) => gate.RunAsync(async () =>

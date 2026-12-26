@@ -569,6 +569,11 @@ public sealed partial class ScoliaClient : IDisposable
                 throw new OfflineQueuedException(
                     $"{durable.Label} : reçu par le serveur, validation définitive en attente.");
             }
+            if (response.StatusCode == HttpStatusCode.Accepted && path.StartsWith("api/localisation/", StringComparison.Ordinal))
+            {
+                response.Dispose();
+                throw new ApiException("Pointage non confirmé. Actualisez l'état auprès du serveur.", 202);
+            }
             if (durable is not null && sourceStore is not null)
                 await Task.Run(() => sourceStore.SentFor(sourceUser, durable.Id), ct);
             return response;
@@ -715,6 +720,7 @@ public sealed partial class ScoliaClient : IDisposable
         && !path.StartsWith("api/parent/", StringComparison.Ordinal)
         && !path.StartsWith("api/comptes-parents/", StringComparison.Ordinal)
         && !path.StartsWith("api/organisation", StringComparison.Ordinal)
+        && !path.StartsWith("api/localisation", StringComparison.Ordinal) // Mesures et zone GPS : lecture fraîche exclusivement.
         // Les motifs personnels de justification ne sont consultables que sur le serveur.
         && !(path.StartsWith("api/personnel/", StringComparison.Ordinal) && path.Contains("/justifications", StringComparison.Ordinal))
         // État et code de secours de la sauvegarde en ligne : jamais gardés sur l'appareil.
