@@ -3372,6 +3372,27 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         VerifyFluentArtwork(window);
         if (!Preferences.MobileLayout) return;
         var frame = window.GetVisualDescendants().OfType<Scolia.Bureau.Views.PhoneFrame>().FirstOrDefault(c => c.IsEffectivelyVisible);
+        if (frame is not null && !shell.HasDialog && !shell.PhoneMenuOpen)
+        {
+            var header = frame.GetVisualDescendants().OfType<Grid>().First(c => c.Name == "PhoneHeaderGrid");
+            var heading = frame.GetVisualDescendants().OfType<TextBlock>().First(c => c.Name == "PhonePageHeading");
+            var brand = frame.GetVisualDescendants().OfType<Border>().First(c => c.Name == "PhoneBrandMark");
+            var host = frame.GetVisualDescendants().OfType<TransitioningContentControl>().First(c => c.Name == "PhoneHost");
+            if (header.IsEffectivelyVisible && header.Bounds.Width > 0 && host.Bounds.Width > 0 &&
+                header.TranslatePoint(new Point(0, 0), frame) is { } headerStart &&
+                host.TranslatePoint(new Point(0, 0), frame) is { } contentStart)
+            {
+                CheckRole("La barre mobile respecte le retrait du contenu", Math.Abs(headerStart.X - contentStart.X) <= 1.5);
+                if (brand.IsEffectivelyVisible && brand.Bounds.Width > 0 && Grid.GetRow(heading) == 1 &&
+                    brand.TranslatePoint(new Point(0, 0), frame) is { } brandStart &&
+                    heading.TranslatePoint(new Point(0, 0), frame) is { } headingStart)
+                {
+                    CheckRole("Le logo SCOLIA garde ses proportions et s'aligne au titre",
+                        Math.Abs(brand.Bounds.Width - 40) <= 0.5 && Math.Abs(brand.Bounds.Height - 40) <= 0.5 &&
+                        Math.Abs(brandStart.X - headingStart.X) <= 1.5 && brandStart.Y >= 6);
+                }
+            }
+        }
         if (frame is { Bounds.Height: < 520 })
         {
             var context = frame.GetVisualDescendants().OfType<Control>().First(c => c.Name == "PhoneContextLine");
