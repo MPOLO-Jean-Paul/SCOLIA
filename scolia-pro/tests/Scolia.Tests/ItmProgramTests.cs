@@ -129,6 +129,22 @@ public sealed class ItmProgramTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("ACC", 4, "111111")]
+    [InlineData("ACC", 3, "121A1A1AA11AAA")]
+    [InlineData("INF", 1, "2122111AAAA1AA21AA")]
+    [InlineData("INF", 2, "21112AA1A11222AA")]
+    [InlineData("INF", 3, "111A1A22122AAA")]
+    public void APO_semesters_follow_visible_planning_cells_not_hidden_numbers_or_stale_sem_column(string section, int level, string expected)
+    {
+        var program = Assert.IsType<ItmProgram>(ItmPrograms.Find(section, level, "APO"));
+        var actual = string.Concat(program.Courses.OrderBy(c => c.Number).Select(c => c.Semester switch
+        {
+            CourseSemester.S1 => "1", CourseSemester.S2 => "2", CourseSemester.Annuel => "A", _ => "?"
+        }));
+        Assert.Equal(expected, actual);
+    }
+
     [Fact]
     public async Task Saving_matching_program_twice_seeds_once_preserves_ids_and_leaves_undocumented_APC_empty()
     {
