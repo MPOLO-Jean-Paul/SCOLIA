@@ -72,6 +72,20 @@ public sealed class NativeChromeLayoutTests
     }
 
     [Fact]
+    public void Le_dialogue_reseau_empile_ses_commandes_sur_ecran_etroit()
+    {
+        var network = XDocument.Load(Source("Views/NetworkView.axaml"));
+        var footer = Named(network, "NetworkFooter");
+        Assert.Equal("340", Attr(footer, "Adaptive.StackBelow"));
+        var sync = Named(network, "NetworkSyncNow");
+        Assert.Equal("48", Attr(sync, "MinHeight"));
+        Assert.Equal("{Binding Sync.SyncNow}", Attr(sync, "Command"));
+        Assert.Equal("{Binding Sync.CanSyncNow}", Attr(sync, "IsEnabled"));
+        var close = Assert.Single(footer.Elements(), e => Attr(e, "Command") == "{Binding Close}");
+        Assert.Equal("48", Attr(close, "MinHeight"));
+    }
+
+    [Fact]
     public void Le_cadre_mobile_respecte_aussi_la_reduction_des_mouvements_systeme()
     {
         var frame = File.ReadAllText(Source("Views/PhoneFrame.axaml.cs"));
