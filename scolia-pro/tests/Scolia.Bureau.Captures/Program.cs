@@ -2953,6 +2953,12 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
                 origin.X + networkSurface.Bounds.Width > window.Bounds.Width + 1 ||
                 origin.Y + networkSurface.Bounds.Height > window.Bounds.Height + 1)
                 throw new InvalidOperationException("Dialogue Réseau et activité hors écran.");
+            var syncNow = network.FindControl<Button>("NetworkSyncNow")
+                ?? throw new InvalidOperationException("Commande Synchroniser absente.");
+            var syncLabel = syncNow.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Synchroniser");
+            if (syncLabel.TextLayout.TextLines.Count != 1 || syncLabel.TextLayout.TextLines.Any(line => line.HasCollapsed) ||
+                syncNow.Bounds.Height < 47.5)
+                throw new InvalidOperationException("Commande Synchroniser coupée ou trop petite.");
             shell.CloseDialog();
             visited.Add("NetworkActivityDialog");
             shell.ShowPairing();
