@@ -20,7 +20,7 @@
     </Border>
     <Border Classes="band">
       <StackPanel Spacing="7">
-        <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="4" />
+        <TextBlock IsVisible="{Binding Busy}" Text="Traitement en cours…" Classes="muted" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         <Button Classes="ghost" Command="{Binding Refresh}" IsEnabled="{Binding !Busy}"
                 infra:Icons.Lead="Refresh" MinHeight="44" HorizontalAlignment="Stretch" Content="Actualiser depuis le serveur" />
