@@ -18,7 +18,7 @@ public sealed record SchoolUpdate(string Name, string ShortName, string? Motto, 
 public sealed record SetupRequest(string SchoolName, string ShortName, string? Motto, string? City, string? Phone, string CurrencyCode, string CurrencySymbol,
     string YearLabel, int StartMonth, int MonthCount, string AdminUserName, string AdminDisplayName, string AdminPassword, bool LoadDemoData,
     IReadOnlyList<SetupAccount>? Accounts = null, int LastOnTimeDay = 5, int? EndMonth = null,
-    string InstitutionType = "ItmIm", string Governance = "Prive", IReadOnlyList<string>? InitialSchoolCycles = null);
+    string InstitutionType = "ItmIm", string Governance = "Prive", IReadOnlyList<string>? InitialSchoolCycles = null, bool InitialItmSections = false);
 
 /// <summary>Compte métier créé pendant l'installation. Rôle : Secretariat ou Comptabilite.</summary>
 public sealed record SetupAccount(string Role, string UserName, string DisplayName, string Password);
@@ -53,13 +53,15 @@ public sealed record FeeCategoryUpsert(string Name, decimal Amount, DateOnly? Du
 
 public sealed record PromotionDto(Guid Id, Guid AcademicYearId, string Code, string Name, Guid? SectionId, string? SectionName, int Level, int? Capacity,
     bool IsActive, string? NextPromotionCode, decimal MonthlyFee, decimal AnnualTotal, int StudentCount, IReadOnlyList<FeeItemDto> Fees,
-    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null);
+    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null, string? ItmSectionCode = null, string? ItmApproach = null,
+    string? ItmProgramReference = null);
 
 /// <summary>Création ou modification d'une promotion : la mensualité génère une rubrique par mois,
 /// les frais ponctuels (inscription, examen…) sont ajoutés en plus.</summary>
 public sealed record PromotionUpsert(string Code, string Name, Guid? SectionId, int Level, int? Capacity, bool IsActive, string? NextPromotionCode,
     decimal MonthlyFee, IReadOnlyList<OneTimeFee>? OneTimeFees, bool ManagesCategories = false,
-    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null, LmdAnnualFeeInput? LmdAnnualFee = null, bool ManagesFeeSchedules = false);
+    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null, LmdAnnualFeeInput? LmdAnnualFee = null, bool ManagesFeeSchedules = false,
+    string? ItmSectionCode = null, string? ItmApproach = null);
 
 /// <summary>Autre frais d'une promotion. CategoryId désigne la catégorie du catalogue ; les anciens clients
 /// n'envoient que la nature et le libellé, rapprochés du nom d'une catégorie existante.</summary>
@@ -275,7 +277,7 @@ public sealed record SearchHit(string Type, string Title, string Subtitle, strin
 
 // ---------- Scolarité ----------
 public sealed record CourseDto(Guid Id, Guid PromotionId, string PromotionCode, int Number, string Name, decimal Coefficient, decimal Hours,
-    decimal MaxScore, Guid? TeacherId, string? TeacherName, bool IsActive, int AssessmentCount, string Semester = "Annuel");
+    decimal MaxScore, Guid? TeacherId, string? TeacherName, bool IsActive, int AssessmentCount, string Semester = "Annuel", string? ProgramType = null);
 /// <summary>Semester : « S1 », « S2 » ou « Annuel » ; vide garde l'organisation actuelle (annuel pour un nouveau cours).</summary>
 public sealed record CourseUpsert(Guid PromotionId, int Number, string Name, decimal Coefficient, decimal Hours, decimal MaxScore, string? Semester = null);
 

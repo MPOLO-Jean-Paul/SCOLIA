@@ -61,6 +61,8 @@ public sealed class SetupService(IAppDbContext db, IWriteGate gate, IAuditLog au
             WholeAmountsOnly = !string.Equals(input.CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase),
         };
         db.Schools.Add(school);
+        if (input.InitialItmSections && institutionType == InstitutionProfiles.ItmIm && !input.LoadDemoData)
+            db.Sections.AddRange(ItmConfiguration.Sections.Select(x => new Section { Code = x.Code, Name = x.Label }));
         if (input.LastOnTimeDay is < 1 or > 28)
             throw new DomainException("echeance", "Le dernier jour autorisé sans retard doit être compris entre 1 et 28.");
         var count = input.EndMonth is { } endMonth

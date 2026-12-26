@@ -535,6 +535,53 @@ if (args.Length > 3 && args[3] == "premiere-configuration")
     if (!shell.Setup.IsChoosingInstitution)
         throw new InvalidOperationException("Le retour au choix du type a échoué.");
     VerifySetupScroll(SetupScroller(Preferences.MobileLayout ? "SetupBodyScroll" : "SetupTypeScroll"), "retour au choix du type");
+    // Essai de la configuration ITM à travers les vrais sélecteurs natifs :
+    // deux promotions de même section/niveau, mais une approche différente.
+    shell.Setup.SelectInstitution.Execute("ItmIm");
+    shell.Setup.SchoolName = "Institut de test";
+    shell.Setup.ShortName = "IT";
+    var first = shell.Setup.Promotions[0];
+    Save(window, "05-itm-configuration-vide.png");
+    VerifySetupScroll(SetupScroller("SetupBodyScroll"), "configuration ITM");
+    VerifySetupFooter("SetupNextButton");
+    SelectItm(first, "APC");
+    first.Fee = "55000";
+    shell.Setup.AddPromotion.Execute(null);
+    Save(window, "06-itm-configuration-apc.png");
+    var second = shell.Setup.Promotions[1];
+    SelectItm(second, "APO");
+    second.Fee = "55000";
+    Save(window, "07-itm-configuration-apc-apo.png");
+    if (first.Code == second.Code || !first.Name.EndsWith("(APC)", StringComparison.Ordinal) ||
+        !second.Name.EndsWith("(APO)", StringComparison.Ordinal) ||
+        shell.Setup.ValidateStepOne() is not null)
+        throw new InvalidOperationException("Les deux approches ITM ne sont pas distinguées dans l'interface.");
+    VerifySetupFooter("SetupNextButton");
+    Console.WriteLine($"OK : sélecteurs ITM natifs, {first.Code} / {second.Code}, deux promotions distinctes.");
+    void SelectItm(PromotionDraftVm row, string approach)
+    {
+        var selectors = window.GetVisualDescendants().OfType<ComboBox>()
+            .Where(c => c.IsEffectivelyVisible && ReferenceEquals(c.DataContext, row)).ToArray();
+        ComboBox Selector(string name) => selectors.Single(c => Avalonia.Automation.AutomationProperties.GetName(c) == name);
+        var section = Selector("Section ITM IEM");
+        var method = Selector("Approche APC ou APO");
+        var level = Selector("Niveau ITM IEM");
+        section.SelectedItem = row.ItmSections.Single(x => x.Value == "ACC");
+        method.SelectedItem = row.ItmApproaches.Single(x => x.Value == approach);
+        level.SelectedItem = row.ItmLevels.Single(x => x.Value == "1");
+        method.BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        foreach (var selector in new[] { section, method, level })
+        {
+            if (selector.TransformToVisual(window) is not { } transform || selector.Bounds.Width <= 0)
+                throw new InvalidOperationException("Sélecteur ITM sans zone de lecture.");
+            var bounds = new Rect(selector.Bounds.Size).TransformToAABB(transform);
+            if (bounds.Left < -1 || bounds.Right > window.Bounds.Width + 1)
+                throw new InvalidOperationException("Sélecteur ITM débordant horizontalement.");
+        }
+        if (row.ItmSection?.Value != "ACC" || row.ItmApproach?.Value != approach || row.ItmLevel?.Value != "1")
+            throw new InvalidOperationException("La sélection ITM native n'a pas mis à jour la promotion.");
+    }
     ScrollViewer SetupScroller(string name) => window.GetVisualDescendants().OfType<ScrollViewer>()
         .Single(v => v.Name == name && v.IsEffectivelyVisible);
     void VerifySetupScroll(ScrollViewer scroll, string step)
@@ -2435,13 +2482,17 @@ if (Environment.GetEnvironmentVariable("SCOLIA_ASSISTANT") == "1")
     shell.Setup.ShortName = "IT";
     // Logo et promotions sur la même page, comme le paramétrage de la version 79.
     shell.Setup.SetLogo(Result(api.DownloadAsync("api/etablissement/logo")), "logo-ecole.png");
-    shell.Setup.Promotions[0].Code = "INF1";
-    shell.Setup.Promotions[0].Name = "Première année infirmière";
-    shell.Setup.Promotions[0].Fee = "55000";
+    var infirmiere = shell.Setup.Promotions[0];
+    infirmiere.ItmSection = infirmiere.ItmSections.Single(x => x.Value == "INF");
+    infirmiere.ItmApproach = infirmiere.ItmApproaches.Single(x => x.Value == "APO");
+    infirmiere.ItmLevel = infirmiere.ItmLevels.Single(x => x.Value == "1");
+    infirmiere.Fee = "55000";
     shell.Setup.AddPromotion.Execute(null);
-    shell.Setup.Promotions[1].Code = "ACC1";
-    shell.Setup.Promotions[1].Name = "Première année accoucheuse";
-    shell.Setup.Promotions[1].Fee = "50000";
+    var accoucheuse = shell.Setup.Promotions[1];
+    accoucheuse.ItmSection = accoucheuse.ItmSections.Single(x => x.Value == "ACC");
+    accoucheuse.ItmApproach = accoucheuse.ItmApproaches.Single(x => x.Value == "APC");
+    accoucheuse.ItmLevel = accoucheuse.ItmLevels.Single(x => x.Value == "1");
+    accoucheuse.Fee = "50000";
     Save(window, "00b-assistant-logo-promotions.png");
     Wait(Task.Delay(50));
     shell.Setup.Step = 2;

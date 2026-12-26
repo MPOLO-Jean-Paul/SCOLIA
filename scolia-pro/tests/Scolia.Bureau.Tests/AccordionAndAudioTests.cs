@@ -15,14 +15,16 @@ public class AccordionAndAudioTests
             new NavGroupVm("Pilotage", Array.Empty<NavItemVm>()),
             new NavGroupVm("Secrétariat", Array.Empty<NavItemVm>()),
             new NavGroupVm("Scolarité", Array.Empty<NavItemVm>()),
-            new NavGroupVm("Finances", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Encaissements", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Suivi des frais", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Caisse et dépenses", Array.Empty<NavItemVm>()),
             new NavGroupVm("Personnel", Array.Empty<NavItemVm>()),
             new NavGroupVm("Paramètres", Array.Empty<NavItemVm>()),
             new NavGroupVm("Données", Array.Empty<NavItemVm>()),
         };
         var blocks = Sidebar.Blocks(groups);
         Assert.Equal(groups.Length, blocks.SelectMany(x => x.Groups).Distinct().Count());
-        Assert.Equal(["VUE D’ENSEMBLE", "GESTION SCOLAIRE", "GESTION FINANCIÈRE", "ORGANISATION", "RÉGLAGES ET DONNÉES"],
+        Assert.Equal(["VUE D’ENSEMBLE", "GESTION SCOLAIRE", "GESTION FINANCIÈRE", "PERSONNEL ET RESSOURCES", "RÉGLAGES ET DONNÉES"],
             blocks.Select(b => b.Title).ToArray());
         // Pilotage avec l'accueil ; sauvegardes et effacement avec les paramètres, jamais avec les chiffres.
         Assert.Contains(blocks[0].Groups, g => g.Title == "Pilotage");
@@ -39,13 +41,17 @@ public class AccordionAndAudioTests
             new NavGroupVm("Secrétariat", Array.Empty<NavItemVm>()),
             new NavGroupVm("Scolarité", Array.Empty<NavItemVm>()),
             new NavGroupVm("Enseignants et cours", Array.Empty<NavItemVm>()),
-            new NavGroupVm("Délibération", Array.Empty<NavItemVm>()),
-            new NavGroupVm("Finances", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Préparation des délibérations", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Cotes et bulletins", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Encaissements", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Suivi des frais", Array.Empty<NavItemVm>()),
+            new NavGroupVm("Caisse et dépenses", Array.Empty<NavItemVm>()),
         };
         var blocks = Sidebar.Blocks(groups);
-        Assert.Equal(["VUE D’ENSEMBLE", "GESTION SCOLAIRE", "GESTION DES DÉLIBÉRATIONS", "GESTION FINANCIÈRE"], blocks.Select(b => b.Title).ToArray());
-        Assert.Equal(["Enseignants et cours", "Délibération"], blocks[2].Groups.Select(g => g.Title).ToArray());
-        Assert.DoesNotContain(blocks[1].Groups, g => g.Title == "Délibération");
+        Assert.Equal(["VUE D’ENSEMBLE", "GESTION SCOLAIRE", "GESTION FINANCIÈRE", "GESTION DES DÉLIBÉRATIONS"], blocks.Select(b => b.Title).ToArray());
+        Assert.Equal(["Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins"], blocks[3].Groups.Select(g => g.Title).ToArray());
+        Assert.DoesNotContain(blocks[1].Groups, g => g.Title is "Préparation des délibérations" or "Cotes et bulletins");
+        Assert.Equal(["Encaissements", "Suivi des frais", "Caisse et dépenses"], blocks[2].Groups.Select(g => g.Title).ToArray());
 
         // L'enseignant : son accueil puis son espace, dans leur propre bloc.
         var teacher = Sidebar.Blocks([new NavGroupVm("", Array.Empty<NavItemVm>()), new NavGroupVm("Espace enseignant", Array.Empty<NavItemVm>())]);

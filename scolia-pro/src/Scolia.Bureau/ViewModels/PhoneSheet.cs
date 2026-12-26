@@ -374,11 +374,11 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
 
         // Mêmes blocs que le volet de l'ordinateur, dans le même ordre.
         Add("VUE D’ENSEMBLE", ["", "Pilotage"], ["Pilotage", "Exports", "Export", "Rapports"]);
-        Add("ESPACE ENSEIGNANT", ["Espace enseignant"], ["Mon espace"]);
-        Add("GESTION SCOLAIRE", ["Secrétariat", "Scolarité", "Organisation pédagogique"], ["Secrétariat", "Scolarité", "Apprenants", "Organisation pédagogique"]);
-        Add("GESTION DES DÉLIBÉRATIONS", ["Enseignants et cours", "Délibération"], ["Délibérations"]);
-        Add("GESTION FINANCIÈRE", ["Finances"], ["Finances", "Paiements"]);
-        Add("ORGANISATION", ["Personnel"], ["Personnel"]);
+        Add("ESPACE ENSEIGNANT", ["Espace enseignant"], ["Espace enseignant", "Mon espace"]);
+        Add("GESTION SCOLAIRE", ["Secrétariat", "Scolarité", "Vie scolaire", "Organisation pédagogique"], ["Secrétariat", "Scolarité", "Vie scolaire", "Apprenants", "Organisation pédagogique"]);
+        Add("GESTION FINANCIÈRE", ["Encaissements", "Suivi des frais", "Caisse et dépenses"], ["Encaissements", "Suivi des frais", "Caisse et dépenses", "Finances", "Paiements"]);
+        Add("GESTION DES DÉLIBÉRATIONS", ["Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins"], ["Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins", "Délibérations"]);
+        Add("PERSONNEL ET RESSOURCES", ["Personnel"], ["Personnel", "Ressources et stocks"]);
         Add("CONNECTIVITÉ", ["Connectivité"], []);
         Add("RÉGLAGES ET DONNÉES", ["Paramètres", "Données"], ["Paramètres", "Affichage", "Sécurité", "Données", "Sauvegardes", "Contrôle", "Effacement"]);
         Add("AIDE", [], ["Aide"]);
@@ -420,11 +420,11 @@ public sealed record PhoneToolBlockVm(string Title, IReadOnlyList<PhoneToolGroup
             blocks.Add(new PhoneToolBlockVm(title, entries));
         }
         Add("VUE D’ENSEMBLE", "Pilotage", "Rapports", "Export", "Exports");
-        Add("ESPACE ENSEIGNANT", "Mon espace");
-        Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Apprenants", "Organisation pédagogique");
-        Add("GESTION DES DÉLIBÉRATIONS", "Délibérations");
-        Add("GESTION FINANCIÈRE", "Finances", "Paiements");
-        Add("ORGANISATION", "Personnel");
+        Add("ESPACE ENSEIGNANT", "Espace enseignant", "Mon espace");
+        Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Vie scolaire", "Apprenants", "Organisation pédagogique");
+        Add("GESTION FINANCIÈRE", "Encaissements", "Suivi des frais", "Caisse et dépenses", "Finances", "Paiements");
+        Add("GESTION DES DÉLIBÉRATIONS", "Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins", "Délibérations");
+        Add("PERSONNEL ET RESSOURCES", "Personnel", "Ressources et stocks");
         Add("RÉGLAGES ET DONNÉES", "Paramètres", "Affichage", "Sécurité", "Données", "Sauvegardes", "Contrôle", "Effacement");
         Add("AIDE", "Aide");
         var extra = groups.Where(g => !used.Contains(g)).ToArray();

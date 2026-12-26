@@ -40,6 +40,28 @@ public sealed class PromotionDraftVm : Observable
             catch (ArgumentException ex) { return ex.Message; }
         }
     }
+    private bool isItm;
+    public bool IsItm { get => isItm; set { if (Set(ref isItm, value)) Refresh(); } }
+    public IReadOnlyList<ChoiceItem> ItmSections { get; } = ItmConfiguration.Sections.Select(x => new ChoiceItem(x.Code, x.Label)).ToList();
+    public IReadOnlyList<ChoiceItem> ItmApproaches { get; } = [new("APC", ItmConfiguration.ApproachLabel("APC")), new("APO", ItmConfiguration.ApproachLabel("APO"))];
+    public IReadOnlyList<ChoiceItem> ItmLevels { get; } = Enumerable.Range(1, 9).Select(x => new ChoiceItem(x.ToString(), $"Niveau {x}")).ToList();
+    private ChoiceItem? itmSection, itmApproach, itmLevel;
+    public ChoiceItem? ItmSection { get => itmSection; set { if (Set(ref itmSection, value)) FillItm(); } }
+    public ChoiceItem? ItmApproach { get => itmApproach; set { if (Set(ref itmApproach, value)) FillItm(); } }
+    public ChoiceItem? ItmLevel { get => itmLevel; set { if (Set(ref itmLevel, value)) FillItm(); } }
+    private void FillItm()
+    {
+        if (!IsItm || ItmSection is null || ItmApproach is null || ItmLevel is null) return;
+        filling = true;
+        try
+        {
+            var level = int.Parse(ItmLevel.Value, System.Globalization.CultureInfo.InvariantCulture);
+            Code = ItmConfiguration.SuggestedCode(ItmSection.Value, level, ItmApproach.Value);
+            Name = ItmConfiguration.PromotionName(ItmSection.Value, level, ItmApproach.Value);
+        }
+        finally { filling = false; }
+        Suggestions = [];
+    }
     public RelayCommand Remove { get; }
 
     /// <summary>Désignations prédites d'après le code et la saisie : « INF1 » donne « Première Infirmière »…</summary>
@@ -48,11 +70,12 @@ public sealed class PromotionDraftVm : Observable
     public RelayCommand<string> Pick { get; }
 
     /// <summary>Ligne laissée vide : elle est ignorée.</summary>
-    public bool IsBlank => string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(fee);
+    public bool IsBlank => string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(fee) && (!IsItm || (ItmSection is null && ItmApproach is null && ItmLevel is null));
 
     public void Refresh()
     {
         if (filling) return;
+        if (IsItm) { Suggestions = []; return; }
         var known = context(this);
         var used = known.Promotions.Select(p => PromotionNames.Normalize(p.Name)).ToHashSet();
         Suggestions = PromotionNames.Suggest(code, name, known).Where(n => !used.Contains(PromotionNames.Normalize(n))).Take(4).ToList();
@@ -132,8 +155,8 @@ public sealed class SetupViewModel : Observable
     /// </summary>
     private void AddPromotionRow()
     {
-        var row = new PromotionDraftVm(d => Promotions.Remove(d), DraftContext) { IsLmd = InstitutionType.Value == InstitutionProfiles.SuperieurLmd };
-        if (Promotions.LastOrDefault() is { } previous && previous.Next() is { } next
+        var row = new PromotionDraftVm(d => Promotions.Remove(d), DraftContext) { IsLmd = InstitutionType.Value == InstitutionProfiles.SuperieurLmd, IsItm = InstitutionType.Value == InstitutionProfiles.ItmIm };
+        if (!row.IsItm && Promotions.LastOrDefault() is { } previous && previous.Next() is { } next
             && Promotions.All(p => !p.Code.Equals(next.Code, StringComparison.OrdinalIgnoreCase)))
         {
             row.Code = next.Code;
@@ -213,7 +236,7 @@ public sealed class SetupViewModel : Observable
             if (!Set(ref institutionType, value)) return;
             if (!CanLoadDemo) LoadDemo = false;
             Raise(nameof(CurrencyLine)); Raise(nameof(ProfileLabel)); Raise(nameof(ProfileHint));
-            foreach (var draft in Promotions) draft.IsLmd = InstitutionType.Value == InstitutionProfiles.SuperieurLmd;
+            foreach (var draft in Promotions) { draft.IsLmd = InstitutionType.Value == InstitutionProfiles.SuperieurLmd; draft.IsItm = InstitutionType.Value == InstitutionProfiles.ItmIm; }
             Raise(nameof(PromotionHeading)); Raise(nameof(FeeHeading)); Raise(nameof(CanLoadDemo)); Raise(nameof(IsComplexSchool)); Raise(nameof(ShowPromotionEditor));
         }
     }
@@ -541,6 +564,8 @@ public sealed class SetupViewModel : Observable
             if (code.Length != 4 || !code.All(char.IsAsciiLetterOrDigit))
                 return $"Promotion {rank} : le code compte 4 caractères, lettres ou chiffres, par exemple INF1.";
             if (!seen.Add(code)) return $"Promotion {rank} : le code {code} est déjà utilisé.";
+            if (p.IsItm && (p.ItmSection is null || p.ItmApproach is null || p.ItmLevel is null))
+                return $"Promotion {rank} : sélectionnez la section, l’approche APC/APO et le niveau.";
             if (string.IsNullOrWhiteSpace(p.Name)) return $"Promotion {rank} : indiquez la désignation, par exemple « Première année ».";
             if (InstitutionType.Value == InstitutionProfiles.SuperieurLmd && Governance.Value != "Public")
             {
@@ -629,7 +654,9 @@ public sealed class SetupViewModel : Observable
             {
                 await shell.Api.SendAsync(HttpMethod.Post, "api/etablissement/promotions", new
                 {
-                    code, name = p.Name.Trim(), sectionId = (Guid?)null, level = Math.Max(level, 1), capacity = (int?)null, isActive = true,
+                    code, name = p.Name.Trim(), sectionId = (Guid?)null,
+                    level = p.IsItm && p.ItmLevel is { } selectedLevel ? int.Parse(selectedLevel.Value, System.Globalization.CultureInfo.InvariantCulture) : Math.Max(level, 1),
+                    itmSectionCode = p.IsItm ? p.ItmSection?.Value : null, itmApproach = p.IsItm ? p.ItmApproach?.Value : null, capacity = (int?)null, isActive = true,
                     nextPromotionCode = (string?)null,
                     schoolCycleId,
                     monthlyFee = p.IsLmd ? 0m : decimal.Parse(p.Fee.Replace(" ", string.Empty, StringComparison.Ordinal), System.Globalization.CultureInfo.InvariantCulture),
@@ -652,6 +679,7 @@ public sealed class SetupViewModel : Observable
             institutionType = InstitutionType.Value,
             governance = Governance.Value,
             initialSchoolCycles = IsComplexSchool ? SelectedCycles() : null,
+            initialItmSections = InstitutionType.Value == InstitutionProfiles.ItmIm && !LoadDemo,
             schoolName = SchoolName.Trim(),
             shortName = ShortName.Trim(),
             motto = Motto.Trim() is { Length: > 0 } motto ? motto : null,

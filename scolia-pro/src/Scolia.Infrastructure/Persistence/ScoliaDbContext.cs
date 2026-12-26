@@ -321,6 +321,9 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         b.Entity<Promotion>(e =>
         {
             e.ToTable("Promotions");
+            e.Property(x => x.ItmSectionCode).HasMaxLength(12);
+            e.Property(x => x.ItmApproach).HasMaxLength(3);
+            e.Property(x => x.ItmProgramReference).HasMaxLength(640);
             e.HasIndex(x => new { x.AcademicYearId, x.Code }).IsUnique();
             e.HasOne<AcademicYear>().WithMany().HasForeignKey(x => x.AcademicYearId).OnDelete(DeleteBehavior.Restrict);
             // SQLite ne peut pas ajouter une clé étrangère sur Promotions sans reconstruire la table.
@@ -410,6 +413,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         b.Entity<Course>(e =>
         {
             e.ToTable("Cours");
+            e.Property(x => x.ProgramType).HasMaxLength(120);
             e.HasIndex(x => new { x.PromotionId, x.Number }).IsUnique();
             e.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId).OnDelete(DeleteBehavior.Restrict);
         });

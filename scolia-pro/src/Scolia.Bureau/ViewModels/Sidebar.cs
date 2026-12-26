@@ -166,15 +166,17 @@ public static class Sidebar
                     typeof(StudentAccountsPage), () => new StudentAccountsPage(shell)) : null,
                 Item("Réinscriptions", MaterialIconKind.School, "ToneIndigo", Perm.StudentsWrite, typeof(ReEnrollmentPage), () => new ReEnrollmentPage(shell)),
                 Item("Cartes d'accès", MaterialIconKind.CardAccountDetails, "ToneBlue", Perm.AcademicsRead, typeof(CardsPage), () => new CardsPage(shell))),
-            Group("Finances",
+            Group("Encaissements",
                 Item("Paiements", MaterialIconKind.HandCoin, "ToneGreen", Perm.PaymentsRead, typeof(ReceiptsPage), () => new ReceiptsPage(shell)),
                 Item("Encaisser", MaterialIconKind.HandCoin, "ToneGreen", Perm.PaymentsCreate, typeof(CashierPage), () => new CashierPage(shell)),
-                Item("Encaissement par lot", MaterialIconKind.FormatListChecks, "ToneTeal", Perm.PaymentsCreate, typeof(BatchPaymentPage), () => new BatchPaymentPage(shell)),
+                Item("Encaissement par lot", MaterialIconKind.FormatListChecks, "ToneTeal", Perm.PaymentsCreate, typeof(BatchPaymentPage), () => new BatchPaymentPage(shell))),
+            Group("Suivi des frais",
                 Item("Suivi mensuel", MaterialIconKind.CalendarCheck, "ToneIndigo", Perm.ReportsRead, typeof(MonthlyPage), () => new MonthlyPage(shell)),
                 Item("Recouvrement", MaterialIconKind.ChartBar, "ToneOrange", Perm.ReportsRead, typeof(DebtorsPage), () => new DebtorsPage(shell)),
-                Item("Caisse", MaterialIconKind.CashMultiple, "ToneGreen", Perm.PaymentsRead, typeof(CashPage), () => new CashPage(shell)),
-                Item("Dépenses", MaterialIconKind.Wallet, "ToneRed", Perm.PaymentsRead, typeof(ExpensesPage), () => new ExpensesPage(shell)),
                 Item("Prises en charge", MaterialIconKind.HandHeart, "TonePink", Perm.PaymentsRead, typeof(SponsorshipsPage), () => new SponsorshipsPage(shell))),
+            Group("Caisse et dépenses",
+                Item("Caisse", MaterialIconKind.CashMultiple, "ToneGreen", Perm.PaymentsRead, typeof(CashPage), () => new CashPage(shell)),
+                Item("Dépenses", MaterialIconKind.Wallet, "ToneRed", Perm.PaymentsRead, typeof(ExpensesPage), () => new ExpensesPage(shell))),
             // Scolarité : la vie de classe (notes du cycle ordinaire, appel, discipline).
             Group("Scolarité",
                 itm ? Item("Cours et notes", MaterialIconKind.BookOpenVariant, "TonePurple", Perm.AcademicsRead, typeof(GradesPage), () => new GradesPage(shell)) : null,
@@ -190,7 +192,8 @@ public static class Sidebar
                 university ? Item("Délibération LMD", MaterialIconKind.Gavel, "ToneRed", Perm.AcademicsRead,
                     typeof(LmdResultsPage), () => new LmdResultsPage(shell)) : null,
                 university ? Item("Dettes académiques", MaterialIconKind.BookAlertOutline, "ToneOrange", Perm.AcademicsRead,
-                    typeof(LmdDebtsPage), () => new LmdDebtsPage(shell)) : null,
+                    typeof(LmdDebtsPage), () => new LmdDebtsPage(shell)) : null),
+            Group("Vie scolaire",
                 Item("Présences", MaterialIconKind.ClipboardCheck, "ToneTeal", Perm.AcademicsRead, typeof(AttendancePage), () => new AttendancePage(shell)),
                 Item("Discipline", MaterialIconKind.AlertOctagon, "ToneRed", Perm.AcademicsRead, typeof(DisciplinePage), () => new DisciplinePage(shell))),
             // Les référentiels de cycles, matières et semestres relèvent de la pédagogie,
@@ -211,13 +214,15 @@ public static class Sidebar
                 !itm ? null : Item("Attribution des cours", MaterialIconKind.AccountSchool, "ToneOrange", Perm.AcademicsRead, typeof(TeachingPage), () => new TeachingPage(shell)),
                 Item("Comptes enseignants", MaterialIconKind.AccountKey, "ToneBlue", Perm.UsersManage, typeof(TeacherAccountsPage), () => new TeacherAccountsPage(shell))),
             // 2. la préparation (paramètres, codes anonymes), l'encodage et son suivi, puis le jury.
-            itm ? Group("Délibération",
+            itm ? Group("Préparation des délibérations",
                 Item("Paramètres de délibération", MaterialIconKind.Tune, "ToneOrange", Perm.DeliberationManage, typeof(DeliberationSettingsPage), () => new DeliberationSettingsPage(shell)),
-                Item("Codes anonymes", MaterialIconKind.Incognito, "ToneIndigo", Perm.DeliberationManage, typeof(AnonymousCodesPage), () => new AnonymousCodesPage(shell)),
+                Item("Codes anonymes", MaterialIconKind.Incognito, "ToneIndigo", Perm.DeliberationManage, typeof(AnonymousCodesPage), () => new AnonymousCodesPage(shell)))
+                : Group("Préparation des délibérations"),
+            itm ? Group("Cotes et bulletins",
                 Item("Encodage des cotes", MaterialIconKind.Pen, "TonePurple", Perm.AcademicsRead, typeof(MarksPage), () => new MarksPage(shell)),
                 Item("Réception des cotes", MaterialIconKind.ProgressClock, "ToneTeal", Perm.AcademicsRead, typeof(EncodingProgressPage), () => new EncodingProgressPage(shell)),
                 Item("Délibération et bulletins", MaterialIconKind.Gavel, "ToneRed", Perm.AcademicsRead, typeof(DeliberationPage), () => new DeliberationPage(shell)))
-                : Group("Délibération"),
+                : Group("Cotes et bulletins"),
             // Personnel : les membres de l'établissement, leur paie et leur pointage.
             Group("Personnel",
                 Item("Personnel et paie", MaterialIconKind.Briefcase, "ToneOrange", Perm.StaffManage, typeof(StaffPage), () => new StaffPage(shell)),
@@ -253,10 +258,10 @@ public static class Sidebar
         }
         Add("VUE D’ENSEMBLE", "", "Pilotage");
         Add("ESPACE ENSEIGNANT", "Espace enseignant");
-        Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Organisation pédagogique");
-        Add("GESTION DES DÉLIBÉRATIONS", "Enseignants et cours", "Délibération");
-        Add("GESTION FINANCIÈRE", "Finances");
-        Add("ORGANISATION", "Personnel");
+        Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Vie scolaire", "Organisation pédagogique");
+        Add("GESTION FINANCIÈRE", "Encaissements", "Suivi des frais", "Caisse et dépenses");
+        Add("GESTION DES DÉLIBÉRATIONS", "Enseignants et cours", "Préparation des délibérations", "Cotes et bulletins");
+        Add("PERSONNEL ET RESSOURCES", "Personnel");
         Add("CONNECTIVITÉ", "Connectivité");
         Add("RÉGLAGES ET DONNÉES", "Paramètres", "Données");
         var other = groups.Where(g => !used.Contains(g)).ToArray();

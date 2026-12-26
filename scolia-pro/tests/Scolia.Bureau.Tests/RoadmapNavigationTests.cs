@@ -72,4 +72,51 @@ public sealed class RoadmapNavigationTests
             Assert.Empty(finder.Results);
         }
     }
+    [Fact]
+    public void Menu_mobile_classe_les_actions_par_metier_et_conserve_toutes_les_pages_autorisees()
+    {
+        using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = true };
+        SetRole(shell, "Secrétaire", Perm.StudentsRead, Perm.StudentsWrite, Perm.AcademicsRead,
+            Perm.AcademicsWrite, Perm.PaymentsRead, Perm.PaymentsCreate, Perm.PaymentsCancel,
+            Perm.ReportsRead, Perm.ExpensesWrite, Perm.CashClose, Perm.StaffManage, Perm.StaffRead,
+            Perm.DeliberationManage, Perm.SettingsWrite, Perm.UsersManage, Perm.BackupManage, Perm.AuditRead);
+        NavGroupVm Group(string title) => Assert.Single(shell.Navigation, g => g.Title == title);
+        var payments = Group("Encaissements");
+        Assert.Contains(payments.Items, x => x.PageType == typeof(ReceiptsPage));
+        Assert.Contains(payments.Items, x => x.PageType == typeof(CashierPage));
+        Assert.Contains(payments.SupplementalCommands, x => x.Label == "Reçus (PDF)");
+        Assert.Contains(Group("Suivi des frais").Items, x => x.PageType == typeof(DebtorsPage));
+        Assert.Contains(Group("Suivi des frais").SupplementalCommands, x => x.Label == "Débiteurs (Excel)");
+        Assert.Contains(Group("Caisse et dépenses").Items, x => x.PageType == typeof(ExpensesPage));
+        Assert.Contains(Group("Caisse et dépenses").SupplementalCommands, x => x.Label == "Nouvelle dépense");
+        Assert.Contains(Group("Vie scolaire").Items, x => x.PageType == typeof(AttendancePage));
+        Assert.Contains(Group("Vie scolaire").SupplementalCommands, x => x.Label == "Nouvel incident");
+        Assert.Contains(Group("Préparation des délibérations").Items, x => x.PageType == typeof(AnonymousCodesPage));
+        Assert.Contains(Group("Cotes et bulletins").Items, x => x.PageType == typeof(DeliberationPage));
+        var resources = Assert.Single(shell.PhoneMenuBlocks, b => b.Title == "PERSONNEL ET RESSOURCES");
+        Assert.Contains(resources.ToolGroups.SelectMany(g => g.Commands), c => c.Label == "Inventaire du matériel");
+        var pages = shell.PhoneMenuBlocks.SelectMany(b => b.NavigationGroups).SelectMany(g => g.Items).ToArray();
+        Assert.Equal(shell.Navigation.SelectMany(g => g.Items).Count(), pages.Length);
+        Assert.Equal(pages.Length, pages.Select(x => x.PageType).Distinct().Count());
+        var actions = shell.PhoneMenuBlocks.SelectMany(b => b.ToolGroups.SelectMany(g => g.Commands)
+            .Concat(b.NavigationGroups.SelectMany(g => g.SupplementalCommands))).ToArray();
+        Assert.Equal(actions.Length, actions.Select(c => c.Label.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.DoesNotContain(shell.PhoneMenuBlocks, b => b.Title == "AUTRES OUTILS");
+        Assert.DoesNotContain(actions, c => c.Label == "Journal des reçus");
+    }
+
+    [Fact]
+    public void Menu_enseignant_reste_leger_et_ne_montre_pas_la_gestion_de_l_ecole()
+    {
+        using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = true };
+        SetRole(shell, "Enseignant", Perm.MarksEncode);
+        Assert.Contains(shell.PhoneMenuBlocks, b => b.Title == "ESPACE ENSEIGNANT");
+        Assert.DoesNotContain(shell.PhoneMenuBlocks, b => b.Title == "GESTION FINANCIÈRE" || b.Title == "GESTION DES DÉLIBÉRATIONS");
+        var teaching = Assert.Single(shell.PhoneMenuBlocks, b => b.Title == "ESPACE ENSEIGNANT");
+        Assert.Contains(teaching.NavigationGroups.SelectMany(g => g.Items), i => i.PageType == typeof(MarksPage));
+        Assert.Contains(teaching.NavigationGroups.SelectMany(g => g.SupplementalCommands).Concat(teaching.ToolGroups.SelectMany(g => g.Commands)), c => c.Label == "Mon emploi du temps");
+    }
+
 }

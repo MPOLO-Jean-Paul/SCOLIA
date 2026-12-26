@@ -182,6 +182,9 @@ public class SetupPromotionTests
     {
         var wizard = NewWizard();
         var first = wizard.Promotions[0];
+        first.ItmSection = first.ItmSections.First(x => x.Value == "INF");
+        first.ItmApproach = first.ItmApproaches.First(x => x.Value == "APC");
+        first.ItmLevel = first.ItmLevels.First(x => x.Value == "1");
         first.Code = "inf1";
         first.Name = "Première année";
         first.Fee = "55000";
@@ -194,6 +197,9 @@ public class SetupPromotionTests
 
         wizard.AddPromotion.Execute(null);
         var second = wizard.Promotions[1];
+        second.ItmSection = second.ItmSections.First(x => x.Value == "ACC");
+        second.ItmApproach = second.ItmApproaches.First(x => x.Value == "APO");
+        second.ItmLevel = second.ItmLevels.First(x => x.Value == "1");
         second.Code = "INF1";
         second.Name = "Autre";
         second.Fee = "50000";

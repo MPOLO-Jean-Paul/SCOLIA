@@ -125,7 +125,8 @@ public sealed record FeeCategoryDto(Guid Id, string Name, decimal Amount, DateOn
 public sealed record PromotionDto(
     Guid Id, Guid AcademicYearId, string Code, string Name, Guid? SectionId, string? SectionName, int Level, int? Capacity, bool IsActive,
     string? NextPromotionCode, decimal MonthlyFee, decimal AnnualTotal, int StudentCount, IReadOnlyList<FeeItemDto> Fees,
-    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null);
+    Guid? SchoolCycleId = null, Guid? AcademicUnitId = null, string? ItmSectionCode = null, string? ItmApproach = null,
+    string? ItmProgramReference = null);
 
 public sealed record DashboardDto(
     string AcademicYear, int ActiveStudents, int NewThisMonth, decimal CollectedTotal, decimal CollectedThisMonth, decimal CollectedToday,
@@ -267,7 +268,10 @@ public sealed record ReEnrollmentItemDto(Guid StudentId, string Matricule, strin
 
 public sealed record CourseDto(
     Guid Id, Guid PromotionId, string PromotionCode, int Number, string Name, decimal Coefficient, decimal Hours, decimal MaxScore,
-    Guid? TeacherId, string? TeacherName, bool IsActive, int AssessmentCount, string Semester = "Annuel");
+    Guid? TeacherId, string? TeacherName, bool IsActive, int AssessmentCount, string Semester = "Annuel", string? ProgramType = null)
+{
+    public string DisplayName => string.IsNullOrWhiteSpace(ProgramType) ? Name : $"{Name} · type : {ProgramType}";
+}
 
 public sealed record AssignmentHistoryDto(Guid Id, string TeacherName, DateOnly StartedOn, DateOnly? EndedOn, string? EndReason, string AssignedBy, bool IsCurrent);
 

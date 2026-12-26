@@ -19,7 +19,13 @@ public static partial class FeatureVisuals
         "Secrétariat" => MaterialIconKind.AccountGroup,
         "Organisation pédagogique" => MaterialIconKind.SchoolOutline,
         "Connectivité" or "Réseau et postes" => MaterialIconKind.LanConnect,
-        "Finances" or "Paiements" => MaterialIconKind.CashMultiple,
+        "Finances" or "Paiements" or "Encaissements" => MaterialIconKind.HandCoin,
+        "Suivi des frais" => MaterialIconKind.CalendarCheck,
+        "Caisse et dépenses" => MaterialIconKind.CashMultiple,
+        "Ressources et stocks" => MaterialIconKind.Archive,
+        "Vie scolaire" => MaterialIconKind.ClipboardCheck,
+        "Préparation des délibérations" => MaterialIconKind.Tune,
+        "Cotes et bulletins" => MaterialIconKind.Certificate,
         "Scolarité" => MaterialIconKind.School,
         "Délibération" => MaterialIconKind.Gavel,
         "Espace enseignant" or "Mon espace" => MaterialIconKind.AccountSchool,
@@ -58,7 +64,10 @@ public static partial class FeatureVisuals
 
     public static string Tone(string title) => title switch
     {
-        "Finances" or "Paiements" or "Sauvegardes" or "Contrôle" or "Connectivité" or "Réseau et postes" or "Sécurité" => "ToneGreen",
+        "Finances" or "Paiements" or "Encaissements" or "Caisse et dépenses" or "Sauvegardes" or "Contrôle" or "Connectivité" or "Réseau et postes" or "Sécurité" => "ToneGreen",
+        "Suivi des frais" or "Préparation des délibérations" or "Ressources et stocks" => "ToneOrange",
+        "Vie scolaire" => "ToneTeal",
+        "Cotes et bulletins" => "ToneIndigo",
         _ => "ToneBlue"
     };
 }

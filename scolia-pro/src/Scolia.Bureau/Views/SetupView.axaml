@@ -413,7 +413,14 @@
                       <ItemsControl ItemsSource="{Binding Promotions}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <StackPanel Margin="0,0,0,6" Spacing="{DynamicResource ContentGap4}">
+                            <StackPanel Margin="0,0,0,6" Spacing="{DynamicResource ContentGap4}"><StackPanel IsVisible="{Binding IsItm}" Spacing="5">
+                                <TextBlock Text="Section" Classes="muted" TextWrapping="Wrap" />
+                                <ComboBox ItemsSource="{Binding ItmSections}" SelectedItem="{Binding ItmSection}" HorizontalAlignment="Stretch" AutomationProperties.Name="Section ITM IEM" />
+                                <TextBlock Text="Approche pédagogique" Classes="muted" />
+                                <ComboBox ItemsSource="{Binding ItmApproaches}" SelectedItem="{Binding ItmApproach}" HorizontalAlignment="Stretch" AutomationProperties.Name="Approche APC ou APO" />
+                                <TextBlock Text="Niveau" Classes="muted" />
+                                <ComboBox ItemsSource="{Binding ItmLevels}" SelectedItem="{Binding ItmLevel}" HorizontalAlignment="Stretch" AutomationProperties.Name="Niveau ITM IEM" />
+                              </StackPanel>
                               <Grid ColumnDefinitions="96,*,150,36" ColumnSpacing="10">
                                 <TextBox Classes="w11" Text="{Binding Code}" PlaceholderText="INF1" MaxLength="4" AutomationProperties.Name="Code de la promotion" />
                                 <TextBox Classes="w11" Grid.Column="1" Text="{Binding Name}" PlaceholderText="Désignation" AutomationProperties.Name="Désignation de la promotion" />

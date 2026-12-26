@@ -558,7 +558,9 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                 var capacity = destination is null ? x.Promotion.Capacity : destination.Capacity;
                 var used = destination is null ? 0 : occupied.GetValueOrDefault(destination.Id);
                 var reserved = proposed.GetValueOrDefault(next);
-                bool available = destination?.IsActive != false && (capacity is null || used + reserved < capacity.Value);
+                bool sameProgram = destination is null ? ItmConfiguration.CanCreateDestination(x.Promotion, next)
+                    : ItmConfiguration.CompatibleDestination(x.Promotion, destination);
+                bool available = sameProgram && destination?.IsActive != false && (capacity is null || used + reserved < capacity.Value);
                 bool hasDecision = decided.HasValue || school.HasValue || university.HasValue;
                 bool selected = available && hasDecision;
                 if (selected) proposed[next] = reserved + 1;
@@ -594,6 +596,8 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
         AcademicYear targetYear, string code, IReadOnlyDictionary<Guid, FeeCategory> categories)
     {
         var sameLevel = string.Equals(code, sourcePromotion.Code, StringComparison.OrdinalIgnoreCase);
+        if (!ItmConfiguration.CanCreateDestination(sourcePromotion, code))
+            throw new DomainException("choices", "Créez explicitement la prochaine promotion ITM/IEM avec la même section et approche avant de réinscrire.");
         var created = new Promotion
         {
             AcademicYearId = targetYear.Id,
@@ -603,12 +607,15 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
             // Une classe du primaire ou du secondaire reste dans son cycle scolaire.
             SchoolCycleId = sourcePromotion.SchoolCycleId,
             AcademicUnitId = sourcePromotion.AcademicUnitId,
+            ItmSectionCode = sourcePromotion.ItmSectionCode, ItmApproach = sourcePromotion.ItmApproach,
             Level = sameLevel ? sourcePromotion.Level : char.IsAsciiDigit(code[^1])
                 ? code[^1] - '0' : sourcePromotion.Level,
             Capacity = sourcePromotion.Capacity,
             IsActive = true,
             NextPromotionCode = sameLevel ? sourcePromotion.NextPromotionCode : null,
         };
+        if (!sameLevel && created.ItmSectionCode is { } section && created.ItmApproach is { } method)
+            created.Name = ItmConfiguration.PromotionName(section, created.Level, method);
         PromotionFeeCopy.Into(sourcePromotion, sourceYear, created, targetYear, categories);
         return created;
     }
@@ -664,12 +671,19 @@ public sealed class StudentService(IAppDbContext db, IWriteGate gate, IAuditLog 
                 {
                     promotion = CopyPromotionForYear(sourcePromotion, sourceYear, target, code, categories);
                     db.Promotions.Add(promotion);
+                    if (ItmPrograms.Find(promotion.ItmSectionCode, promotion.Level, promotion.ItmApproach) is { } official)
+                    {
+                        db.Courses.AddRange(ItmPrograms.Build(promotion, official));
+                        promotion.ItmProgramReference = official.Version + " · " + official.Source;
+                    }
                     destinations.Add(promotion);
                     byId.Add(promotion.Id, promotion);
                     audit.Record("promotion.creee.reinscription", "Promotion", promotion.Id.ToString(),
                         $"Promotion {code} créée automatiquement pour {target.Label}, frais repris de {sourcePromotion.Code}.");
                 }
             }
+            if (!ItmConfiguration.CompatibleDestination(sourcePromotion, promotion))
+                throw new DomainException("choices", "La réinscription automatique ne peut pas mélanger les sections ou approches APC/APO. Vérifiez la promotion cible.");
             if (!promotion.IsActive)
                 throw new DomainException("choices", $"La promotion {promotion.Code} existe mais est désactivée. Activez-la avant la réinscription.");
             var occupied = capacities.GetValueOrDefault(promotion.Id);
