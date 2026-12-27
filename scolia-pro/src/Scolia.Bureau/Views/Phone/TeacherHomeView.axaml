@@ -56,6 +56,19 @@
     </Border>
 
     <Border Classes="mobilecard" IsVisible="{Binding !IsBlocked}">
+      <Button Classes="mobileactionrow" Command="{Binding OpenStudentAttendance}" AutomationProperties.Name="Présences des apprenants">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="ClipboardCheckOutline" /></Border>
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Présences des apprenants" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Appel de sortie : un registre par promotion et par jour." Classes="mobiledetail" TextWrapping="Wrap" />
+          </StackPanel>
+          <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+        </Grid>
+      </Button>
+    </Border>
+
+    <Border Classes="mobilecard" IsVisible="{Binding !IsBlocked}">
       <Button Classes="mobileactionrow" Command="{Binding Pointage}" AutomationProperties.Name="Mon pointage">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
           <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}">

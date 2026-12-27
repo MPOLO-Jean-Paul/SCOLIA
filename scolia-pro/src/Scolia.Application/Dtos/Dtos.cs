@@ -333,7 +333,7 @@ public sealed record ResultRow(Guid EnrollmentId, string Matricule, string FullN
 
 public sealed record ResultsDto(string Promotion, int? Term, IReadOnlyList<string> Courses, IReadOnlyList<decimal> Coefficients, IReadOnlyList<ResultRow> Rows, decimal? ClassAverage, int Passed);
 
-public sealed record AttendanceSheetDto(Guid PromotionId, DateOnly Date, IReadOnlyList<AttendanceRow> Rows, bool CourseDay);
+public sealed record AttendanceSheetDto(Guid PromotionId, DateOnly Date, IReadOnlyList<AttendanceRow> Rows, bool CourseDay, bool TeacherRegister = false, bool Finalized = false, Guid? DayId = null, long Revision = 0);
 
 /// <summary>Apprenant proposé pour les cartes. Les identités incomplètes et les matricules répétés sont signalés et écartés.</summary>
 public sealed record CardCandidateDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string Status, bool Eligible,

@@ -156,8 +156,10 @@ public static class Sidebar
             // Espace enseignant : seulement ce qui relève de son métier (encodage anonyme de ses cours).
             shell.TeacherOnly && itm
                 ? Group("Espace enseignant",
-                    Item("Mes cours et cotes", MaterialIconKind.Pen, "TonePurple", null, typeof(MarksPage), () => new MarksPage(shell)))
-                : Group("Espace enseignant"),
+                    Item("Mes cours et cotes", MaterialIconKind.Pen, "TonePurple", null, typeof(MarksPage), () => new MarksPage(shell)),
+                    Item("Présences des apprenants", MaterialIconKind.ClipboardCheckOutline, "ToneTeal", Perm.MarksEncode, typeof(TeacherAttendancePage), () => new TeacherAttendancePage(shell)))
+                : Group("Espace enseignant",
+                    Item("Présences des apprenants", MaterialIconKind.ClipboardCheckOutline, "ToneTeal", Perm.MarksEncode, typeof(TeacherAttendancePage), () => new TeacherAttendancePage(shell))),
             // Pilotage : regarder et exporter les chiffres.
             Group("Pilotage",
                 Item("Tableau de bord", MaterialIconKind.ViewDashboard, "ToneBlue", Perm.ReportsRead, typeof(DashboardPage), () => new DashboardPage(shell)),

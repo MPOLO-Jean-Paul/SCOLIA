@@ -56,6 +56,7 @@ public interface IAppDbContext
     DbSet<LessonLog> LessonLogs { get; }
     DbSet<WeeklySlot> WeeklySlots { get; }
     DbSet<CourseDay> CourseDays { get; }
+    DbSet<StudentAttendanceOperation> StudentAttendanceOperations { get; }
     DbSet<CardBatch> CardBatches { get; }
     DbSet<Assessment> Assessments { get; }
     DbSet<Grade> Grades { get; }

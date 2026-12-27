@@ -63,6 +63,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<LessonLog> LessonLogs => Set<LessonLog>();
     public DbSet<WeeklySlot> WeeklySlots => Set<WeeklySlot>();
     public DbSet<CourseDay> CourseDays => Set<CourseDay>();
+    public DbSet<StudentAttendanceOperation> StudentAttendanceOperations => Set<StudentAttendanceOperation>();
     public DbSet<CardBatch> CardBatches => Set<CardBatch>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
     public DbSet<Grade> Grades => Set<Grade>();
@@ -352,6 +353,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         b.Entity<Enrollment>(e =>
         {
             e.ToTable("Inscriptions");
+            e.HasIndex(x => x.AttendanceRosterKey).IsUnique();
             e.HasIndex(x => new { x.StudentId, x.AcademicYearId }).IsUnique();
             e.HasIndex(x => new { x.AcademicYearId, x.PromotionId });
             e.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId).OnDelete(DeleteBehavior.Restrict);
@@ -422,6 +424,12 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             e.ToTable("JoursDeCours");
             e.HasIndex(x => new { x.PromotionId, x.Date }).IsUnique();
             e.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<StudentAttendanceOperation>(e =>
+        {
+            e.ToTable("OperationsPresenceApprenants");
+            e.Property(x => x.Digest).HasMaxLength(64);
+            e.HasIndex(x => new { x.PromotionId, x.Date });
         });
         b.Entity<CardBatch>(e => e.ToTable("LotsCartes"));
         b.Entity<LessonLog>(e => { e.ToTable("CahierMatieres"); e.HasIndex(x => new { x.CourseId, x.Date }); });
