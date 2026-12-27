@@ -102,7 +102,7 @@ public sealed class GuidanceTests
         var shell = new ShellViewModel(api, new Preferences());
         SetSession(shell, Session("Secretary", Perm.SettingsWrite, Perm.StudentsRead, Perm.StudentsWrite));
         var guide = new GuidedUsePage(shell);
-        var old = Assert.Single(guide.Steps.Where(step => step.Title == "Dossiers des apprenants"));
+        var old = Assert.Single(guide.Steps, step => step.Title == "Dossiers des apprenants");
         typeof(ShellViewModel).GetField("current", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(shell, guide);
         SetSession(shell, Session("Parent", Perm.ParentRead));
         await old.Open.ExecuteAsync();
