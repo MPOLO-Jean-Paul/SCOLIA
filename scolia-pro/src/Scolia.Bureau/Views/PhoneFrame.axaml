@@ -227,6 +227,15 @@
           <TextBlock Grid.Column="2" Text="opération(s) refusée(s) : touchez pour décider" TextWrapping="Wrap" />
         </Grid>
       </Button>
+      <!-- Des données ont changé ailleurs pendant une saisie : le signal informe sans masquer les conseils -->
+      <Button x:Name="PhoneRemoteNotice" Classes="remotechip" Command="{Binding ApplyRemoteCommand}" IsVisible="{Binding RemoteWaiting}"
+              VerticalAlignment="Top" HorizontalAlignment="Center" Margin="16,6,16,6" MinHeight="48"
+              AutomationProperties.Name="Nouvelles données, afficher">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+          <mi:MaterialIcon Kind="ArrowDownBoldCircleOutline" Width="16" Height="16" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="Nouvelles données · Afficher" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </Grid>
+      </Button>
       </StackPanel>
     </Border>
 
@@ -262,15 +271,6 @@
 
     <ProgressBar Grid.Row="1" IsIndeterminate="True" IsVisible="{Binding PhonePage.Busy}" VerticalAlignment="Top" Height="2" MinHeight="2" />
     <!-- L'activité en arrière-plan est signalée par le point de présence dans l'en-tête. -->
-    <!-- Des données ont changé ailleurs pendant une saisie : rien ne bouge tant qu'on ne le demande pas -->
-    <Button Grid.Row="1" Classes="remotechip" Command="{Binding ApplyRemoteCommand}" IsVisible="{Binding RemoteWaiting}"
-            VerticalAlignment="Top" HorizontalAlignment="Center" Margin="16,10,16,0" MinHeight="48"
-            AutomationProperties.Name="Nouvelles données, afficher">
-      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-        <mi:MaterialIcon Kind="ArrowDownBoldCircleOutline" Width="16" Height="16" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="1" Text="Nouvelles données · Afficher" TextWrapping="Wrap" VerticalAlignment="Center" />
-      </Grid>
-    </Button>
 
     <!-- Menu : tous les outils, le compte et la déconnexion -->
     <Border Grid.Row="0" Grid.RowSpan="2" Classes="phonemenu" Background="{DynamicResource PhoneBgBrush}" IsVisible="{Binding PhoneMenuOpen}">
