@@ -18,6 +18,8 @@ public partial class PhoneFrame : UserControl
     public PhoneFrame()
     {
         InitializeComponent();
+        ActualThemeVariantChanged += (_, _) => UpdateHomeThemeIcon();
+        UpdateHomeThemeIcon();
         Infrastructure.StickyLayout.Track(PhoneStickyBar, PhoneHost, new Avalonia.Thickness(16, 14, 16, 24), 120);
         // Choisir un outil, depuis le menu ou un onglet, referme le menu, même si l'outil est déjà à l'écran.
         MenuPanel.AddHandler(Button.ClickEvent, (_, e) =>
@@ -245,6 +247,23 @@ public partial class PhoneFrame : UserControl
         if (e.Key != Key.Escape || Shell is not { } shell) return;
         shell.HeaderSearch.Close.Execute(null);
         e.Handled = true;
+    }
+
+    // Le bouton mobile utilise directement la préférence existante. Le thème
+    // effectif est indispensable lorsque l'utilisateur suit le système.
+    private void OnHomeThemeToggle(object? sender, RoutedEventArgs e)
+    {
+        if (Shell is not { ShowPhoneThemeToggle: true } shell) return;
+        shell.Prefs.Theme = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark ? "light" : "dark";
+    }
+
+    private void UpdateHomeThemeIcon()
+    {
+        var dark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
+        PhoneThemeIcon.Kind = dark ? Material.Icons.MaterialIconKind.WeatherSunny : Material.Icons.MaterialIconKind.WeatherNight;
+        var action = dark ? "Activer le thème clair" : "Activer le thème sombre";
+        ToolTip.SetTip(PhoneThemeToggle, action);
+        Avalonia.Automation.AutomationProperties.SetName(PhoneThemeToggle, action);
     }
 
     private void OnPageBackClick(object? sender, RoutedEventArgs e) => Shell?.TryGoBackOnPhone();

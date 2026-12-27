@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Scolia.Bureau;
@@ -3572,6 +3573,25 @@ if (args.Length > 3 && args[3] == "finitions-roles")
             var heading = frame.GetVisualDescendants().OfType<TextBlock>().First(c => c.Name == "PhonePageHeading");
             var brand = frame.GetVisualDescendants().OfType<Border>().First(c => c.Name == "PhoneBrandMark");
             var host = frame.GetVisualDescendants().OfType<TransitioningContentControl>().First(c => c.Name == "PhoneHost");
+            if (header.IsEffectivelyVisible)
+            {
+                var theme = frame.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "PhoneThemeToggle");
+                var expectedHome = shell.Current is HomePage or TeacherHomePage or TeacherCurriculumPage or PromoterDashboardPage
+                    or StudentResultsPage or ParentPortalPage;
+                expectedHome = expectedHome && shell.PhoneTabs.FirstOrDefault()?.PageType == shell.Current?.GetType();
+                CheckRole("Raccourci du thème uniquement sur l'accueil du métier", theme.IsEffectivelyVisible == expectedHome);
+                if (expectedHome)
+                {
+                    var network = frame.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "PhoneNetwork");
+                    CheckRole("Thème : ordre des actions et cible sans débordement",
+                        theme.Bounds.Width >= 47.5 && theme.Bounds.Height >= 47.5 &&
+                        theme.TranslatePoint(new Point(theme.Bounds.Width, 0), header) is { } themeEnd &&
+                        theme.TranslatePoint(default, header) is { } themeStart &&
+                        network.TranslatePoint(default, header) is { } networkStart &&
+                        themeStart.X >= -0.5 && themeEnd.X <= networkStart.X + 0.5 &&
+                        networkStart.X + network.Bounds.Width <= header.Bounds.Width + 0.5);
+                }
+            }
             if (header.IsEffectivelyVisible && header.Bounds.Width > 0 && host.Bounds.Width > 0 &&
                 header.TranslatePoint(new Point(0, 0), frame) is { } headerStart &&
                 host.TranslatePoint(new Point(0, 0), frame) is { } contentStart)
@@ -3677,10 +3697,49 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         shell.BackCommand.Execute(null);
         Wait(Task.Delay(200));
         CheckRole("Le guide revient à l’écran initial", ReferenceEquals(shell.Current, initialPage));
+        if (Preferences.MobileLayout)
+        {
+            var originalTheme = prefs.Theme;
+            var originalSession = shell.Session;
+            var originalNavigation = shell.Navigation;
+            var theme = window.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.Name == "PhoneThemeToggle");
+            CheckRole("Accueil : bouton de thème visible", theme.IsEffectivelyVisible && theme.IsEnabled);
+            void TapTheme()
+            {
+                var expected = window.ActualThemeVariant == ThemeVariant.Dark ? "light" : "dark";
+                var expectedLabel = expected == "light" ? "Activer le thème clair" : "Activer le thème sombre";
+                CheckRole("Thème : nom accessible de l'action", Avalonia.Automation.AutomationProperties.GetName(theme) == expectedLabel);
+                var point = theme.TranslatePoint(new Point(theme.Bounds.Width / 2, theme.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+                Wait(Task.Delay(100));
+                CheckRole("Thème : application directe et préférence sauvegardée",
+                    prefs.Theme == expected && Preferences.Load().Theme == expected &&
+                    window.ActualThemeVariant == (expected == "dark" ? ThemeVariant.Dark : ThemeVariant.Light));
+                CheckRole("Thème : même écran, session et navigation", ReferenceEquals(initialPage, shell.Current)
+                    && ReferenceEquals(originalSession, shell.Session) && ReferenceEquals(originalNavigation, shell.Navigation));
+                RenderRole($"accueil-theme-{expected}");
+            }
+            try
+            {
+                TapTheme();
+                TapTheme();
+                // Le mode système reste disponible via le même réglage : le prochain
+                // appui doit prendre en compte le thème réellement affiché.
+                prefs.Theme = "system";
+                Wait(Task.Delay(100));
+                TapTheme();
+            }
+            finally { prefs.Theme = originalTheme; }
+        }
     }
 
     if (!Preferences.MobileLayout)
     {
+        CheckRole("Bureau : aucune commande de thème mobile",
+            !window.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "PhoneThemeToggle" && b.IsEffectivelyVisible)
+            && window.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "DesktopThemeToggle" && b.IsEffectivelyVisible));
         var originalScale = prefs.Scale;
         var zoomOut = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DesktopZoomOut");
         var zoomIn = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DesktopZoomIn");

@@ -54,6 +54,26 @@ public sealed class NativeChromeLayoutTests
     }
 
     [Fact]
+    public void Le_theme_mobile_a_une_cible_accessible_avant_le_reseau()
+    {
+        var frame = XDocument.Load(Source("Views/PhoneFrame.axaml"));
+        var toggle = Named(frame, "PhoneThemeToggle");
+        var network = Named(frame, "PhoneNetwork");
+        Assert.Equal("{Binding ShowPhoneThemeToggle}", Attr(toggle, "IsVisible"));
+        Assert.Equal("48", Attr(toggle, "Width"));
+        Assert.Equal("48", Attr(toggle, "Height"));
+        Assert.Equal("OnHomeThemeToggle", Attr(toggle, "Click"));
+        Assert.NotNull(Attr(toggle, "AutomationProperties.Name"));
+        Assert.Same(toggle.Parent, network.Parent);
+        Assert.Equal("Horizontal", Attr(toggle.Parent!, "Orientation"));
+        Assert.Equal("2", Attr(toggle.Parent!, "Grid.Column"));
+        Assert.True(toggle.ElementsAfterSelf().Contains(network));
+        var icon = Assert.Single(toggle.Elements());
+        Assert.Equal("24", Attr(icon, "Width"));
+        Assert.Equal("24", Attr(icon, "Height"));
+    }
+
+    [Fact]
     public void Le_menu_et_les_messages_restent_lisibles_sur_petit_ecran()
     {
         var frame = XDocument.Load(Source("Views/PhoneFrame.axaml"));

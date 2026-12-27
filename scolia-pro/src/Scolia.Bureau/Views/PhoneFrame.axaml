@@ -188,8 +188,16 @@
         </Border>
         <TextBlock x:Name="PhonePageHeading" Text="{Binding PhonePage.Heading}"
                    TextWrapping="Wrap" ToolTip.Tip="{Binding PhonePage.Heading}" />
+        <!-- L'apparence se change en un seul toucher, seulement depuis l'accueil du rôle.
+             Le groupe partage la colonne des commandes : aucun changement des lignes du titre. -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
+        <Button x:Name="PhoneThemeToggle" Classes="phoneicon" IsVisible="{Binding ShowPhoneThemeToggle}"
+                Width="48" Height="48" Click="OnHomeThemeToggle" ToolTip.Tip="Activer le thème sombre"
+                AutomationProperties.Name="Activer le thème sombre">
+          <mi:MaterialIcon x:Name="PhoneThemeIcon" Kind="WeatherNight" Width="24" Height="24" />
+        </Button>
         <!-- Présence : les autres postes connectés ; le point vert bat quand l'un d'eux enregistre quelque chose -->
-        <Button x:Name="PhoneNetwork" Grid.Column="2" Classes="phoneicon" Command="{Binding NetworkCommand}" ToolTip.Tip="Réseau et activité" AutomationProperties.Name="{Binding Sync.StatusText}">
+        <Button x:Name="PhoneNetwork" Classes="phoneicon" Command="{Binding NetworkCommand}" ToolTip.Tip="Réseau et activité" AutomationProperties.Name="{Binding Sync.StatusText}">
           <Panel>
             <mi:MaterialIcon Kind="LanDisconnect" Foreground="{DynamicResource ToneOrange}" IsVisible="{Binding Sync.Offline}" />
             <Panel IsVisible="{Binding Sync.Online}">
@@ -201,6 +209,7 @@
             </Panel>
           </Panel>
         </Button>
+        </StackPanel>
         <Button Grid.Column="3" Classes="phoneicon" Command="{Binding HeaderSearch.Toggle}"
                 IsVisible="{Binding HeaderSearch.IsVisible}" ToolTip.Tip="{Binding HeaderSearch.SearchHint}" AutomationProperties.Name="{Binding HeaderSearch.SearchHint}">
           <Panel>

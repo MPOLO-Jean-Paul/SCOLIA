@@ -455,6 +455,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             Raise(nameof(HasPage));
             Raise(nameof(IsStartPage));
             Raise(nameof(IsHomePage));
+            Raise(nameof(ShowPhoneThemeToggle));
             Raise(nameof(ShowWorkspaceTab));
             Raise(nameof(StartNavigation));
             Raise(nameof(SidebarShown));
@@ -477,6 +478,13 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public bool HasPage => current is not null;
     public bool IsStartPage => current is StartPage;
     public bool IsHomePage => current is HomePage;
+
+    // Toutes les destinations initiales des métiers, sans afficher cette
+    // commande sur les dossiers, les paiements ou les pages de détail.
+    public bool ShowPhoneThemeToggle => phone && (Platform.IsMobile || Preferences.MobileLayout)
+        && current is not null && PhoneTabs.FirstOrDefault()?.PageType == current.GetType()
+        && current is HomePage or TeacherHomePage or TeacherCurriculumPage or PromoterDashboardPage
+            or StudentResultsPage or ParentPortalPage;
     public bool ShowWorkspaceTab => HasPage && !IsStartPage && !IsHomePage;
     public StartPage? StartNavigation => current as StartPage;
 
@@ -2395,6 +2403,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             Raise(nameof(PageScroll));
             Raise(nameof(DesktopPage));
             Raise(nameof(PhonePage));
+            Raise(nameof(ShowPhoneThemeToggle));
             Current?.PhoneChanged();
         }
     }
@@ -2420,6 +2429,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         PhoneTabs = PhoneTabOrder.Where(t => !nativeMobile || t != typeof(StartPage))
             .Select(t => items.FirstOrDefault(i => i.PageType == t)).OfType<NavItemVm>().Take(limit).ToList();
         Raise(nameof(PhoneTabs));
+        Raise(nameof(ShowPhoneThemeToggle));
         RebuildPhoneTools();
     }
 
