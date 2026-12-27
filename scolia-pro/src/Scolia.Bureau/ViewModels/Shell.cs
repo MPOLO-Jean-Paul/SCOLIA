@@ -2539,8 +2539,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // Une catégorie n'ayant qu'une rubrique montre d'emblée ses outils.
         if (block.NavigationGroups.Count + block.ToolGroups.Count == 1)
         {
-            if (block.NavigationGroups.FirstOrDefault() is { } navigation) navigation.IsExpanded = true;
-            if (block.ToolGroups.FirstOrDefault() is { } tools) tools.IsExpanded = true;
+            if (block.NavigationGroups.Count == 1) block.NavigationGroups[0].IsExpanded = true;
+            if (block.ToolGroups.Count == 1) block.ToolGroups[0].IsExpanded = true;
         }
     }
 

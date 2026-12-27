@@ -360,7 +360,7 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
     };
     public MaterialIconKind Icon => NavigationGroups.FirstOrDefault(g => g.HasTitle)?.Icon
         ?? NavigationGroups.SelectMany(g => g.Items).FirstOrDefault()?.Icon
-        ?? ToolGroups.FirstOrDefault()?.Icon ?? MaterialIconKind.Cog;
+        ?? (ToolGroups.Count > 0 ? ToolGroups[0].Icon : MaterialIconKind.Cog);
     // Ne citer que les destinations réellement accordées au compte, y compris lorsqu'une
     // institution ne dispose que d'une partie de ses modules ou de son catalogue.
     public string Summary
