@@ -412,23 +412,25 @@ public sealed class SkiaDocumentService : IDocumentService
         var page = 0;
         return PdfFlow.Create(PdfFlow.A4Width, PdfFlow.A4Height, 0, f =>
         {
+            var physicalPage = 0;
             for (page = 0; page < pages.Count; page++)
+            foreach (var back in d.Kind == StudentCardKind.ExamAccess ? new[] { false } : new[] { false, true })
             {
-                if (page > 0) f.Ensure(f.Height + 1);
+                if (physicalPage++ > 0) f.Ensure(f.Height + 1);
                 var cards = pages[page];
                 for (var i = 0; i < cards.Count; i++)
                 {
-                    var (row, col) = (i / 2, i % 2);
-                    var x = Mm(StudentCardRules.MarginMm + col * (StudentCardRules.CardWidthMm + StudentCardRules.ColumnGapMm));
+                    var (row, col) = (i / 2, back ? 1 - i % 2 : i % 2);
+                    var x = Mm(IdentityCardDesign.LeftMarginMm(back) + col * (StudentCardRules.CardWidthMm + StudentCardRules.ColumnGapMm));
                     var y = Mm(StudentCardRules.MarginMm + row * (StudentCardRules.CardHeightMm + StudentCardRules.RowGapMm));
-                    Card(f, d, cards[i], logo, plan, x, y);
+                    Card(f, d, cards[i], logo, plan, x, y, back);
                 }
-                CutLines(f);
+                CutLines(f, back);
             }
         });
     }
 
-    private static void Card(PdfFlow f, CardDocument d, CardItem card, byte[] logo, CardDesign.HeaderPlan plan, float x, float y)
+    private static void Card(PdfFlow f, CardDocument d, CardItem card, byte[] logo, CardDesign.HeaderPlan plan, float x, float y, bool back)
     {
         var canvas = f.Canvas;
         var w = Mm(StudentCardRules.CardWidthMm);
@@ -475,7 +477,8 @@ public sealed class SkiaDocumentService : IDocumentService
 
         if (d.Kind != StudentCardKind.ExamAccess)
         {
-            IdentityBody(f, d, card, x, y, w);
+            if (back) IdentityBack(f, d, card, x, y, w);
+            else IdentityBody(f, d, card, x, y, w);
             return;
         }
 
@@ -574,6 +577,31 @@ public sealed class SkiaDocumentService : IDocumentService
         f.Fill(x, y + Mm(CardDesign.BandTopMm), w, Mm(CardDesign.BandMm), card.Color.StartsWith('#') ? card.Color : "#" + card.Color);
     }
 
+    private static void IdentityBack(PdfFlow f, CardDocument d, CardItem card, float x, float y, float w)
+    {
+        var institutional = IdentityCardDesign.Institutional(d);
+        var band = card.Color.StartsWith('#') ? card.Color : "#" + card.Color;
+        if (institutional) f.Fill(x, y + Mm(IdentityCardDesign.TitleTopMm), w, Mm(IdentityCardDesign.TitleHeightMm), IdentityCardDesign.Ink);
+        else f.Fill(x + Mm(4.1f), y + Mm(17.5f), Mm(1.2f), Mm(4.2f), band);
+        void Center(string value, float top, float height, float size, bool bold, string color)
+        {
+            using var probe = CardText(bold ? "Roboto-Bold.ttf" : "Roboto-Regular.ttf", size);
+            var fit = Math.Min(size, (w - Mm(9f)) * size / Math.Max(1f, probe.MeasureText(value)));
+            using var font = CardText(bold ? "Roboto-Bold.ttf" : "Roboto-Regular.ttf", fit);
+            var metrics = font.Metrics;
+            Draw(f.Canvas, value, x + (w - font.MeasureText(value)) / 2,
+                y + Mm(top) + (Mm(height) - (metrics.Descent - metrics.Ascent)) / 2 - metrics.Ascent, font, PdfFlow.Color(color), 0);
+        }
+        Center("INFORMATIONS", IdentityCardDesign.TitleTopMm, IdentityCardDesign.TitleHeightMm, IdentityCardDesign.TitlePt, true,
+            institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
+        Center("En cas de perte, veuillez restituer cette carte", 23.1f, 3.7f, 8, false, IdentityCardDesign.BodyInk);
+        Center("au secrétariat de l’établissement.", 26.8f, 3.7f, 8, false, IdentityCardDesign.BodyInk);
+        Center(IdentityCardDesign.Year(d), 31.3f, 4.2f, 8, true, IdentityCardDesign.BodyInk);
+        f.Stroke(x + Mm(5.5f), y + Mm(38f), w - Mm(11f), Mm(9f), IdentityCardDesign.PhotoBorder, 0.5f);
+        Center("Signature / cachet de l’établissement", 38.5f, 3.1f, 6.8f, false, CardDesign.HeaderMuted);
+        f.Fill(x, y + Mm(CardDesign.BandTopMm), w, Mm(CardDesign.BandMm), band);
+    }
+
     /// <summary>Texte sur une ligne, avec un espacement entre les lettres (en cadratins).</summary>
     private static void Draw(SkiaSharp.SKCanvas canvas, string text, float x, float baseline, SkiaSharp.SKFont font, SkiaSharp.SKColor color, float tracking)
     {
@@ -605,9 +633,9 @@ public sealed class SkiaDocumentService : IDocumentService
             CardDesign.TextElements(text).Sum(g => font.MeasureText(g) + tracking * font.Size);
 
     /// <summary>Repères de découpe en pointillés, au milieu des interstices : la coupe passe entre deux cartes.</summary>
-    private static void CutLines(PdfFlow f)
+    private static void CutLines(PdfFlow f, bool back)
     {
-        var left = Mm(StudentCardRules.MarginMm);
+        var left = Mm(IdentityCardDesign.LeftMarginMm(back));
         var top = Mm(StudentCardRules.MarginMm);
         var gridW = Mm(2 * StudentCardRules.CardWidthMm + StudentCardRules.ColumnGapMm);
         var gridH = Mm(4 * StudentCardRules.CardHeightMm + 3 * StudentCardRules.RowGapMm);

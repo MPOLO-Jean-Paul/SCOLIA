@@ -11,6 +11,10 @@ public static class IdentityCardDesign
     public const string BodyInk = "#202B3C";
     public const string PhotoFill = "#F0F3F7";
     public const string PhotoBorder = "#A7B3C4";
+    // A4 portrait : le bord gauche du verso est le miroir exact du bord droit du recto.
+    public static float LeftMarginMm(bool back) => back
+        ? 210f - StudentCardRules.MarginMm - (2 * StudentCardRules.CardWidthMm + StudentCardRules.ColumnGapMm)
+        : StudentCardRules.MarginMm;
     public static bool Institutional(CardDocument d) => d.IdentityStyle == StudentIdentityStyle.Institutional;
     public static bool Emphasized(int field) => field is 0 or 2 or 4;
     public const float TitleTopMm = 16.8f;

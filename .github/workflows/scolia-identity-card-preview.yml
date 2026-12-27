@@ -32,6 +32,7 @@ jobs:
           sudo apt-get install -y -qq poppler-utils >/dev/null
           python3 scripts/verifier-cartes-identite-pdf.py artifacts/cartes-identite
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: scolia-cartes-identite-apercus
           path: scolia-pro/artifacts/cartes-identite/

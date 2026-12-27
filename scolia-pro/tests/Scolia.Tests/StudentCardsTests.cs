@@ -138,7 +138,7 @@ public sealed class StudentCardsApiTests : IDisposable
     {
         var student = await admin.Post("/api/apprenants", new
         {
-            identity = new { lastName, middleName = "Kabeya", firstName = "Grace", birthPlace = "Lubumbashi", birthDate = new DateOnly(2007, 3, 14), birthPlace = "Lubumbashi", gender = "F", guardianPhone = "0812345678", guardianName = "Parent" },
+            identity = new { lastName, middleName = "Kabeya", firstName = "Grace", birthPlace = "Lubumbashi", birthDate = new DateOnly(2007, 3, 14), gender = "F", guardianPhone = "0812345678", guardianName = "Parent" },
             promotionId, confirmDuplicate = false,
         }).Ok();
         // Une carte n'affiche jamais le matricule technique : elle requiert
@@ -369,7 +369,7 @@ public sealed class StudentCardsApiTests : IDisposable
         var student = await admin.Post("/api/apprenants", new
         {
             identity = new { lastName = "MODELE", middleName = "FICTIF", firstName = "Grace",
-                birthDate = new DateOnly(2007, 3, 14), gender = "F", guardianPhone = "0812345678",
+                birthDate = new DateOnly(2007, 3, 14), birthPlace = "Lubumbashi", gender = "F", guardianPhone = "0812345678", guardianName = "Parent fictif",
                 permanentNumber = "00000000001234" },
             promotionId = promotion, confirmDuplicate = false,
         }).Ok();

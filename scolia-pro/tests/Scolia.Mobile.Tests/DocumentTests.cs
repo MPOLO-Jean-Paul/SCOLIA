@@ -173,7 +173,12 @@ public sealed class DocumentTests
             Assert.True(IdentityCardDesign.PhotoTopMm + IdentityCardDesign.PhotoHeightMm < CardDesign.BandTopMm);
             Assert.All(IdentityCardDesign.Fields(cards[0]), field => Assert.DoesNotContain("ANON-EXAM-SECRET", field));
             var mobile = phone.StudentCards(doc);
-            AssertPdf(mobile, 2);
+            AssertPdf(mobile, 4);
+            foreach (var count in new[] { 1, 8 })
+            {
+                AssertPdf(phone.StudentCards(doc with { Cards = cards.Take(count).ToList() }), 2);
+                Assert.StartsWith("%PDF", Encoding.ASCII.GetString(new DocumentService().StudentCards(doc with { Cards = cards.Take(count).ToList() }), 0, 4));
+            }
             var desktop = new DocumentService().StudentCards(doc);
             Assert.StartsWith("%PDF", Encoding.ASCII.GetString(desktop, 0, 4));
             Keep(file + (style == StudentIdentityStyle.Institutional ? "-A-institutionnelle" : "-B-minimale"), mobile, () => desktop);

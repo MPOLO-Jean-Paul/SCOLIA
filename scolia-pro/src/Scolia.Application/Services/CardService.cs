@@ -193,7 +193,7 @@ public sealed class CardService(IAppDbContext db, IWriteGate gate, IAuditLog aud
                     string.Empty, PermanentNumber: r.PermanentNumber, IdentityPhoto: photos.GetValueOrDefault(r.StudentId)));
         var document = new CardDocument(header, string.Empty, year.Label, cards, kind);
         var bytes = documents.StudentCards(document);
-        var pages = StudentCardRules.PagesFor(cards.Count);
+        var pages = 2 * StudentCardRules.PagesFor(cards.Count);
         var fileName = $"cartes-{(kind == StudentCardKind.UniversityIdentity ? "etudiants" : "eleves")}-{year.Label}.pdf";
         // Un aperçu n'altère ni le dossier ni l'historique des cartes d'examen. L'export est journalisé sans noms.
         if (!input.Preview)

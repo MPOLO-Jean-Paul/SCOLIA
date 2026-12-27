@@ -315,7 +315,7 @@ public class CardsPage : PageViewModel
         var file = Files.Save(bytes, $"{(preview ? "apercu-" : "")}cartes-{category}.pdf");
         // Le fichier est ouvert dans le lecteur PDF natif du poste, avec sa commande d'impression.
         Files.Open(file);
-        Shell.Notify((preview ? "Aperçu PDF ouvert." : print ? "PDF ouvert. Imprimez à 100 % (taille réelle)." :
+        Shell.Notify((preview ? "Aperçu PDF ouvert." : print ? "PDF ouvert. Imprimez en recto-verso, bord long, à 100 %." :
             "PDF enregistré et ouvert dans le lecteur du poste.") + (skipped > 0 ? $" {skipped} dossier(s) écarté(s)." : ""));
     }
 
