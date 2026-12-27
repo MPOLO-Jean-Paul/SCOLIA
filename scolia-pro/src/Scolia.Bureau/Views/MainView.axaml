@@ -698,7 +698,16 @@
 
       <!-- Contenu de la page -->
       <Grid Grid.Row="2" Grid.Column="1" IsVisible="{Binding HasPage}" RowDefinitions="Auto,*">
-        <views:GuidePanelView DataContext="{Binding Current.Guidance}" Margin="20,0,20,0" />
+        <StackPanel>
+          <!-- Des données ont changé sur un autre poste pendant une saisie : la page attend qu'on le demande -->
+          <Button x:Name="DesktopRemoteNotice" Classes="remotechip" Command="{Binding ApplyRemoteCommand}" IsVisible="{Binding RemoteWaiting}" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,6,0,6">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <mi:MaterialIcon Kind="ArrowDownBoldCircleOutline" Width="16" Height="16" />
+              <TextBlock Text="Nouvelles données d'un autre poste · Afficher" />
+            </StackPanel>
+          </Button>
+          <views:GuidePanelView DataContext="{Binding Current.Guidance}" Margin="20,0,20,0" />
+        </StackPanel>
         <!-- Sur téléphone, la page entière défile ; sur l'ordinateur, chaque page garde sa hauteur et ses tableaux défilent -->
         <ScrollViewer x:Name="PageScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="{Binding PageScroll}">
           <TransitioningContentControl x:Name="PageHost" Content="{Binding DesktopPage}" IsTransitionReversed="{Binding NavigatingBack}"
@@ -726,13 +735,6 @@
           </Grid>
         </Border>
 
-        <!-- Des données ont changé sur un autre poste pendant une saisie : la page attend qu'on le demande -->
-        <Button Grid.Row="1" Classes="remotechip" Command="{Binding ApplyRemoteCommand}" IsVisible="{Binding RemoteWaiting}" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,6,0,0">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <mi:MaterialIcon Kind="ArrowDownBoldCircleOutline" Width="16" Height="16" />
-            <TextBlock Text="Nouvelles données d'un autre poste · Afficher" />
-          </StackPanel>
-        </Button>
       </Grid>
       <ProgressBar Grid.Row="2" Grid.Column="1" IsIndeterminate="True" IsVisible="{Binding Current.Busy}" VerticalAlignment="Top" Height="2" MinHeight="2" />
 
