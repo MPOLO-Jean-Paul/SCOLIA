@@ -3574,6 +3574,26 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         }
         CheckRole("Conseil de premier démarrage visible", initialPage.Guidance.Visible);
         RenderRole("guide-premiers-pas");
+        // Signal distant synthétique : le nouvel en-tête ne doit masquer aucun conseil.
+        var noticeProperty = shell.GetType().GetProperty(nameof(shell.RemoteWaiting))!;
+        var previousNotice = shell.RemoteWaiting;
+        try
+        {
+            noticeProperty.SetValue(shell, true);
+            Wait(Task.Delay(80));
+            RenderRole("guide-avec-notice");
+            var notice = window.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(c => c.Name == (Preferences.MobileLayout ? "PhoneRemoteNotice" : "DesktopRemoteNotice") && c.IsEffectivelyVisible);
+            var panel = window.GetVisualDescendants().OfType<GuidePanelView>()
+                .SingleOrDefault(c => c.IsEffectivelyVisible);
+            CheckRole("La notification distante reste accessible sans recouvrir le guide",
+                notice is not null && panel is not null &&
+                notice.TranslatePoint(default, window) is { } noticeStart &&
+                panel.TranslatePoint(default, window) is { } panelStart &&
+                noticeStart.Y + notice.Bounds.Height <= panelStart.Y + 1);
+        }
+        finally { noticeProperty.SetValue(shell, previousNotice); }
+
         Wait(guideAccess.Open.ExecuteAsync());
         CheckRole("Guide adapté aux destinations du compte", shell.Current is GuidedUsePage guided && guided.Steps.Count > 0);
         RenderRole("guide-par-role");
