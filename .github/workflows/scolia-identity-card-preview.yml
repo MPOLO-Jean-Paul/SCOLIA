@@ -1,0 +1,41 @@
+name: SCOLIA - cartes d'identite scolaires (apercu)
+on:
+  push:
+    branches: ['feat/native-identity-cards-20261227']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apercu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: scolia-pro
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        id: dotnet
+        continue-on-error: true
+        with:
+          global-json-file: scolia-pro/global.json
+      - name: .NET de secours
+        if: steps.dotnet.outcome == 'failure'
+        run: bash scripts/installer-dotnet.sh
+      - name: Documents synthetiques (Android et ordinateur)
+        env:
+          SCOLIA_PDF_DIR: ${{ github.workspace }}/scolia-pro/artifacts/cartes-identite
+        run: dotnet test tests/Scolia.Mobile.Tests/Scolia.Mobile.Tests.csproj -c Release --filter "FullyQualifiedName~Cartes_identite_deux_moteurs|FullyQualifiedName~Dix_cartes_donnent_deux_pages_de_huit_cartes"
+      - name: Vérification des PDF et images
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils >/dev/null
+          python3 scripts/verifier-cartes-identite-pdf.py artifacts/cartes-identite
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scolia-cartes-identite-apercus
+          path: scolia-pro/artifacts/cartes-identite/
+          if-no-files-found: error
+      - name: API et non-regression
+        run: dotnet test tests/Scolia.Tests/Scolia.Tests.csproj -c Release --filter "FullyQualifiedName~StudentCardsApiTests|FullyQualifiedName~CardGeneratorContractTests"

@@ -344,6 +344,10 @@ public sealed record BackupCleanup(int Garder, int PlusAnciennesQue);
 
 /// <summary>Export des cartes : format « pdf » (par défaut) ou « docx ».</summary>
 public sealed record CardExportRequest(IReadOnlyList<Guid> EnrollmentIds, int Month, int Year, int Copies, bool IncludeLeft, string? Format = null);
+/// <summary>Identité scolaire : référence officielle seulement, sans code anonyme, adresse, téléphone ni photo binaire.</summary>
+public sealed record IdentityCardCandidateDto(Guid EnrollmentId, string PermanentNumber, string FullName, string PromotionCode,
+    string Status, bool Eligible, bool IdentityComplete, bool DuplicateNumber, bool HasPhoto);
+public sealed record IdentityCardExportRequest(IReadOnlyList<Guid> EnrollmentIds, int Copies = 1, bool IncludePhoto = false, bool Preview = false);
 
 public sealed record CardBatchDto(Guid Id, DateTime CreatedAtUtc, string Session, string PromotionLabel, int StudentCount, int CardCount, int PageCount,
     string Format, string FileName, string CreatedBy);

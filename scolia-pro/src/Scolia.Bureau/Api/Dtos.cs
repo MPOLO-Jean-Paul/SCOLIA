@@ -13,7 +13,7 @@ public sealed record YearProposalDto(string Label);
 public sealed record RevisionDto(long Revision);
 
 /// <summary>Version de l'API réellement utilisée pour exporter les documents, distincte de celle du téléphone.</summary>
-public sealed record ServerHealthDto(string Statut, string? Version, string? CardGenerator = null);
+public sealed record ServerHealthDto(string Statut, string? Version, string? CardGenerator = null, string? IdentityCardGenerator = null);
 
 /// <summary>Ligne du registre disciplinaire, telle que le serveur la renvoie.</summary>
 public sealed record DisciplineRowDto(Guid Id, Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string Measure, string Reason,
@@ -105,6 +105,8 @@ public sealed record SchoolBulletinPreviewDto(
     IReadOnlyList<SchoolBulletinEntryDto>? UnassignedEntries = null);
 
 /// <summary>Apprenant proposé pour les cartes d'accès, avec son diagnostic.</summary>
+public sealed record IdentityCardCandidateDto(Guid EnrollmentId, string PermanentNumber, string FullName, string PromotionCode,
+    string Status, bool Eligible, bool IdentityComplete, bool DuplicateNumber, bool HasPhoto);
 public sealed record CardCandidateDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string Status, bool Eligible,
     bool IdentityComplete, bool DuplicateMatricule, bool HasAnonymousCode = true);
 

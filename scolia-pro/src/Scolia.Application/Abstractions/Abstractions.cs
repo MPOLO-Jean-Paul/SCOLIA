@@ -169,9 +169,12 @@ public sealed record SchoolCardHeader(
     string? Phone = null, string? Email = null, string? Website = null, string? Motto = null);
 
 /// <summary>Une carte à imprimer. La couleur est celle de la promotion ; le QR contient l'identité, la classe, l'établissement, la session et l'année.</summary>
-public sealed record CardItem(string LastName, string MiddleName, string FirstName, string Classe, string Color, string QrText, string Matricule = "");
+public enum StudentCardKind { ExamAccess, PupilIdentity, UniversityIdentity }
+public sealed record CardItem(string LastName, string MiddleName, string FirstName, string Classe, string Color, string QrText,
+    string Matricule = "", string PermanentNumber = "", byte[]? IdentityPhoto = null);
 
-public sealed record CardDocument(SchoolCardHeader Header, string Session, string AcademicYear, IReadOnlyList<CardItem> Cards);
+public sealed record CardDocument(SchoolCardHeader Header, string Session, string AcademicYear, IReadOnlyList<CardItem> Cards,
+    StudentCardKind Kind = StudentCardKind.ExamAccess);
 
 /// <summary>Partie d'un rapport : un titre, un tableau, et un texte quand il n'y a rien à montrer.</summary>
 public sealed record ReportSection(string Title, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows,
