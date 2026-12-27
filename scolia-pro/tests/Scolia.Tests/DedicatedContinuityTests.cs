@@ -177,6 +177,29 @@ public sealed class DedicatedContinuityTests
         finally { Directory.Delete(directory, true); }
     }
 
+    [Fact]
+    public void Observed_retired_authority_preserves_local_file_across_process_sessions()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "scolia-retired-cache-test", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var room = new Uri("http://ancienne-autorite.scolia.invalid/");
+            var store = new OfflineStore(room, directory) { User = "demo" };
+            store.Enqueue(new OutboxItem { User = "demo", Method = "POST", Path = "api/paiements", Key = "pending-test", Body = "{}" });
+            store.MarkAuthorityRetired();
+            var reopened = new OfflineStore(room, directory) { User = "demo" };
+            Assert.True(reopened.IsAuthorityRetired);
+            Assert.Single(reopened.Outbox());
+            Assert.False(ScoliaClient.HasPendingDelegatedMailboxWork(reopened));
+            using var client = new ScoliaClient(room) { Offline = reopened };
+            Assert.True(client.AuthorityRetired);
+            var other = new OfflineStore(new Uri("http://nouvelle-autorite.scolia.invalid/"), directory) { User = "demo" };
+            Assert.False(other.IsAuthorityRetired);
+            Assert.Empty(other.Outbox());
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     private static int FreePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);

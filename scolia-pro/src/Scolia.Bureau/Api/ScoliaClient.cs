@@ -30,13 +30,40 @@ public sealed partial class ScoliaClient : IDisposable
     private static readonly AsyncLocal<string?> CurrentLocks = new();
 
     /// <summary>Données gardées sur l'appareil ; null tant qu'aucune session n'est ouverte.</summary>
-    public Infrastructure.OfflineStore? Offline { get; set; }
+    private Infrastructure.OfflineStore? offline;
+    public Infrastructure.OfflineStore? Offline
+    {
+        get => offline;
+        set
+        {
+            offline = value;
+            if (authorityRetired) RememberRetiredAuthority();
+        }
+    }
 
     /// <summary>L'ordinateur principal répond : faux après une coupure, jusqu'à la prochaine réponse.</summary>
     public bool IsOnline => online;
     /// <summary>Dernière décision vérifiée du serveur. Le serveur reste autorité
     /// pour tout poste ; le cache évite seulement les écritures hors ligne interdites.</summary>
     public bool LicenseReadOnly { get; set; }
+    private bool authorityRetired;
+    public bool AuthorityRetired => authorityRetired || Offline?.IsAuthorityRetired == true;
+    private void ObserveAuthority(HttpResponseMessage response)
+    {
+        if (!authorityRetired && response.Headers.TryGetValues("X-Scolia-Authority-Retired", out var values) && values.Contains("1"))
+        {
+            authorityRetired = true;
+            RememberRetiredAuthority();
+        }
+    }
+    private void RememberRetiredAuthority()
+    {
+        // Un en-tête sur LAN HTTP non chiffré n'est pas une preuve durable ;
+        // le relais chiffré, HTTPS ou ce poste local peuvent seuls la mémoriser.
+        if (Offline is not { } store || !(IsLongDistance || Server.IsLoopback || Server.Scheme == Uri.UriSchemeHttps)) return;
+        try { store.MarkAuthorityRetired(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
+    }
 
     public event Action<bool>? ConnectivityChanged;
 
@@ -77,6 +104,7 @@ public sealed partial class ScoliaClient : IDisposable
         if (server == Server && remoteLink is null) return;
         remoteLink = null;
         LicenseReadOnly = false;
+        authorityRetired = false;
         // La copie locale n'est conservée que si une preuve cryptographique
         // a reconnu le même serveur malgré le changement d'adresse.
         if (!sameVerifiedSchool) Offline = null;
@@ -103,6 +131,7 @@ public sealed partial class ScoliaClient : IDisposable
         var previous = http;
         remoteLink = link;
         LicenseReadOnly = false;
+        authorityRetired = false;
         Offline = null;
         cookies = new CookieContainer();
         Server = link.VirtualServer;
@@ -290,11 +319,14 @@ public sealed partial class ScoliaClient : IDisposable
             // Une sonde ne doit jamais attendre les 60 secondes du délai d'une écriture.
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
             probe.CancelAfter(maximumWait is { } limit && limit < ProbeTimeout ? limit : ProbeTimeout);
-            using var response = await http.GetAsync("api/sante", probe.Token);
+            var sourceHttp = http;
+            using var response = await sourceHttp.GetAsync("api/sante", probe.Token);
+            if (!ReferenceEquals(http, sourceHttp)) return false;
             // Une sonde négative doit être annoncée à la synchronisation :
             // autrement le poste reste affiché « en ligne » après une coupure VPN.
+            ObserveAuthority(response);
             SetOnline(response.IsSuccessStatusCode);
-            if (!response.IsSuccessStatusCode) RetryCloudDepositWhileHostUnavailable();
+            if (!response.IsSuccessStatusCode && !AuthorityRetired) RetryCloudDepositWhileHostUnavailable();
             return response.IsSuccessStatusCode;
         }
         catch (HttpRequestException)
@@ -521,6 +553,8 @@ public sealed partial class ScoliaClient : IDisposable
             payload["idempotencyKey"] = key;
             body = payload;
         }
+        if (AuthorityRetired && Queueable(method, path))
+            throw new ApiException("Ancien serveur retiré. Rejoignez le nouveau serveur ; les opérations en attente sont conservées pour rapprochement.", 410) { Code = "serveur_retire" };
         if (LicenseReadOnly && Queueable(method, path))
             throw new ApiException("Licence SCOLIA en lecture seule : cette modification est suspendue.", 423)
             { Code = "licence_lecture_seule" };
@@ -599,7 +633,8 @@ public sealed partial class ScoliaClient : IDisposable
         {
             if (durable is not null && sourceStore is not null)
             {
-                if (ex.Status == 423)
+                if (AuthorityRetired) { /* conserver l'opération : rapprochement humain sur le nouvel hôte. */ }
+                else if (ex.Status == 423)
                 {
                     // Action NOUVELLE refusée pour licence : ne pas créer un
                     // faux conflit ni une écriture que l'école n'a pas le droit de faire.
@@ -620,14 +655,14 @@ public sealed partial class ScoliaClient : IDisposable
     /// </summary>
     public async Task<(int Sent, int Refused)> FlushAsync(CancellationToken ct = default)
     {
-        if (Offline is null) return (0, 0);
+        if (Offline is null || AuthorityRetired) return (0, 0);
         await flushGate.WaitAsync(ct);
         try
         {
         int sent = 0, refused = 0;
         var connectionLost = false;
         var flushingStore = Offline;
-        if (flushingStore is null) return (0, 0);
+        if (flushingStore is null || AuthorityRetired) return (0, 0);
         var flushingUser = flushingStore.User;
         if (string.IsNullOrWhiteSpace(flushingUser)) return (0, 0);
         var flushingGeneration = flushingStore.ReadGeneration;
@@ -661,6 +696,8 @@ public sealed partial class ScoliaClient : IDisposable
                 };
                 request.Headers.Add("Idempotency-Key", item.Key);
                 using var response = await flushingHttp.SendAsync(request, ct);
+                if (ReferenceEquals(http, flushingHttp)) ObserveAuthority(response);
+                if (AuthorityRetired) break; // Ancienne autorité retirée : conserver la file pour rapprochement humain.
                 if (!ReferenceEquals(Offline, flushingStore) || !ReferenceEquals(http, flushingHttp) ||
                     flushingStore.ReadGeneration != flushingGeneration) break;
                 if (response.StatusCode == HttpStatusCode.Accepted)
@@ -870,6 +907,7 @@ public sealed partial class ScoliaClient : IDisposable
         if (etag is not null)
             request.Headers.TryAddWithoutValidation("If-None-Match", etag);
         var response = await sourceHttp.SendAsync(request, ct);
+        if (ReferenceEquals(http, sourceHttp)) ObserveAuthority(response);
         if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotModified)
         {
             if (ReferenceEquals(http, sourceHttp)) SetOnline(true);
@@ -889,7 +927,9 @@ public sealed partial class ScoliaClient : IDisposable
             request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString("N"));
             if (CurrentLocks.Value is { } locks) request.Headers.Add("X-Scolia-Verrou", locks);
         }
-        var response = await http.SendAsync(request, ct);
+        var sourceHttp = http;
+        var response = await sourceHttp.SendAsync(request, ct);
+        if (ReferenceEquals(http, sourceHttp)) ObserveAuthority(response);
         if (response.IsSuccessStatusCode)
         {
             SetOnline(true);

@@ -253,6 +253,7 @@ public static class ScoliaHost
             var handoff = http.RequestServices.GetRequiredService<AuthorityHandoff>();
             if (handoff.IsRetired)
             {
+                http.Response.Headers["X-Scolia-Authority-Retired"] = "1";
                 if (AuthorityHandoff.RecoveryOnly(http)) { await next(); return; }
                 http.Response.StatusCode = StatusCodes.Status410Gone;
                 await http.Response.WriteAsJsonAsync(new { title = "Ancien serveur retiré. Rejoignez le nouveau serveur de votre établissement.", code = "serveur_retire" });

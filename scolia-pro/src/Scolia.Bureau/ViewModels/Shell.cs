@@ -410,7 +410,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public string UserInitials => session is null ? string.Empty : Initials(session.DisplayName);
     /// <summary>Nom affiché en tête du volet latéral, au-dessus de « Compte et poste ».</summary>
     public string AccountName => session?.DisplayName ?? string.Empty;
-    public string ServerLine => IsServerComputer
+    public string ServerLine => api.AuthorityRetired ? "Ancien serveur retiré · rejoindre le nouveau serveur" : IsServerComputer
         ? $"Serveur de l'établissement · port {api.Server.Port}"
         : api.IsLongDistance ? "Internet chiffré · relais SCOLIA"
         : ConnectionStore.Load() is { IsRemote: true } direct ? $"Réseau local · {direct.School ?? direct.Machine}" : $"Serveur {api.Server.Host}:{api.Server.Port}";

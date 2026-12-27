@@ -119,9 +119,10 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public bool IsLinked => !shell.IsServerComputer;
     /// <summary>Un poste relié peut devenir le serveur : tout ordinateur, et le téléphone qui en a les moyens.</summary>
     // Ce poste ne doit jamais devenir une deuxième autorité d'une base dédiée.
-    public bool CanBecomeServer => IsLinked && !dedicatedServer && Platform.CanHostServer;
+    public bool CanBecomeServer => IsLinked && !dedicatedServer && !shell.Api.AuthorityRetired && Platform.CanHostServer;
     public bool IsDedicatedServer => IsLinked && dedicatedServer;
-    public bool CanInviteDedicated => IsDedicatedServer && shell.Can("utilisateurs.gerer");
+    public bool CanInviteDedicated => IsDedicatedServer && !shell.Api.AuthorityRetired && shell.Can("utilisateurs.gerer");
+    public bool CanCreateSourceInvitation => IsServerComputer && !SourceRetired && !shell.Api.AuthorityRetired && shell.Can("utilisateurs.gerer");
     public bool ShowSourceTransfer => IsServerComputer && shell.Can("parametres.ecrire") && shell.Can("sauvegardes.gerer");
     public bool CanRetireSource => ShowSourceTransfer && !retiredSource;
     public bool SourceRetired => ShowSourceTransfer && retiredSource;
@@ -135,11 +136,11 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public bool IsPhoneServer => Platform.IsMobile && IsServerComputer;
     public bool IsPhoneClient => Platform.IsMobile && !IsServerComputer;
 
-    public string ConnectionTitle => IsServerComputer
+    public string ConnectionTitle => shell.Api.AuthorityRetired || SourceRetired ? "Ancien serveur retiré" : IsServerComputer
         ? (Platform.IsMobile ? "Ce téléphone est le serveur de l'établissement" : "Cet ordinateur est le serveur de l'établissement")
         : IsDedicatedServer ? "Serveur indépendant de l'établissement" : $"Relié à {ConnectionStore.Load()?.School ?? "l'établissement"}";
 
-    public string ConnectionLine => IsServerComputer
+    public string ConnectionLine => shell.Api.AuthorityRetired || SourceRetired ? "Aucune écriture ne sera confirmée ici. Reliez ce poste au nouveau serveur ; rapprochement des opérations anciennes nécessaire." : IsServerComputer
         ? (Platform.IsMobile ? "Les données de l'établissement sont sur ce téléphone. Les autres téléphones et ordinateurs du même Wi-Fi le trouvent et s'y connectent."
             : lanEnabled ? "Les autres ordinateurs qui ont SCOLIA le trouvent et s'y connectent automatiquement."
                          : "Le partage n'est pas ouvert : les autres ordinateurs ne le voient pas encore.")
@@ -228,14 +229,14 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public RemoteConnectionViewModel Remote { get; }
 
     /// <summary>Les voies ouvertes vers ce serveur, en une phrase : ce qui manque pour qu'un autre appareil le joigne.</summary>
-    public string AccessSummary => (lanEnabled, Remote.IsActive) switch
+    public string AccessSummary => SourceRetired ? "Ce stockage est archivé. Retrouvez le nouvel hôte et ne réactivez pas le partage." : (lanEnabled, Remote.IsActive) switch
     {
         (true, true) => "Ouvert sur le Wi-Fi et par Internet : les appareils autorisés joignent ce serveur où qu'ils soient.",
         (true, false) => "Ouvert sur le Wi-Fi de l'établissement. Les appareils hors de ce réseau ne peuvent pas le joindre.",
         (false, true) => "Ouvert par Internet uniquement. Sur le Wi-Fi, les autres postes passent aussi par Internet.",
         _ => "Aucun autre appareil ne peut le joindre. Ouvrez le partage sur le Wi-Fi ou l'accès par Internet ci-dessous.",
     };
-    public string AccessTitle => lanEnabled || Remote.IsActive ? "Les autres appareils peuvent joindre ce serveur" : "Ce serveur n'est pas partagé";
+    public string AccessTitle => SourceRetired ? "Ancien serveur retiré" : lanEnabled || Remote.IsActive ? "Les autres appareils peuvent joindre ce serveur" : "Ce serveur n'est pas partagé";
     public Avalonia.Media.IBrush AccessBrush => ThemeBrush.Get(lanEnabled || Remote.IsActive ? "ToneGreen" : "ToneOrange");
     public string WifiState => lanEnabled ? "Wi-Fi : ouvert" : "Wi-Fi : fermé";
     public string InternetState => Remote.IsActive ? "Internet : actif" : "Internet : désactivé";
@@ -244,7 +245,7 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public Avalonia.Media.IBrush InternetBrush => Remote.StatusBrush;
 
     /// <summary>Le responsable gère les appareils autorisés sur le serveur.</summary>
-    public bool CanManageDevices => (IsServerComputer || IsDedicatedServer) && shell.Can("utilisateurs.gerer");
+    public bool CanManageDevices => !SourceRetired && !shell.Api.AuthorityRetired && (IsServerComputer || IsDedicatedServer) && shell.Can("utilisateurs.gerer");
     public ObservableCollection<AuthorizedDeviceRowVm> Devices { get; } = [];
     public bool HasDevices => Devices.Count > 0;
     public bool NoDevices => Devices.Count == 0;
@@ -361,7 +362,7 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
             if (current != shell.Api.Server || !ShowSourceTransfer) return;
             retiredSource = state.Retired;
             finalArchiveAvailable = state.ArchiveAvailable;
-            foreach (var name in new[] { nameof(SourceRetired), nameof(CanRetireSource), nameof(HasFinalArchive) }) Raise(name);
+            foreach (var name in new[] { nameof(SourceRetired), nameof(CanRetireSource), nameof(HasFinalArchive), nameof(ConnectionTitle), nameof(ConnectionLine), nameof(AccessTitle), nameof(AccessSummary), nameof(CanManageDevices), nameof(CanCreateSourceInvitation) }) Raise(name);
         }
         catch (Exception ex) when (ex is Api.ApiException or HttpRequestException or TaskCanceledException or IOException) { }
     }

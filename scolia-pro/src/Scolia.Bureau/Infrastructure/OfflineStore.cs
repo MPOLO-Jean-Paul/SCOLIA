@@ -57,6 +57,12 @@ public sealed class OfflineStore
         MigrateJournal();
     }
 
+    // Marque de l'ancienne salle/autorité, persistante pour le moteur de fond.
+    // Ne supprime jamais les opérations : elles restent à rapprocher manuellement.
+    private const string RetiredAuthorityKey = "authority:retired:v1";
+    public bool IsAuthorityRetired => database.Read(RetiredAuthorityKey) == "1";
+    public void MarkAuthorityRetired() => database.Write(RetiredAuthorityKey, "1");
+
     public static string DefaultFolder { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SCOLIA", "hors-ligne");
 

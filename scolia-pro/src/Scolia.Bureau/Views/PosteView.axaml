@@ -84,7 +84,7 @@
             </Border>
           </WrapPanel>
         </StackPanel>
-        <Button x:Name="ShowCodeButton" Grid.Column="2" Classes="primary" Command="{Binding ShowCode}" VerticalAlignment="Top"
+        <Button x:Name="ShowCodeButton" Grid.Column="2" Classes="primary" Command="{Binding ShowCode}" IsVisible="{Binding CanCreateSourceInvitation}" VerticalAlignment="Top"
                 ToolTip.Tip="Afficher le code QR à scanner sur l'autre appareil">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <mi:MaterialIcon Kind="QrcodeScan" Width="16" Height="16" />

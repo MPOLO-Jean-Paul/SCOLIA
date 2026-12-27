@@ -78,11 +78,17 @@ public sealed class AuthorityHandoff(string directory)
             finally { File.Delete(snapshot); }
             // L'archive finale doit survivre à une coupure avant que le responsable
             // réussisse à l'enregistrer sur son support externe.
+            var digest = Convert.ToHexString(SHA256.HashData(archive));
             WritePrivate(ArchivePath, archive);
             ct.ThrowIfCancellationRequested();
+            await using (var written = File.OpenRead(ArchivePath))
+            {
+                if (Convert.ToHexString(await SHA256.HashDataAsync(written, ct)) != digest)
+                    throw new IOException("Archive finale écrite mais empreinte incorrecte. Aucun retrait effectué.");
+            }
             WritePrivate(MarkerPath, JsonSerializer.SerializeToUtf8Bytes(new
             {
-                schoolId = school, at = DateTimeOffset.UtcNow, sha256 = Convert.ToHexString(SHA256.HashData(archive)),
+                schoolId = school, at = DateTimeOffset.UtcNow, sha256 = digest,
             }));
             return archive;
         }
@@ -110,6 +116,16 @@ public sealed class AuthorityHandoff(string directory)
     }
 
     public string? FinalArchive => IsRetired && File.Exists(ArchivePath) ? ArchivePath : null;
+    public async Task<string?> VerifiedFinalArchiveAsync(CancellationToken ct)
+    {
+        if (FinalArchive is not { } path) return null;
+        using var marker = JsonDocument.Parse(await File.ReadAllBytesAsync(MarkerPath, ct));
+        await using var stream = File.OpenRead(path);
+        var digest = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
+        if (!marker.RootElement.TryGetProperty("sha256", out var expected) || expected.GetString() != digest)
+            throw new DomainException("transfert", "L'archive finale ne correspond plus à son empreinte. Utilisez votre autre copie vérifiée.");
+        return path;
+    }
 
     public static bool RecoveryOnly(HttpContext http) => LicenseEndpoints.IsServerLocal(http) &&
         ((HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)) ||
@@ -126,10 +142,10 @@ public static class AuthorityHandoffEndpoints
             .RequireAuthorization(Permissions.BackupManage);
         group.MapGet("/etat", (AuthorityHandoff handoff, HttpContext http) => LicenseEndpoints.IsServerLocal(http)
             ? Results.Ok(new { retired = handoff.IsRetired, archiveAvailable = handoff.FinalArchive is not null }) : Results.Forbid());
-        group.MapGet("/archive", (AuthorityHandoff handoff, HttpContext http) =>
+        group.MapGet("/archive", async Task<IResult> (AuthorityHandoff handoff, HttpContext http, CancellationToken ct) =>
         {
             if (!LicenseEndpoints.IsServerLocal(http)) return Results.Forbid();
-            return handoff.FinalArchive is { } path ? Results.File(path, "application/octet-stream", "SCOLIA-transfert-final.scolia-enc") : Results.NotFound();
+            return await handoff.VerifiedFinalArchiveAsync(ct) is { } path ? Results.File(path, "application/octet-stream", "SCOLIA-transfert-final.scolia-enc") : Results.NotFound();
         });
         group.MapPost("/retirer", async Task<IResult> (RetirementInput input, AuthorityHandoff handoff,
             HttpContext http, ICurrentUser current, ScoliaDbContext db, IPasswordService passwords,
@@ -147,6 +163,13 @@ public static class AuthorityHandoffEndpoints
             // Arrêter ce processus après l'envoi : les tâches périodiques et
             // relais de l'ancien serveur ne doivent pas continuer comme autorité.
             http.Response.OnCompleted(() => { lifetime.StopApplication(); return Task.CompletedTask; });
+            // Même si le client coupe la connexion avant OnCompleted, ne jamais
+            // laisser les anciens services tourner indéfiniment après le retrait.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMinutes(1), lifetime.ApplicationStopping);
+                lifetime.StopApplication();
+            }, lifetime.ApplicationStopping);
             return Results.File(archive, "application/octet-stream", "SCOLIA-transfert-final.scolia-enc");
         }).RequireRateLimiting("connexion");
     }
