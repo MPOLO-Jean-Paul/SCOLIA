@@ -29,7 +29,9 @@ public sealed class CloudContinuityTests : IDisposable
     /// <summary>Console JP-Services simulée : mêmes routes et mêmes contrôles d'empreinte que le Worker.</summary>
     private sealed class FakeConsole : HttpMessageHandler
     {
-        public string SchoolToken { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        public string SchoolToken { get; private set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        public Guid SchoolId { get; set; } = Guid.NewGuid();
+        public bool Recovered { get; private set; }
         public string DepositToken { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         public string? KeyFingerprint { get; private set; }
         public bool Enabled { get; private set; }
@@ -50,7 +52,16 @@ public sealed class CloudContinuityTests : IDisposable
             static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK) =>
                 new(status) { Content = JsonContent.Create(body) };
             if (path == "/api/v1/register")
-                return Json(new { school_id = Guid.NewGuid().ToString(), school_token = SchoolToken }, HttpStatusCode.Created);
+            {
+                var input = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+                if (input.TryGetProperty("recover_only", out var recover) && recover.GetBoolean())
+                {
+                    Recovered = true;
+                    SchoolToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+                    Enabled = false;
+                }
+                return Json(new { school_id = SchoolId.ToString(), school_token = SchoolToken, recovered = Recovered }, HttpStatusCode.Created);
+            }
             if (auth != SchoolToken) return Json(new { error = "jeton" }, HttpStatusCode.Unauthorized);
             if (path == "/api/v1/heartbeat")
                 return Json(new
@@ -209,6 +220,117 @@ public sealed class CloudContinuityTests : IDisposable
         Assert.False(console.Enabled);
         var (stopped, _) = await admin.Post("/api/nuage/sauvegarder", new { }).Fail();
         Assert.Equal(HttpStatusCode.BadRequest, stopped);
+    }
+
+    [Fact]
+    public async Task A_new_server_recovers_a_verified_school_after_total_loss_without_the_old_device()
+    {
+        var console = new FakeConsole();
+        string code, oldToken;
+        Guid backupId;
+        Dictionary<string, long> expected;
+        string sourceSchool;
+        using (var source = new ScoliaApp())
+        {
+            source.Settings["Scolia:Licence:ServiceUrl"] = "https://console.example.org/";
+            using var admin = source.Client();
+            await admin.Post("/api/installation", new
+            {
+                schoolName = "Institut de test", shortName = "IT", city = "Kinshasa", currencyCode = "CDF", currencySymbol = "FC",
+                yearLabel = $"{DateTime.Now.Year - 2}-{DateTime.Now.Year - 1}", startMonth = 9, monthCount = 10,
+                adminUserName = "admin", adminDisplayName = "Administrateur", adminPassword = "Scolia2026!",
+                loadDemoData = true,
+            }).Ok();
+            var license = source.Services.GetRequiredService<SchoolLicenseService>();
+            license.OwnerHandler = console;
+            await license.EnrollAsync("Institut de test", "invitation-jp-services-source", true, CancellationToken.None);
+            await admin.Post("/api/deliberation/codes/attribution", new { }).Ok();
+            await admin.Post("/api/nuage/activation", new { enabled = true, confirm = true }).Ok();
+            code = (await admin.GetAsync("/api/nuage/code-secours").Ok()).GetProperty("code").GetString()!;
+            await admin.Post("/api/nuage/code-secours/confirmation", new { }).Ok();
+            await admin.Post("/api/nuage/sauvegarder", new { }).Ok();
+            backupId = Assert.Single(console.Backups).Id;
+            oldToken = console.SchoolToken;
+            (sourceSchool, expected) = await RecoveryCountsAsync(source.DataDirectory);
+            Assert.All(expected.Values, count => Assert.True(count > 0));
+        }
+        // Le premier serveur et son répertoire sont maintenant détruits par le fixture.
+        using var replacement = new ScoliaApp();
+        replacement.Settings["Scolia:Licence:ServiceUrl"] = "https://console.example.org/";
+        replacement.Settings["Scolia:Licence:AutomaticRegistration"] = "true";
+        var client = replacement.Client();
+        var replacementLicense = replacement.Services.GetRequiredService<SchoolLicenseService>();
+        replacementLicense.OwnerHandler = console;
+        await client.Post("/api/installation", new
+        {
+            schoolName = "Institut de test", shortName = "IT", city = "Kinshasa", currencyCode = "CDF", currencySymbol = "FC",
+            yearLabel = Http.Year(DateOnly.FromDateTime(DateTime.Now)), startMonth = 9, monthCount = 10,
+            adminUserName = "admin", adminDisplayName = "Administrateur de reprise", adminPassword = "RepriseTest2026!",
+            loadDemoData = false, recoveryMode = true,
+        }).Ok();
+        Assert.True(replacementLicense.RecoveryPending);
+        await replacementLicense.RefreshAsync();
+        Assert.False(replacementLicense.IsRegistered); // Aucune nouvelle école créée.
+        Assert.False(console.Recovered);
+        var (blocked, _) = await client.Post("/api/personnel", Staff("TEST")).Fail();
+        Assert.Equal(HttpStatusCode.Locked, blocked);
+        await replacementLicense.EnrollAsync("Institut de test", "invitation-reprise-ecole-test", true, CancellationToken.None);
+        Assert.True(console.Recovered);
+        Assert.NotEqual(oldToken, console.SchoolToken);
+        Assert.True(replacementLicense.RecoveryPending);
+        Assert.False((await client.GetAsync("/api/nuage/sauvegardes").Ok())[0].GetProperty("sameKey").GetBoolean());
+
+        // Une copie provisoire ne peut pas remplacer les bonnes archives.
+        await client.Post("/api/nuage/activation", new { enabled = true, confirm = true }).Fail();
+        await client.Post("/api/nuage/sauvegarder", new { }).Fail();
+        await client.Post($"/api/nuage/sauvegardes/{backupId}/recuperer", new { recoveryCode = CloudSeal.RecoveryCode(CloudSeal.NewKey()) }).Fail();
+
+        // L'altération du chiffrement elle-même échoue même avec nouvelle empreinte de transport.
+        var original = console.Backups.Single();
+        var damaged = original.Bytes.ToArray();
+        damaged[^1] ^= 1;
+        console.Backups[0] = (original.Id, damaged, Convert.ToHexString(SHA256.HashData(damaged)).ToLowerInvariant(), original.Key, original.At);
+        await client.Post($"/api/nuage/sauvegardes/{backupId}/recuperer", new { recoveryCode = code }).Fail();
+        console.Backups[0] = original;
+        // Le manifeste de la copie est dans le contenu authentifié : un autre établissement est rejeté.
+        var plaintext = CloudSeal.Decompress(CloudSeal.Open(original.Bytes, CloudSeal.ParseRecoveryCode(code), CloudSeal.BackupContext), 1L << 30);
+        var backups = replacement.Services.GetRequiredService<Scolia.Infrastructure.Backup.BackupService>();
+        await Assert.ThrowsAsync<DomainException>(() => backups.ImportPlainAsync(plaintext, "enligne", ownerSchoolId: Guid.NewGuid()));
+        Assert.Empty(backups.List());
+
+        var retrieved = await client.Post($"/api/nuage/sauvegardes/{backupId}/recuperer", new { recoveryCode = code }).Ok();
+        var name = retrieved.GetProperty("name").GetString();
+        Assert.NotEqual(sourceSchool, (await RecoveryCountsAsync(replacement.DataDirectory)).School);
+        await client.Post($"/api/sauvegardes/{name}/restauration", new { confirm = true, oldServerRetired = true, password = "incorrect" }).Fail();
+        await client.Post($"/api/sauvegardes/{name}/restauration", new { confirm = true, password = "RepriseTest2026!" }).Fail();
+        await client.Post($"/api/sauvegardes/{name}/restauration", new { confirm = true, oldServerRetired = true, password = "RepriseTest2026!" }).Ok();
+        Assert.False(replacementLicense.RecoveryPending);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/utilisateurs")).StatusCode);
+        using var restored = await replacement.Login("admin", "Scolia2026!");
+        var actual = await RecoveryCountsAsync(replacement.DataDirectory);
+        Assert.Equal(sourceSchool, actual.School);
+        foreach (var (table, count) in expected) Assert.Equal(count, actual.Counts[table]);
+        Assert.True((await restored.GetAsync("/api/audit/verification").Ok()).GetProperty("isIntact").GetBoolean());
+        Assert.Contains((await restored.GetAsync("/api/sauvegardes").Ok()).EnumerateArray(), b => b.GetProperty("name").GetString()!.Contains("avantrestauration", StringComparison.Ordinal));
+    }
+
+    private static async Task<(string School, Dictionary<string, long> Counts)> RecoveryCountsAsync(string directory)
+    {
+        await using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(directory, "scolia.db"), Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        await db.OpenAsync();
+        await using var command = db.CreateCommand();
+        command.CommandText = "SELECT CAST(Id AS TEXT) FROM Etablissement;";
+        var school = (string)(await command.ExecuteScalarAsync())!;
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var name in new[] { "Apprenants", "Inscriptions", "Recus", "RecusAffectations", "Notes", "CodesAnonymes", "Presences" })
+        {
+            command.CommandText = $"SELECT COUNT(*) FROM \"{name}\";";
+            counts.Add(name, (long)(await command.ExecuteScalarAsync())!);
+        }
+        return (school, counts);
     }
 
     [Fact]

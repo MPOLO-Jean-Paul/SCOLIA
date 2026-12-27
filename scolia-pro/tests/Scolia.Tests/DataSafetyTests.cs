@@ -26,7 +26,7 @@ public sealed class DataSafetyTests : IDisposable
         await File.AppendAllTextAsync(BackupPath(name), "modification");
         var altered = await admin.GetAsync($"/api/sauvegardes/{name}/verification").Ok();
         Assert.False(altered.GetProperty("fingerprintMatches").GetBoolean());
-        var (status, body) = await admin.Post($"/api/sauvegardes/{name}/restauration", new { }).Fail();
+        var (status, body) = await admin.Post($"/api/sauvegardes/{name}/restauration", new { confirm = true, password = "Scolia2026!" }).Fail();
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Contains("empreinte", body.GetProperty("title").GetString(), StringComparison.OrdinalIgnoreCase);
     }

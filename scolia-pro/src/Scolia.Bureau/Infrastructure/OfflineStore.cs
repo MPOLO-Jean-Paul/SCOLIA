@@ -21,6 +21,8 @@ public sealed class OutboxItem
     public string? Error { get; set; }
     /// <summary>Copie chiffrée déposée en ligne : le serveur l'appliquera même si cet appareil ne le revoit pas.</summary>
     public bool Deposited { get; set; }
+    /// <summary>Une copie restaurée peut être antérieure à une opération déjà encaissée; ne jamais la rejouer.</summary>
+    public bool RecoveryReviewRequired { get; set; }
 }
 
 /// <summary>Session gardée pour se connecter sans réseau : le compte, ses droits et l'empreinte du mot de passe.</summary>
@@ -559,7 +561,7 @@ public sealed class OfflineStore
     public void Retry(string id) => Change((pending, conflicts) =>
     {
         var item = conflicts.FirstOrDefault(i => i.Id == id && i.User == User);
-        if (item is null) return;
+        if (item is null || item.RecoveryReviewRequired) return;
         conflicts.Remove(item);
         item.Error = null;
         pending.Add(item);
@@ -631,13 +633,43 @@ public sealed class OfflineStore
         Guid.TryParse(database.Read(SchoolIdentityKey), out _) || ReadCredentialFor(user) is not null ||
         KnownAccounts.Contains(user, StringComparer.OrdinalIgnoreCase);
 
-    internal bool MatchesReplaySession(SessionDto session) =>
-        ReadCredentialFor(session.UserName) is not null && MatchesSchoolSession(session);
+    internal bool MatchesReplaySession(SessionDto session)
+    {
+        var saved = SavedSessionFor(session.UserName);
+        return saved is not null && MatchesSchoolSession(session) && !session.RecoveryPending &&
+            string.Equals(saved.RecoveryGeneration, session.RecoveryGeneration, StringComparison.Ordinal);
+    }
+
+    private SessionDto? SavedSessionFor(string account)
+    {
+        try
+        {
+            return ReadCredentialFor(account) is { } credential
+                ? JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    // Seul le magasin du compte provisoire d'une installation de reprise, sans données à renvoyer,
+    // peut être réassocié au profil restauré. Les autres changements d'identité restent refusés.
+    private bool CanRebindRecovery(SessionDto session)
+    {
+        if (session.RecoveryPending || session.RecoveryGeneration is null || session.SchoolId is null ||
+            SavedCredential is not { } credential || KnownAccounts.Count > 1 ||
+            Load(OutboxFile).Count != 0 || Load(ConflictFile).Count != 0 || HasPendingCentralSectionsFor(credential.UserName))
+            return false;
+        try
+        {
+            var old = JsonSerializer.Deserialize<SessionDto>(credential.Session, Api.Json.Options);
+            return old?.RecoveryPending == true && old.SchoolId != session.SchoolId && old.SchoolId is { } id && IsBoundToSchool(id);
+        }
+        catch (JsonException) { return false; }
+    }
 
     public bool MatchesSchoolSession(SessionDto session)
     {
         var bound = database.Read(SchoolIdentityKey);
-        if (Guid.TryParse(bound, out var schoolId) && session.SchoolId != schoolId) return false;
+        if (Guid.TryParse(bound, out var schoolId) && session.SchoolId != schoolId) return CanRebindRecovery(session);
         var prior = ReadCredentialFor(session.UserName);
         if (prior is null)
         {
@@ -666,6 +698,30 @@ public sealed class OfflineStore
     {
         if (!MatchesSchoolSession(session))
             throw new ApiException("Ce magasin appartient à un autre établissement ou compte. Utilisez une autre adresse vérifiée ; les données et envois précédents restent conservés.", 409);
+        if (CanRebindRecovery(session) && SavedCredential is { } temporary)
+        {
+            // Le premier compte provisoire ne possède aucune opération métier. Ses pages ne doivent
+            // pas se mélanger à l'école restaurée, même si son identifiant de connexion est identique.
+            InvalidateReadSnapshotsFor(temporary.UserName);
+            ForgetKnownAccount(temporary.UserName);
+            database.Delete(SchoolIdentityKey);
+        }
+        var priorSession = SavedSessionFor(session.UserName);
+        if (priorSession is not null && !string.Equals(priorSession.RecoveryGeneration, session.RecoveryGeneration, StringComparison.Ordinal))
+        {
+            Change((pending, conflicts) =>
+            {
+                foreach (var item in pending.Where(i => string.Equals(i.User, session.UserName, StringComparison.OrdinalIgnoreCase)).ToList())
+                {
+                    item.Error = "Serveur restauré : vérifiez le registre et le reçu ou la cote avant une nouvelle saisie. Aucun renvoi automatique.";
+                    item.RecoveryReviewRequired = true;
+                    pending.Remove(item);
+                    conflicts.Add(item);
+                }
+            });
+            database.Delete(CloudKeyFor(session.UserName));
+            InvalidateReadSnapshotsFor(session.UserName);
+        }
         if (sessionCookie.Length == 0 && ReadCredentialFor(session.UserName) is { } previous)
             sessionCookie = previous.SessionCookie;
         var salt = RandomNumberGenerator.GetBytes(16);

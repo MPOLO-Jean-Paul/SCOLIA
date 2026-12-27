@@ -587,6 +587,11 @@ public sealed class SyncCenter : Observable, IDisposable
             shell.Notify("L'opération n'est plus disponible ou une synchronisation est en cours.");
             return;
         }
+        if (store.Conflicts().Any(item => item.Id == id && item.RecoveryReviewRequired))
+        {
+            shell.Notify("Cette opération précède la restauration. Vérifiez le registre avec le secrétariat ; recréez-la seulement si elle est réellement absente.");
+            return;
+        }
         store.Retry(id);
         LoadQueue();
         _ = SyncAsync(manual: true);

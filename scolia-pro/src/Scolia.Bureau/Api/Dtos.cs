@@ -26,7 +26,7 @@ public sealed record DisciplineRowDto(Guid Id, Guid EnrollmentId, string Matricu
 public sealed record SessionDto(
     Guid Id, string UserName, string DisplayName, string Role, string RoleLabel, string[] Permissions, bool MustChangePassword,
     string SchoolName, string? SchoolShortName, string? CurrentYear, string CurrencySymbol, string PhoneCountryCode,
-    string InstitutionType = "ItmIm", string ManagementMode = "Mixte", int PermissionPolicyVersion = 0, Guid? SchoolId = null);
+    string InstitutionType = "ItmIm", string ManagementMode = "Mixte", int PermissionPolicyVersion = 0, Guid? SchoolId = null, string? RecoveryGeneration = null, bool RecoveryPending = false);
 
 public sealed record ManagementModeStatusDto(string Mode, int ActiveAccountants, int Version = 0);
 
@@ -374,7 +374,7 @@ public sealed record CloudRefusalDto(DateTimeOffset At, string Label, string Pat
 
 public sealed record CloudStatusDto(bool Registered, bool Enabled, bool RecoveryConfirmed, string? KeyFingerprint, DateTimeOffset? ActivatedAt,
     DateTimeOffset? LastBackupAt, long LastBackupBytes, DateTimeOffset? LastDrainAt, int Applied, int Refused,
-    string? LastError, DateTimeOffset? LastErrorAt, IReadOnlyList<CloudRefusalDto> Refusals, bool ActivatedByOwner = false);
+    string? LastError, DateTimeOffset? LastErrorAt, IReadOnlyList<CloudRefusalDto> Refusals, bool ActivatedByOwner = false, bool RecoveryPending = false);
 
 public sealed record CloudBackupDto(Guid Id, DateTimeOffset CreatedAt, long SizeBytes, string KeyFingerprint, bool SameKey);
 

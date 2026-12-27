@@ -260,16 +260,19 @@ public static class ScoliaHost
         app.Use(async (http, next) =>
         {
             var path = http.Request.Path.Value ?? string.Empty;
+            var license = http.RequestServices.GetRequiredService<SchoolLicenseService>();
             if (http.Request.Path.StartsWithSegments("/api") &&
                 LicenseMutationPolicy.IsWrite(http.Request.Method) &&
-                !LicenseMutationPolicy.AllowedWhenReadOnly(path, http.Request.Method) &&
-                http.RequestServices.GetRequiredService<SchoolLicenseService>().Current.ReadOnly)
+                !(license.RecoveryPending
+                    ? LicenseMutationPolicy.AllowedDuringRecovery(path, http.Request.Method)
+                    : LicenseMutationPolicy.AllowedWhenReadOnly(path, http.Request.Method)) &&
+                license.Current.ReadOnly)
             {
                 http.Response.StatusCode = StatusCodes.Status423Locked;
                 http.Response.Headers["X-Scolia-License"] = "read-only";
                 await http.Response.WriteAsJsonAsync(new
                 {
-                    title = "Licence SCOLIA Pro en lecture seule.",
+                    title = license.RecoveryPending ? "Reprise en cours : restaurez d'abord la copie vérifiée." : "Licence SCOLIA Pro en lecture seule.",
                     code = "licence_lecture_seule",
                     detail = "Consultation et connexion maintenues. Les modifications sont suspendues jusqu'au renouvellement ou à une dérogation.",
                     operation = "retenter_apres_reactivation"

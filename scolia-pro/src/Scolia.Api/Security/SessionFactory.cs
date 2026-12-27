@@ -6,6 +6,7 @@ using Scolia.Application.Dtos;
 using Scolia.Domain.Security;
 using Scolia.Domain.School;
 using Scolia.Infrastructure.Persistence;
+using Scolia.Infrastructure.Backup;
 
 namespace Scolia.Api.Security;
 
@@ -53,13 +54,13 @@ public static class SessionFactory
             new AuthenticationProperties { IsPersistent = false, AllowRefresh = true });
     }
 
-    public static async Task<SessionDto> DescribeAsync(ScoliaDbContext db, AppUser user, CancellationToken ct)
+    public static async Task<SessionDto> DescribeAsync(ScoliaDbContext db, AppUser user, bool recoveryPending = false, CancellationToken ct = default)
     {
         var school = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc).FirstOrDefaultAsync(ct);
         var year = await db.AcademicYears.AsNoTracking().Where(y => y.IsCurrent).Select(y => y.Label).FirstOrDefaultAsync(ct);
         var mode = school?.ManagementMode ?? SchoolManagementMode.Mixte;
         return new SessionDto(user.Id, user.UserName, user.DisplayName, user.Role.ToString(), Permissions.Label(user), Permissions.For(user, mode),
-            user.MustChangePassword, school?.Name ?? "SCOLIA", school?.ShortName, year, school?.CurrencySymbol ?? "FC", school?.PhoneCountryCode ?? "243", school?.InstitutionType ?? "ItmIm", mode, SchoolId: school?.Id);
+            user.MustChangePassword, school?.Name ?? "SCOLIA", school?.ShortName, year, school?.CurrencySymbol ?? "FC", school?.PhoneCountryCode ?? "243", school?.InstitutionType ?? "ItmIm", mode, SchoolId: school?.Id, RecoveryGeneration: await BackupService.RecoveryGenerationAsync(db, ct), RecoveryPending: recoveryPending);
     }
 
     /// <summary>Chaque requête vérifie que le compte est actif et que son empreinte de sécurité n'a pas changé

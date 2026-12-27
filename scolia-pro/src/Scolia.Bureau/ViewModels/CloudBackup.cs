@@ -61,8 +61,9 @@ public sealed class CloudBackupPage : PageViewModel
         Refusals.Clear();
         Stats.Add(new KpiVm("Sauvegarde en ligne", !status.Registered ? "Non inscrite" : status.Enabled ? "Active" : "Arrêtée",
             status.Enabled ? (status.ActivatedByOwner ? "activée par JP-Services, chiffrée par l'école" : "automatique, chiffrée par l'école") : "rien n'est envoyé", ThemeBrush.Get(status.Enabled ? "ToneGreen" : "ToneNeutral"), MaterialIconKind.CloudLock));
+        var stale = status.LastBackupAt is null || DateTimeOffset.UtcNow - status.LastBackupAt > TimeSpan.FromHours(26);
         Stats.Add(new KpiVm("Dernière copie", status.LastBackupAt is { } at ? Format.DateTime(at.UtcDateTime) : "—",
-            status.LastBackupAt is null ? "pas encore envoyée" : Size(status.LastBackupBytes) + " chiffrés", ThemeBrush.Get("ToneBlue"), MaterialIconKind.CloudUpload));
+            status.LastBackupAt is null ? "pas encore envoyée" : Size(status.LastBackupBytes) + (stale ? " · en retard" : " chiffrés"), ThemeBrush.Get(stale ? "ToneOrange" : "ToneBlue"), MaterialIconKind.CloudUpload));
         Stats.Add(new KpiVm("Opérations reprises", status.Applied.ToString("N0", CultureInfo.CurrentCulture),
             status.Refused > 0 ? $"{status.Refused} refusée(s), motif ci-dessous" : status.LastDrainAt is { } d ? "dernier relevé " + Format.DateTime(d.UtcDateTime) : "aucune pour l'instant",
             ThemeBrush.Get(status.Refused > 0 ? "ToneOrange" : "ToneTeal"), MaterialIconKind.CloudSync));
@@ -72,7 +73,9 @@ public sealed class CloudBackupPage : PageViewModel
             Refusals.Add(new CloudRefusalRowVm(Format.DateTime(r.At.UtcDateTime), r.Label, r.User, r.Reason));
         Raise(nameof(HasRefusals));
 
-        Notice = !status.Registered
+        Notice = status.RecoveryPending
+            ? "Reprise d’un serveur : utilisez l’invitation de reprise dans Paramètres › Licence. Récupérez une copie avec le code de secours conservé hors de l’ancien téléphone, puis restaurez-la dans Sauvegardes. Aucune nouvelle copie ni opération ne sera envoyée avant restauration. L’ancien serveur doit être retiré."
+            : !status.Registered
             ? "Ce serveur n'est pas encore inscrit auprès de JP-Services (Paramètres › Licence). La sauvegarde en ligne passe par sa console."
             : !status.Enabled
                 ? "Activez la sauvegarde en ligne une fois : ensuite, tout se fait seul. La copie est chiffrée ici avec la clé de l'école ; JP-Services ne peut pas la lire."
@@ -104,6 +107,11 @@ public sealed class CloudBackupPage : PageViewModel
     {
         if (status is null) await LoadAsync();
         if (status is null) return;
+        if (status.RecoveryPending)
+        {
+            Shell.Notify("Restaurez d’abord la copie vérifiée sur ce nouveau serveur.");
+            return;
+        }
         if (!status.Registered)
         {
             Shell.Notify("Inscrivez d'abord ce serveur auprès de JP-Services (Paramètres › Licence).");
@@ -126,7 +134,7 @@ public sealed class CloudBackupPage : PageViewModel
     {
         var code = await Shell.Api.GetAsync<CloudRecoveryCodeDto>("api/nuage/code-secours");
         if (!await Shell.Confirm("Code de secours de l'école",
-                "Écrivez ce code sur papier et rangez-le en lieu sûr, hors de cet ordinateur. Il est le seul moyen de déchiffrer les copies en ligne sur un nouvel ordinateur ; JP-Services ne peut pas le retrouver."
+                "Écrivez ce code sur papier et gardez-le dans deux lieux sûrs, hors de cet appareil. Ne le partagez pas par messagerie. Il est le seul moyen de déchiffrer les copies en ligne sur un nouvel ordinateur ; JP-Services ne peut pas le retrouver."
                 + Environment.NewLine + Environment.NewLine + code.Code,
                 "Je l'ai noté"))
             return;
@@ -160,7 +168,7 @@ public sealed class CloudBackupPage : PageViewModel
                 return true;
             })
         { SubmitText = "Récupérer" };
-        form.Add("code", "Code de secours de l'école", required: !copy.SameKey,
+        form.Add("code", "Code de secours de l'école", FieldKind.Secret, required: !copy.SameKey,
             hint: copy.SameKey ? "Facultatif : cette copie a été faite avec la clé de ce serveur." : "Obligatoire : cette copie vient d'un autre ordinateur (14 groupes de 4 caractères).");
         if (!await Shell.Ask(form)) return;
         Shell.Notify("Copie récupérée et vérifiée : elle figure dans « Sauvegardes », prête à être restaurée si besoin.");

@@ -277,7 +277,18 @@ public sealed class SetupViewModel : Observable
     public string PromotionHeading => InstitutionType?.Value is InstitutionProfiles.Maternelle or InstitutionProfiles.Primaire
         or InstitutionProfiles.Secondaire or InstitutionProfiles.ComplexeScolaire ? "Classes" : "Promotions";
     public string FeeHeading => InstitutionType?.Value == InstitutionProfiles.SuperieurLmd ? "Frais annuels (USD)" : "Mensualité (FC)";
-    public bool CanLoadDemo => InstitutionType?.Value == InstitutionProfiles.ItmIm && Governance?.Value == "Prive";
+    private bool recoveryMode;
+    public bool RecoveryMode
+    {
+        get => recoveryMode;
+        set
+        {
+            if (!Set(ref recoveryMode, value)) return;
+            if (value) LoadDemo = false;
+            Raise(nameof(CanLoadDemo));
+        }
+    }
+    public bool CanLoadDemo => !RecoveryMode && InstitutionType?.Value == InstitutionProfiles.ItmIm && Governance?.Value == "Prive";
 
     public IReadOnlyList<ChoiceItem> GovernanceTypes { get; } =
     [
@@ -517,9 +528,10 @@ public sealed class SetupViewModel : Observable
         try
         {
             var session = await shell.Api.SendAsync<SessionDto>(HttpMethod.Post, "api/installation", BuildRequest());
-            var problems = await SaveLogoAndPromotionsAsync();
+            var problems = RecoveryMode ? new List<string>() : await SaveLogoAndPromotionsAsync();
             await shell.CompleteSetupAsync(session);
-            if (problems.Count > 0) shell.Notify(string.Join(" ", problems));
+            if (RecoveryMode) shell.Notify("Poste de reprise prêt. Saisissez l’invitation de reprise dans Licence, puis restaurez une copie vérifiée dans Sauvegardes.");
+            else if (problems.Count > 0) shell.Notify(string.Join(" ", problems));
         }
         catch (ApiException ex) { Error = ex.Message; }
         catch (HttpRequestException) { Error = "Le serveur SCOLIA ne répond pas. Vérifiez qu'il est démarré."; }
@@ -592,7 +604,7 @@ public sealed class SetupViewModel : Observable
         {
             ("Le compte secrétariat", AdminUserName, AdminDisplayName, AdminPassword, AdminConfirm),
         };
-        if (UseComptabilite) accounts.Add(("Le compte comptabilité", ComptabiliteUserName, ComptabiliteDisplayName, ComptabilitePassword, ComptabiliteConfirm));
+        if (UseComptabilite && !RecoveryMode) accounts.Add(("Le compte comptabilité", ComptabiliteUserName, ComptabiliteDisplayName, ComptabilitePassword, ComptabiliteConfirm));
 
         foreach (var (who, userName, displayName, password, confirm) in accounts)
         {
@@ -679,7 +691,8 @@ public sealed class SetupViewModel : Observable
             institutionType = InstitutionType.Value,
             governance = Governance.Value,
             initialSchoolCycles = IsComplexSchool ? SelectedCycles() : null,
-            initialItmSections = InstitutionType.Value == InstitutionProfiles.ItmIm && !LoadDemo,
+            initialItmSections = InstitutionType.Value == InstitutionProfiles.ItmIm && !LoadDemo && !RecoveryMode,
+            recoveryMode = RecoveryMode,
             schoolName = SchoolName.Trim(),
             shortName = ShortName.Trim(),
             motto = Motto.Trim() is { Length: > 0 } motto ? motto : null,

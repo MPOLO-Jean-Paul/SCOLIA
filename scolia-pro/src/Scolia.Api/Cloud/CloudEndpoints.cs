@@ -43,7 +43,7 @@ public static class CloudEndpoints
                 input.Enabled ? "Sauvegarde et relève en ligne activées (chiffrées par l'école)." : "Sauvegarde et relève en ligne arrêtées.");
             await db.SaveChangesAsync(ct);
             return Results.Ok(status);
-        });
+        }).RequireAuthorization(Permissions.SettingsWrite);
 
         // Uniquement sur le PC principal : consentement explicite et vérification
         // de la clé scolaire avant d'activer le jumelage de la base D1 distante.
@@ -60,7 +60,7 @@ public static class CloudEndpoints
                 "Serveur physique lié à la base D1 chiffrée de l'établissement ; aucune donnée métier transférée.");
             await db.SaveChangesAsync(ct);
             return Results.Ok(result);
-        });
+        }).RequireAuthorization(Permissions.SettingsWrite);
 
         api.MapGet("/code-secours", async Task<IResult> (HttpContext http, CloudContinuityService cloud, IAuditLog audit,
             ScoliaDbContext db, CancellationToken ct) =>
@@ -70,10 +70,10 @@ public static class CloudEndpoints
             audit.Record("nuage.code.consulte", "Nuage", null, "Code de secours de la sauvegarde en ligne affiché.");
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { code, keyFingerprint = cloud.Status.KeyFingerprint });
-        });
+        }).RequireAuthorization(Permissions.SettingsWrite);
 
         api.MapPost("/code-secours/confirmation", (HttpContext http, CloudContinuityService cloud) =>
-            ServerLocal(http) ? Results.Ok(cloud.ConfirmRecovery()) : LocalOnly());
+            ServerLocal(http) ? Results.Ok(cloud.ConfirmRecovery()) : LocalOnly()).RequireAuthorization(Permissions.SettingsWrite);
 
         api.MapPost("/sauvegarder", async (CloudContinuityService cloud, CancellationToken ct) => Results.Ok(await cloud.BackupNowAsync(ct)));
 
@@ -93,7 +93,7 @@ public static class CloudEndpoints
             audit.Record("nuage.recuperee", "Sauvegarde", info.Name, $"Copie en ligne récupérée en sauvegarde locale ({info.Name}).");
             await db.SaveChangesAsync(ct);
             return Results.Ok(info);
-        });
+        }).RequireAuthorization(Permissions.SettingsWrite);
 
         // Accès de dépôt : tout compte connecté, pour ses propres opérations hors ligne.
         routes.MapGet("/api/nuage/depot", async Task<IResult> (ICurrentUser current, ScoliaDbContext db, CloudContinuityService cloud, CancellationToken ct) =>

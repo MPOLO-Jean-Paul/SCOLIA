@@ -69,19 +69,32 @@ public static class ScoliaEndpoints
         api.MapPost("/installation", async (SetupRequest input, SetupService setup, ScoliaDbContext db,
             SchoolLicenseService licenses, HttpContext http, CancellationToken ct) =>
         {
+            if (input.RecoveryMode)
+            {
+                // L'installation provisoire est locale, ne contient aucun jeu de démonstration ou compte métier.
+                if (!LicenseEndpoints.IsServerLocal(http) && !(http.RequestServices.GetRequiredService<IHostEnvironment>().IsEnvironment("Testing") && http.Connection.RemoteIpAddress is null))
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                if (input.LoadDemoData || input.Accounts is { Count: > 0 })
+                    throw new DomainException("reprise", "Le poste de reprise doit rester vide : aucun exemple ni compte métier.");
+                if (await db.Schools.AnyAsync(ct) || await db.Users.AnyAsync(ct))
+                    throw new ConflictException("SCOLIA est déjà configuré.");
+                await licenses.PrepareRecoveryAsync(true, ct);
+            }
+            else if (licenses.RecoveryPending && !await db.Users.AnyAsync(ct) && !await db.Schools.AnyAsync(ct))
+                await licenses.PrepareRecoveryAsync(false, ct);
             var admin = await setup.InitializeAsync(input, ct);
             var configuredSchool = await db.Schools.AsNoTracking().FirstAsync(ct);
             await licenses.QueueAutomaticRegistrationAsync(
                 SchoolLicenseService.AutomaticSchoolIdentity.FromProfile(configuredSchool), ct);
             await SessionFactory.SignInAsync(http, admin);
-            return Results.Ok(await SessionFactory.DescribeAsync(db, admin, ct));
+            return Results.Ok(await SessionFactory.DescribeAsync(db, admin, licenses.RecoveryPending, ct));
         }).RequireRateLimiting("connexion");
 
-        api.MapPost("/session", async (LoginRequest input, UserService users, ScoliaDbContext db, HttpContext http, CancellationToken ct) =>
+        api.MapPost("/session", async (LoginRequest input, UserService users, ScoliaDbContext db, SchoolLicenseService licenses, HttpContext http, CancellationToken ct) =>
         {
             var user = await users.LoginAsync(input.UserName, input.Password, ct);
             await SessionFactory.SignInAsync(http, user);
-            return Results.Ok(await SessionFactory.DescribeAsync(db, user, ct));
+            return Results.Ok(await SessionFactory.DescribeAsync(db, user, licenses.RecoveryPending, ct));
         }).RequireRateLimiting("connexion");
         api.MapGet("/organisation/gestion", async (ManagementModeService management, HttpContext http, CancellationToken ct) =>
         {
@@ -107,7 +120,7 @@ public static class ScoliaEndpoints
             var user = await management.ChangeAsync(input, ct);
             await SessionFactory.SignInAsync(http, user);
             http.Response.Headers.CacheControl = "no-store";
-            return await SessionFactory.DescribeAsync(db, user, ct);
+            return await SessionFactory.DescribeAsync(db, user, ct: ct);
         }).RequireAuthorization(Permissions.SettingsWrite).RequireRateLimiting("connexion");
         // Restauration depuis la connexion : code confidentiel détenu par le responsable du serveur.
         api.MapPost("/session/recuperation", async Task<IResult> (RecoveryInput input, RecoveryKeyStore codes,
@@ -119,10 +132,10 @@ public static class ScoliaEndpoints
                 () => users.RecoverPasswordAsync(input.UserName, input.NewPassword, ct), ct);
             return accepted ? Results.NoContent() : Results.Unauthorized();
         }).RequireRateLimiting("connexion");
-        api.MapGet("/session", async (ICurrentUser current, ScoliaDbContext db, CancellationToken ct) =>
+        api.MapGet("/session", async (ICurrentUser current, ScoliaDbContext db, SchoolLicenseService licenses, CancellationToken ct) =>
         {
             var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == current.Id, ct);
-            return user is null ? Results.Unauthorized() : Results.Ok(await SessionFactory.DescribeAsync(db, user, ct));
+            return user is null ? Results.Unauthorized() : Results.Ok(await SessionFactory.DescribeAsync(db, user, licenses.RecoveryPending, ct));
         }).RequireAuthorization();
         api.MapDelete("/session", async (HttpContext http) =>
         {
@@ -133,7 +146,7 @@ public static class ScoliaEndpoints
         {
             var user = await users.ChangeOwnPasswordAsync(current.Id!.Value, input, ct);
             await SessionFactory.SignInAsync(http, user);
-            return Results.Ok(await SessionFactory.DescribeAsync(db, user, ct));
+            return Results.Ok(await SessionFactory.DescribeAsync(db, user, ct: ct));
         }).RequireAuthorization();
 
         // ---------- Invitation d'un appareil : preuve à usage unique, pas le mot de passe du serveur ----------
@@ -1139,15 +1152,36 @@ public static class ScoliaEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Ok(info);
         }).DisableAntiforgery();
-        backups.MapPost("/{name}/restauration", async (string name, BackupService b, IAuditLog log, ScoliaDbContext db, CancellationToken ct) =>
+        backups.MapPost("/{name}/restauration", async Task<IResult> (string name, RestoreBackupRequest input, BackupService b,
+            IAuditLog log, ScoliaDbContext db, SchoolLicenseService licenses, ICurrentUser user, IPasswordService passwords,
+            DataRevision revision, HttpContext http, CancellationToken ct) =>
         {
-            await b.RestoreAsync(name, ct);
+            if (!TrustedBackupTransport(http) && !http.RequestServices.GetRequiredService<IHostEnvironment>().IsEnvironment("Testing"))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!input.Confirm) throw new DomainException("motDePasse", "Confirmez la restauration par le code d'accès actuel.");
+            var recovering = licenses.RecoveryPending;
+            if (recovering && (!input.OldServerRetired ||
+                (!name.Contains("-enligne-", StringComparison.Ordinal) && !name.Contains("-importee-", StringComparison.Ordinal))))
+                throw new DomainException("reprise", "Confirmez l'arrêt/retrait de l'ancien serveur et choisissez une archive vérifiée importée ou récupérée en ligne.");
+            await b.RestoreAsync(name, recovering,
+                Guid.TryParse(licenses.Current.SchoolId, out var ownerSchool) ? ownerSchool : null,
+                async () =>
+                {
+                    var account = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == user.Id && u.IsActive, ct);
+                    if (account is null || account.SecurityStamp != user.SecurityStamp ||
+                        !passwords.Verify(account.PasswordHash, input.Password ?? string.Empty, out _))
+                        throw new DomainException("motDePasse", "Confirmez la restauration par le code d'accès actuel.");
+                }, ct);
+            db.ChangeTracker.Clear();
             // La trace est écrite dans la base restaurée : la chaîne d'audit reprend à partir de son dernier maillon.
-            log.Record("sauvegarde.restauree", "Sauvegarde", name, $"Base restaurée depuis {name}.");
-            await db.SaveChangesAsync(ct);
+            log.Record("sauvegarde.restauree", "Sauvegarde", name, $"Base restaurée depuis {name}. Les anciennes sessions ont été révoquées.");
+            await db.SaveChangesAsync(CancellationToken.None);
+            revision.Bump();
+            if (recovering) await licenses.CompleteRecoveryAsync(CancellationToken.None);
+            await http.SignOutAsync();
             return Results.NoContent();
         })
-            .RequireAuthorization(Permissions.SettingsWrite);
+            .RequireAuthorization(Permissions.SettingsWrite).RequireRateLimiting("connexion");
         backups.MapGet("/integrite", async (BackupService b, CancellationToken ct) => Results.Ok(new { intacte = await b.CheckLiveDatabaseAsync(ct) }));
         // Vérification d'une copie : contrôle SQLite et empreinte SHA-256. Le nettoyage n'a lieu qu'à la demande.
         backups.MapGet("/{name}/verification", (string name, BackupService b, CancellationToken ct) => b.VerifyAsync(name, ct));
@@ -1206,6 +1240,7 @@ public static class ScoliaEndpoints
 
 /// <summary>Phrase secrète jamais persistée et non acceptée sur une liaison HTTP distante.</summary>
 public sealed record EncryptedBackupRequest(string Passphrase);
+public sealed record RestoreBackupRequest(string? Password, bool Confirm = false, bool OldServerRetired = false);
 
 /// <summary>Fichier affiché dans le navigateur (PDF) avec un nom proposé à l'enregistrement.</summary>
 public sealed class InlineFileResult(byte[] content, string contentType, string fileName) : IResult

@@ -33,10 +33,11 @@ public sealed partial class SchoolLicenseService : BackgroundService
         string? Platform = null, string DeviceRole = "server");
     private sealed record StoredLicense(string InstallationId, Registration? Registration,
         LicensePolicy? Policy, DateTimeOffset? LastSuccessAt, List<ReportEvent> Outbox,
-        PendingAutomaticRegistration? PendingRegistration = null);
+        PendingAutomaticRegistration? PendingRegistration = null, bool RecoveryMode = false);
     private sealed record RegistrationResponse(
         [property: JsonPropertyName("school_id")] string SchoolId,
-        [property: JsonPropertyName("school_token")] string SchoolToken);
+        [property: JsonPropertyName("school_token")] string SchoolToken,
+        [property: JsonPropertyName("recovered")] bool Recovered = false);
     public sealed record LicensePolicy(
         [property: JsonPropertyName("license_status")] string LicenseStatus,
         [property: JsonPropertyName("access_mode")] string AccessMode,
@@ -56,6 +57,7 @@ public sealed partial class SchoolLicenseService : BackgroundService
         public bool RegistrationPending { get; init; }
         public bool AutomaticRegistration { get; init; }
         public string? SchoolId { get; init; }
+        public bool RecoveryPending { get; init; }
     }
 
     public SchoolLicenseService(IOptions<ScoliaStorageOptions> options,
@@ -114,6 +116,10 @@ public sealed partial class SchoolLicenseService : BackgroundService
             if (corrupted) return new Status(true, configuredOwnerUrl is not null, true,
                 "verification_requise", 0, null, "licence_locale_inaccessible", true, null);
             var enrollment = state.Registration;
+            if (state.RecoveryMode)
+                return new Status(enrollment is not null, configuredOwnerUrl is not null, true, "reprise_en_attente",
+                    null, null, "restauration_requise", false, state.LastSuccessAt)
+                { SchoolId = enrollment?.SchoolId, RecoveryPending = true };
             if (enrollment is null)
                 return new Status(false, configuredOwnerUrl is not null, false, "non_activee",
                     null, null, "facturation_inactive", false, null)
@@ -152,6 +158,39 @@ public sealed partial class SchoolLicenseService : BackgroundService
             File.Move(temp, path, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    public bool RecoveryPending => !corrupted && state.RecoveryMode;
+
+    /// <summary>Un nouveau poste de reprise ne doit pas se déclarer comme une nouvelle école.</summary>
+    public async Task PrepareRecoveryAsync(bool enabled, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (state.Registration is not null || corrupted)
+                throw new InvalidOperationException("Un serveur déjà inscrit ne peut pas changer de mode de reprise.");
+            if (state.RecoveryMode == enabled) return;
+            state = state with { RecoveryMode = enabled, PendingRegistration = null };
+            Save();
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Seulement après restauration vérifiée; les erreurs de disque laissent la reprise bloquée.</summary>
+    public async Task CompleteRecoveryAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!state.RecoveryMode) return;
+            var prior = state;
+            state = state with { RecoveryMode = false };
+            try { Save(); }
+            catch { state = prior; throw; }
+            WakeRegistration();
+        }
+        finally { gate.Release(); }
     }
 
     /// <summary>Transport HTTP vers la console (remplacé par un faux service dans les tests d'intégration).</summary>
@@ -215,16 +254,19 @@ public sealed partial class SchoolLicenseService : BackgroundService
             {
                 consent = true, consent_version = ConsentVersion,
                 school_name = schoolName.Trim(), server_device_name = deviceName,
-                installation_id = state.InstallationId, invite_code = invitation.Trim()
+                installation_id = state.InstallationId, invite_code = invitation.Trim(), recover_only = state.RecoveryMode
             };
             using var response = await client.PostAsJsonAsync("api/v1/register", payload, ct);
             response.EnsureSuccessStatusCode();
             var body = await response.Content.ReadFromJsonAsync<RegistrationResponse>(JsonOptions, ct);
             if (body is null || !Guid.TryParse(body.SchoolId, out _) || body.SchoolToken.Length < 32)
                 throw new InvalidDataException("Réponse d'inscription du propriétaire invalide.");
+            if (state.RecoveryMode && !body.Recovered)
+                throw new InvalidOperationException("Une invitation de reprise de cet établissement est requise.");
             state = state with { Registration = new Registration(configuredOwnerUrl,
                 body.SchoolId, body.SchoolToken, schoolName.Trim(),
-                deviceName, DateTimeOffset.UtcNow), PendingRegistration = null };
+                deviceName, DateTimeOffset.UtcNow), PendingRegistration = null,
+                RecoveryMode = state.RecoveryMode || body.Recovered };
             Save(); // Le token reste chiffré sur le serveur scolaire ; jamais côté client.
         }
         finally { gate.Release(); }
@@ -242,7 +284,7 @@ public sealed partial class SchoolLicenseService : BackgroundService
             if (state.Registration is null && !await EnsureAutomaticRegistrationAsync(ct)) return;
             var registration = state.Registration;
             if (registration is null || corrupted) return;
-            var identity = automaticRegistration ? await ReadSchoolIdentityAsync(ct) : null;
+            var identity = automaticRegistration && !state.RecoveryMode ? await ReadSchoolIdentityAsync(ct) : null;
             var pending = state.Outbox.ToList();
             pending.Add(new ReportEvent(Guid.NewGuid().ToString(), "online", state.InstallationId,
                 registration.DeviceName, DateTimeOffset.UtcNow));
@@ -269,6 +311,16 @@ public sealed partial class SchoolLicenseService : BackgroundService
                         school_identity = item.DeviceRole == "server" && identity is not null
                             ? SchoolIdentityPayload(identity) : null
                     }, ct);
+                    if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                    {
+                        // Le jeton central peut avoir été révoqué après remplacement/vol du serveur.
+                        // Ne pas continuer à accepter des écritures sur l'ancienne copie.
+                        state = state with { Policy = new LicensePolicy("verification_requise", "read_only", true,
+                            false, null, null, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                            "jeton_serveur_revoque_ou_invalide", 0, 900) };
+                        Save();
+                        return;
+                    }
                     if (!response.IsSuccessStatusCode) return;
                     var license = await response.Content.ReadFromJsonAsync<LicensePolicy>(JsonOptions, ct);
                     if (license is not null && license.AccessMode is "full" or "read_only")
@@ -338,6 +390,14 @@ public sealed partial class SchoolLicenseService : BackgroundService
 public static class LicenseMutationPolicy
 {
     public static bool IsWrite(string method) => method is "POST" or "PUT" or "PATCH" or "DELETE";
+
+    public static bool AllowedDuringRecovery(string path, string method) =>
+        path == "/api/installation" ||
+        path is "/api/nuage/code-secours/confirmation" or "/api/nuage/sauvegarder" ||
+        (path.StartsWith("/api/nuage/sauvegardes/", StringComparison.Ordinal) && path.EndsWith("/recuperer", StringComparison.Ordinal)) ||
+        path == "/api/sauvegardes/import-chiffre" ||
+        (path.StartsWith("/api/sauvegardes/", StringComparison.Ordinal) && path.EndsWith("/restauration", StringComparison.Ordinal)) ||
+        (AllowedWhenReadOnly(path, method) && !path.StartsWith("/api/nuage/", StringComparison.Ordinal));
 
     public static bool AllowedWhenReadOnly(string path, string method)
     {

@@ -270,6 +270,8 @@ async function registerSchool(request, env) {
     .replace(/[\u0300-\u036f]/g,"").toLowerCase();
   if (identity(invited.school_name) !== identity(body.school))
     return fail("Le nom de l'établissement ne correspond pas à l'invitation JP-Services.", 409);
+  if (input?.recover_only === true && !invited.recover_school_id)
+    return fail("Une invitation de reprise de cet établissement est requise.", 409);
   if (invited.recover_school_id) return recoverSchool(request, db, body, codeHash, invited.recover_school_id, now);
   const id = crypto.randomUUID(), token = randomToken();
   const tokenHash = await sha(token);
