@@ -1153,7 +1153,7 @@ public static class ScoliaEndpoints
             return Results.Ok(info);
         }).DisableAntiforgery();
         backups.MapPost("/{name}/restauration", async Task<IResult> (string name, RestoreBackupRequest input, BackupService b,
-            IAuditLog log, ScoliaDbContext db, SchoolLicenseService licenses, ICurrentUser user, IPasswordService passwords,
+            IAuditLog log, ScoliaDbContext db, SchoolLicenseService licenses, Scolia.Api.Cloud.CloudContinuityService cloud, ICurrentUser user, IPasswordService passwords,
             DataRevision revision, HttpContext http, CancellationToken ct) =>
         {
             if (!TrustedBackupTransport(http) && !http.RequestServices.GetRequiredService<IHostEnvironment>().IsEnvironment("Testing"))
@@ -1177,7 +1177,11 @@ public static class ScoliaEndpoints
             log.Record("sauvegarde.restauree", "Sauvegarde", name, $"Base restaurée depuis {name}. Les anciennes sessions ont été révoquées.");
             await db.SaveChangesAsync(CancellationToken.None);
             revision.Bump();
-            if (recovering) await licenses.CompleteRecoveryAsync(CancellationToken.None);
+            if (recovering)
+            {
+                await cloud.ProtectRecoveredMailboxAsync(CancellationToken.None);
+                await licenses.CompleteRecoveryAsync(CancellationToken.None);
+            }
             await http.SignOutAsync();
             return Results.NoContent();
         })

@@ -86,6 +86,11 @@ public sealed class CloudBackupPage : PageViewModel
                         ? $"Dernier incident ({(status.LastErrorAt is { } e ? Format.DateTime(e.UtcDateTime) : "—")}) : {error}"
                         : string.Empty;
 
+        if (status.MailboxAwaitingBoundary)
+            Notice += " La boîte de dépôt antérieure reste protégée : en attente de la confirmation de génération du service de continuité. Les opérations locales restent sur les appareils.";
+        if (status.MailboxReviewPending > 0)
+            Notice += $" {status.MailboxReviewPending} ancienne(s) opération(s) chiffrée(s) restent à rapprocher ; elles ne seront pas réappliquées ni supprimées automatiquement.";
+
         if (status.Registered)
         {
             try

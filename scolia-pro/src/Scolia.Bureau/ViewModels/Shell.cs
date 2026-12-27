@@ -63,7 +63,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         Login.Authenticated += (user, secret, s) =>
         {
             api.Offline = new OfflineStore(ConnectionStore.CacheAddress(api.Server)) { User = s.UserName };
-            api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
+            api.LicenseReadOnly = s.RecoveryPending || api.Offline.IsLicenseReadOnlyFor(s.UserName);
+            if (s.RecoveryPending) api.Offline.SaveLicenseReadOnlyFor(s.UserName, true);
             api.Offline.SaveCredential(user, secret, s, api.SessionCookie);
             api.Offline.RememberAccount(s.UserName);
             Login.RememberAccount(s.UserName);
@@ -1234,7 +1235,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             s.UserName, !s.MustChangePassword && !s.Permissions.Contains(Perm.ParentRead));
         nextCentralSyncUtc = DateTime.MinValue;
         nextCentralCatalogSyncUtc = DateTime.MinValue;
-        api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
+        api.LicenseReadOnly = s.RecoveryPending || api.Offline.IsLicenseReadOnlyFor(s.UserName);
+        if (s.RecoveryPending) api.Offline.SaveLicenseReadOnlyFor(s.UserName, true);
         Login.RememberAccount(s.UserName);
         // Un étudiant ne lit que ses résultats : ni données gardées des autres, ni direct, ni licence.
         var student = s.Permissions.Contains(Perm.OwnResultsRead) || s.Permissions.Contains(Perm.ParentRead);

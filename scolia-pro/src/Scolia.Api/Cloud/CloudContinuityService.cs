@@ -23,7 +23,7 @@ public sealed record CloudRefusal(DateTimeOffset At, string Label, string Path, 
 /// <summary>État de la continuité en ligne, sans aucune clé.</summary>
 public sealed record CloudStatus(bool Registered, bool Enabled, bool RecoveryConfirmed, string? KeyFingerprint, DateTimeOffset? ActivatedAt,
     DateTimeOffset? LastBackupAt, long LastBackupBytes, DateTimeOffset? LastDrainAt, int Applied, int Refused,
-    string? LastError, DateTimeOffset? LastErrorAt, IReadOnlyList<CloudRefusal> Refusals, bool ActivatedByOwner = false, bool RecoveryPending = false);
+    string? LastError, DateTimeOffset? LastErrorAt, IReadOnlyList<CloudRefusal> Refusals, bool ActivatedByOwner = false, bool RecoveryPending = false, bool MailboxAwaitingBoundary = false, int MailboxReviewPending = 0);
 
 /// <summary>Copie en ligne vue par le serveur ; <c>SameKey</c> faux : il faut le code de secours de l'école.</summary>
 public sealed record CloudBackupDto(Guid Id, DateTimeOffset CreatedAt, long SizeBytes, string KeyFingerprint, bool SameKey);
@@ -62,7 +62,7 @@ public sealed partial class CloudContinuityService : BackgroundService
         bool MirrorPaired = false, string? LastCloudBackupId = null,
         string? LastCloudBackupSha256 = null, string? MirroredCloudBackupId = null,
         string? PendingMirrorBackupId = null, string? PendingMirrorPayload = null,
-        long LastRemoteMirrorCursor = 0);
+        long LastRemoteMirrorCursor = 0, bool MailboxAwaitingBoundary = false, int MailboxReviewPending = 0);
 
     private sealed record Delegation(Guid U, string S, long E);
 
@@ -121,7 +121,7 @@ public sealed partial class CloudContinuityService : BackgroundService
             return new CloudStatus(license.IsRegistered, s.Enabled && !corrupted, s.RecoveryConfirmed,
                 s.DataKey is { } key ? CloudSeal.Fingerprint(Convert.FromBase64String(key)) : null, s.ActivatedAt,
                 s.LastBackupAt, s.LastBackupBytes, s.LastDrainAt, s.Applied, s.Refused, s.LastError, s.LastErrorAt, s.Refusals,
-                s.ActivatedByOwner, license.RecoveryPending);
+                s.ActivatedByOwner, license.RecoveryPending, s.MailboxAwaitingBoundary, s.MailboxReviewPending);
         }
     }
 
@@ -380,13 +380,24 @@ public sealed partial class CloudContinuityService : BackgroundService
         }
     }
 
+    /// <summary>Une reprise ne doit jamais acquitter une boîte de dépôt de l'ancien serveur en aveugle.</summary>
+    public async Task ProtectRecoveredMailboxAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            Save(state with { MailboxAwaitingBoundary = true, MailboxReviewPending = 0 });
+        }
+        finally { gate.Release(); }
+    }
+
     // ---------- Relève : opérations déposées pendant une coupure ----------
 
     /// <summary>Accès de dépôt pour un compte connecté : jeton de dépôt, clé de dépôt et délégation signée (30 jours).</summary>
     public CloudDepositAccess DepositAccess(AppUser user)
     {
         var s = state;
-        if (!s.Enabled || corrupted || s.DepositKey is null || s.DepositToken is null || license.OwnerServiceUrl is null)
+        if (!s.Enabled || corrupted || s.MailboxAwaitingBoundary || s.DepositKey is null || s.DepositToken is null || license.OwnerServiceUrl is null)
             return new CloudDepositAccess(false, null, null, null, null, null);
         var expires = DateTimeOffset.UtcNow + DelegationLifetime;
         var proof = delegations.Protect(JsonSerializer.SerializeToUtf8Bytes(new Delegation(user.Id, user.SecurityStamp, expires.ToUnixTimeSeconds()), Json));
@@ -413,6 +424,16 @@ public sealed partial class CloudContinuityService : BackgroundService
                 using var response = await client.GetAsync($"api/v1/server/cloud/mailbox?limit={MailboxPage}", ct);
                 await EnsureSuccessAsync(response, ct);
                 var body = await response.Content.ReadFromJsonAsync<JsonElement>(Json, ct);
+                var hasReviewCount = body.TryGetProperty("review_pending", out var review) && review.TryGetInt32(out var reviewCount) && reviewCount >= 0;
+                if (state.MailboxAwaitingBoundary && (!hasReviewCount || !body.TryGetProperty("recovery_cutoff", out var boundary) ||
+                    !boundary.TryGetInt64(out var cutoff) || cutoff < 0))
+                {
+                    // Ancienne version du service propriétaire ou reprise non confirmée.
+                    // Aucun acquittement des anciennes opérations chiffrées; elles y restent.
+                    return applied;
+                }
+                if (hasReviewCount && (state.MailboxAwaitingBoundary || state.MailboxReviewPending != review.GetInt32()))
+                    Save(state with { MailboxAwaitingBoundary = false, MailboxReviewPending = review.GetInt32() });
                 var operations = body.GetProperty("operations").EnumerateArray().ToList();
                 var outcomes = new List<object>();
                 var refusals = new List<CloudRefusal>();

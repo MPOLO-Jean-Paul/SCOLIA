@@ -195,6 +195,31 @@ test("Une installation de reprise refuse une invitation neuve sans la consommer"
   assert.equal((await app.call("/api/v1/register", "POST", body)).status, 201);
 });
 
+test("Après reprise, la boîte antérieure demeure intacte et seule la nouvelle génération est relevée", async t => {
+  const app = setup();
+  t.after(() => app.sqlite.close());
+  const school = (await app.register()).body;
+  const activate = token => app.call("/api/v1/server/cloud/enable", "POST",
+    { enabled: true, disclosed_to_school_admin: true, key_fingerprint: "0123456789abcdef" }, token);
+  const first = await activate(school.school_token);
+  const oldOp = { op_id: "ancienne_operation_0123456789", device_id: "appareil-ecole-test-123", sequence: 1, payload: payload() };
+  assert.equal((await app.call("/api/v1/device/mailbox", "POST", oldOp, first.body.deposit_token)).status, 201);
+  const invitation = await app.owner("/api/v1/owner/schools/" + school.school_id + "/recovery-invitation", "POST", {});
+  const replacement = (await app.register("replacement_cloud_mailbox_1234", invitation.body.invite_code)).body;
+  const second = await activate(replacement.school_token);
+  const newOp = { ...oldOp, op_id: "nouvelle_operation_0123456789", sequence: 2, payload: payload() };
+  assert.equal((await app.call("/api/v1/device/mailbox", "POST", newOp, second.body.deposit_token)).status, 201);
+  const current = await app.call("/api/v1/server/cloud/mailbox", "GET", null, replacement.school_token);
+  assert.equal(current.body.review_pending, 1);
+  assert.deepEqual(current.body.operations.map(o => o.op_id), [newOp.op_id]);
+  await app.call("/api/v1/server/cloud/mailbox/ack", "POST", { outcomes: [
+    { op_id: oldOp.op_id, outcome: "refused" }, { op_id: newOp.op_id, outcome: "applied" },
+  ] }, replacement.school_token);
+  assert.equal(app.sqlite.prepare("SELECT count(*) AS n FROM school_mailbox WHERE op_id=?").get(oldOp.op_id).n, 1);
+  assert.equal(app.sqlite.prepare("SELECT count(*) AS n FROM school_mailbox WHERE op_id=?").get(newOp.op_id).n, 0);
+  assert.equal((await app.call("/api/v1/device/mailbox", "POST", oldOp, second.body.deposit_token)).status, 409);
+});
+
 test("Rétention : 24 copies récentes, une par jour sur 30 jours, une par mois sur 12 mois, plafond par école", () => {
   const now = Date.UTC(2026, 10, 8, 12);
   const rows = [];

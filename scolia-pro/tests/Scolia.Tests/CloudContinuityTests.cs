@@ -32,6 +32,7 @@ public sealed class CloudContinuityTests : IDisposable
         public string SchoolToken { get; private set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         public Guid SchoolId { get; set; } = Guid.NewGuid();
         public bool Recovered { get; private set; }
+        public bool SupportsRecoveryBoundary { get; set; }
         public string DepositToken { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         public string? KeyFingerprint { get; private set; }
         public bool Enabled { get; private set; }
@@ -146,7 +147,11 @@ public sealed class CloudContinuityTests : IDisposable
                 return response;
             }
             if (path == "/api/v1/server/cloud/mailbox")
+            {
+                if (SupportsRecoveryBoundary)
+                    return Json(new { operations = Array.Empty<object>(), recovery_cutoff = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), review_pending = Mailbox.Count });
                 return Json(new { operations = Mailbox.Select((m, i) => new { op_id = m.OpId, device_hash = "x", sequence = i, payload = m.Payload, created_at = i }) });
+            }
             if (path == "/api/v1/server/cloud/mailbox/ack")
             {
                 var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
@@ -228,7 +233,7 @@ public sealed class CloudContinuityTests : IDisposable
         var console = new FakeConsole();
         string code, oldToken;
         Guid backupId;
-        Dictionary<string, long> expected;
+        Dictionary<string, (long Count, string Digest)> expected;
         string sourceSchool;
         using (var source = new ScoliaApp())
         {
@@ -252,7 +257,7 @@ public sealed class CloudContinuityTests : IDisposable
             backupId = Assert.Single(console.Backups).Id;
             oldToken = console.SchoolToken;
             (sourceSchool, expected) = await RecoveryCountsAsync(source.DataDirectory);
-            Assert.All(expected.Values, count => Assert.True(count > 0));
+            Assert.All(expected.Values, record => Assert.True(record.Count > 0));
         }
         // Le premier serveur et son répertoire sont maintenant détruits par le fixture.
         using var replacement = new ScoliaApp();
@@ -309,12 +314,26 @@ public sealed class CloudContinuityTests : IDisposable
         using var restored = await replacement.Login("admin", "Scolia2026!");
         var actual = await RecoveryCountsAsync(replacement.DataDirectory);
         Assert.Equal(sourceSchool, actual.School);
-        foreach (var (table, count) in expected) Assert.Equal(count, actual.Counts[table]);
+        foreach (var (table, record) in expected) Assert.Equal(record, actual.Counts[table]);
         Assert.True((await restored.GetAsync("/api/audit/verification").Ok()).GetProperty("isIntact").GetBoolean());
         Assert.Contains((await restored.GetAsync("/api/sauvegardes").Ok()).EnumerateArray(), b => b.GetProperty("name").GetString()!.Contains("avantrestauration", StringComparison.Ordinal));
+
+        // Un ancien Worker qui ne connaît pas la limite de reprise ne reçoit aucun acquittement.
+        console.Mailbox.Add(("ancienne-operation", "ancienne-enveloppe-chiffree-test"));
+        await restored.Post("/api/nuage/activation", new { enabled = true, confirm = true }).Ok();
+        var cloud = replacement.Services.GetRequiredService<CloudContinuityService>();
+        Assert.True(cloud.Status.MailboxAwaitingBoundary);
+        Assert.Equal(0, await cloud.DrainAsync(CancellationToken.None));
+        Assert.Single(console.Mailbox);
+        Assert.Empty(console.Outcomes);
+        console.SupportsRecoveryBoundary = true;
+        Assert.Equal(0, await cloud.DrainAsync(CancellationToken.None));
+        Assert.False(cloud.Status.MailboxAwaitingBoundary);
+        Assert.Equal(1, cloud.Status.MailboxReviewPending);
+        Assert.Single(console.Mailbox);
     }
 
-    private static async Task<(string School, Dictionary<string, long> Counts)> RecoveryCountsAsync(string directory)
+    private static async Task<(string School, Dictionary<string, (long Count, string Digest)> Counts)> RecoveryCountsAsync(string directory)
     {
         await using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         {
@@ -324,11 +343,21 @@ public sealed class CloudContinuityTests : IDisposable
         await using var command = db.CreateCommand();
         command.CommandText = "SELECT CAST(Id AS TEXT) FROM Etablissement;";
         var school = (string)(await command.ExecuteScalarAsync())!;
-        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        var counts = new Dictionary<string, (long Count, string Digest)>(StringComparer.Ordinal);
         foreach (var name in new[] { "Apprenants", "Inscriptions", "Recus", "RecusAffectations", "Notes", "CodesAnonymes", "Presences" })
         {
-            command.CommandText = $"SELECT COUNT(*) FROM \"{name}\";";
-            counts.Add(name, (long)(await command.ExecuteScalarAsync())!);
+            command.CommandText = $"SELECT * FROM \"{name}\" ORDER BY Id;";
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long count = 0;
+            await using var rows = await command.ExecuteReaderAsync();
+            while (await rows.ReadAsync())
+            {
+                var row = new object[rows.FieldCount];
+                rows.GetValues(row);
+                hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(row));
+                count++;
+            }
+            counts.Add(name, (count, Convert.ToHexString(hash.GetHashAndReset())));
         }
         return (school, counts);
     }

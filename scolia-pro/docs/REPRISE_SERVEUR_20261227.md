@@ -55,3 +55,12 @@ l’enregistrement automatique d’une nouvelle école reste suspendu. Seule l�
 permet de rattacher le nouveau serveur à l’école existante. Une restauration crée une nouvelle
 génération persistante : les opérations en attente de l’ancien cache sont déplacées vers la liste
 de rapprochement (pas de renvoi automatique), leur contenu est conservé jusqu’à décision.
+
+L'invitation de reprise fixe aussi la limite entre anciennes et nouvelles opérations dans la boîte
+de dépôt Cloudflare. Les opérations antérieures restent chiffrées et conservées pour rapprochement,
+ne sont plus acquittables par le nouveau serveur, et les nouveaux dépôts peuvent reprendre.
+Tant que le service propriétaire ne confirme pas cette limite, le serveur de reprise suspend le dépôt
+et la relève en ligne (les files locales restent disponibles). Le code de secours restaure l'instantané
+de la base, pas les anciennes délégations du serveur perdu. Mettre à jour tous les appareils avant de
+les reconnecter et contrôler les opérations locales non confirmées ; ne pas reconnecter un ancien
+client non mis à jour en supposant que son ancien journal d'idempotence a été restauré.

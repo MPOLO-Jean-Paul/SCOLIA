@@ -712,6 +712,11 @@ public sealed class OfflineStore
         {
             Change((pending, conflicts) =>
             {
+                foreach (var item in conflicts.Where(i => string.Equals(i.User, session.UserName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    item.RecoveryReviewRequired = true;
+                    item.Error = "Serveur restauré : rapprochement manuel obligatoire. Motif précédent : " + item.Error;
+                }
                 foreach (var item in pending.Where(i => string.Equals(i.User, session.UserName, StringComparison.OrdinalIgnoreCase)).ToList())
                 {
                     item.Error = "Serveur restauré : vérifiez le registre et le reçu ou la cote avant une nouvelle saisie. Aucun renvoi automatique.";
