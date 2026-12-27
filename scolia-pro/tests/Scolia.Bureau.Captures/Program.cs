@@ -3059,6 +3059,46 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
         }
         catch (Exception ex) { failures.Add($"VISITE ItmCatalogImportPreview : {ex.GetBaseException().Message}"); }
     }
+    // Parcours volontaire du guide, uniquement sur les comptes de recette de cette visite.
+    if (strict && (onlyPages is null || onlyPages.Length == 0))
+    {
+        var oldTips = prefs.Tips;
+        try
+        {
+            prefs.Tips = true;
+            Wait(shell.Open(() => new HomePage(shell)));
+            var home = (HomePage)shell.Current!;
+            if (!home.Guidance.Visible)
+            {
+                var initial = new GuidedUsePage(shell);
+                initial.ToggleSuggestions.Execute(null);
+                home.Guidance.Refresh();
+            }
+            if (!home.Guidance.Visible)
+                throw new InvalidOperationException("Le guide initial ne s'affiche pas.");
+            Save(window, $"guide-initial-{suffix}.png");
+            Wait(home.Guidance.Open.ExecuteAsync());
+            if (shell.Current is not GuidedUsePage guide || guide.Steps.Count == 0)
+                throw new InvalidOperationException("Le guide ne présente aucun chemin pour le rôle courant.");
+            Save(window, $"guide-etapes-{suffix}.png");
+            guide.ToggleSuggestions.Execute(null);
+            Wait(shell.Open(() => new HomePage(shell)));
+            if (((HomePage)shell.Current!).Guidance.Visible)
+                throw new InvalidOperationException("Le conseil masqué reste visible.");
+            var menu = shell.Navigation.SelectMany(group => group.Items).Single(item => item.PageType == typeof(GuidedUsePage));
+            Wait(menu.Open.ExecuteAsync());
+            if (shell.Current is not GuidedUsePage reopened)
+                throw new InvalidOperationException("Le guide ne se rouvre pas depuis Aide.");
+            reopened.ToggleSuggestions.Execute(null);
+            Wait(shell.Open(() => new HomePage(shell)));
+            if (!((HomePage)shell.Current!).Guidance.Visible)
+                throw new InvalidOperationException("Le guide ne peut pas être réactivé.");
+            visited.Add("GuidedFirstUse");
+        }
+        catch (Exception ex) { failures.Add($"VISITE Guide : {ex.GetBaseException().Message}"); }
+        finally { prefs.Tips = oldTips; }
+    }
+
     // Le parcours de présence doit conserver le compte local déjà ouvert. Le GPS de recette
     // est synthétique et n'est jamais fourni au système hors de cette exécution de captures.
     if (strict && (onlyPages is null || onlyPages.Length == 0))
@@ -3518,6 +3558,29 @@ if (args.Length > 3 && args[3] == "finitions-roles")
             Wait(Task.Delay(150));
             CheckRole($"Formulaire {name} refermé", !shell.HasDialog);
         }
+    }
+
+    if (shell.Current is { } initialPage)
+    {
+        // Cette recette est limitée aux comptes fictifs de la matrice des quatre métiers.
+        prefs.Tips = true;
+        var guideAccess = shell.Navigation.SelectMany(group => group.Items)
+            .Single(item => item.PageType == typeof(GuidedUsePage));
+        if (!initialPage.Guidance.Visible)
+        {
+            var temporaryGuide = new GuidedUsePage(shell);
+            temporaryGuide.ToggleSuggestions.Execute(null);
+            initialPage.Guidance.Refresh();
+        }
+        CheckRole("Conseil de premier démarrage visible", initialPage.Guidance.Visible);
+        RenderRole("guide-premiers-pas");
+        Wait(guideAccess.Open.ExecuteAsync());
+        CheckRole("Guide adapté aux destinations du compte", shell.Current is GuidedUsePage guided && guided.Steps.Count > 0);
+        RenderRole("guide-par-role");
+        prefs.Tips = false; // La suite des tests de navigation mesure les interfaces sans aide temporaire.
+        shell.BackCommand.Execute(null);
+        Wait(Task.Delay(200));
+        CheckRole("Le guide revient à l’écran initial", ReferenceEquals(shell.Current, initialPage));
     }
 
     if (!Preferences.MobileLayout)

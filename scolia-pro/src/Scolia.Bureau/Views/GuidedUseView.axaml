@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             x:Class="Scolia.Bureau.Views.GuidedUseView">
+  <StackPanel Margin="0,8,0,24" MaxWidth="740" HorizontalAlignment="Stretch" Spacing="{DynamicResource ContentGap12}">
+    <Border Classes="card" Background="{DynamicResource AccentSoftBrush}" Padding="14">
+      <StackPanel Spacing="{DynamicResource ContentGap6}">
+        <TextBlock Text="Les prochaines étapes" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
+        <TextBlock Text="Choisissez une étape pour ouvrir l’écran correspondant. Rien n’est enregistré automatiquement. Ce parcours s’adapte à vos droits ; il ne certifie pas qu’une étape est terminée." TextWrapping="Wrap" />
+        <TextBlock Text="Le guide est disponible hors ligne. Les écrans peuvent demander une connexion pour vérifier des données ou confirmer un enregistrement." Classes="muted" TextWrapping="Wrap" />
+        <Button Content="{Binding ToggleLabel}" Command="{Binding ToggleSuggestions}" HorizontalAlignment="Stretch" MinHeight="44" />
+      </StackPanel>
+    </Border>
+    <ItemsControl ItemsSource="{Binding Steps}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Spacing="{DynamicResource ContentGap8}" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Classes="card" Padding="12">
+            <StackPanel Spacing="{DynamicResource ContentGap5}">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" />
+              <Button Content="{Binding Destination}" Command="{Binding Open}" HorizontalAlignment="Stretch" MinHeight="44"
+                      AutomationProperties.Name="{Binding Destination}" />
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

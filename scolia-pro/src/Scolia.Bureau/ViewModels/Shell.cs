@@ -86,6 +86,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         {
             if (args.PropertyName == nameof(Preferences.EffectiveAnimations)) return; // valeur dérivée, ne pas enregistrer deux fois
             if (args.PropertyName == nameof(Preferences.Sidebar)) Raise(nameof(SidebarShown));
+            if (args.PropertyName == nameof(Preferences.Tips)) current?.RefreshGuidance();
             if (args.PropertyName == nameof(Preferences.StatusBar)) Raise(nameof(ShowStatusBar));
             // Les sons et la vitesse de transition ne changent pas les ressources
             // graphiques : les réappliquer ici reconstruirait inutilement toute l'interface.
@@ -425,6 +426,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             if (!Set(ref current, value)) return;
             previous?.Left();
             value?.Entered();
+            value?.RefreshGuidance();
             Notice = null;
             RemoteWaiting = false;
             Raise(nameof(HasPage));
@@ -1959,6 +1961,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         private set
         {
             if (!Set(ref locked, value)) return;
+            current?.RefreshGuidance();
             Raise(nameof(ShowLockScreen));
             Raise(nameof(Working));
         }
@@ -2626,7 +2629,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// fenetre Windows : permettre son defilement sans toucher aux autres rubriques.
     /// </summary>
     public Avalonia.Controls.Primitives.ScrollBarVisibility PageScroll =>
-        phone || Current is CardsPage
+        phone || Current is CardsPage or GuidedUsePage
             ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
             : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
 

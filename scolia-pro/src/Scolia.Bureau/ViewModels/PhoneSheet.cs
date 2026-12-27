@@ -386,7 +386,7 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
         Add("PERSONNEL ET RESSOURCES", ["Personnel"], ["Personnel", "Ressources et stocks"]);
         Add("CONNECTIVITÉ", ["Connectivité"], []);
         Add("RÉGLAGES ET DONNÉES", ["Paramètres", "Données"], ["Paramètres", "Affichage", "Sécurité", "Données", "Sauvegardes", "Contrôle", "Effacement"]);
-        Add("AIDE", [], ["Aide"]);
+        Add("AIDE", ["Aide"], ["Aide"]);
 
         var remainingNav = navigation.Where(g => usedNav.Add(g)).ToArray();
         var remainingTools = tools.Where(g => usedTools.Add(g)).ToArray();

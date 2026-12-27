@@ -241,6 +241,8 @@ public static class Sidebar
                 Item("Utilisateurs", MaterialIconKind.AccountCog, "ToneBlue", Perm.UsersManage, typeof(UsersPage), () => new UsersPage(shell))),
             Group("Paramètres",
                 Item("Configuration", MaterialIconKind.Cog, "TonePurple", null, typeof(SettingsPage), () => new SettingsPage(shell, deviceOnly: true))),
+            Group("Aide", Item("Guide de démarrage", MaterialIconKind.HelpCircleOutline, "ToneBlue", null,
+                typeof(GuidedUsePage), () => new GuidedUsePage(shell))),
             // Données : protéger, contrôler et, si besoin, effacer.
             Group("Données",
                 Item("Sauvegardes", MaterialIconKind.DatabaseExport, "ToneGreen", Perm.BackupManage, typeof(DataPage), () => new DataPage(shell)),
@@ -272,6 +274,7 @@ public static class Sidebar
         Add("PERSONNEL ET RESSOURCES", "Personnel");
         Add("CONNECTIVITÉ", "Connectivité");
         Add("RÉGLAGES ET DONNÉES", "Paramètres", "Données");
+        Add("AIDE", "Aide");
         var other = groups.Where(g => !used.Contains(g)).ToArray();
         if (other.Length != 0) blocks.Add(new NavBlockVm("AUTRES OUTILS", other));
         return blocks;
