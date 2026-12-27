@@ -3,6 +3,7 @@ using System.Net.Http;
 using Material.Icons;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
+using Scolia.Bureau.Ribbon;
 using Scolia.Domain.School;
 
 namespace Scolia.Bureau.ViewModels;

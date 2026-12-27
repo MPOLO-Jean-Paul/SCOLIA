@@ -1,6 +1,7 @@
 using System.Reflection;
 using Scolia.Bureau.Api;
 using Scolia.Bureau.Infrastructure;
+using Scolia.Bureau.Ribbon;
 using Scolia.Bureau.ViewModels;
 using Scolia.Domain.School;
 using Xunit;
