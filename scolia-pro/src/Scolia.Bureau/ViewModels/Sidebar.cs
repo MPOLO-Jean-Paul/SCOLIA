@@ -25,7 +25,9 @@ public sealed class NavItemVm : Observable
         OpenTab = new RelayCommand(() => _ = shell.OpenPhoneTabAsync(this, create));
         Open = new AsyncCommand(() =>
         {
-            if (shell.Current?.GetType() != page) return shell.Run(() => shell.Open(create));
+            if (shell.Current?.GetType() != page
+                || shell.Current is SettingsPage settings && !settings.MatchesMenuRoot(page))
+                return shell.Run(() => shell.Open(create));
             shell.PhoneMenuOpen = false;
             return Task.CompletedTask;
         });

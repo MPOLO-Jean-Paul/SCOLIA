@@ -394,6 +394,14 @@ public class SettingsPage : PageViewModel
 
     private readonly bool schoolOnly;
     private readonly bool deviceOnly;
+    // Même classe ne veut pas dire même destination : Configuration concerne
+    // uniquement cet appareil, Configuration de l'établissement l'école.
+    // Sur téléphone leur entrée principale montre les rubriques, pas le détail
+    // laissé ouvert par un raccourci (GPS, promotion, calendrier, thème).
+    internal bool MatchesMenuRoot(Type pageType) =>
+        (pageType == typeof(SettingsPage) ? deviceOnly : pageType == typeof(SchoolSettingsPage) && schoolOnly)
+        && (!Phone || MobileCategoriesVisible);
+
     public SettingsPage(ShellViewModel shell, string? open = null, bool schoolOnly = false, bool deviceOnly = false) : base(shell)
     {
         // Rubriques avec leur icône, comme la liste des Réglages de macOS : l'établissement pour le secrétariat,

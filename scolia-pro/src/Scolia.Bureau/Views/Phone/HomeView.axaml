@@ -195,56 +195,6 @@
       </Border>
     </StackPanel>
     <c:SchoolIllustrationCarousel x:Name="SchoolCarousel" />
-    <Border x:Name="RecentReceiptsLink" Classes="workpanel" Padding="4">
-      <Border.IsVisible>
-        <MultiBinding Converter="{x:Static BoolConverters.And}">
-          <Binding Path="CanReadRecentReceipts" />
-          <Binding ElementName="SchoolCarousel" Path="HasSlides" />
-        </MultiBinding>
-      </Border.IsVisible>
-      <Button Classes="workrow" Command="{Binding OpenRecentReceipts}"
-              AutomationProperties.Name="Consulter les encaissements récents">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-          <mi:MaterialIcon Kind="ReceiptTextOutline" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}" />
-          <StackPanel Grid.Column="1" Spacing="3">
-            <TextBlock Text="Encaissements récents" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="Consulter le journal des reçus" Classes="mobiledetail" />
-          </StackPanel>
-          <PathIcon Grid.Column="2" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="18" Height="18"
-                    Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-        </Grid>
-      </Button>
-    </Border>
-    <StackPanel x:Name="RecentReceiptsFallback" Spacing="{DynamicResource ContentGap8}">
-      <StackPanel.IsVisible>
-        <MultiBinding Converter="{x:Static BoolConverters.And}">
-          <Binding Path="OverviewAvailable" />
-          <Binding ElementName="SchoolCarousel" Path="!HasSlides" />
-        </MultiBinding>
-      </StackPanel.IsVisible>
-      <TextBlock Text="Encaissements récents" Classes="worksection" />
-      <TextBlock Text="{Binding TodayLine}" IsVisible="{Binding HasTodayLine}" Classes="muted" TextWrapping="Wrap" />
-      <Border Classes="workpanel" Padding="4">
-        <StackPanel>
-          <ItemsControl ItemsSource="{Binding Receipts}">
-            <ItemsControl.ItemTemplate><DataTemplate>
-              <Button Classes="workrow" Command="{Binding Open}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <StackPanel Spacing="3">
-                    <TextBlock Text="{Binding Student}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Number}" Classes="muted" FontSize="{DynamicResource FsCaption}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Date}" Classes="muted" FontSize="{DynamicResource FsCaption}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Amount}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding Amount}" />
-                  </StackPanel>
-                  <PathIcon Grid.Column="1" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-                </Grid>
-              </Button>
-            </DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <c:EmptyState Icon="ReceiptTextOutline" Title="Aucun reçu récent" Hint="Les derniers encaissements apparaîtront ici." IsVisible="{Binding !Receipts.Count}" Margin="8" />
-        </StackPanel>
-      </Border>
-    </StackPanel>
     <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding Sync.HasPeers}">
       <TextBlock Text="Postes de l'établissement" Classes="worksection" />
       <Border Classes="workpanel">

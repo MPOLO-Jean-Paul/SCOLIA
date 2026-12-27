@@ -689,9 +689,9 @@ public sealed class SearchViewModel : Observable
             // et toutes les autres fonctions ouvrent réellement leur destination.
             var isSetting = setting.Title is "Configuration" or "Thème et couleurs"
                 or "Texte et polices" or "Fenêtres et affichage" or "Animations et fluidité"
-                or "Sons" or "Sécurité du compte" or "Poste et réseau" or "À propos et mises à jour"
+                or "Sons" or "Sécurité du compte" or "Poste et réseau" or "Réseau" or "À propos et mises à jour"
                 or "Établissement" or "Années scolaires" or "Sections"
-                or "Promotions et frais" or "Catégories de frais" or "Administrer les présences" or "Nouvelle promotion" or "Nouvelle année"
+                or "Promotions et frais" or "Catégories de frais" or "Administrer les présences" or "Localisation et présences" or "Nouvelle promotion" or "Nouvelle année"
                 or "Utilisateurs";
             // Un filtre de catégorie seul ne suffit pas : « Administration » contient
             // aussi bien les réglages que le pointage des enseignants.
@@ -801,8 +801,11 @@ public sealed class SearchViewModel : Observable
             "personnel" when shell.Can(Perm.StaffManage) => () => new StaffPage(shell),
             "parametres" when parts.Length > 1 && parts[1] == "utilisateurs" && shell.Can(Perm.UsersManage)
                 => () => new UsersPage(shell),
-            "parametres" when parts.Length > 1 && (new[] { "apparence", "texte", "fenetres", "animations", "sons" }.Contains(parts[1]) || (shell.Can(Perm.SettingsWrite) && new[] { "etablissement", "annees", "sections", "promotions", "frais", "sauvegardes" }.Contains(parts[1]))) => () => new SettingsPage(shell, parts[1]),
-            "parametres" => () => new SettingsPage(shell),
+            "parametres" when parts.Length == 2 && new[] { "apparence", "texte", "fenetres", "animations", "sons" }.Contains(parts[1])
+                => () => new SettingsPage(shell, parts[1], deviceOnly: true),
+            "parametres" when parts.Length == 2 && shell.Can(Perm.SettingsWrite) && new[] { "etablissement", "annees", "sections", "promotions", "frais", "sauvegardes" }.Contains(parts[1])
+                => () => new SchoolSettingsPage(shell, parts[1]),
+            "parametres" when parts.Length == 1 => () => new SettingsPage(shell, deviceOnly: true),
             "utilisateurs" when shell.Can(Perm.UsersManage) => () => new UsersPage(shell),
             "donnees" when shell.Can(Perm.BackupManage) => () => new DataPage(shell),
             "audit" when shell.Can(Perm.AuditRead) => () => new AuditPage(shell),
@@ -1406,7 +1409,7 @@ public static class PreferencesDialog
     public static async Task<bool> ShowAsync(ShellViewModel shell)
     {
         shell.CloseBackstage();
-        await shell.Open(() => new SettingsPage(shell, "apparence"));
+        await shell.Open(() => new SettingsPage(shell, "apparence", deviceOnly: true));
         return true;
     }
 

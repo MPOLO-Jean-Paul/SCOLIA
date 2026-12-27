@@ -2,35 +2,59 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Controls.SchoolIllustrationCarousel"
-             Classes="swipeexcluded">
-  <Border Background="{DynamicResource PhoneSurfaceBrush}" BorderBrush="{DynamicResource PhoneDividerBrush}"
-          BorderThickness="1" CornerRadius="24" Padding="12" ClipToBounds="True">
-    <StackPanel Spacing="8">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <TextBlock Text="La vie scolaire" Classes="mobilesection" VerticalAlignment="Center" TextWrapping="Wrap" />
-        <Button x:Name="PlayButton" Grid.Column="1" Classes="phoneicon noripple" Width="48" Height="48"
-                Click="OnTogglePlayback" AutomationProperties.Name="Mettre le carrousel en pause" ToolTip.Tip="Mettre le carrousel en pause">
-          <mi:MaterialIcon x:Name="PlayIcon" Kind="Pause" Width="20" Height="20" />
-        </Button>
-      </Grid>
-      <Border x:Name="ImageArea" Background="{DynamicResource PhoneBgBrush}" CornerRadius="16" ClipToBounds="True" Height="168">
-        <!-- Les illustrations locales sont décodées au besoin et libérées hors écran. -->
-        <TransitioningContentControl x:Name="SlideHost" IsHitTestVisible="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+             Classes="swipeexcluded" AutomationProperties.Name="Illustrations de la vie scolaire">
+  <UserControl.Styles>
+    <!-- Petites marques visibles, grandes cibles tactiles. Aucun cadre de bouton ou
+         effet de flou : chaque contrôle reste un véritable bouton Avalonia. -->
+    <Style Selector="Button.carouselcontrol">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="24" />
+    </Style>
+    <Style Selector="Button.carouselcontrol:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.carouselcontrol:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.carouselcontrol:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#26FFFFFF" />
+    </Style>
+    <Style Selector="Button.carouselcontrol:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="White" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </UserControl.Styles>
+  <Border x:Name="ImageArea" Background="{DynamicResource PhoneSurfaceBrush}"
+          CornerRadius="22" ClipToBounds="True" Height="168">
+    <Grid>
+      <TransitioningContentControl x:Name="SlideHost" IsHitTestVisible="False"
+                                  HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+      <!-- Un simple dégradé alpha sur les derniers pixels protège le contraste du texte
+           sans modifier la photo approuvée ni son cadrage. -->
+      <Border VerticalAlignment="Bottom" Height="80" IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#00000000" Offset="0" />
+            <GradientStop Color="#73000000" Offset="0.55" />
+            <GradientStop Color="#C9000000" Offset="1" />
+          </LinearGradientBrush>
+        </Border.Background>
       </Border>
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="4">
-        <Button x:Name="PreviousButton" Classes="phoneicon" Width="48" Height="48" Click="OnPrevious"
-                AutomationProperties.Name="Illustration précédente" ToolTip.Tip="Illustration précédente">
-          <mi:MaterialIcon Kind="ChevronLeft" Width="20" Height="20" />
-        </Button>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="3">
-          <TextBlock x:Name="SlideCaption" Classes="mobilebody" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
-          <TextBlock x:Name="SlidePosition" Classes="mobiledetail" TextAlignment="Center" />
-        </StackPanel>
-        <Button x:Name="NextButton" Grid.Column="2" Classes="phoneicon" Width="48" Height="48" Click="OnNext"
-                AutomationProperties.Name="Illustration suivante" ToolTip.Tip="Illustration suivante">
-          <mi:MaterialIcon Kind="ChevronRight" Width="20" Height="20" />
-        </Button>
-      </Grid>
-    </StackPanel>
+      <TextBlock x:Name="SlideCaption" Foreground="White" FontSize="14" FontWeight="SemiBold"
+                 TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                 Margin="14,0,14,35" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+      <StackPanel x:Name="SlideButtons" Orientation="Horizontal" HorizontalAlignment="Left"
+                  VerticalAlignment="Bottom" Margin="5,0,0,0" Spacing="0" />
+      <Button x:Name="PlayButton" Classes="carouselcontrol" Width="48" Height="48" Margin="3"
+              HorizontalAlignment="Right" VerticalAlignment="Top" Click="OnTogglePlayback"
+              AutomationProperties.Name="Mettre le carrousel en pause" ToolTip.Tip="Mettre le carrousel en pause">
+        <Border Width="30" Height="30" CornerRadius="15" Background="#99000000">
+          <mi:MaterialIcon x:Name="PlayIcon" Kind="Pause" Width="18" Height="18" Foreground="White"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </Button>
+    </Grid>
   </Border>
 </UserControl>

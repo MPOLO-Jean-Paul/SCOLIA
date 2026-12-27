@@ -57,9 +57,6 @@ public sealed class HomePage : PageViewModel
             Raise(nameof(AllToolsLabel));
             Raise(nameof(AllToolGroups));
         });
-        OpenRecentReceipts = new AsyncCommand(() => CanReadRecentReceipts
-            ? Shell.Run(() => Shell.Open(() => new ReceiptsPage(Shell)))
-            : Task.CompletedTask);
         PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Busy)) Raise(nameof(OverviewUnavailable)); };
         BuildTools();
     }
@@ -70,8 +67,6 @@ public sealed class HomePage : PageViewModel
 
     public ObservableCollection<ToolCardVm> Tools { get; } = [];
     internal ShellViewModel CarouselShell => Shell;
-    public bool CanReadRecentReceipts => Shell.Can(Perm.PaymentsRead);
-    public AsyncCommand OpenRecentReceipts { get; }
     public ObservableCollection<RecentReceiptVm> Receipts { get; } = [];
     public ObservableCollection<HomeKpiVm> Kpis { get; } = [];
     public ObservableCollection<HomeTaskVm> Tasks { get; } = [];
@@ -159,7 +154,6 @@ public sealed class HomePage : PageViewModel
         Raise(nameof(HeaderSchoolLine));
         Raise(nameof(AllToolGroups));
         Raise(nameof(CanReadOverview));
-        Raise(nameof(CanReadRecentReceipts));
         if (!CanReadOverview) { RaiseLists(); return; }
 
         // Hors connexion, l'absence de copie locale ne doit pas empêcher
