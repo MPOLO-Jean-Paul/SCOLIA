@@ -145,7 +145,9 @@ public static class Sidebar
                 !Platform.IsMobile && !Preferences.MobileLayout && !shell.TeacherOnly && !(shell.Can(Perm.PilotageRead) && !shell.Can(Perm.ReportsRead))
                     ? Item("Démarrer", MaterialIconKind.ViewDashboard, "ToneBlue", null, typeof(StartPage), () => new StartPage(shell)) : null,
                 // L'enseignant a son propre accueil : ses cours, ses annonces et les règles de l'encodage.
-                shell.TeacherOnly && !itm
+                shell.Session?.Role is "Proviseur" or "Prefet"
+                    ? Item("Direction pédagogique", MaterialIconKind.AccountSchool, "TonePurple", null, typeof(LeadershipHomePage), () => new LeadershipHomePage(shell))
+                : shell.TeacherOnly && !itm
                     ? Item("Mes branches et notes", MaterialIconKind.Pen, "TonePurple", null, typeof(TeacherCurriculumPage), () => new TeacherCurriculumPage(shell))
                 : shell.TeacherOnly
                     ? Item("Mon espace", MaterialIconKind.AccountSchool, "TonePurple", null, typeof(TeacherHomePage), () => new TeacherHomePage(shell))
@@ -237,6 +239,10 @@ public static class Sidebar
             Group("Établissement",
                 Item("Configuration de l’établissement", MaterialIconKind.OfficeBuilding, "ToneBlue", Perm.SettingsWrite,
                     typeof(SchoolSettingsPage), () => new SchoolSettingsPage(shell)),
+                Item("Horaire hebdomadaire",MaterialIconKind.CalendarRange,"ToneIndigo",Perm.AcademicsRead,
+                    typeof(LeadershipWeekPage),()=>new LeadershipWeekPage(shell)),
+                Item("Grille des horaires",MaterialIconKind.CalendarRange,"ToneIndigo",Scolia.Domain.Security.Permissions.TimetableGridManage,
+                    typeof(LeadershipGridPage),()=>new LeadershipGridPage(shell)),
                 ItmCatalogImportPage.CanAccess(shell)
                     ? Item("Importer automatiquement les cours", MaterialIconKind.FileImportOutline, "ToneIndigo", Perm.SettingsWrite,
                         typeof(ItmCatalogImportPage), () => new ItmCatalogImportPage(shell)) : null),

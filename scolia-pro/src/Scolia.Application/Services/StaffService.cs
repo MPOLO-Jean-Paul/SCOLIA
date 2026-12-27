@@ -3,6 +3,7 @@ using Scolia.Application.Abstractions;
 using Scolia.Application.Common;
 using Scolia.Application.Dtos;
 using Scolia.Domain.Common;
+using Scolia.Domain.Academics;
 using Scolia.Domain.Finance;
 using Scolia.Domain.Security;
 using Scolia.Domain.Staff;
@@ -100,7 +101,8 @@ public sealed class StaffService(IAppDbContext db, IWriteGate gate, IAuditLog au
         await RequirePayrollAsync(ct);
         period = NormalizePeriod(period);
         var existing = await db.Payroll.Where(p => p.Period == period).Select(p => p.StaffMemberId).ToListAsync(ct);
-        var staff = await db.Staff.Where(s => s.IsActive && !existing.Contains(s.Id)).ToListAsync(ct);
+        var covered=await ContractCoveredAsync(period,ct);
+        var staff = await db.Staff.Where(s => s.IsActive && !existing.Contains(s.Id)&&!covered.Contains(s.Id)).ToListAsync(ct);
         foreach (var s in staff)
         {
             var entry = new PayrollEntry { StaffMemberId = s.Id, Period = period, BaseSalary = s.BaseSalary };
@@ -117,6 +119,8 @@ public sealed class StaffService(IAppDbContext db, IWriteGate gate, IAuditLog au
         await RequirePayrollAsync(ct);
         var entry = await db.Payroll.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Bulletin introuvable.");
         if (entry.Status == PayrollStatus.Paye) throw new DomainException("paie", "Un bulletin payé ne peut plus être modifié.");
+        if(entry.TeachingDraftId!=null||(await ContractCoveredAsync(entry.Period,ct)).Contains(entry.StaffMemberId))
+            throw new ConflictException("Le montant d'un contrat enseignant relève de la rémunération pédagogique approuvée, pas de l'ancien bulletin.");
         var school = await YearContext.SchoolAsync(db, ct);
         ValidateAmount(input.Allowances, school.WholeAmountsOnly, "allowances");
         ValidateAmount(input.Deductions, school.WholeAmountsOnly, "deductions");
@@ -136,6 +140,22 @@ public sealed class StaffService(IAppDbContext db, IWriteGate gate, IAuditLog au
         await RequirePayrollAsync(ct);
         var entry = await db.Payroll.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Bulletin introuvable.");
         if (entry.Status == PayrollStatus.Paye) throw new ConflictException("Ce bulletin est déjà payé.");
+        if(entry.TeachingDraftId is { } source)
+        {
+            var actor=await db.Users.AsNoTracking().SingleOrDefaultAsync(u=>u.Id==user.Id&&u.IsActive,ct);
+            if(actor is null||actor.StaffMemberId==entry.StaffMemberId)
+                throw new ForbiddenException("Vous ne pouvez pas payer votre propre rémunération pédagogique.");
+            var draft=await db.TeacherPayrollDrafts.AsNoTracking().SingleOrDefaultAsync(d=>d.Id==source,ct);
+            if(draft is null||draft.TeacherId!=entry.StaffMemberId||draft.Month.ToString("yyyy-MM")!=entry.Period||
+                draft.Total!=entry.Net||entry.Status!=PayrollStatus.Valide||
+                !await db.TeacherPayrollDraftDecisions.AnyAsync(d=>d.DraftId==source&&d.Outcome==TeachingDecision.Approved,ct))
+                throw new ConflictException("Le bulletin ne correspond plus au brouillon pédagogique validé.");
+            var currency=(await YearContext.SchoolAsync(db,ct)).CurrencyCode;
+            if(!string.Equals(currency,draft.Currency,StringComparison.OrdinalIgnoreCase))
+                throw new ConflictException("Devise de l'établissement modifiée ; aucune conversion automatique.");
+        }
+        else if((await ContractCoveredAsync(entry.Period,ct)).Contains(entry.StaffMemberId))
+            throw new ConflictException("Ce mois est couvert par un contrat enseignant. Importez le brouillon pédagogique approuvé ; bulletin antérieur à revoir.");
         var s = await db.Staff.AsNoTracking().FirstAsync(x => x.Id == entry.StaffMemberId, ct);
         var year = await YearContext.CurrentAsync(db, ct);
         var lastClosing = await CashLock.LastAsync(db, ct);
@@ -162,6 +182,64 @@ public sealed class StaffService(IAppDbContext db, IWriteGate gate, IAuditLog au
         await db.SaveChangesAsync(ct);
         return ToDto(entry, s);
     }, ct);
+
+    private async Task<List<Guid>> ContractCoveredAsync(string period,CancellationToken ct)
+    {
+        var start=DateOnly.ParseExact(period+"-01","yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        if(start.Year>9998)throw new DomainException("period","Période hors limites.");
+        var end=start.AddMonths(1).AddDays(-1);
+        var versions=await(from c in db.TeacherContractVersions.AsNoTracking() join d in db.TeacherContractDecisions.AsNoTracking() on c.Id equals d.ContractId
+            where d.Outcome==TeachingDecision.Approved&&c.EffectiveFrom<=end select c).ToListAsync(ct);
+        var result=new List<Guid>();
+        foreach(var group in versions.GroupBy(c=>c.TeacherId))
+        {
+            var ordered=group.OrderBy(c=>c.EffectiveFrom).ToList();
+            for(var i=0;i<ordered.Count;i++)
+            {
+                var c=ordered[i];
+                var until=i+1<ordered.Count?ordered[i+1].EffectiveFrom.AddDays(-1):end;
+                if(c.EffectiveTo is { } n&&n<until)until=n;
+                if(c.EffectiveFrom<=end&&until>=start){result.Add(c.TeacherId);break;}
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Action comptable explicite : importe le montant validé, sans écriture de caisse.</summary>
+    public Task<PayrollDto> ImportTeachingDraftAsync(Guid draftId,CancellationToken ct=default)=>gate.RunAsync(async()=>
+    {
+        await RequirePayrollAsync(ct);
+        var school=await YearContext.SchoolAsync(db,ct);
+        if(!Permissions.SupportsLeadership(school.InstitutionType))throw new ForbiddenException("Cet import est réservé aux ITM/IEM.");
+        var draft=await db.TeacherPayrollDrafts.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==draftId,ct)
+            ??throw new NotFoundException("Brouillon de rémunération introuvable.");
+        if(!await db.TeacherPayrollDraftDecisions.AnyAsync(x=>x.DraftId==draftId&&x.Outcome==TeachingDecision.Approved,ct))
+            throw new ConflictException("Approbation du préfet requise avant l'import.");
+        var actor=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==user.Id&&x.IsActive,ct);
+        if(actor is null||actor.StaffMemberId==draft.TeacherId)throw new ForbiddenException("Vous ne pouvez pas importer votre propre rémunération.");
+        if(!string.Equals(school.CurrencyCode,draft.Currency,StringComparison.OrdinalIgnoreCase))
+            throw new ConflictException("Devise du brouillon différente de celle de l'établissement ; aucune conversion automatique.");
+        ValidateAmount(draft.Total,school.WholeAmountsOnly,"paie");
+        ValidateAmount(draft.BaseAmount,school.WholeAmountsOnly,"paie");
+        ValidateAmount(Math.Abs(draft.Adjustment),school.WholeAmountsOnly,"paie");
+        var teacher=await db.Staff.AsNoTracking().SingleAsync(x=>x.Id==draft.TeacherId,ct);
+        var period=draft.Month.ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture);
+        var existing=await db.Payroll.FirstOrDefaultAsync(x=>x.StaffMemberId==draft.TeacherId&&x.Period==period,ct);
+        if(existing!=null)
+        {
+            if(existing.TeachingDraftId==draftId&&existing.Net==draft.Total)return ToDto(existing,teacher);
+            // Pas d'écrasement d'une paie historique, notamment déjà payée.
+            throw new ConflictException("Un bulletin de paie préexiste pour cet enseignant et ce mois. Revue comptable requise ; aucun doublon ni remplacement automatique.");
+        }
+        var entry=new PayrollEntry{StaffMemberId=draft.TeacherId,TeachingDraftId=draft.Id,Period=period,
+            BaseSalary=draft.BaseAmount,Allowances=Math.Max(0,draft.Adjustment),Deductions=Math.Max(0,-draft.Adjustment),
+            Status=PayrollStatus.Valide,Note="Rémunération pédagogique validée ; import explicite sans paiement."};
+        entry.Recompute();
+        if(entry.Net!=draft.Total)throw new ConflictException("Total incohérent.");
+        db.Payroll.Add(entry);
+        audit.Record("paie.enseignant.importee","Paie",entry.Id.ToString(),"Brouillon approuvé importé sans paiement : "+draft.Id);
+        await db.SaveChangesAsync(ct);return ToDto(entry,teacher);
+    },ct);
 
     private Task RequirePayrollAsync(CancellationToken ct) => EffectivePermissions.RequireAsync(db, user, Permissions.PayrollManage, ct);
 

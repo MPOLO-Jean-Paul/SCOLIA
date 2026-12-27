@@ -255,7 +255,7 @@ public sealed class DocumentService : IDocumentService
     /// <summary>Cartes d'accès en Word : même grille que le PDF, dans <see cref="CardWordWriter"/>.</summary>
     public byte[] StudentCardsWord(CardDocument d) => CardWordWriter.Write(d);
 
-    public byte[] Table(TableDocument d) => Document.Create(doc => doc.Page(page =>
+    public byte[] Table(TableDocument d) => d.Layout==TableLayout.WeeklyTimetable ? WeeklyTimetablePdf.Build(d) : Document.Create(doc => doc.Page(page =>
     {
         // Tableau large (grille de délibération) : police et marges des cellules resserrées pour que toutes les colonnes
         // tiennent dans la largeur de la page, l'en-tête étant répété sur chaque page.

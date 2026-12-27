@@ -6,7 +6,9 @@ namespace Scolia.Domain.Security;
 /// <summary>Rôles persistés : ne jamais réutiliser ni renuméroter les valeurs historiques.</summary>
 public enum Role { Administrateur = 0, Direction = 1, Secretariat = 2, Comptabilite = 3, Enseignant = 4, Promoteur = 5,
     /// <summary>Étudiant d'une université : consulte ses seuls résultats publiés.</summary>
-    Etudiant = 6, Parent = 7 }
+    Etudiant = 6, Parent = 7,
+    // Les identifiants persistés antérieurs restent inchangés.
+    Proviseur = 8, Prefet = 9 }
 
 public sealed class AppUser : Entity
 {
@@ -67,31 +69,58 @@ public static class Permissions
     /// <summary>Étudiant : ses propres résultats publiés, rien d'autre. Jamais accordé à un autre rôle.</summary>
     public const string OwnResultsRead = "resultats.consulter";
     public const string ParentRead = "parent.consulter";
+    // Droits ciblés : ne jamais les remplacer par les droits de gestion de l'établissement ou de la paie.
+    public const string TimetableGridManage = "horaires.grille.gerer";
+    public const string LeadershipScheduleRead = "horaires.direction.lire";
+    public const string LeadershipScheduleManage = "horaires.direction.gerer";
+    public const string CourseProgressRead = "enseignements.avancement.lire";
+    public const string StudentAttendanceRead = "presences.apprenants.lire";
+    public const string StaffAttendanceRead = "presences.personnel.lire";
+    public const string TeacherDelegationApprove = "enseignements.delegation.approuver";
+    public const string TeacherAttendanceValidate = "presences.enseignants.valider";
+    public const string PrefectFinanceRead = "finances.prefet.lire";
 
     public static readonly IReadOnlyList<string> All =
     [
         StudentsRead, StudentsWrite, PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose,
         ReportsRead, PilotageRead, SettingsWrite, UsersManage, AuditRead, BackupManage, AcademicsWrite, AcademicsRead, StaffManage, DisciplineCancel, DeliberationManage,
         MarksEncode, JuryEncode, OwnResultsRead, ParentRead, StudentFinanceRead, StaffRead, PayrollManage, SponsorshipManage,
+        TimetableGridManage, LeadershipScheduleRead, LeadershipScheduleManage, CourseProgressRead, StudentAttendanceRead, StaffAttendanceRead,
+        TeacherDelegationApprove, TeacherAttendanceValidate, PrefectFinanceRead,
     ];
 
     /// <summary>Les seuls rôles qu'on attribue.</summary>
     public static readonly IReadOnlyList<Role> Assignable = [Role.Secretariat, Role.Comptabilite, Role.Promoteur, Role.Enseignant];
+    public static bool IsLeadershipRole(Role role) => role is Role.Proviseur or Role.Prefet;
+    public static bool IsTeachingRole(Role role) => role == Role.Enseignant || IsLeadershipRole(role);
+    /// <summary>Autorisation explicite : ni profil absent, ni EPST en attente, ni complexe, ni université.</summary>
+    public static bool SupportsLeadership(string? institutionType) => institutionType is InstitutionProfiles.ItmIm or InstitutionProfiles.ItmIem;
+    public static bool IsAssignable(Role role, string? institutionType) =>
+        Assignable.Contains(role) || IsLeadershipRole(role) && SupportsLeadership(institutionType);
+    public static IReadOnlyList<Role> AssignableFor(string? institutionType) =>
+        SupportsLeadership(institutionType) ? [.. Assignable, Role.Proviseur, Role.Prefet] : Assignable;
 
     /// <summary>Le secrétariat est l'administrateur : ses fonctions, le paramétrage, les utilisateurs, les sauvegardes et le journal.
     /// La comptabilité garde les finances.</summary>
-    public static IReadOnlyCollection<string> For(Role role, SchoolManagementMode managementMode = SchoolManagementMode.Mixte) => role switch
+    public static IReadOnlyCollection<string> For(Role role, SchoolManagementMode managementMode = SchoolManagementMode.Mixte, string? institutionType = null) => role switch
     {
         // Le secrétariat a tout, sauf l'espace enseignant (« mes cours ») qui n'a de sens que relié à une fiche du personnel.
         // Le secrétariat n'encode pas et ne consulte pas « ses » résultats : ces droits sont personnels.
         Role.Secretariat or Role.Administrateur or Role.Direction => All.Where(p => p != MarksEncode && p != OwnResultsRead && p != ParentRead
-            && (managementMode == SchoolManagementMode.Mixte || !AccountingOperations.Contains(p))).ToList(),
+            && (managementMode == SchoolManagementMode.Mixte || !AccountingOperations.Contains(p))
+            && (SupportsLeadership(institutionType) || !LeadershipOperations.Contains(p))).ToList(),
         Role.Comptabilite when managementMode == SchoolManagementMode.Separee =>
             [StudentsRead, StudentFinanceRead, PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose, ReportsRead, AuditRead,
                 StaffRead, PayrollManage, SponsorshipManage],
         Role.Comptabilite => [StudentsRead, StudentFinanceRead, PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose, ReportsRead, AuditRead],
         // Seul le tableau de bord agrégé est autorisé côté API ; personnalisation d'affichage stockée sur l'appareil.
         Role.Promoteur => [PilotageRead],
+        Role.Proviseur when SupportsLeadership(institutionType) =>
+            [MarksEncode, LeadershipScheduleRead, LeadershipScheduleManage, CourseProgressRead, StudentAttendanceRead,
+                StaffAttendanceRead, TeacherDelegationApprove],
+        Role.Prefet when SupportsLeadership(institutionType) =>
+            [MarksEncode, LeadershipScheduleRead, CourseProgressRead, StudentAttendanceRead, StaffAttendanceRead,
+                TeacherAttendanceValidate, PilotageRead, PrefectFinanceRead],
         // Portail enseignant d'ITMCD : uniquement l'encodage de ses cours ; le service vérifie l'attribution à chaque appel.
         Role.Enseignant => [MarksEncode],
         Role.Etudiant => [OwnResultsRead],
@@ -100,11 +129,15 @@ public static class Permissions
     };
 
     /// <summary>Droits effectifs d'un compte : ceux de son rôle, plus le privilège jury accordé à un enseignant.</summary>
-    public static IReadOnlyCollection<string> For(AppUser user, SchoolManagementMode managementMode = SchoolManagementMode.Mixte) =>
-        user.Role == Role.Enseignant && user.JuryAccess ? [.. For(user.Role, managementMode), JuryEncode] : For(user.Role, managementMode);
+    public static IReadOnlyCollection<string> For(AppUser user, SchoolManagementMode managementMode = SchoolManagementMode.Mixte, string? institutionType = null) =>
+        IsLeadershipRole(user.Role) && (user.StaffMemberId is null || !SupportsLeadership(institutionType)) ? [] :
+        user.Role == Role.Enseignant && user.JuryAccess ? [.. For(user.Role, managementMode, institutionType), JuryEncode] : For(user.Role, managementMode, institutionType);
+
+    private static readonly HashSet<string> LeadershipOperations =
+        [LeadershipScheduleRead, LeadershipScheduleManage, CourseProgressRead, TeacherDelegationApprove, TeacherAttendanceValidate, PrefectFinanceRead];
 
     private static readonly HashSet<string> AccountingOperations =
-        [PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose, ReportsRead, PilotageRead, PayrollManage, SponsorshipManage];
+        [PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose, ReportsRead, PilotageRead, PayrollManage, SponsorshipManage, PrefectFinanceRead];
 
     public static string Label(AppUser user) => user.Role == Role.Enseignant && user.JuryAccess ? "Enseignant · membre du jury" : Label(user.Role);
 
@@ -114,6 +147,8 @@ public static class Permissions
         Role.Comptabilite => "Comptabilité",
         Role.Promoteur => "Promoteur / Responsable",
         Role.Enseignant => "Enseignant",
+        Role.Proviseur => "Proviseur · enseignant",
+        Role.Prefet => "Préfet · enseignant",
         Role.Etudiant => "Étudiant",
         Role.Parent => "Parent / responsable",
         _ => role.ToString(),

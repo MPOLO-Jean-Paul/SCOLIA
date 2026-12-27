@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Scolia.Application.Dtos;
 using Scolia.Domain.Security;
+using Scolia.Domain.Common;
 using Scolia.Domain.School;
 using Scolia.Infrastructure.Persistence;
 using Scolia.Infrastructure.Backup;
@@ -12,7 +13,7 @@ namespace Scolia.Api.Security;
 
 public static class SessionFactory
 {
-    public static ClaimsPrincipal Principal(AppUser user, SchoolManagementMode managementMode)
+    public static ClaimsPrincipal Principal(AppUser user, SchoolManagementMode managementMode, string? institutionType = null)
     {
         var claims = new List<Claim>
         {
@@ -21,19 +22,24 @@ public static class SessionFactory
             new(ScoliaClaims.UserName, user.UserName),
             new(ScoliaClaims.Role, user.Role.ToString()),
             new(ScoliaClaims.Stamp, user.SecurityStamp),
-            new(ScoliaClaims.PermissionVersion, "2"),
+            new(ScoliaClaims.PermissionVersion, "3"),
             new(ScoliaClaims.ManagementMode, managementMode.ToString()),
         };
-        claims.AddRange(Permissions.For(user, managementMode).Select(p => new Claim(ScoliaClaims.Permission, p)));
+        claims.AddRange(Permissions.For(user, managementMode, institutionType).Select(p => new Claim(ScoliaClaims.Permission, p)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
     }
 
     public static async Task<ClaimsPrincipal> PrincipalAsync(ScoliaDbContext db, AppUser user, CancellationToken ct = default)
     {
-        var mode = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc)
-            .Select(s => (SchoolManagementMode?)s.ManagementMode).FirstOrDefaultAsync(ct) ?? SchoolManagementMode.Mixte;
-        return Principal(user, mode);
+        var school = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        if (!await RoleAllowedAsync(db, user, school?.InstitutionType, ct))
+            throw new ForbiddenException("Ce compte de direction pédagogique n'est pas disponible pour cet établissement ou ce personnel.");
+        return Principal(user, school?.ManagementMode ?? SchoolManagementMode.Mixte, school?.InstitutionType);
     }
+
+    private static async Task<bool> RoleAllowedAsync(ScoliaDbContext db, AppUser user, string? institutionType, CancellationToken ct)
+        => !Permissions.IsLeadershipRole(user.Role) || Permissions.SupportsLeadership(institutionType)
+            && user.StaffMemberId is { } staff && await db.Staff.AsNoTracking().AnyAsync(s => s.Id == staff && s.IsActive, ct);
 
     public static async Task SignInAsync(HttpContext http, AppUser user)
     {
@@ -59,7 +65,9 @@ public static class SessionFactory
         var school = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc).FirstOrDefaultAsync(ct);
         var year = await db.AcademicYears.AsNoTracking().Where(y => y.IsCurrent).Select(y => y.Label).FirstOrDefaultAsync(ct);
         var mode = school?.ManagementMode ?? SchoolManagementMode.Mixte;
-        return new SessionDto(user.Id, user.UserName, user.DisplayName, user.Role.ToString(), Permissions.Label(user), Permissions.For(user, mode),
+        if (!await RoleAllowedAsync(db, user, school?.InstitutionType, ct))
+            throw new ForbiddenException("Le compte n'est plus autorisé dans cet établissement.");
+        return new SessionDto(user.Id, user.UserName, user.DisplayName, user.Role.ToString(), Permissions.Label(user), Permissions.For(user, mode, school?.InstitutionType),
             user.MustChangePassword, school?.Name ?? "SCOLIA", school?.ShortName, year, school?.CurrencySymbol ?? "FC", school?.PhoneCountryCode ?? "243", school?.InstitutionType ?? "ItmIm", mode, SchoolId: school?.Id, RecoveryGeneration: await BackupService.RecoveryGenerationAsync(db, ct), RecoveryPending: recoveryPending);
     }
 
@@ -83,10 +91,17 @@ public static class SessionFactory
         }
         // Une mise à jour de l'application renouvelle les droits des anciens cookies valides.
         // Un changement de mode révoque, lui, leurs empreintes et exige une nouvelle authentification.
-        var expected = await PrincipalAsync(db, current, context.HttpContext.RequestAborted);
+        var school = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc).FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+        if (!await RoleAllowedAsync(db, current, school?.InstitutionType, context.HttpContext.RequestAborted))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return;
+        }
+        var expected = Principal(current, school?.ManagementMode ?? SchoolManagementMode.Mixte, school?.InstitutionType);
         var principal = context.Principal!;
         var actualPermissions = principal.FindAll(ScoliaClaims.Permission).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-        if (principal.FindFirstValue(ScoliaClaims.PermissionVersion) != "2"
+        if (principal.FindFirstValue(ScoliaClaims.PermissionVersion) != "3"
             || principal.FindFirstValue(ScoliaClaims.ManagementMode) != expected.FindFirstValue(ScoliaClaims.ManagementMode)
             || !actualPermissions.SetEquals(expected.FindAll(ScoliaClaims.Permission).Select(c => c.Value)))
         {

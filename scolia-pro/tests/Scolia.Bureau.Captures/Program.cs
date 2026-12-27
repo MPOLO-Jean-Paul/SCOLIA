@@ -24,6 +24,12 @@ Scolia.Bureau.Program.BuildAvaloniaApp()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .SetupWithoutStarting();
 
+if (args.Length > 3 && args[3] == "direction-pedagogique")
+{
+    LeadershipCapture.Run(output,dark);
+    return;
+}
+
 if (args.Length > 3 && args[3] == "icones-scolia")
 {
     FluentIconCapture.Run(output);

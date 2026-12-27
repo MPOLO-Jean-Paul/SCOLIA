@@ -55,6 +55,16 @@ public interface IAppDbContext
     DbSet<CourseAssignment> CourseAssignments { get; }
     DbSet<LessonLog> LessonLogs { get; }
     DbSet<WeeklySlot> WeeklySlots { get; }
+    DbSet<TimetableGridPeriod> TimetableGridPeriods { get; }
+    DbSet<TeacherDelegation> TeacherDelegations { get; }
+    DbSet<TeacherDelegationDecision> TeacherDelegationDecisions { get; }
+    DbSet<TeachingDelivery> TeachingDeliveries { get; }
+    DbSet<TeachingDeliveryDecision> TeachingDeliveryDecisions { get; }
+    DbSet<TeacherDailyValidation> TeacherDailyValidations { get; }
+    DbSet<TeacherContractVersion> TeacherContractVersions { get; }
+    DbSet<TeacherContractDecision> TeacherContractDecisions { get; }
+    DbSet<TeacherPayrollDraft> TeacherPayrollDrafts { get; }
+    DbSet<TeacherPayrollDraftDecision> TeacherPayrollDraftDecisions { get; }
     DbSet<CourseDay> CourseDays { get; }
     DbSet<CardBatch> CardBatches { get; }
     DbSet<Assessment> Assessments { get; }
@@ -197,7 +207,8 @@ public sealed record BulletinIdentification(string? Ministry, string? Division, 
             promotion, academicYear, period, provisional, section);
 }
 
-public sealed record TableDocument(SchoolHeader School, string Title, string? Subtitle, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<string>? Totals = null, bool Landscape = false);
+public enum TableLayout { Standard = 0, WeeklyTimetable = 1 }
+public sealed record TableDocument(SchoolHeader School, string Title, string? Subtitle, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<string>? Totals = null, bool Landscape = false, TableLayout Layout = TableLayout.Standard);
 
 public sealed record ReportCardDocument(SchoolHeader School, string StudentName, string Matricule, string Promotion, string AcademicYear,
     IReadOnlyList<(string Course, decimal Coefficient, decimal? Average, decimal Max)> Lines, decimal? Average, int? Rank, int ClassSize, string Decision, BulletinIdentification? Bulletin = null);

@@ -53,7 +53,7 @@ public sealed class NativeAttendanceZoneService(IAppDbContext db, IWriteGate gat
         var school = await YearContext.SchoolAsync(db, ct);
         CheckSchool(school, input.SchoolId);
         var account = await db.Users.FirstOrDefaultAsync(u => u.Id == accountId && u.IsActive, ct);
-        if (account is null || account.Role is Role.Enseignant or Role.Etudiant or Role.Parent)
+        if (account is null || Permissions.IsTeachingRole(account.Role) || account.Role is Role.Etudiant or Role.Parent)
             throw new ForbiddenException("Cette association est réservée aux comptes actifs des autres travailleurs.");
         if (input.StaffMemberId is { } staffId)
         {
