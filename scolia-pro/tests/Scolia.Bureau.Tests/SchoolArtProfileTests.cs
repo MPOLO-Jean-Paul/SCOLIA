@@ -96,8 +96,14 @@ public sealed class SchoolArtProfileTests
     {
         var payload = Payload();
         payload["institutionType"] = "Primaire";
-        payload["InstitutionType"] = "Secondaire";
-        var result = Assert.IsType<SessionDto>(ScoliaClient.ReadSession(payload.ToJsonString()));
+        // JsonObject utilise les options Web insensibles à la casse : ajouter
+        // via son indexeur écraserait le premier champ au lieu de tester le doublon.
+        var serialized = payload.ToJsonString();
+        var raw = serialized[..^1] + ",\"InstitutionType\":\"Secondaire\"}";
+        using var duplicate = JsonDocument.Parse(raw);
+        Assert.Equal(2, duplicate.RootElement.EnumerateObject().Count(field =>
+            string.Equals(field.Name, "institutionType", StringComparison.OrdinalIgnoreCase)));
+        var result = Assert.IsType<SessionDto>(ScoliaClient.ReadSession(raw));
         Assert.Null(result.IllustrationInstitutionType);
     }
 
