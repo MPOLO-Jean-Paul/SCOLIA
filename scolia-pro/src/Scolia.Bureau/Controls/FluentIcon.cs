@@ -31,6 +31,11 @@ public sealed class FluentIcon : TemplatedControl
     {
         var size = Math.Min(Bounds.Width, Bounds.Height);
         if (size <= 0 || Foreground is null) return;
+        // Les dessins personnalisés et les icônes sans équivalent Segoe gardent leur SVG.
+        var kind = Kind;
+        if (WindowsFluentGlyphs.UseSystemFont &&
+            (Data is not { } path || FluentGlyphs.TryGetKind(path, out kind)) &&
+            WindowsFluentGlyphs.TryDraw(context, kind, Foreground, new Rect(Bounds.Size))) return;
         double canvas;
         var geometry = Data is { } data ? FluentGlyphs.ForSize(data, size, out canvas)
             : FluentGlyphs.ForSize(Kind, size, out canvas);

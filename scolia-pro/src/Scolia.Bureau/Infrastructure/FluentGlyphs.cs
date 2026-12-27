@@ -28,6 +28,8 @@ public static partial class FluentGlyphs
             MaterialIconDataProvider.Instance = new FluentProvider();
     }
 
+    internal static bool TryGetKind(Geometry data, out MaterialIconKind kind) => GeometryKinds.TryGetValue(data, out kind);
+
     public static bool HasPath(MaterialIconKind kind) => Paths.ContainsKey(kind);
     public static string? ArtworkKey(MaterialIconKind kind) => ArtworkKeys.GetValueOrDefault(kind);
     /// <summary>Le client peut adapter les repères à son appareil ; les consommateurs partagés gardent les ressources Fluent.</summary>

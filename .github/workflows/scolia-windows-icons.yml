@@ -1,0 +1,39 @@
+name: SCOLIA Natif - icônes système Windows
+on:
+  pull_request:
+    paths:
+      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/WindowsFluentGlyphs.cs'
+      - 'scolia-pro/src/Scolia.Bureau/Controls/FluentIcon.cs'
+      - 'scolia-pro/tests/Scolia.Bureau.Captures/WindowsIconsCapture.cs'
+      - '.github/workflows/scolia-windows-icons.yml'
+permissions:
+  contents: read
+jobs:
+  windows-icons:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: scolia-pro
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - name: Compiler le client Avalonia et les captures
+        run: dotnet build tests/Scolia.Bureau.Captures -c Release
+      - name: Vérifier le rendu système, les vecteurs de secours et le chemin mobile
+        run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/windows-icons http://127.0.0.1:1/ inutilise icones-windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Icones_${{ matrix.os }}
+          path: scolia-pro/artifacts/windows-icons/
+          retention-days: 14
+          if-no-files-found: error
