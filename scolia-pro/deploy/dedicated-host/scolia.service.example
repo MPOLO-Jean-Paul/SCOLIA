@@ -1,0 +1,28 @@
+# Example only: no service is installed by this repository. Use a dedicated account
+# (not root), an encrypted persistent disk, and one service per school.
+[Unit]
+Description=SCOLIA Pro - serveur scolaire natif indépendant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=scolia
+Group=scolia
+WorkingDirectory=/opt/scolia
+# Replace with the verified school time zone (Africa/Lubumbashi for Lubumbashi).
+Environment=TZ=REPLACE_WITH_VERIFIED_IANA_TIME_ZONE
+# Replace the placeholder by the verified GUID from the recovered school.
+# The file below contains credentials; NEVER pass their values as arguments.
+ExecStart=/usr/bin/dotnet /opt/scolia/SCOLIA-Dedie.dll servir /var/lib/scolia 5080 REPLACE_WITH_VERIFIED_SCHOOL_GUID /var/lib/scolia/liaison-privee.json
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/scolia
+
+[Install]
+WantedBy=multi-user.target

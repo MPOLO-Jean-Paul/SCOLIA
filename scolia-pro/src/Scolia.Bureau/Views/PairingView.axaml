@@ -3,66 +3,111 @@
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.PairingView">
-  <!-- Relier un autre appareil : le code QR en grand, blanc, au centre. Dessous, les voies qu'il contient. -->
-  <Border Classes="card" infra:Adaptive.FitDialog="True" Width="460" Padding="0" CornerRadius="18" Background="{DynamicResource SurfaceBrush}"
-          ClipToBounds="True" BoxShadow="0 12 40 0 #33000000">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <StackPanel Margin="24,18,24,20" Spacing="14">
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <Border Classes="appicon medium" Background="{DynamicResource ToneBlue}" Margin="0,0,12,0" VerticalAlignment="Top">
-            <mi:MaterialIcon Kind="QrcodeScan" />
-          </Border>
-          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-            <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding School}" Classes="muted" TextWrapping="Wrap" />
-          </StackPanel>
-          <Button Grid.Column="2" Classes="closex" Command="{Binding Close}" VerticalAlignment="Top"><mi:MaterialIcon Kind="Close" /></Button>
-        </Grid>
-
-        <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap" TextAlignment="Center" Classes="muted"/>
-        <!-- Le code n'est affiché qu'une fois l'autorisation temporaire créée par le serveur. -->
-        <Border Background="White" CornerRadius="16" Padding="14" HorizontalAlignment="Center" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
-                IsVisible="{Binding Ready}">
-          <Image x:Name="CodeImage" Source="{Binding Image}" Width="248" Height="248" RenderOptions.BitmapInterpolationMode="None" />
+  <Border x:Name="PairingSurface" Classes="dialogsurface" infra:Adaptive.FitDialog="True" Width="460">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <!-- Le titre et la fermeture restent accessibles pendant tout le défilement. -->
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="16,14,12,10">
+        <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top">
+          <mi:MaterialIcon Kind="QrcodeScan" />
         </Border>
-        <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" />
-
-        <Border Background="{DynamicResource OrangeSoftBrush}" CornerRadius="10" Padding="12,10" IsVisible="{Binding NotShared}">
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-            <mi:MaterialIcon Kind="LanDisconnect" Width="18" Height="18" Foreground="{DynamicResource ToneOrange}" VerticalAlignment="Top" />
-            <TextBlock Grid.Column="1" TextWrapping="Wrap"
-                       Text="Le partage avec les autres ordinateurs est fermé. Ouvrez-le dans Poste et réseau pour que ce code fonctionne sur le Wi-Fi." />
-          </Grid>
-        </Border>
-
-        <Border Classes="phonegroup" IsVisible="{Binding HasRoutes}" Padding="0">
-          <ItemsControl ItemsSource="{Binding Routes}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Grid ColumnDefinitions="Auto,*" Margin="14,9">
-                  <mi:MaterialIcon Kind="{Binding Icon}" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Spacing="1">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </Border>
-
-        <TextBlock Text="{Binding Footer}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" TextAlignment="Center" />
-        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-          <Button Grid.Column="0" Command="{Binding Renew}" Content="Nouveau code" IsEnabled="{Binding CanInvite}" />
-          <Button Grid.Column="1" Command="{Binding Copy}" IsEnabled="{Binding Ready}" ToolTip.Tip="Code confidentiel à usage unique, à transmettre seulement à l'appareil approuvé">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <mi:MaterialIcon Kind="ContentCopy" Width="16" Height="16" />
-              <TextBlock Text="Copier le code" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap2}" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding School}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+        </StackPanel>
+        <Button Grid.Column="2" Classes="closex" Command="{Binding Close}" VerticalAlignment="Top"><PathIcon Data="{x:Static infra:HomeGlyphs.Dismiss}" /></Button>
+      </Grid>
+      <ScrollViewer x:Name="PairingBody" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto" Padding="16,0,16,12">
+        <StackPanel Spacing="{DynamicResource ContentGap10}">
+          <Border Classes="phonegroup" Padding="12,10" IsVisible="{Binding Shared}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap" Classes="muted" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" IsVisible="{Binding HasRemaining}">
+                <mi:MaterialIcon Kind="TimerSandComplete" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding RemainingText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </Grid>
             </StackPanel>
-          </Button>
-          <Button Grid.Column="2" Classes="primary" Content="Terminé" Command="{Binding Close}" />
-        </Grid>
-      </StackPanel>
-    </ScrollViewer>
+          </Border>
+
+          <!-- Le carré entier, y compris sa zone blanche de lecture, est redimensionné avec l'espace disponible.
+               Le Viewbox ne touche jamais aux pixels du contenu ni au jeton d'invitation. -->
+          <Border x:Name="PairingQrFrame" Background="White" CornerRadius="12" Padding="6"
+                  MaxWidth="326" HorizontalAlignment="Stretch" ClipToBounds="True"
+                  BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" IsVisible="{Binding Ready}">
+            <Viewbox x:Name="PairingQrScale" Stretch="Uniform" StretchDirection="DownOnly">
+              <Image x:Name="CodeImage" Source="{Binding Image}" Width="312" Height="312"
+                     Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None"
+                     AutomationProperties.Name="Code QR de liaison à usage unique" />
+            </Viewbox>
+          </Border>
+          <Border Classes="phonegroup" Padding="12,10" IsVisible="{Binding Ready}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Sur l’autre appareil" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <Border Background="{DynamicResource OrangeSoftBrush}" CornerRadius="12" Padding="12" IsVisible="{Binding NotShared}">
+            <StackPanel Spacing="{DynamicResource ContentGap10}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <mi:MaterialIcon Kind="LanDisconnect" Width="20" Height="20" Foreground="{DynamicResource ToneOrange}" VerticalAlignment="Top" />
+                <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap3}">
+                  <TextBlock Text="Ce serveur n'est pas encore partagé" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}"
+                             Text="Ouvrez le Wi-Fi de l'établissement ou l’accès Internet dans les réglages, puis revenez ici." />
+                </StackPanel>
+              </Grid>
+              <Button Classes="primary" Command="{Binding OpenSharing}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44"
+                      AutomationProperties.Name="Ouvrir les réglages de partage">
+                <TextBlock Text="Ouvrir les réglages de partage" TextWrapping="Wrap" TextAlignment="Center" />
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <!-- Les adresses sont des informations de dépannage, pas des actions obligatoires. -->
+          <Expander x:Name="PairingRouteDetails" Header="Détails de connexion" IsExpanded="False"
+                    IsVisible="{Binding HasRoutes}" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="8">
+              <ItemsControl ItemsSource="{Binding Routes}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="4,6">
+                      <mi:MaterialIcon Kind="{Binding Icon}" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" />
+                      <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap1}">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding Footer}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" IsVisible="{Binding Shared}" />
+            </StackPanel>
+          </Expander>
+          <TextBlock Text="Chaque personne doit ensuite ouvrir sa propre session." TextWrapping="Wrap"
+                     Classes="muted" FontSize="{DynamicResource FsSmall}" IsVisible="{Binding Ready}" />
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Actions épinglées et dimensionnées pour le doigt, sans rangée à largeur intrinsèque. -->
+      <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,10,16,12">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding Shared}">
+            <Button x:Name="PairingRenew" Grid.Column="0" Command="{Binding Renew}" IsEnabled="{Binding CanInvite}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44"
+                    Classes.primary="{Binding Expired}" AutomationProperties.Name="Nouveau code">
+              <TextBlock Text="Nouveau code" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
+            <Button x:Name="PairingCopy" Grid.Column="1" Command="{Binding Copy}" IsEnabled="{Binding Ready}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44"
+                    AutomationProperties.Name="Copier le code" ToolTip.Tip="Invitation confidentielle à transmettre uniquement à l'appareil approuvé">
+              <TextBlock Text="Copier le code" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
+          </Grid>
+          <Button x:Name="PairingDone" Classes="primary" Content="Terminé" Command="{Binding Close}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44" />
+        </StackPanel>
+      </Border>
+    </Grid>
   </Border>
 </UserControl>

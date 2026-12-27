@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SCOLIA-Dedie</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Scolia.Api/Scolia.Api.csproj" />
+    <Compile Include="../Scolia.Transport/RemoteHost.cs" Link="Transport/RemoteHost.cs" />
+    <Compile Include="../Scolia.Transport/RemoteLink.cs" Link="Transport/RemoteLink.cs" />
+    <Compile Include="../Scolia.Transport/RelayWire.cs" Link="Transport/RelayWire.cs" />
+  </ItemGroup>
+</Project>

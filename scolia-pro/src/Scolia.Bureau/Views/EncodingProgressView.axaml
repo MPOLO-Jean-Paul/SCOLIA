@@ -1,0 +1,92 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="using:Scolia.Bureau.Infrastructure"
+             xmlns:c="using:Scolia.Bureau.Controls"
+             x:Class="Scolia.Bureau.Views.EncodingProgressView">
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <Border Grid.Row="0" Classes="band" Margin="0,0,0,10">
+      <Grid>
+        <WrapPanel IsVisible="{Binding NotPhone}">
+          <StackPanel Classes="field">
+            <TextBlock Text="Promotion" Classes="fieldlabel" TextWrapping="Wrap" />
+            <ComboBox Width="260" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Promotion" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Text="Période" Classes="fieldlabel" TextWrapping="Wrap" />
+            <ComboBox Width="230" ItemsSource="{Binding Periods}" SelectedItem="{Binding Period}" AutomationProperties.Name="Période" />
+          </StackPanel>
+          <StackPanel Classes="field">
+            <TextBlock Text="Remise des cotes" Classes="fieldlabel" TextWrapping="Wrap" />
+            <ComboBox Width="230" ItemsSource="{Binding ReceiptFilters}" SelectedItem="{Binding ReceiptFilter}" AutomationProperties.Name="État des remises" />
+          </StackPanel>
+        </WrapPanel>
+        <StackPanel IsVisible="{Binding Phone}" Spacing="7">
+          <TextBlock Text="Promotion" Classes="fieldlabel" TextWrapping="Wrap" />
+          <ComboBox Classes="w11" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" HorizontalAlignment="Stretch" AutomationProperties.Name="Promotion" />
+          <TextBlock Text="Période" Classes="fieldlabel" TextWrapping="Wrap" />
+          <ComboBox Classes="w11" ItemsSource="{Binding Periods}" SelectedItem="{Binding Period}" HorizontalAlignment="Stretch" AutomationProperties.Name="Période" />
+          <TextBlock Text="Remise des cotes" Classes="fieldlabel" TextWrapping="Wrap" />
+          <ComboBox Classes="w11" ItemsSource="{Binding ReceiptFilters}" SelectedItem="{Binding ReceiptFilter}" HorizontalAlignment="Stretch" AutomationProperties.Name="État des remises" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <StackPanel Grid.Row="1" Spacing="4" Margin="4,0,4,8">
+      <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding SourceStatus}" Classes="muted" TextWrapping="Wrap" />
+      <TextBlock Text="Les moyennes d’appui (facultatives) se consultent dans la feuille du cours." Classes="muted" TextWrapping="Wrap" />
+    </StackPanel>
+    <StackPanel Grid.Row="2" Spacing="6" Margin="0,0,0,8">
+      <Button Classes="primary" Command="{Binding ImportTransfer}" IsVisible="{Binding CanImportTransfer}" MinHeight="48"
+              HorizontalAlignment="Stretch" AutomationProperties.Name="Importer le classeur Excel d’un enseignant">
+        <TextBlock Text="Importer le classeur de cotes (Excel)" TextWrapping="Wrap" TextAlignment="Center" />
+      </Button>
+      <Button Command="{Binding OpenSelected}" IsEnabled="{Binding HasSelection}"
+            HorizontalAlignment="Stretch" Margin="0,0,0,8" MinHeight="44" AutomationProperties.Name="Ouvrir la feuille sélectionnée">
+      <TextBlock Text="Ouvrir la feuille et vérifier les cotes reçues" TextWrapping="Wrap" TextAlignment="Center" />
+      </Button>
+    </StackPanel>
+    <DataGrid Grid.Row="3" IsVisible="{Binding NotPhone}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False"
+              infra:GridPriority.Adaptive="True" IsReadOnly="True" AutomationProperties.Name="Progression de l’encodage">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Promotion" Binding="{Binding Promotion}" Width="Auto" MinWidth="130" infra:GridPriority.Level="2" />
+        <DataGridTextColumn Header="Cours" Binding="{Binding Course}" Width="*" MinWidth="155" infra:GridPriority.Level="1" />
+        <DataGridTextColumn Header="Cote" Binding="{Binding Kind}" Width="Auto" MinWidth="85" infra:GridPriority.Level="2" />
+        <DataGridTextColumn Header="Enseignant" Binding="{Binding Teacher}" Width="Auto" MinWidth="140" infra:GridPriority.Level="2" />
+        <DataGridTextColumn Header="Encodées" Binding="{Binding Progress}" Width="Auto" MinWidth="120" infra:GridPriority.Level="2" />
+        <DataGridTextColumn Header="Échecs" Binding="{Binding Failed}" Width="Auto" MinWidth="90" infra:GridPriority.Level="4" />
+        <DataGridTextColumn Header="Moyenne" Binding="{Binding Average}" Width="Auto" MinWidth="100" infra:GridPriority.Level="4" />
+        <DataGridTemplateColumn Header="État" Width="Auto" MinWidth="110" infra:GridPriority.Level="1">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate><TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="8,0" /></DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTextColumn Header="Accusé de remise" Binding="{Binding Receipt}" Width="Auto" MinWidth="200" infra:GridPriority.Level="3" />
+      </DataGrid.Columns>
+    </DataGrid>
+    <ListBox Grid.Row="3" IsVisible="{Binding Phone}" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
+             AutomationProperties.Name="Feuilles et remises">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+      </ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <Border Classes="card" Padding="12" Margin="0,0,0,6">
+            <StackPanel Spacing="5">
+              <TextBlock Text="{Binding Course}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Identification}" Classes="muted" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Teacher}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Progress}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Receipt}" Classes="muted" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <c:EmptyState Grid.Row="3" Icon="ProgressClock" Title="Aucune feuille dans cette sélection"
+                  Hint="Changez la promotion, la période ou l’état de remise. Les cours attribués apparaissent dès qu’ils sont disponibles."
+                  IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
+  </Grid>
+</UserControl>

@@ -15,6 +15,8 @@ namespace Scolia.Phone.iOS;
 public static class IosPlatform
 {
     private static NSObject? foregroundObserver;
+    private static NSObject? presentationActiveObserver;
+    private static NSObject? presentationPausedObserver;
     private static AVAudioPlayer? player;
     private static UIDocumentInteractionController? preview;
 
@@ -49,6 +51,8 @@ public static class IosPlatform
         Platform.DocumentsFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
         foregroundObserver ??= UIApplication.Notifications.ObserveWillEnterForeground((_, _) => Platform.NotifyAppResumed());
+        presentationActiveObserver ??= UIApplication.Notifications.ObserveDidBecomeActive((_, _) => Platform.NotifyPresentationChanged(true));
+        presentationPausedObserver ??= UIApplication.Notifications.ObserveWillResignActive((_, _) => Platform.NotifyPresentationChanged(false));
 
         // Encaissement ou sauvegarde sur un autre poste : notification d'iOS quand SCOLIA passe en arrière-plan.
         Platform.IsInForeground = () => UIApplication.SharedApplication.ApplicationState == UIApplicationState.Active;

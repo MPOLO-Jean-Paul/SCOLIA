@@ -96,4 +96,26 @@ public sealed class AttendanceApiTests : IDisposable
         var remaining = await admin.GetAsync($"{CourseDays}?promotionId={promotion}&du={Iso(today.AddDays(-5))}&au={Iso(today)}").Ok();
         Assert.Single(remaining.EnumerateArray());
     }
+    [Fact]
+    public async Task Empty_duplicate_and_before_enrollment_calls_do_not_create_course_days()
+    {
+        var admin = await app.InstalledAdmin();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var (promotion, enrollment) = await EnrolledAsync(admin, "DEMONSTRATION", today.AddDays(-2));
+        var day = today.AddDays(-1);
+        var row = new { enrollmentId = enrollment, status = "Présent", note = (string?)null };
+        var (empty, _) = await admin.Put($"{Presences}?promotionId={promotion}&date={Iso(day)}", Array.Empty<object>()).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, empty);
+        var (duplicate, _) = await admin.Put($"{Presences}?promotionId={promotion}&date={Iso(day)}", new[] { row, row }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, duplicate);
+        var before = today.AddDays(-3);
+        var (preEnrollment, _) = await admin.Put($"{Presences}?promotionId={promotion}&date={Iso(before)}", new[] { row }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, preEnrollment);
+        var days = await admin.GetAsync($"{CourseDays}?promotionId={promotion}&du={Iso(before)}&au={Iso(today)}").Ok();
+        Assert.Empty(days.EnumerateArray());
+        await admin.Put($"{Presences}?promotionId={promotion}&date={Iso(day)}", new[] { row }).Ok();
+        var sheet = await admin.GetAsync($"{Presences}?promotionId={promotion}&date={Iso(day)}").Ok();
+        Assert.Equal("Présent", sheet.GetProperty("rows").EnumerateArray().Single().GetProperty("status").GetString());
+    }
+
 }

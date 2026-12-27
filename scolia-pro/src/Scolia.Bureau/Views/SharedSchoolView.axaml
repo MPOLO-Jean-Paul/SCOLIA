@@ -1,0 +1,162 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scolia.Bureau.ViewModels"
+             xmlns:api="using:Scolia.Bureau.Api"
+             x:Class="Scolia.Bureau.Views.SharedSchoolView"
+             x:DataType="vm:SharedSchoolViewModel">
+  <Border Background="{DynamicResource BgBrush}" Padding="16">
+    <Grid RowDefinitions="Auto,*" RowSpacing="12" MaxWidth="760">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Text="{Binding Heading}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Command="{Binding Close}" Classes="ghost" MinHeight="48">
+          <Panel>
+            <TextBlock Text="Retour" IsVisible="{Binding SignInRequired}" />
+            <TextBlock Text="Se déconnecter" IsVisible="{Binding SignedIn}" />
+          </Panel>
+        </Button>
+      </Grid>
+      <ScrollViewer Grid.Row="1" IsVisible="{Binding SignInRequired}" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel IsEnabled="{Binding Idle}" Spacing="10" MaxWidth="420" HorizontalAlignment="Stretch" Margin="0,4,0,14">
+          <TextBlock Text="{Binding SignInHint}" TextWrapping="Wrap" />
+          <TextBlock Text="Identifiant de l’établissement" Classes="fieldlabel" />
+          <TextBox Classes="w11" Text="{Binding School}" AutomationProperties.Name="Identifiant de l’établissement" MaxLength="60" />
+          <TextBlock Text="Adresse e-mail" Classes="fieldlabel" />
+          <TextBox Classes="w11" Text="{Binding Email}" AutomationProperties.Name="Adresse e-mail" MaxLength="254" />
+          <TextBlock Text="Mot de passe" Classes="fieldlabel" />
+          <TextBox Classes="w11" Text="{Binding Password}" PasswordChar="●" AutomationProperties.Name="Mot de passe" MaxLength="128" />
+          <Button Content="Se connecter" Classes="primary" Command="{Binding SignIn}" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" MinHeight="44" />
+          <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </ScrollViewer>
+      <Grid Grid.Row="1" IsVisible="{Binding SignedIn}" RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsEnabled="{Binding Idle}" IsVisible="{Binding HasRegistryAccess}">
+          <Grid RowDefinitions="*,2" IsVisible="{Binding HasRegistryAccess}">
+            <Button Content="Apprenants" Classes="ghost" Command="{Binding ShowRegistry}" MinHeight="48"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Border Grid.Row="1" Background="{DynamicResource AccentBrush}" IsVisible="{Binding RegistryShown}" />
+          </Grid>
+          <Grid Grid.Column="1" RowDefinitions="*,2">
+            <Button Content="Pointage" Classes="ghost" Command="{Binding ShowPointage}" MinHeight="48"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Border Grid.Row="1" Background="{DynamicResource AccentBrush}" IsVisible="{Binding PointageShown}" />
+          </Grid>
+        </Grid>
+        <TextBlock Grid.Row="1" Text="{Binding Message}" IsVisible="{Binding HasMessage}" Classes="muted" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite" />
+        <ScrollViewer Grid.Row="2" IsVisible="{Binding RegistryShown}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10" Margin="0,0,0,8">
+            <TextBlock Text="{Binding Summary}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding CanExport}" IsEnabled="{Binding Idle}">
+              <Button Content="Exporter Excel" Classes="ghost" Command="{Binding Export}" MinHeight="48" IsEnabled="{Binding CanExportResults}"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <Button Grid.Column="1" Content="Importer Excel" Classes="ghost" Command="{Binding PreviewImport}" MinHeight="48"
+                      IsVisible="{Binding CanImport}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            </Grid>
+            <Button Command="{Binding ExportYear}" Classes="ghost" IsVisible="{Binding ShowYearExport}"
+                    IsEnabled="{Binding Idle}" MinHeight="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+              <TextBlock Text="Exporter toute l’année sans filtres" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
+            <Border Classes="card" Padding="14,12" IsVisible="{Binding HasImportPreview}">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Aperçu de l’import" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ImportFileName}" Classes="muted" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ImportSummary}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsEnabled="{Binding Idle}">
+                  <Button Content="Annuler" Classes="ghost" Command="{Binding CancelImport}" MinHeight="48"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                  <Button Grid.Column="1" Classes="primary" Command="{Binding ApplyImport}" MinHeight="48"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                    <TextBlock Text="Confirmer l’import" TextWrapping="Wrap" TextAlignment="Center" />
+                  </Button>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <StackPanel Spacing="9" IsEnabled="{Binding Idle}">
+              <TextBox Classes="w11" Text="{Binding Query}" PlaceholderText="Nom, code ou matricule"
+                       AutomationProperties.Name="Chercher un apprenant" MaxLength="100" MinHeight="44" />
+              <StackPanel Spacing="4">
+                <TextBlock Text="Promotion" Classes="fieldlabel" />
+                <ComboBox ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Filtrer par promotion" MinHeight="44" />
+              </StackPanel>
+              <StackPanel Spacing="4">
+                <TextBlock Text="Mois d’inscription" Classes="fieldlabel" />
+                <ComboBox ItemsSource="{Binding Months}" SelectedItem="{Binding Month}" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Filtrer par mois d’inscription" MinHeight="44" />
+              </StackPanel>
+              <Button Content="Appliquer les filtres" Command="{Binding Search}" Classes="primary" MinHeight="44"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <Button Content="Réinitialiser les filtres" Command="{Binding ResetFilters}" Classes="ghost" MinHeight="44"
+                      IsVisible="{Binding HasFilters}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <TextBlock Text="Filtres modifiés. Appliquez-les pour actualiser l’effectif et l’export des résultats."
+                         IsVisible="{Binding FiltersPending}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+              <Expander Header="Effectif par promotion" IsVisible="{Binding HasCounts}" HorizontalContentAlignment="Stretch">
+                <ListBox ItemsSource="{Binding Counts}" MaxHeight="180" AutomationProperties.Name="Effectifs du registre">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="api:PromotionCount">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <TextBlock Text="{Binding Code}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="1" Text="{Binding Count}" FontWeight="SemiBold" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Expander>
+              <ListBox ItemsSource="{Binding Results}" AutomationProperties.Name="Résultats du registre central">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="api:SharedLearner">
+                    <StackPanel Margin="8" Spacing="4">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding EnrolledOn, StringFormat='Inscription le {0:dd/MM/yyyy}'}"
+                                 Classes="muted" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                <Button Content="Précédente" Classes="ghost" Command="{Binding Previous}" IsEnabled="{Binding CanPrevious}" MinHeight="44" />
+                <TextBlock Grid.Column="1" Text="{Binding PageLabel}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Content="Suivante" Classes="ghost" Command="{Binding Next}" IsEnabled="{Binding CanNext}" MinHeight="44" />
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PointageContent" Grid.Row="2" IsVisible="{Binding PointageShown}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10" Margin="0,0,0,8" IsEnabled="{Binding Idle}">
+            <TextBlock Text="Pointage" FontSize="18" FontWeight="SemiBold" IsVisible="{Binding !AttendanceAdministration}" />
+            <TextBlock Text="{Binding PointageStatus}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <Button Content="Vérifier ma position" Command="{Binding CheckPosition}" IsVisible="{Binding CanCheck}"
+                    Classes="primary" MinHeight="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding CanSign}">
+              <Button Content="Présent" Command="{Binding MarkPresent}" Classes="primary" MinHeight="44"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <Button Grid.Column="1" Content="Absent" Command="{Binding MarkAbsent}" Classes="ghost" MinHeight="44"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            </Grid>
+            <Button Content="Actualiser le pointage" Command="{Binding RefreshPointage}" Classes="ghost" MinHeight="44" />
+            <Expander Header="Zone de pointage" IsVisible="{Binding CanConfigure}" IsExpanded="{Binding AttendanceAdministration, Mode=OneWay}" HorizontalContentAlignment="Stretch">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Placez-vous physiquement au point de référence de l’établissement. Le GPS du téléphone sera utilisé pour définir la zone ; aucun point fictif n’est accepté." TextWrapping="Wrap" />
+                <TextBlock Text="Rayon de présence autorisé (15 à 50 mètres)" Classes="fieldlabel" TextWrapping="Wrap" />
+                <TextBox Text="{Binding Radius}" MaxLength="2" AutomationProperties.Name="Rayon de la zone en mètres" />
+                <TextBlock Classes="muted" Text="Un travailleur situé hors du rayon autorisé ne pourra pas confirmer son pointage. La mesure de précision GPS est aussi contrôlée." TextWrapping="Wrap" />
+                <CheckBox IsChecked="{Binding ConfirmZone}">
+                  <TextBlock Text="Je confirme être au point de référence" TextWrapping="Wrap" />
+                </CheckBox>
+                <TextBlock Text="Mot de passe administrateur" Classes="fieldlabel" />
+                <TextBox Text="{Binding ZonePassword}" PasswordChar="●" MaxLength="128"
+                         AutomationProperties.Name="Mot de passe de confirmation de la zone" />
+                <Button Command="{Binding ConfigureZone}" Classes="primary" MinHeight="48" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                  <TextBlock Text="Mesurer la position et enregistrer la zone" TextWrapping="Wrap" TextAlignment="Center" />
+                </Button>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

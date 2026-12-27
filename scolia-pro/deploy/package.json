@@ -1,0 +1,16 @@
+{
+  "name": "scolia-vercel-central",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "migrate": "node vercel-central/migrate.js",
+    "bootstrap": "node vercel-central/bootstrap.js",
+    "test": "node --test vercel-central/*.test.js"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0"
+  }
+}

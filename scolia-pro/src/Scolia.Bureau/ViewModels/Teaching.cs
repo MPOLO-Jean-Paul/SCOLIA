@@ -36,6 +36,16 @@ public sealed class TeachingPage : PageViewModel
             Action("Retirer l'attribution", MaterialIconKind.AccountMinus, UnassignAsync, row: true);
             Action("Archiver ou réactiver", MaterialIconKind.Archive, ToggleArchiveAsync, row: true);
         }
+        Action("Cahier de matières", MaterialIconKind.FileDocumentPlus, async () =>
+        {
+            if (Selected is not { } row) { Shell.Notify("Sélectionnez un cours."); return; }
+            await LessonLogDialog.OpenAsync(Shell, row.Id, row.Name, false);
+        }, row: true);
+        Action("Emploi du temps", MaterialIconKind.CalendarRange, async () =>
+        {
+            if (Selected is not { } row) { Shell.Notify("Sélectionnez un cours."); return; }
+            await WeeklyTimetableDialog.OpenAsync(Shell, row.Id, Shell.Can(Perm.AcademicsWrite) && row.IsActive && row.IsAssigned);
+        }, row: true);
         Action("Historique des attributions", MaterialIconKind.History, ShowHistoryAsync);
         ActionRefresh();
     }
@@ -71,7 +81,7 @@ public sealed class TeachingPage : PageViewModel
             var courses = await Shell.Api.GetAsync<List<CourseDto>>("api/scolarite/cours" + ScoliaClient.Query(
                 ("promotionId", pid), ("archives", ShowArchived ? "true" : null)));
             foreach (var c in courses)
-                Courses.Add(new TeachingCourseRowVm(c.Id, c.PromotionCode, c.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), c.Name,
+                Courses.Add(new TeachingCourseRowVm(c.Id, Promotion?.Label ?? c.PromotionCode, c.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), c.DisplayName,
                     $"{c.Hours:0.##} h", c.MaxScore.ToString("0.##"), c.TeacherName ?? "Non attribué", c.IsActive ? "Actif" : "Archivé",
                     c.IsActive, c.TeacherId is not null, c));
             var unassigned = courses.Count(c => c.IsActive && c.TeacherId is null);
@@ -88,6 +98,15 @@ public sealed class TeachingPage : PageViewModel
         Selected = null;
     }
 
+    internal async Task LoadForFlutterAsync(string? promotionId, bool archived)
+    {
+        if (!ready) await LoadAsync();
+        promotion = string.IsNullOrEmpty(promotionId) ? (Promotions.Count > 0 ? Promotions[0] : null)
+            : Promotions.FirstOrDefault(p => p.Value == promotionId) ?? throw new ArgumentException("Promotion invalide.");
+        showArchived = archived;
+        await LoadAsync();
+    }
+
     private async Task EditCourseAsync()
     {
         if (Selected is not { } row)
@@ -101,16 +120,17 @@ public sealed class TeachingPage : PageViewModel
             await Shell.Api.SendAsync(HttpMethod.Put, $"api/scolarite/cours/{row.Id}", new
             {
                 promotionId = c.PromotionId, number = (int)f.Amount("numero"), name = f.Text("intitule"), coefficient = f.Amount("coefficient"),
-                hours = f.Amount("heures"), maxScore = f.Amount("cotation"),
+                hours = f.Amount("heures"), maxScore = Labels.MaxScore(f), semester = f.ChoiceValue("semestre"),
             });
             Shell.Notify("Cours modifié. Les charges sont actualisées.");
             return true;
         });
         form.Add("numero", "Numéro", FieldKind.Amount, c.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), required: true);
         form.Add("intitule", "Intitulé", value: c.Name, required: true);
-        form.Add("coefficient", "Coefficient", FieldKind.Amount, c.Coefficient.ToString("0.##"), required: true);
+        form.Add("coefficient", Labels.WeightLabel, FieldKind.Amount, c.Coefficient.ToString("0.##"), required: true, hint: Labels.WeightHint);
         form.Add("heures", "Volume horaire annuel", FieldKind.Amount, c.Hours.ToString("0.##"), required: true);
-        form.Add("cotation", "Cotation maximale (points)", FieldKind.Amount, c.MaxScore.ToString("0.##"), required: true);
+        form.Add("cotation", Labels.MaxScoreLabel, FieldKind.Amount, c.MaxScore.ToString("0.##"), hint: Labels.MaxScoreHint);
+        form.AddChoice("semestre", "Organisation (délibération)", Labels.Semesters, c.Semester, required: true);
         if (await Shell.Ask(form)) await RefreshAsync();
     }
 

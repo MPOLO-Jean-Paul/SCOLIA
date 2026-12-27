@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             x:Class="Scolia.Bureau.Views.GuidePanelView"
+             IsVisible="{Binding Visible, FallbackValue=False}">
+  <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="8,4" Margin="0,0,0,6">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+      <Button Classes="workspacerow" Command="{Binding Open}" Background="Transparent" BorderThickness="0"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="44"
+              AutomationProperties.Name="{Binding Title}" VerticalAlignment="Stretch" Padding="6">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
+          <mi:MaterialIcon Kind="HelpCircleOutline" Width="20" Height="20" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,3,0,0" />
+          <StackPanel Grid.Column="1" Spacing="2">
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Hint}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Grid>
+      </Button>
+      <Button Grid.Column="1" Command="{Binding Dismiss}" Classes="baricon" MinHeight="44" MinWidth="44"
+              AutomationProperties.Name="Masquer les conseils" ToolTip.Tip="Masquer les conseils · réactivation dans Aide" VerticalAlignment="Top">
+        <mi:MaterialIcon Kind="Close" Width="18" Height="18" />
+      </Button>
+    </Grid>
+  </Border>
+</UserControl>

@@ -1,13 +1,15 @@
 <UserControl xmlns:infra="using:Scolia.Bureau.Infrastructure"
              xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Scolia.Bureau.Controls"
              x:Class="Scolia.Bureau.Views.UsersView">
-  <DataGrid ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True">
+  <Grid>
+  <DataGrid infra:GridPriority.Adaptive="True" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" AutomationProperties.Name="Utilisateurs">
     <DataGrid.Columns>
-      <DataGridTextColumn Header="Identifiant" Binding="{Binding UserName}" Width="Auto" MinWidth="150" />
-      <DataGridTextColumn Header="Nom complet" Binding="{Binding DisplayName}" Width="*" MinWidth="140" />
-      <DataGridTextColumn Header="Rôle" Binding="{Binding Role}" Width="Auto" MinWidth="170" />
-      <DataGridTemplateColumn Header="Compte" Width="Auto" MinWidth="120">
+      <DataGridTextColumn Header="Identifiant" Binding="{Binding UserName}" Width="Auto" MinWidth="140" infra:GridPriority.Level="2" />
+      <DataGridTextColumn Header="Nom complet" Binding="{Binding DisplayName}" Width="*" MinWidth="130" infra:GridPriority.Level="1" />
+      <DataGridTextColumn Header="Rôle" Binding="{Binding Role}" Width="Auto" MinWidth="120" infra:GridPriority.Level="2" />
+      <DataGridTemplateColumn Header="Compte" Width="Auto" MinWidth="90" infra:GridPriority.Level="1">
         <DataGridTemplateColumn.CellTemplate>
           <DataTemplate>
             <StackPanel Classes="status">
@@ -17,8 +19,10 @@
           </DataTemplate>
         </DataGridTemplateColumn.CellTemplate>
       </DataGridTemplateColumn>
-      <DataGridTextColumn Header="Dernière connexion" Binding="{Binding LastLogin}" Width="Auto" MinWidth="190" />
-      <DataGridTextColumn infra:GridPriority.Level="2" Header="Verrouillage" Binding="{Binding Locked}" Width="Auto" MinWidth="145" />
+      <DataGridTextColumn Header="Dernière connexion" Binding="{Binding LastLogin}" Width="Auto" MinWidth="170" infra:GridPriority.Level="3" />
+      <DataGridTextColumn infra:GridPriority.Level="3" Header="Verrouillage" Binding="{Binding Locked}" Width="Auto" MinWidth="145" />
     </DataGrid.Columns>
   </DataGrid>
+  <c:EmptyState Icon="AccountCog" Title="Aucun utilisateur" Hint="Créez un compte avec « Nouvel utilisateur »." IsVisible="{Binding Items.Count, Converter={StaticResource IsEmpty}}" />
+  </Grid>
 </UserControl>

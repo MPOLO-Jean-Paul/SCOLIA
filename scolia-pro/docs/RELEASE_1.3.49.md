@@ -1,0 +1,10 @@
+# SCOLIA Pro 1.3.49 — Android
+
+- Démarrage et navigation native : affichage initial sans attendre la découverte du réseau, construction de la seule interface mobile, tâches non essentielles après la première image réellement affichée. Le verrouillage et les droits restent contrôlés ; le mode hors connexion indique ses limites. La vitesse physique varie selon les appareils.
+- Menu Android : rubriques métier descriptives ouvrant leurs fonctions autorisées, guide de prise en main selon le rôle, accessible et réactivable. Affichage clair, sombre, petits écrans et grandes polices.
+- Pointage : configuration native des zones et association des travailleurs, historique authentifié et provenance du pointage, sans connexion à un compte Web supplémentaire.
+- Programmes ITM/IEM : prévisualisation et insertion des cours officiels manquants APC/APO, sans écraser les cours historiques ou inventer les programmes absents.
+- Protection et reprise : récupération chiffrée et contrôle d'identité de l'établissement, révocation des sessions antérieures, rapprochement manuel des opérations locales d'une ancienne génération, refus des doubles écritures et des permissions obsolètes.
+- Serveur dédié natif : migration contrôlée vers un hôte Linux persistant, avec retrait de l'ancien serveur et sauvegarde vérifiée. Cette possibilité nécessite la configuration d'un hôte indépendant effectivement en service ; **elle ne transforme pas automatiquement Vercel ou un téléphone éteint en serveur permanent**. Aucun transfert de données d'établissement n'est inclus dans la mise à jour.
+
+**Distribution Android uniquement.** Installez la mise à jour par-dessus 1.3.48, sans désinstaller, après une sauvegarde portable. Windows et Microsoft Store ne sont pas distribués par cette version. La continuité d'activité après extinction du téléphone serveur nécessite le transfert contrôlé vers un serveur indépendant ; le test sur appareils physiques et la mise en service du serveur propre à l'établissement restent distincts.

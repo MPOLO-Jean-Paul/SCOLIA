@@ -32,8 +32,8 @@ public sealed class SizePresetVm(string label, double value, TextSettingsViewMod
 public sealed class TextSettingsViewModel : Observable
 {
     /// <summary>Bornes du curseur : en dessous, le texte devient illisible ; au-delà, les écrans débordent.</summary>
-    public const double MinScale = 0.85;
-    public const double MaxScale = 1.4;
+    public const double MinScale = Preferences.MinimumTextScale;
+    public const double MaxScale = Preferences.MaximumTextScale;
     private const double Step = 0.05;
 
     private readonly Preferences prefs;
@@ -48,8 +48,9 @@ public sealed class TextSettingsViewModel : Observable
         Larger = new RelayCommand(() => Scale += Step);
         Reset = new RelayCommand(() =>
         {
-            Font = Preferences.Fonts[0].Value == "systeme" ? "systeme" : "inter";
+            Font = Preferences.Fonts[0].Value;
             Scale = 1.0;
+            prefs.ResetReadingSpacing();
         });
     }
 
@@ -59,6 +60,7 @@ public sealed class TextSettingsViewModel : Observable
     public RelayCommand Smaller { get; }
     public RelayCommand Larger { get; }
     public RelayCommand Reset { get; }
+    public Preferences Prefs => prefs;
 
     public double Minimum => MinScale;
     public double Maximum => MaxScale;
@@ -78,7 +80,7 @@ public sealed class TextSettingsViewModel : Observable
 
     public string FontLabel => Fonts.FirstOrDefault(f => f.IsSelected)?.Label ?? string.Empty;
 
-    /// <summary>Taille du texte, de 85 % à 140 %, par pas de 5 % : le curseur ne s'arrête que sur ces valeurs.</summary>
+    /// <summary>Taille du texte, de 80 % à 160 %, par pas de 5 %, identique aux paramètres.</summary>
     public double Scale
     {
         get => prefs.Scale;

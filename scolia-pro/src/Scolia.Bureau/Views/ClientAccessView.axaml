@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             x:Class="Scolia.Bureau.Views.ClientAccessView">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel MaxWidth="720" HorizontalAlignment="Stretch" Spacing="{DynamicResource ContentGap16}" Margin="0,0,0,24">
+      <Border Classes="card" Padding="18">
+        <StackPanel Spacing="{DynamicResource ContentGap12}">
+          <Grid ColumnDefinitions="44,*" ColumnSpacing="12">
+            <Border Classes="appicon medium" VerticalAlignment="Center">
+              <Image Source="{DynamicResource FluentArtworkShield}" Width="28" Height="28" Stretch="Uniform" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="Liaison de l’établissement" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding License.AccessHint}" Classes="muted" TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
+          <StackPanel Spacing="{DynamicResource ContentGap8}" IsEnabled="{Binding License.InvitationEditable}">
+            <TextBlock Text="Code d’invitation" FontWeight="SemiBold" />
+            <TextBox x:Name="ClientInvitation" Text="{Binding License.Invitation, Mode=TwoWay}"
+                     PasswordChar="●" MaxLength="140" MinHeight="48" PlaceholderText="Votre code d’invitation"
+                     AutomationProperties.Name="Code d’invitation de l’établissement" />
+            <CheckBox IsChecked="{Binding License.Consent, Mode=TwoWay}"
+                      AutomationProperties.Name="Autoriser la liaison de l’établissement">
+              <TextBlock Text="J’autorise la liaison de cet établissement à JP-Services." TextWrapping="Wrap" />
+            </CheckBox>
+          </StackPanel>
+          <Button x:Name="AssociateClient" Classes="primary" Command="{Binding License.Enroll}"
+                  IsEnabled="{Binding License.CanSubmitInvitation}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="48">
+            <TextBlock Text="Associer l’établissement" TextWrapping="Wrap" TextAlignment="Center" />
+          </Button>
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding License.Loading}" Height="3" />
+          <TextBlock Text="{Binding License.Message}" Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card" Padding="18">
+        <StackPanel Spacing="{DynamicResource ContentGap10}">
+          <TextBlock Text="{Binding License.Badge}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="Le code est propre à l’établissement. Les comptes, mots de passe et dossiers scolaires restent dans SCOLIA."
+                     Classes="muted" TextWrapping="Wrap" />
+          <Button Classes="quiet" Command="{Binding License.Refresh}" Content="Actualiser le statut"
+                  HorizontalAlignment="Stretch" MinHeight="44" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

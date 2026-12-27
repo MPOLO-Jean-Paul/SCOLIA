@@ -1,0 +1,20 @@
+{
+  "name": "scolia-pro-owner-console",
+  "version": "1.2.5",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --check src/index.mjs && node --check src/owner-notifications.mjs && node --check src/owner-push.mjs && node --check src/owner-service-worker.mjs && node --check src/owner-notifications-ui.mjs && node --check src/relays.mjs && node --check src/licenses.mjs && node --check src/cloud.mjs && node --check src/school-mirror.mjs && node --check src/production.mjs && node --check scripts/prepare-production.mjs && node --check scripts/provision-school-d1.mjs && node --test tests/*.test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "prepare:production": "node scripts/prepare-production.mjs",
+    "test:runtime": "wrangler deploy --dry-run --outdir .runtime-smoke && node scripts/check-runtime.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261127.1-beta",
+    "wrangler": "^4.44.0"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0"
+  }
+}

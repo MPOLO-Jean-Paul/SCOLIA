@@ -19,6 +19,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Documents\Fonts\*.ttf" />
     <EmbeddedResource Include="Documents\Assets\*.png" />
+    <EmbeddedResource Include="Documents\Assets\*.jpg" />
   </ItemGroup>
 
   <ItemGroup>

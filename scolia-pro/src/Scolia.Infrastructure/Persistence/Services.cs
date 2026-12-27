@@ -13,6 +13,14 @@ public sealed class WriteGate(ScoliaDbContext db, AuditBuffer buffer, DataRevisi
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly AsyncLocal<bool> Inside = new();
 
+    // Restauration SQLite : aucune transaction EF ambiante, mais exclusion des écritures métier.
+    public static async Task RunMaintenanceAsync(Func<Task> operation, CancellationToken ct)
+    {
+        await Gate.WaitAsync(ct);
+        try { await operation(); }
+        finally { Gate.Release(); }
+    }
+
     public async Task<T> RunAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default)
     {
         if (Inside.Value) return await operation(); // Appel imbriqué : déjà protégé.
@@ -20,6 +28,11 @@ public sealed class WriteGate(ScoliaDbContext db, AuditBuffer buffer, DataRevisi
         Inside.Value = true;
         try
         {
+            // Un appel authentifié avant une restauration peut avoir attendu le verrou.
+            // Ne jamais l'exécuter ensuite avec une ancienne empreinte de session.
+            if (user.Id is { } id && user.SecurityStamp is { } stamp &&
+                !await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.IsActive && u.SecurityStamp == stamp, cancellationToken))
+                throw new ForbiddenException("Session révoquée : reconnectez-vous.");
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             try
             {

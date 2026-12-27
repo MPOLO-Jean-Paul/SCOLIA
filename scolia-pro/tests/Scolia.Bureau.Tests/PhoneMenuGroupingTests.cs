@@ -28,31 +28,31 @@ public sealed class PhoneMenuGroupingTests
     }
 
     [Theory]
-    [InlineData("Nouvelle promotion", "Administration", "Paramètres")]
-    [InlineData("Nouvelle année", "Administration", "Paramètres")]
-    [InlineData("Nouvel utilisateur", "Administration", "Paramètres")]
+    [InlineData("Nouvelle promotion", "Administration", "Établissement")]
+    [InlineData("Nouvelle année", "Administration", "Établissement")]
+    [InlineData("Nouvel utilisateur", "Administration", "Comptes et droits")]
     [InlineData("Nouveau membre", "Administration", "Personnel")]
     [InlineData("Nouvelle inscription", "Secrétariat", "Secrétariat")]
     [InlineData("Nouveau cours", "Scolarité", "Scolarité")]
-    [InlineData("Nouvelle dépense", "Finances", "Finances")]
-    [InlineData("Annuler le reçu", "Reçu", "Finances")]
+    [InlineData("Nouvelle dépense", "Finances", "Caisse et dépenses")]
+    [InlineData("Annuler le reçu", "Reçu", "Encaissements")]
     [InlineData("Modifier", "Apprenant", "Secrétariat")]
     [InlineData("À propos", "Aide", "Aide")]
-    [InlineData("Relevé de compte", "Apprenant", "Finances")]
+    [InlineData("Relevé de compte", "Apprenant", "Suivi des frais")]
 
     [InlineData("Thème et couleurs", "Paramètres", "Paramètres")]
     [InlineData("Sons", "Administration", "Paramètres")]
     [InlineData("Texte et polices", "Paramètres", "Paramètres")]
     [InlineData("Aide et gestes", "Affichage", "Aide")]
-    [InlineData("Gestion des utilisateurs", "Paramètres", "Paramètres")]
-    [InlineData("Encaisser", "Finances", "Finances")]
+    [InlineData("Gestion des utilisateurs", "Paramètres", "Comptes et droits")]
+    [InlineData("Encaisser", "Finances", "Encaissements")]
     [InlineData("Option d'affichage", "Affichage", "Paramètres")]
     public void Une_commande_va_dans_son_unique_bloc(string label, string source, string destination)
     {
         Assert.Equal(destination, ShellViewModel.CanonicalPhoneGroup(label, source));
     }
     [Theory]
-    [InlineData("Situation (PDF)", "Pilotage", "Exports rapides", "Pilotage")]
+    [InlineData("Situation (PDF)", "Pilotage", "Exports rapides", "Suivi des frais")]
     [InlineData("Sauvegarder", "Données", "Sauvegardes", "Données")]
     [InlineData("Importation du classeur", "Données", "Sauvegardes", "Données")]
     [InlineData("Vérifier la base", "Données", "Contrôle", "Données")]

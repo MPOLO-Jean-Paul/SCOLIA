@@ -70,8 +70,11 @@ export function LoginPage() {
     setError(undefined);
     setPassword('');
     setRestored(true);
-    setTimeout(() => passwordRef.current?.focus(), 0);
   });
+  // Attendre que React ait réactivé le champ avant de lui rendre le focus.
+  useEffect(() => {
+    if (restored && !lockout.locked && !busy) passwordRef.current?.focus({ preventScroll: true });
+  }, [restored, lockout.locked, busy]);
   useEffect(() => {
     document.title = lockout.locked ? `Verrouillé ${countdown(lockout.left)} · SCOLIA` : 'Connexion · SCOLIA';
   }, [lockout.locked, lockout.left]);
@@ -97,7 +100,7 @@ export function LoginPage() {
       setWelcome(s);
     } catch (err) {
       const seconds = err instanceof ApiError && err.code === 'verrouille' ? Number(err.data?.retryAfterSeconds) : NaN;
-      if (seconds > 0) { setPassword(''); lockout.start(seconds); } else setError(err);
+      if (seconds > 0) { setPassword(''); setShow(false); lockout.start(seconds); } else setError(err);
       submitting.current = false;
     } finally { setBusy(false); }
   };
@@ -106,15 +109,15 @@ export function LoginPage() {
     <div className="signin-screen">
       <main className="signin">
         <ScoliaMark className="signin-avatar" size={64} />
-        <h1 className="signin-title">SCOLIA</h1>
-        <p className="signin-sub">Connectez-vous pour continuer</p>
+        <h1 className="signin-title">Bienvenue dans SCOLIA</h1>
+        <p className="signin-sub">Votre établissement, votre espace de travail.</p>
         <form className="signin-form" onSubmit={submit} aria-busy={busy}>
-          <label className="sr-only" htmlFor="login-user">Identifiant</label>
+          <label className="signin-label" htmlFor="login-user">Identifiant</label>
           <input id="login-user" className="signin-input" placeholder="Identifiant" autoComplete="username" autoCapitalize="none" spellCheck={false} disabled={busy || lockout.locked} value={userName} onChange={(e) => setUserName(e.target.value)} required />
-          <label className="sr-only" htmlFor="login-pwd">Mot de passe</label>
+          <label className="signin-label" htmlFor="login-pwd">Mot de passe</label>
           <div className="signin-pass">
             <input id="login-pwd" ref={passwordRef} disabled={busy || lockout.locked} className="signin-input" type={show ? 'text' : 'password'} placeholder="Mot de passe" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            <button type="button" className="signin-icon" onClick={() => setShow((v) => !v)} aria-label={show ? 'Masquer la saisie' : 'Afficher la saisie'} title={show ? 'Masquer la saisie' : 'Afficher la saisie'}>
+            <button type="button" className="signin-icon" disabled={lockout.locked} onClick={() => setShow((v) => !v)} aria-label={show ? 'Masquer la saisie' : 'Afficher la saisie'} title={show ? 'Masquer la saisie' : 'Afficher la saisie'}>
               {show ? <EyeOff /> : <Eye />}
             </button>
             <button type="submit" className="signin-go" aria-label="Se connecter" title="Se connecter" disabled={busy || lockout.locked}>
@@ -136,7 +139,7 @@ export function LoginPage() {
         </form>
         <p className="signin-help">Après 5 erreurs, l’accès est verrouillé 2 minutes. Mot de passe oublié : contactez le secrétariat.</p>
       </main>
-      <footer className="signin-foot">SCOLIA Pro 1.1.0</footer>
+      <footer className="signin-foot">SCOLIA Pro · JP-Services</footer>
     </div>
   );
 }

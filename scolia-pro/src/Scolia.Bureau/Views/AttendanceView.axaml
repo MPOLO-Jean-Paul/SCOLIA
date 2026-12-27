@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="using:Scolia.Bureau.Infrastructure"
              xmlns:mi="using:Material.Icons.Avalonia"
              xmlns:c="using:Scolia.Bureau.Controls"
              x:Class="Scolia.Bureau.Views.AttendanceView">
@@ -7,12 +8,12 @@
     <Border Grid.Row="0" Classes="band" Margin="0,0,0,10">
       <WrapPanel>
         <StackPanel Classes="field">
-          <TextBlock Text="Promotion" Classes="fieldlabel" />
-          <ComboBox Width="260" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" />
+          <TextBlock Text="Promotion" Classes="fieldlabel" TextWrapping="Wrap" />
+          <ComboBox Width="260" ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}" AutomationProperties.Name="Promotion" />
         </StackPanel>
         <StackPanel Classes="field">
-          <TextBlock Text="Date" Classes="fieldlabel" />
-          <CalendarDatePicker PlaceholderText="jj/mm/aaaa" SelectedDateFormat="Short" Width="170" SelectedDate="{Binding Day}" />
+          <TextBlock Text="Date" Classes="fieldlabel" TextWrapping="Wrap" />
+          <CalendarDatePicker PlaceholderText="jj/mm/aaaa" SelectedDateFormat="Short" Width="170" SelectedDate="{Binding Day}" AutomationProperties.Name="Date de présence" />
         </StackPanel>
         <Border Classes="segmented" VerticalAlignment="Bottom" Margin="0,0,16,6">
           <StackPanel Orientation="Horizontal">
@@ -32,41 +33,84 @@
       </Grid>
     </Border>
 
-    <c:EmptyState Grid.Row="2" Icon="AccountGroupOutline" Title="Aucun apprenant dans cette promotion"
-                  Hint="Choisissez une autre promotion, ou inscrivez des apprenants dans celle-ci." IsVisible="{Binding Rows.Count, Converter={StaticResource IsEmpty}}" />
-    <!-- Feuille d'appel : un statut par apprenant -->
-    <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="False" IsVisible="{Binding !ShowSummary}">
-      <DataGrid.Columns>
-        <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" IsReadOnly="True" Width="Auto" MinWidth="122" />
-        <DataGridTextColumn Header="Nom complet" Binding="{Binding FullName}" IsReadOnly="True" Width="*" MinWidth="140" />
-        <DataGridTemplateColumn Header="Statut" Width="Auto" MinWidth="220">
-          <DataGridTemplateColumn.CellTemplate>
+    <!-- Cartes natives : aucun tableau horizontal à manipuler sur téléphone. -->
+    <StackPanel Grid.Row="2" IsVisible="{Binding Phone}" Spacing="8">
+      <StackPanel IsVisible="{Binding !ShowSummary}" Spacing="8">
+        <c:EmptyState Icon="AccountGroupOutline" Title="{infra:Terms 'Aucun apprenant pour cette date'}"
+                      Hint="Choisissez une autre date ou promotion." IsVisible="{Binding Rows.Count, Converter={StaticResource IsEmpty}}" />
+        <ItemsControl ItemsSource="{Binding Rows}" IsEnabled="{Binding CanEditCall}">
+          <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Status}" HorizontalAlignment="Stretch" />
+              <Border Classes="mobilecard" Margin="0,0,0,8">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding FullName}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Matricule}" Classes="mobiledetail" TextWrapping="Wrap"/>
+                  <TextBlock Text="Statut de présence" Classes="fieldlabel"/>
+                  <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Status}" HorizontalAlignment="Stretch" MinHeight="44" AutomationProperties.Name="Statut de présence"/>
+                  <TextBox Text="{Binding Note}" MinHeight="44" PlaceholderText="Remarque (motif si absence justifiée)" TextWrapping="Wrap" AutomationProperties.Name="Remarque de présence"/>
+                </StackPanel>
+              </Border>
             </DataTemplate>
-          </DataGridTemplateColumn.CellTemplate>
-        </DataGridTemplateColumn>
-        <DataGridTextColumn Header="Remarque" Binding="{Binding Note}" Width="Auto" MinWidth="260" />
-      </DataGrid.Columns>
-    </DataGrid>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <ItemsControl IsVisible="{Binding ShowSummary}" ItemsSource="{Binding Summary}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="mobilecard" Margin="0,0,0,8">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Name}" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Matricule}" Classes="mobiledetail" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                  <StackPanel><TextBlock Text="Présent" Classes="muted"/><TextBlock Text="{Binding Present}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Column="1"><TextBlock Text="Retard" Classes="muted"/><TextBlock Text="{Binding Late}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Row="1"><TextBlock Text="Absent" Classes="muted"/><TextBlock Text="{Binding Absent}" FontWeight="SemiBold"/></StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Text="Justifié" Classes="muted"/><TextBlock Text="{Binding Justified}" FontWeight="SemiBold"/></StackPanel>
+                </Grid>
+                <StackPanel><TextBlock Text="Assiduité" Classes="muted"/><TextBlock Text="{Binding Rate}" Foreground="{Binding RateBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+    <Panel Grid.Row="2" IsVisible="{Binding NotPhone}">
+      <c:EmptyState Icon="AccountGroupOutline" Title="{infra:Terms 'Aucun apprenant pour cette date'}" Hint="Choisissez une autre date ou promotion."
+                    IsVisible="{Binding Rows.Count, Converter={StaticResource IsEmpty}}" />
+      <!-- Feuille d'appel : un statut par apprenant -->
+      <DataGrid  ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="{Binding !CanEditCall}" IsVisible="{Binding !ShowSummary}" AutomationProperties.Name="Présences à encoder">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" IsReadOnly="True" Width="Auto" MinWidth="122" />
+          <DataGridTextColumn Header="Nom complet" Binding="{Binding FullName}" IsReadOnly="True" Width="*" MinWidth="140" />
+          <DataGridTemplateColumn Header="Statut" Width="Auto" MinWidth="220">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Status}" HorizontalAlignment="Stretch" AutomationProperties.Name="Statut de présence" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="Remarque" Binding="{Binding Note}" Width="Auto" MinWidth="260" />
+        </DataGrid.Columns>
+      </DataGrid>
 
-    <!-- Bilan : présences, retards, absences et taux d'assiduité -->
-    <DataGrid Grid.Row="2" ItemsSource="{Binding Summary}" AutoGenerateColumns="False" IsReadOnly="True" IsVisible="{Binding ShowSummary}">
-      <DataGrid.Columns>
-        <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" Width="Auto" MinWidth="122" />
-        <DataGridTextColumn Header="Nom complet" Binding="{Binding Name}" Width="*" MinWidth="140" />
-        <DataGridTextColumn Header="Présent" Binding="{Binding Present}" Width="Auto" MinWidth="107" />
-        <DataGridTextColumn Header="Retard" Binding="{Binding Late}" Width="Auto" MinWidth="99" />
-        <DataGridTextColumn Header="Absent" Binding="{Binding Absent}" Width="Auto" MinWidth="99" />
-        <DataGridTextColumn Header="Justifié" Binding="{Binding Justified}" Width="Auto" MinWidth="114" />
-        <DataGridTemplateColumn Header="Assiduité" Width="Auto" MinWidth="130">
-          <DataGridTemplateColumn.CellTemplate>
-            <DataTemplate>
-              <TextBlock Text="{Binding Rate}" Foreground="{Binding RateBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
-            </DataTemplate>
-          </DataGridTemplateColumn.CellTemplate>
-        </DataGridTemplateColumn>
-      </DataGrid.Columns>
-    </DataGrid>
+      <!-- Bilan : présences, retards, absences et taux d'assiduité -->
+      <DataGrid  ItemsSource="{Binding Summary}" AutoGenerateColumns="False" IsReadOnly="True" IsVisible="{Binding ShowSummary}" AutomationProperties.Name="Bilan des présences">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="Matricule" Binding="{Binding Matricule}" Width="Auto" MinWidth="122" />
+          <DataGridTextColumn Header="Nom complet" Binding="{Binding Name}" Width="*" MinWidth="140" />
+          <DataGridTextColumn Header="Présent" Binding="{Binding Present}" Width="Auto" MinWidth="107" />
+          <DataGridTextColumn Header="Retard" Binding="{Binding Late}" Width="Auto" MinWidth="99" />
+          <DataGridTextColumn Header="Absent" Binding="{Binding Absent}" Width="Auto" MinWidth="99" />
+          <DataGridTextColumn Header="Justifié" Binding="{Binding Justified}" Width="Auto" MinWidth="114" />
+          <DataGridTemplateColumn Header="Assiduité" Width="Auto" MinWidth="130">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Rate}" ToolTip.Tip="{Binding Rate}" Foreground="{Binding RateBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+    </Panel>
   </Grid>
 </UserControl>

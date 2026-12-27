@@ -7,6 +7,7 @@ public sealed class Course : Entity
 {
     public Guid AcademicYearId { get; set; }
     public Guid PromotionId { get; set; }
+    public string? ProgramType { get; set; }
     /// <summary>Numéro du cours dans la promotion, de 1 à 9999. Il reste réservé même après archivage.</summary>
     public int Number { get; set; }
     public string Name { get; set; } = string.Empty;
@@ -16,6 +17,8 @@ public sealed class Course : Entity
     public decimal Hours { get; set; }
     /// <summary>Cotation maximale du cours, en points.</summary>
     public decimal MaxScore { get; set; } = 20;
+    /// <summary>Organisation du cours pour la délibération : premier semestre, second semestre ou annuel (les deux).</summary>
+    public Deliberation.CourseSemester Semester { get; set; } = Deliberation.CourseSemester.Annuel;
     /// <summary>Faux quand le cours est archivé.</summary>
     public bool IsActive { get; set; } = true;
 }
