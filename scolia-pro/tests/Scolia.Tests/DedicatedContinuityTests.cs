@@ -121,18 +121,35 @@ public sealed class DedicatedContinuityTests
                 Assert.NotEqual(oldReceipt, receivedId);
                 // Le téléphone ancien reste éteint. Le serveur dédié peut redémarrer sans perdre
                 // sa base, son identité, le cookie utilisateur ni les autorisations d'appareils.
+                // Préparer la copie de travail de ce poste déjà autorisé (pas une nouvelle autorité).
+                native.Offline = new OfflineStore(native.Server, Path.Combine(directory, "client-test")) { User = loggedIn.UserName };
+                var promotions = await native.GetFreshAsync<JsonElement>("api/etablissement/promotions");
+                var promotionId = promotions.EnumerateArray().First(x => x.GetProperty("code").GetString() == "DED1").GetProperty("id").GetString();
                 await server.DisposeAsync();
                 server = null;
                 Assert.False(await native.IsRunningAsync());
+                var pendingBody = new
+                {
+                    identity = new { lastName = "TESTHORSRESEAU", middleName = "DEMO", firstName = "B", birthPlace = "Lubumbashi", birthDate = new DateOnly(2008, 3, 14), gender = "F", guardianPhone = "0810000000", guardianName = "DEMO" },
+                    promotionId, confirmDuplicate = false,
+                };
+                await Assert.ThrowsAsync<OfflineQueuedException>(() => native.SendAsync<JsonElement>(HttpMethod.Post, "api/apprenants", pendingBody));
+                var pending = Assert.Single(native.Offline.Outbox());
                 server = await DedicatedServer.StartAsync(directory, port, school, linkPath, automaticRegistration: false);
                 await WaitReady(server);
                 Assert.True(await native.IsRunningAsync());
+                Assert.Equal((1, 0), await native.FlushAsync());
+                native.Offline.Enqueue(pending);
+                Assert.Equal((1, 0), await native.FlushAsync());
+                var listed = await native.GetFreshAsync<JsonElement>("api/apprenants?q=TESTHORSRESEAU");
+                Assert.Equal(1, listed.GetProperty("total").GetInt32());
                 var replay = await native.SendAsync<JsonElement>(HttpMethod.Post, "api/paiements", body);
                 Assert.Equal(receivedId, replay.GetProperty("id").GetString());
                 var after = await native.GetFreshAsync<JsonElement>($"api/inscriptions/{enrollmentId}/compte");
                 Assert.Equal(oldAmount + amount, after.GetProperty("totalPaid").GetDecimal());
                 // Le même poste physique peut ouvrir le compte comptable (sans héritage de droits).
                 await native.LogoutAsync();
+                native.Offline = null; // Le Shell choisit un magasin propre au compte suivant.
                 _ = await native.LoginAsync("compta", "Provisoire1");
                 _ = await native.GetFreshAsync<JsonElement>("api/paiements");
                 Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => native.GetFreshAsync<JsonElement>("api/serveur-dedie/liaison"))).Status);

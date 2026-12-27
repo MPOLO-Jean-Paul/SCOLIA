@@ -721,6 +721,9 @@ public sealed partial class ScoliaClient : IDisposable
         && !path.StartsWith("api/comptes-parents/", StringComparison.Ordinal)
         && !path.StartsWith("api/organisation", StringComparison.Ordinal)
         && !path.StartsWith("api/localisation", StringComparison.Ordinal) // Mesures et zone GPS : lecture fraîche exclusivement.
+        // Invitation du relais et marque de transfert : jamais depuis une copie locale.
+        && !path.StartsWith("api/serveur-dedie", StringComparison.Ordinal)
+        && !path.StartsWith("api/serveur-transfert", StringComparison.Ordinal)
         // Les motifs personnels de justification ne sont consultables que sur le serveur.
         && !(path.StartsWith("api/personnel/", StringComparison.Ordinal) && path.Contains("/justifications", StringComparison.Ordinal))
         // État et code de secours de la sauvegarde en ligne : jamais gardés sur l'appareil.
