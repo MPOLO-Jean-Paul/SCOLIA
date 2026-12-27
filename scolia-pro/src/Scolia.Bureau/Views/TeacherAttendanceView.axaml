@@ -22,7 +22,7 @@
     <StackPanel Spacing="12" Margin="0,0,0,12">
       <Border Classes="mobilecard">
         <StackPanel Spacing="8">
-          <TextBlock Text="Sélectionner une promotion" Classes="fieldlabel" TextWrapping="Wrap" />
+          <TextBlock Text="Promotion" Classes="fieldlabel" TextWrapping="Wrap" />
           <ComboBox ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}"
                     AutomationProperties.Name="Promotion à pointer" IsEnabled="{Binding CanSelect}"
                     MinHeight="48" HorizontalAlignment="Stretch" />
@@ -31,14 +31,16 @@
           <TextBlock Text="{Binding DateLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Counters}" FontWeight="Medium" TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
-      <Border Classes="phonegroup" IsVisible="{Binding !IsSupervisor}" Padding="12">
-        <StackPanel Spacing="8">
-          <Button Command="{Binding MarkAllCommand}" IsEnabled="{Binding CanEdit}" MinHeight="44"
-                  HorizontalAlignment="Stretch" Content="Marquer les non-pointés présents" />
-          <Button Command="{Binding DraftCommand}" IsEnabled="{Binding CanEdit}" MinHeight="44"
-                  HorizontalAlignment="Stretch" Content="Enregistrer le brouillon" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding !IsSupervisor}">
+            <Button Command="{Binding MarkAllCommand}" IsEnabled="{Binding CanEdit}" MinHeight="48"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    AutomationProperties.Name="Marquer les non-pointés présents">
+              <TextBlock Text="Non-pointés présents" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+            <Button Grid.Column="1" Command="{Binding DraftCommand}" IsEnabled="{Binding CanEdit}" MinHeight="48"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Brouillon"
+                    AutomationProperties.Name="Enregistrer le brouillon" />
+          </Grid>
         </StackPanel>
       </Border>
       <TextBlock Text="La liste apparaîtra après le choix de la promotion." Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsEmpty}" />

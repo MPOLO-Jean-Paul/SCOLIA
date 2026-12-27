@@ -71,8 +71,8 @@ public sealed class TeacherAttendancePage : PageViewModel
         }
         Action("Actualiser", MaterialIconKind.Refresh, RefreshRequestedAsync);
     }
-    public override string Title => supervisor ? "Registre des présences" : "Présences des apprenants";
-    public override string Subtitle => "Un appel de sortie par promotion et par journée";
+    public override string Title => supervisor ? "Registre des présences" : "Appel de sortie";
+    public override string Subtitle => "Présences des apprenants · un appel par jour";
     public override MaterialIconKind Glyph => MaterialIconKind.ClipboardCheckOutline;
     private string Endpoint => supervisor ? "api/presences-apprenants" : "api/enseignant/presences";
     public ObservableCollection<TeacherAttendanceRowVm> Rows { get; } = [];
@@ -90,7 +90,7 @@ public sealed class TeacherAttendancePage : PageViewModel
     }
     public string Message { get => message; private set => Set(ref message,value); }
     public string DateLabel => sheet is null ? "" : $"Journée du {sheet.Date:dd/MM/yyyy}";
-    public string Counters => $"{Rows.Count(r => !r.Source.Excluded && r.Status is null)} non pointé(s) · {Rows.Count(r => r.Status == "Present")} présent(s) · {Rows.Count(r => r.Status == "Absent")} absent(s) · {Rows.Count(r => r.Status == "Retard")} retard(s)";
+    public string Counters => $"Non pointés {Rows.Count(r => !r.Source.Excluded && r.Status is null)} · Présents {Rows.Count(r => r.Status == "Present")} · Absents {Rows.Count(r => r.Status == "Absent")} · Retards {Rows.Count(r => r.Status == "Retard")}";
     public bool CanEdit => !supervisor && !loading && !submitting && !pendingLocal && sheet is { CanWrite: true, Pending: false } &&
         ReferenceEquals(sessionAtLoad,Shell.Session);
     public bool CanSelect => !loading && !submitting;
@@ -156,7 +156,7 @@ public sealed class TeacherAttendancePage : PageViewModel
                 : loaded.Finalized ? "Appel déjà validé. Consultez-le ; les corrections passent par le secrétariat."
                 : loaded.OfflineTemplate ? $"Hors ligne : liste du {loaded.SourceDate:dd/MM}. Le serveur vérifiera la liste et les éventuels appels concurrents."
                 : supervisor ? "Consultation uniquement, aucun statut ne peut être modifié ici."
-                : "Marquez les apprenants à la sortie, enregistrez le brouillon ou validez lorsqu'il ne reste aucun non-pointé.";
+                : "Choisissez les statuts de l'appel, puis validez.";
         }
         finally
         {
