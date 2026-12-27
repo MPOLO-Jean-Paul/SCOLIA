@@ -65,7 +65,7 @@ public sealed class AuthorityHandoff(string directory)
         try
         {
             await wait.WaitAsync(TimeSpan.FromSeconds(45), ct);
-            var snapshot = await backups.SnapshotAsync(ct);
+            var snapshot = await backups.SnapshotAsync(ct: ct);
             byte[] archive;
             try
             {

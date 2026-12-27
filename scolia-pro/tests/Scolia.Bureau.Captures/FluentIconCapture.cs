@@ -218,7 +218,8 @@ internal static class FluentIconCapture
         nameof(TeacherAccountsPage) => "Accès enseignants", nameof(TeacherHomePage) => "Espace enseignant", nameof(TeacherCurriculumPage) => "Mes branches et notes",
         nameof(DeliberationSettingsPage) => "Paramètres de délibération", nameof(AnonymousCodesPage) => "Codes anonymes", nameof(MarksPage) => "Encodage des cotes",
         nameof(EncodingProgressPage) => "Progression de l'encodage", nameof(DeliberationPage) => "Délibération", nameof(StaffPage) => "Personnel et paie",
-        nameof(StaffAttendancePage) => "Présences du personnel", nameof(NetworkHubPage) => "Réseau et postes", nameof(SettingsPage) => "Configuration",
+        nameof(StaffAttendancePage) => "Présences du personnel", nameof(NetworkHubPage) => "Réseau et postes", nameof(SettingsPage) => "Configuration", nameof(SchoolSettingsPage) => "Établissement",
+        nameof(ItmCatalogImportPage) => "Importer les cours",
         nameof(UsersPage) => "Utilisateurs", nameof(DataPage) => "Données", nameof(CloudBackupPage) => "Sauvegardes cloud",
         nameof(AuditPage) => "Journal d'audit", nameof(EraseDataPage) => "Effacement des données", _ => page.Name
     };

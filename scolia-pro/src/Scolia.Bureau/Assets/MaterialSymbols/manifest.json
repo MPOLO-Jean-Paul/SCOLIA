@@ -316,6 +316,13 @@
       "sha256": "831673d91483d18e3a9040c1ddee06c150886bc5d6e4a97ef5004fba997afc50"
     },
     {
+      "alias": "FileImportOutline",
+      "name": "download",
+      "fill": 1,
+      "path": "symbols/web/download/materialsymbolsrounded/download_fill1_24px.svg",
+      "sha256": "af215e8e4960234aec60127e3819718a972f4d2a90b3c617602134681bad557f"
+    },
+    {
       "alias": "FormatFont",
       "name": "text_fields",
       "fill": 1,
@@ -433,6 +440,13 @@
       "fill": 1,
       "path": "symbols/web/desktop_windows/materialsymbolsrounded/desktop_windows_fill1_24px.svg",
       "sha256": "b2357d7cddfb23b1af9ed1ef434aca416e7a3001dd3222e58627a5dc0a782a69"
+    },
+    {
+      "alias": "OfficeBuilding",
+      "name": "apartment",
+      "fill": 1,
+      "path": "symbols/web/apartment/materialsymbolsrounded/apartment_fill1_24px.svg",
+      "sha256": "e4385e82c3e0b686407af7b0529c8076a4ade779b126302ab4f687a5e48424e0"
     },
     {
       "alias": "Palette",
