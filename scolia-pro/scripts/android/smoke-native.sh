@@ -100,7 +100,19 @@ PY
   test "$found" = 1
 }
 
-adb shell am start -W -n "$component"
+# Mesure du temps réel de bout en bout : lancement ADB puis deux captures
+# stables de l'écran utilisable. Cette borne haute inclut le coût de l'outil.
+printf 'scenario\tandroid_launch_ms\tverified_render_upper_bound_ms\n' > "$output/launch-timings.tsv"
+start_measured() {
+  launch_label="$1"; launch_started="$(date +%s%3N)"
+  adb shell am start -W -n "$component" | tee "$output/launch-$launch_label.txt"
+}
+finish_measured() {
+  local elapsed="$(( $(date +%s%3N) - launch_started ))" system_time
+  system_time="$(sed -n 's/^TotalTime: *//p' "$output/launch-$launch_label.txt" | tr -d '\r' | tail -1)"
+  printf '%s\t%s\t%s\n' "$launch_label" "${system_time:-non-disponible}" "$elapsed" | tee -a "$output/launch-timings.tsv"
+}
+start_measured cold-chooser
 adb exec-out screencap -p > "$output/lancement-neutre.png"
 sleep 0.35
 adb exec-out screencap -p > "$output/chargement.png"
@@ -108,6 +120,7 @@ wait_for_connection ouverture
 pid="$(adb shell pidof "$package" | tr -d '\r ')"
 test -n "$pid"
 capture_rendered ouverture any
+finish_measured
 size="$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -1)"
 read -r width height <<< "$size"
 test "$width" -gt 0 && test "$height" -gt 0
@@ -119,7 +132,7 @@ test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
 adb exec-out screencap -p > "$output/apres-gestes.png"
 adb shell input keyevent KEYCODE_HOME
 sleep 2
-adb shell am start -W -n "$component"
+start_measured warm-resume
 sleep 3
 test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
 adb shell dumpsys activity activities > "$output/activites.txt"
@@ -127,6 +140,7 @@ grep -E '(mResumedActivity|topResumedActivity)' "$output/activites.txt" | grep -
 wait_for_connection reprise
 test "$(adb shell pidof "$package" | tr -d '\r ')" = "$pid"
 capture_rendered reprise any
+finish_measured
 echo 'SCOLIA native : démarrage, gestes et reprise utilisable validés sur Android 16.'
 
 dump_update() {
@@ -187,10 +201,11 @@ adb exec-out screencap -p > "$output/compte-central.png"
 for mode in yes no; do
   adb shell cmd uimode night "$mode"
   adb shell am force-stop "$package"
-  adb shell am start -W -n "$component"
+  start_measured "cold-theme-$mode"
   wait_for_connection "theme-$mode"
   test -n "$(adb shell pidof "$package" | tr -d '\r ')"
   capture_rendered "theme-$mode" "$mode"
+  finish_measured
 done
 adb shell cmd uimode night auto
 adb shell settings put system font_scale 1.3
@@ -204,6 +219,17 @@ capture_rendered compact-grands-textes any
 adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
+# Un appareil vierge sans Internet ni Wi-Fi doit montrer les mêmes commandes
+# utilisables sans attendre une découverte réseau. Ne pas simuler une session.
+adb shell svc wifi disable
+adb shell svc data disable
+adb shell am force-stop "$package"
+start_measured cold-offline-chooser
+wait_for_connection hors-ligne-demarrage
+capture_rendered hors-ligne-demarrage any
+finish_measured
+adb shell svc wifi enable
+adb shell svc data enable
 
 # Les décisions gardent leur carte. Le transfert a sa ligne et sa légende séparées.
 for scenario in available downloading waiting ready failure downloading-large ready-large downloading-dark ready-dark; do

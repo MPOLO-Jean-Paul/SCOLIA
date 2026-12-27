@@ -250,6 +250,21 @@ public sealed class ConnectionViewModel : Observable
         Message = text;
     }
 
+    internal async Task DiscoverAtStartupAsync(Func<Task<IReadOnlyList<DiscoveredServer>>>? discover = null)
+    {
+        var initialMessage = Message;
+        // Contrairement à une recherche demandée, ne pas verrouiller le QR ni
+        // les autres commandes : le premier écran est utilisable pendant l'écoute.
+        var servers = await (discover?.Invoke() ?? Task.Run(() => LanDiscovery.FindAsync(TimeSpan.FromSeconds(2.5))));
+        if (!shell.ChoosingServer || Searching || PairingInProgress || Message != initialMessage) return;
+        Show(servers, servers.Count switch
+        {
+            0 => "Aucun établissement détecté. Scannez un QR, saisissez l'adresse ou configurez ce téléphone si vous êtes le responsable.",
+            1 => "SCOLIA a été trouvé sur ce réseau : rejoignez votre établissement.",
+            _ => "Plusieurs SCOLIA répondent sur ce réseau : choisissez votre établissement.",
+        });
+    }
+
     public async Task SearchAsync()
     {
         Searching = true;

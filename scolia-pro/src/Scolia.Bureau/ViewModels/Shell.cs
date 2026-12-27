@@ -584,7 +584,9 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     /// </summary>
     public async Task StartAsync(ILocalServer? server)
     {
-        var animate = !launchIntroPlayed && Prefs.EffectiveAnimations;
+        // Android présente déjà son écran natif de lancement : ne pas lui superposer
+        // une seconde animation qui retarde le premier écran utilisable.
+        var animate = !Platform.IsMobile && !launchIntroPlayed && Prefs.EffectiveAnimations;
         launchIntroPlayed = true;
         if (!animate) { await StartCoreAsync(server); return; }
         launchIntro = true;
@@ -625,6 +627,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
                 return;
             }
             api.UseRemote(remote.Link);
+            if (Platform.IsMobile && await TryPresentKnownMobileEntryAsync(remote.School)) return;
             // Un compte déjà connu peut ouvrir sa copie locale sans attendre
             // le réveil des deux relais. La reprise normale garde ses délais.
             var known = new OfflineStore(ConnectionStore.CacheAddress(api.Server)).HasCredential;
@@ -658,6 +661,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
                 return;
             }
             api.Retarget(remembered);
+            if (Platform.IsMobile && await TryPresentKnownMobileEntryAsync(saved.School ?? string.Empty)) return;
             if (await api.IsRunningAsync())
             {
                 await ShowEntryAsync();
@@ -684,20 +688,13 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             if (saved?.Mode == ConnectionSettings.Local && localServer is not null)
             {
                 api.Retarget(ConnectionStore.LocalAddress);
+                if (await TryPresentKnownMobileEntryAsync(saved.School ?? string.Empty)) return;
                 await ShowEntryAsync();
                 return;
             }
-            // Premier lancement : rejoindre le SCOLIA de l'établissement sur le Wi-Fi, ou faire de ce téléphone le serveur.
-            Status = "Recherche de SCOLIA sur le Wi-Fi de l'établissement…";
-            var nearby = await LanDiscovery.FindAsync(TimeSpan.FromSeconds(2.5));
-            ShowChooser(nearby, nearby.Count switch
-            {
-                0 => Platform.CanHostServer
-                    ? "Aucun SCOLIA ne répond sur ce Wi-Fi. Configurez l'établissement sur ce téléphone : il en devient le serveur, et les autres téléphones et ordinateurs s'y connectent. Ou saisissez l'adresse du serveur."
-                    : "Aucun SCOLIA ne répond sur ce Wi-Fi. Le téléphone doit être sur le même réseau que le serveur de l'établissement. Vous pouvez aussi saisir son adresse.",
-                1 => "SCOLIA a été trouvé sur ce Wi-Fi : rejoignez votre établissement.",
-                _ => "Plusieurs SCOLIA répondent sur ce Wi-Fi : choisissez celui de votre établissement.",
-            });
+            // Le QR, l'adresse et la configuration locale sont utilisables tout de
+            // suite. La découverte Wi-Fi ne bloque plus le premier dessin ni le QR.
+            _ = PresentMobileChooser();
             return;
         }
 
@@ -735,6 +732,60 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // Aucun serveur sur le réseau : cet ordinateur devient celui de l'établissement.
         ConnectionStore.Save(new ConnectionSettings(ConnectionSettings.Local));
         await ShowEntryAsync();
+    }
+
+    internal Task PresentMobileChooser(Func<Task<IReadOnlyList<DiscoveredServer>>>? discover = null)
+    {
+        ShowChooser([], "Recherche des établissements à proximité… Vous pouvez déjà scanner un QR ou saisir une adresse.");
+        return Connection.DiscoverAtStartupAsync(discover);
+    }
+
+    // Le cache atteste seulement qu'un compte s'est déjà connecté sur CE serveur.
+    // Il ne crée ni une session, ni des privilèges, ni un état en ligne fictif.
+    private async Task<bool> TryPresentKnownMobileEntryAsync(string school)
+    {
+        var address = api.Server;
+        var cacheAddress = ConnectionStore.CacheAddress(address);
+        OfflineStore? store;
+        try
+        {
+            store = await Task.Run(() =>
+            {
+                var candidate = new OfflineStore(cacheAddress);
+                return candidate.HasCredential ? candidate : null;
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException) { return false; }
+        if (store is null || api.Server != address) return false;
+        api.Offline = store;
+        Login.SchoolName = school;
+        Login.RefreshServer();
+        Login.Notice = "Vérification du serveur en arrière-plan. Connectez-vous avec votre compte.";
+        IsSetupRequired = false;
+        ChoosingServer = false;
+        MarkEntryChecked();
+        _ = ProbeKnownMobileEntryAsync(address, store);
+        return true;
+    }
+
+    private async Task ProbeKnownMobileEntryAsync(Uri address, OfflineStore store)
+    {
+        // La vraie sonde continue sur le transport authentifié déjà choisi. Tant
+        // qu'elle n'a pas répondu, une connexion normale utilise le serveur et
+        // n'accorde pas prématurément de session hors ligne.
+        var ready = await api.IsRunningAsync(maximumWait: TimeSpan.FromSeconds(4));
+        if (api.Server != address || !ReferenceEquals(api.Offline, store) || IsLoggedIn || ChoosingServer) return;
+        if (!ready && IsServerComputer && !api.AuthorityRetired && localServer is not null)
+        {
+            try { localServer.Start(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        }
+        if (Login.Busy) return;
+        Login.Notice = api.AuthorityRetired
+            ? "Cet ancien serveur a été retiré. Rejoignez le nouveau serveur de votre établissement."
+            : ready ? "Serveur disponible. Connectez-vous avec votre compte."
+                : "Serveur indisponible · Connexion locale avec un compte déjà vérifié.";
     }
 
     /// <summary>

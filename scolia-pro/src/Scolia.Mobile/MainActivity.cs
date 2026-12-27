@@ -53,7 +53,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         // Une reprise d'activité déjà prête ne rejoue pas le lancement. Une rotation pendant la préparation le garde.
         if (!launchPresented || ScoliaPlatform.StartupTask is { IsCompletedSuccessfully: false })
         {
-            var minimum = launchPresented ? TimeSpan.Zero : TimeSpan.FromMilliseconds(500);
+            var minimum = launchPresented ? TimeSpan.Zero : TimeSpan.FromMilliseconds(250);
             startup = new StartupScreen(this);
             startup.Ready += () =>
             {

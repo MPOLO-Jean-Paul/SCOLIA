@@ -315,12 +315,12 @@ public sealed partial class ScoliaClient : IDisposable
 
     public async Task<bool> IsRunningAsync(TimeSpan? maximumWait, CancellationToken ct = default)
     {
+        var sourceHttp = http;
         try
         {
             // Une sonde ne doit jamais attendre les 60 secondes du délai d'une écriture.
             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
             probe.CancelAfter(maximumWait is { } limit && limit < ProbeTimeout ? limit : ProbeTimeout);
-            var sourceHttp = http;
             using var response = await sourceHttp.GetAsync("api/sante", probe.Token);
             if (!ReferenceEquals(http, sourceHttp)) return false;
             // Une sonde négative doit être annoncée à la synchronisation :
@@ -330,15 +330,17 @@ public sealed partial class ScoliaClient : IDisposable
             if (!response.IsSuccessStatusCode && !AuthorityRetired) RetryCloudDepositWhileHostUnavailable();
             return response.IsSuccessStatusCode;
         }
+        catch (ObjectDisposedException) when (!ReferenceEquals(http, sourceHttp)) { return false; }
         catch (HttpRequestException)
         {
+            if (!ReferenceEquals(http, sourceHttp)) return false;
             SetOnline(false);
             RetryCloudDepositWhileHostUnavailable();
             return false;
         }
         catch (TaskCanceledException)
         {
-            if (!ct.IsCancellationRequested)
+            if (ReferenceEquals(http, sourceHttp) && !ct.IsCancellationRequested)
             {
                 SetOnline(false);
                 RetryCloudDepositWhileHostUnavailable();
