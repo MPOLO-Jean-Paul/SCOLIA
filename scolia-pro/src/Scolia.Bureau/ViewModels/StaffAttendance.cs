@@ -75,7 +75,7 @@ public sealed class StaffAttendancePage : PageViewModel
     public bool HistoryMode => historyDate.HasValue;
     public bool IsTodayView => !HistoryMode;
     public string DateLabel => historyDate is { } date ? Format.Date(date)
-        : shownDate is { } today ? $"Aujourd’hui · {Format.Date(today)}" : "Aujourd’hui";
+        : shownDate is { } day ? $"Journée du {Format.Date(day)}" : "Aujourd’hui";
     public string HistoryMessage { get => historyMessage; private set => Set(ref historyMessage, value); }
     public AsyncCommand ConfigureZone { get; }
     public AsyncCommand ChooseDate { get; }
@@ -176,7 +176,7 @@ public sealed class StaffAttendancePage : PageViewModel
                 allRows = result.Members.Select(member => Row(member.Id, member.Name, member.Function, member.Day)).ToList();
                 ApplySearch();
                 subtitle = $"{Format.Date(date)} · historique du registre";
-                HistoryMessage = $"Registre confirmé par le serveur à {result.CapturedAtUtc.ToLocalTime():HH:mm}.";
+                HistoryMessage = $"Registre confirmé par le serveur le {result.CapturedAtUtc.ToLocalTime():dd/MM/yyyy HH:mm}.";
                 Raise(nameof(Subtitle));
             }
             catch (ApiException ex) when (ex.Status is 404 or 405)
