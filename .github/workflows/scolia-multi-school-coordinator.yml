@@ -1,7 +1,7 @@
 name: SCOLIA multi-school coordinator (isolated Linux)
 on:
   push:
-    branches: ['feat/native-multi-school-coordinator-20261227', 'feat/native-multi-school-bootstrap-20261227', 'feat/native-multi-school-auth-20261227', 'feat/native-multi-school-business-20261227', 'feat/native-multi-school-offline-bootstrap-20261227', 'feat/native-multi-school-credential-envelope-20261227', 'feat/native-multi-school-transactional-source-20261227', 'feat/native-multi-school-transactional-account-import-20261227']
+    branches: ['feat/native-multi-school-coordinator-20261227', 'feat/native-multi-school-bootstrap-20261227', 'feat/native-multi-school-auth-20261227', 'feat/native-multi-school-business-20261227', 'feat/native-multi-school-offline-bootstrap-20261227', 'feat/native-multi-school-credential-envelope-20261227', 'feat/native-multi-school-transactional-source-20261227', 'feat/native-multi-school-transactional-account-import-20261227', 'feat/native-multi-school-initial-school-import-20261227']
   pull_request:
     paths:
       - 'scolia-pro/src/Scolia.MultiSchoolCoordinator/**'
@@ -9,6 +9,10 @@ on:
       - 'scolia-pro/src/Scolia.MultiSchoolGateway/**'
       - 'scolia-pro/src/Scolia.Bureau/Api/NativeMultiSchoolSignInClient.cs'
       - 'scolia-pro/src/Scolia.Domain/School/CentralBootstrapProtocol.cs'
+      - 'scolia-pro/src/Scolia.Domain/School/InitialSchoolTransfer.cs'
+      - 'scolia-pro/src/Scolia.Application/Services/SetupService.cs'
+      - 'scolia-pro/src/Scolia.Application/Abstractions/Abstractions.cs'
+      - 'scolia-pro/src/Scolia.Infrastructure/Persistence/Migrations/*CentralInitialSchoolReceipts.cs'
       - 'scolia-pro/src/Scolia.Domain/Security/CentralCredentialEnvelope.cs'
       - 'scolia-pro/src/Scolia.Infrastructure/Persistence/CentralBootstrapMutation.cs'
       - 'scolia-pro/src/Scolia.Infrastructure/Persistence/CentralAccountApplyRecipe.cs'
