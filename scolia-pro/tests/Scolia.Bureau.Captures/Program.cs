@@ -80,6 +80,12 @@ if (args.Length > 3 && args[3] == "illustrations-profils")
     return;
 }
 
+if (args.Length > 3 && args[3] == "glissement-chargement")
+{
+    LoadingSwipeCapture.Run(output);
+    return;
+}
+
 if (args.Length > 3 && args[3] == "routes-actions")
 {
     PhoneActionRouteChecks.Run(output, server, password);
