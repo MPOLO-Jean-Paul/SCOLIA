@@ -61,7 +61,14 @@ public sealed class NativeChromeLayoutTests
             Attr(e, "IsVisible") == "{Binding SettingsSearch.HasQuery}");
         Assert.Equal("0,0,0,4", Attr(results, "Margin"));
         var remote = Assert.Single(frame.Descendants(), e => Attr(e, "Classes") == "remotechip");
-        Assert.Equal("16,10,16,0", Attr(remote, "Margin"));
+        // Le bandeau doit réserver sa propre place dans l'en-tête, avant le guide
+        // et le contenu défilant, plutôt que flotter par-dessus leurs commandes.
+        Assert.Equal("16,6,16,6", Attr(remote, "Margin"));
+        Assert.Equal("PhoneRemoteNotice", Attr(remote, "Name"));
+        Assert.Same(Named(frame, "PhoneHeaderGrid").Parent, remote.Parent);
+        Assert.Null(Attr(remote, "Grid.Row"));
+        Assert.DoesNotContain(Named(frame, "PhoneScroll").Descendants(), e => ReferenceEquals(e, remote));
+        Assert.Equal("{Binding ApplyRemoteCommand}", Attr(remote, "Command"));
         Assert.Equal("48", Attr(remote, "MinHeight"));
         var label = Assert.Single(remote.Descendants(), e => e.Name.LocalName == "TextBlock");
         Assert.Equal("Wrap", Attr(label, "TextWrapping"));
