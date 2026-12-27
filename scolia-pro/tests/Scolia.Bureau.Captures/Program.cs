@@ -80,6 +80,12 @@ if (args.Length > 3 && args[3] == "illustrations-profils")
     return;
 }
 
+if (args.Length > 3 && args[3] == "glissement-chargement")
+{
+    LoadingSwipeCapture.Run(output);
+    return;
+}
+
 if (args.Length > 3 && args[3] == "routes-actions")
 {
     PhoneActionRouteChecks.Run(output, server, password);
@@ -214,6 +220,16 @@ void Overflow(Window window, string name)
         if (visual.GetVisualAncestors().Any(a => a is TextBox)) continue;
         if (visual.TransformToVisual(window) is not { } m) continue;
         var rect = new Rect(visual.Bounds.Size).TransformToAABB(m);
+        // Mesurer uniquement la portion visible des deux segments d'animation Fluent
+        // dans leur piste réellement clippée. La piste elle-même reste vérifiée.
+        if (visual is Border { Name: "IndeterminateProgressBarIndicator" or "IndeterminateProgressBarIndicator2" }
+            && visual.GetVisualAncestors().OfType<ProgressBar>().Any(p => p.IsIndeterminate)
+            && visual.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Name == "ProgressBarRoot" && b.ClipToBounds) is { } track
+            && track.TransformToVisual(window) is { } trackTransform)
+        {
+            rect = rect.Intersect(new Rect(track.Bounds.Size).TransformToAABB(trackTransform));
+            if (rect.Width <= 0 || rect.Height <= 0) continue;
+        }
         var outside = rect.Right > width + 1 || rect.X < -1;
         var parentOutside = visual.GetVisualParent() is Control parent && parent.TransformToVisual(window) is { } pm
             && new Rect(parent.Bounds.Size).TransformToAABB(pm) is var pr && (pr.Right > width + 1 || pr.X < -1);

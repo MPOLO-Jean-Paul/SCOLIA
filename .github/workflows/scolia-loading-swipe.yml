@@ -1,0 +1,40 @@
+name: SCOLIA Natif - glissement pendant chargement
+on:
+  push:
+    branches: ['fix/native-loading-swipe-20261227']
+    paths:
+      - 'scolia-pro/src/Scolia.Bureau/Views/PhoneFrame.axaml*'
+      - 'scolia-pro/tests/Scolia.Bureau.Captures/**'
+      - '.github/workflows/scolia-loading-swipe.yml'
+  pull_request:
+    paths:
+      - 'scolia-pro/src/Scolia.Bureau/Views/PhoneFrame.axaml*'
+      - 'scolia-pro/tests/Scolia.Bureau.Captures/LoadingSwipeCapture.cs'
+      - '.github/workflows/scolia-loading-swipe.yml'
+permissions:
+  contents: read
+jobs:
+  loading-swipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: scolia-pro
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - name: Compiler le client et les tests de clic natif
+        run: dotnet build tests/Scolia.Bureau.Captures -c Release
+      - name: Réaliser les vrais gestes avec lecture HTTP synthétique explicitement retenue
+        run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/loading-swipe http://127.0.0.1:1/ inutilise glissement-chargement
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Glissement_Chargement
+          path: scolia-pro/artifacts/loading-swipe/
+          retention-days: 14
+          if-no-files-found: ignore
