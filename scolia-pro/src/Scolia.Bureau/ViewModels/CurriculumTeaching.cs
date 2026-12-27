@@ -134,6 +134,7 @@ public sealed class TeacherCurriculumPage : PageViewModel
         Action("Enregistrer les notes", MaterialIconKind.ContentSaveOutline, SaveAsync, primary: true);
         Action("Charger l'évaluation", MaterialIconKind.FileFind, () => Shell.Run(LoadSheetAsync));
         Action("Pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
+        Action("Présences des apprenants", MaterialIconKind.AccountCheck, () => Shell.Open(() => new TeacherAttendancePage(Shell)));
         ActionRefresh();
     }
 

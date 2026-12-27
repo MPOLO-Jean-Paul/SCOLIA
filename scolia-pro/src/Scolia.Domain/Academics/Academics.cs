@@ -66,6 +66,25 @@ public sealed class CourseDay : Entity
     public Guid PromotionId { get; set; }
     public Guid AcademicYearId { get; set; }
     public DateOnly Date { get; set; }
+    /// <summary>Le registre enseignant ne transforme jamais un non-pointé en absence.</summary>
+    public bool TeacherRegister { get; set; }
+    public long AttendanceRevision { get; set; }
+    public DateTime? FinalizedAtUtc { get; set; }
+    public Guid? FinalizedByUserId { get; set; }
+}
+
+/// <summary>Preuve durable d'un dépôt du registre, indépendante de l'accusé HTTP et du poste.</summary>
+public sealed class StudentAttendanceOperation : Entity
+{
+    public Guid DayId { get; set; }
+    public Guid SchoolId { get; set; }
+    public Guid AcademicYearId { get; set; }
+    public Guid PromotionId { get; set; }
+    public DateOnly Date { get; set; }
+    public Guid ActorId { get; set; }
+    public string Digest { get; set; } = string.Empty;
+    public long Revision { get; set; }
+    public bool Finalized { get; set; }
 }
 
 public enum AttendanceStatus { Present = 0, Absent = 1, Retard = 2, AbsenceJustifiee = 3 }

@@ -85,6 +85,12 @@ if (args.Length > 3 && args[3] == "lecture-espacement")
     return;
 }
 
+if (args.Length > 3 && args[3] == "appel-sortie")
+{
+    StudentAttendanceCapture.Run(output, dark);
+    return;
+}
+
 // Attend une tâche tout en faisant tourner la boucle d'affichage de l'interface.
 static T Result<T>(Task<T> task)
 {

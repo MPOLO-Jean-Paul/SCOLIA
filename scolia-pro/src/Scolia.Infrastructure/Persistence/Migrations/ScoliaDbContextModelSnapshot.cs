@@ -248,6 +248,11 @@ namespace Scolia.Infrastructure.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
+                    b.Property<long>("AttendanceRevision").HasColumnType("INTEGER");
+                    b.Property<bool>("TeacherRegister").HasColumnType("INTEGER");
+                    b.Property<DateTime?>("FinalizedAtUtc").HasColumnType("TEXT");
+                    b.Property<Guid?>("FinalizedByUserId").HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PromotionId", "Date")
@@ -961,6 +966,28 @@ namespace Scolia.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
                     b.HasIndex("CourseId", "Date");
                     b.ToTable("CahierMatieres", (string)null);
+                });
+
+            modelBuilder.Entity("Scolia.Domain.Academics.StudentAttendanceOperation", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("TEXT");
+                    b.Property<Guid>("DayId").HasColumnType("TEXT");
+                    b.Property<Guid>("SchoolId").HasColumnType("TEXT");
+                    b.Property<Guid>("AcademicYearId").HasColumnType("TEXT");
+                    b.Property<Guid>("PromotionId").HasColumnType("TEXT");
+                    b.Property<DateOnly>("Date").HasColumnType("TEXT");
+                    b.Property<Guid>("ActorId").HasColumnType("TEXT");
+                    b.Property<string>("Digest").IsRequired().HasMaxLength(64).HasColumnType("TEXT");
+                    b.Property<long>("Revision").HasColumnType("INTEGER");
+                    b.Property<bool>("Finalized").HasColumnType("INTEGER");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("CreatedBy").HasColumnType("TEXT");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("TEXT");
+                    b.Property<string>("UpdatedBy").HasColumnType("TEXT");
+                    b.Property<long>("Version").IsConcurrencyToken().HasColumnType("INTEGER");
+                    b.HasKey("Id");
+                    b.HasIndex("PromotionId", "Date");
+                    b.ToTable("OperationsPresenceApprenants", (string)null);
                 });
 
             modelBuilder.Entity("Scolia.Domain.Finance.StockItem", b =>
@@ -3260,7 +3287,11 @@ namespace Scolia.Infrastructure.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid>("AttendanceRosterKey").HasColumnType("TEXT");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("AttendanceRosterKey").IsUnique();
 
                     b.HasIndex("PromotionId");
 

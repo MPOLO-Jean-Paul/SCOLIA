@@ -57,6 +57,9 @@ public enum EnrollmentStatus { Actif = 0, Suspendu = 1, Sorti = 2, Diplome = 3, 
 public sealed class Enrollment : Entity
 {
     public Guid StudentId { get; set; }
+    /// <summary>Identifiant du registre nominatif, indépendant de l'inscription et du code anonyme des cotes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid AttendanceRosterKey { get; set; } = Guid.NewGuid();
     public Student? Student { get; set; }
     public Guid AcademicYearId { get; set; }
     public Guid PromotionId { get; set; }

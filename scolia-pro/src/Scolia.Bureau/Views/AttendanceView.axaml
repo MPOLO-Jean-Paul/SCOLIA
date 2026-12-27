@@ -29,7 +29,7 @@
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
         <mi:MaterialIcon Kind="InformationOutline" Width="20" Height="20" VerticalAlignment="Top" />
         <TextBlock Grid.Column="1" TextWrapping="Wrap"
-                   Text="Appel pas encore fait. Tous sont « Présent » par défaut : changez seulement le statut des absents ou des retardataires, puis « Enregistrer l'appel »." />
+                   Text="Appel pas encore fait. Vérifiez les statuts puis enregistrez. Un registre enseignant garde les non-pointés tant que le statut n’est pas confirmé." />
       </Grid>
     </Border>
 

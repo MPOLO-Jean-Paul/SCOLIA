@@ -902,6 +902,16 @@ public static class ScoliaEndpoints
 
         // Enseignants des écoles et universités : seulement les branches et EC qui leur sont attribués.
         var teacher = api.MapGroup("/enseignant").RequireAuthorization();
+        teacher.MapGet("/presences", (StudentAttendanceService s, CancellationToken ct) => s.PromotionsAsync(false, ct));
+        teacher.MapGet("/presences/{promotionId:guid}", (Guid promotionId, DateOnly? date, StudentAttendanceService s, CancellationToken ct) =>
+            s.ReadAsync(promotionId, date, false, ct));
+        teacher.MapPut("/presences/{promotionId:guid}", (Guid promotionId, DailyAttendanceInput input, StudentAttendanceService s, CancellationToken ct) =>
+            s.SaveAsync(promotionId, input, ct));
+        // Consultation indépendante : les rôles de supervision n'obtiennent pas l'accès aux cotes ou dossiers.
+        var presence = api.MapGroup("/presences-apprenants").RequireAuthorization();
+        presence.MapGet("/promotions", (StudentAttendanceService s, CancellationToken ct) => s.PromotionsAsync(true, ct));
+        presence.MapGet("/{promotionId:guid}", (Guid promotionId, DateOnly? date, StudentAttendanceService s, CancellationToken ct) =>
+            s.ReadAsync(promotionId, date, true, ct));
         teacher.MapGet("/horaire", (Guid? courseId, WeeklySlotService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
         teacher.MapPost("/horaire", (WeeklySlotInput input, WeeklySlotService s, CancellationToken ct) => s.AddAsync(input, ct))
             .RequireAuthorization(Permissions.AcademicsWrite);
@@ -994,8 +1004,8 @@ public static class ScoliaEndpoints
         g.MapGet("/bulletin.pdf", async (Guid promotionId, Guid inscriptionId, int? periode, AcademicService s, CancellationToken ct) =>
             new InlineFileResult(await s.ReportCardPdfAsync(promotionId, inscriptionId, periode, ct), Pdf, "bulletin.pdf"));
         g.MapGet("/presences", (Guid promotionId, DateOnly date, AcademicService s, CancellationToken ct) => s.AttendanceSheetAsync(promotionId, date, ct));
-        g.MapPut("/presences", async (Guid promotionId, DateOnly date, List<AttendanceInput> input, AcademicService s, CancellationToken ct) =>
-            Results.Ok(new { enregistrees = await s.SaveAttendanceAsync(promotionId, date, input, ct) })).RequireAuthorization(Permissions.AcademicsWrite);
+        g.MapPut("/presences", async (Guid promotionId, DateOnly date, List<AttendanceInput> input, Guid? dayId, long? revision, AcademicService s, CancellationToken ct) =>
+            Results.Ok(new { enregistrees = await s.SaveAttendanceAsync(promotionId, date, input, dayId, revision, ct) })).RequireAuthorization(Permissions.AcademicsWrite);
         g.MapGet("/presences/bilan", (Guid promotionId, DateOnly du, DateOnly au, AcademicService s, CancellationToken ct) => s.AttendanceSummaryAsync(promotionId, du, au, ct));
         // Jours de cours confirmés : seul un jour confirmé et passé, sans appel, devient une absence non signée.
         g.MapGet("/jours-de-cours", (Guid promotionId, DateOnly du, DateOnly au, AcademicService s, CancellationToken ct) => s.CourseDaysAsync(promotionId, du, au, ct));
