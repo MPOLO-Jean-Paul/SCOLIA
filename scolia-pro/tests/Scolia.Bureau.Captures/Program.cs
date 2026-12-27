@@ -3750,6 +3750,62 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         prefs.Scale = originalScale;
     }
     RenderRole("ouverture");
+    if (Preferences.MobileLayout && shell.PhoneBottomTabs && shell.PhoneTabs.Count > 0)
+    {
+        var initialTab = shell.PhoneSwipeTabIndex;
+        var initialSession = shell.Session;
+        CheckRole("Glissement : l'accueil est le premier onglet", initialTab == 0);
+        var navChanges = 0;
+        void CountNavigation(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ShellViewModel.Current)) navChanges++;
+        }
+        void Swipe(double dx, double dy, int expected, int expectedChanges, string label)
+        {
+            var region = window.GetVisualDescendants().OfType<ScrollViewer>().Single(v =>
+                v.Name == (shell.PhoneMenuOpen ? "MenuScroll" : "PhoneScroll") && v.IsEffectivelyVisible);
+            var start = region.TranslatePoint(new Point(region.Bounds.Width / 2, 5), window)!.Value;
+            var before = navChanges;
+            using var contact = window.TouchBegin(start);
+            window.TouchMove(contact, start + new Vector(dx / 2, dy / 2));
+            Wait(Task.Delay(30));
+            window.TouchMove(contact, start + new Vector(dx, dy));
+            Wait(Task.Delay(30));
+            window.TouchEnd(contact, start + new Vector(dx, dy));
+            Wait(Task.Delay(140));
+            CheckRole(label, shell.PhoneSwipeTabIndex == expected && navChanges - before == expectedChanges
+                && ReferenceEquals(initialSession, shell.Session));
+        }
+        shell.PropertyChanged += CountNavigation;
+        try
+        {
+            Swipe(-96, 0, 0, 0, "Glissement gauche : arrêt au premier onglet");
+            Swipe(12, 95, 0, 0, "Glissement vertical : aucune navigation");
+            Swipe(80, 80, 0, 0, "Glissement diagonal : aucune navigation");
+            Swipe(96, 0, 1, shell.PhoneTabs.Count == 1 ? 0 : 1,
+                "Glissement droite : voisin droit, une seule navigation");
+            RenderRole("glissement-droite");
+            Swipe(-96, 0, 0, shell.PhoneTabs.Count == 1 ? 0 : 1,
+                "Glissement gauche : retour au voisin gauche");
+            shell.PhoneMenuOpen = true;
+            Wait(Task.Delay(120));
+            Swipe(96, 0, shell.PhoneTabs.Count, 0, "Glissement droite : arrêt sur Menu");
+            Swipe(-96, 0, shell.PhoneTabs.Count - 1, shell.PhoneTabs.Count > 1 ? 1 : 0,
+                "Depuis Menu : voisin gauche sans boucle");
+            shell.PhoneTabs[0].OpenTab.Execute(null);
+            Wait(Task.Delay(200));
+            CheckRole("Glissement : retour accueil et session inchangée", shell.PhoneSwipeTabIndex == 0
+                && ReferenceEquals(shell.Session, initialSession));
+            shell.ShowThemeSheet();
+            CheckRole("Glissement désactivé devant une feuille", shell.PhoneSwipeTabIndex < 0);
+            shell.CloseSheet();
+        }
+        finally
+        {
+            shell.PropertyChanged -= CountNavigation;
+            shell.PhoneMenuOpen = false;
+        }
+    }
     if (roleSession.Role == "Enseignant")
     {
         var teacher = new TeacherHomePage(shell);

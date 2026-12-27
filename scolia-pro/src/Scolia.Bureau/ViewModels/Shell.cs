@@ -1489,6 +1489,37 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     private bool phoneTabSwitch;
     public bool PhoneTabSwitch { get => phoneTabSwitch; private set => Set(ref phoneTabSwitch, value); }
 
+    // Un glissement ne concerne que les onglets visibles et le menu à sa racine,
+    // jamais une fiche, un formulaire, une recherche ou la navigation système.
+    internal int PhoneSwipeTabIndex
+    {
+        get
+        {
+            if (!phone || !PhoneBottomTabs || !(Platform.IsMobile || Preferences.MobileLayout)
+                || !CanRefreshPage || HasDialog || BackstageOpen || HasSheet || HeaderSearch.IsOpen
+                || PhoneTabs.Count == 0) return -1;
+            if (PhoneMenuOpen) return PhoneMenuAtRoot && !SettingsSearch.IsOpen ? PhoneTabs.Count : -1;
+            for (var i = 0; i < PhoneTabs.Count; i++)
+                if (PhoneTabs[i].IsSelected && Current?.GetType() == PhoneTabs[i].PageType) return i;
+            return -1;
+        }
+    }
+
+    internal bool TrySwipePhoneTab(int startIndex, int direction)
+    {
+        if (PhoneSwipeTabIndex != startIndex || startIndex < 0) return false;
+        var target = PhoneTabSwipe.Neighbor(startIndex, direction, PhoneTabs.Count);
+        if (target < 0) return false;
+        if (target == PhoneTabs.Count) PhoneMenuOpen = true;
+        else
+        {
+            var tab = PhoneTabs[target];
+            if (!tab.OpenTab.CanExecute(null)) return false;
+            tab.OpenTab.Execute(null); // même cache et mêmes droits que la barre inférieure
+        }
+        return true;
+    }
+
     /// <summary>Chaque toucher change immédiatement la destination, sans attendre une requête précédente.</summary>
     internal async Task OpenPhoneTabAsync(NavItemVm tab, Func<PageViewModel> create)
     {

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -33,6 +34,16 @@ public partial class PhoneFrame : UserControl
         }, RoutingStrategies.Bubble);
         Tabs.AddHandler(Button.ClickEvent, (_, _) => CloseMenu(), RoutingStrategies.Bubble);
         RailPanel.AddHandler(Button.ClickEvent, (_, e) => { if (e.Source is Button button && button.Command is not null && !button.Classes.Contains("phonecategory")) CloseMenu(); }, RoutingStrategies.Bubble);
+        // Ne prendre le pointeur qu'après une intention horizontale certaine.
+        // Les entrées, le défilement vertical et les gestes système restent natifs.
+        AddHandler(InputElement.PointerPressedEvent, OnTabSwipePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(InputElement.PointerMovedEvent, OnTabSwipeMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(InputElement.PointerReleasedEvent, OnTabSwipeReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(InputElement.PointerCaptureLostEvent, (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, this) && ReferenceEquals(tabSwipePointer, e.Pointer))
+                CancelTabSwipe();
+        }, RoutingStrategies.Direct, handledEventsToo: true);
         // Une actualisation asynchrone ne doit pas ramener le lecteur vers une position ancienne après un nouveau geste.
         PhoneScroll.AddHandler(InputElement.PointerPressedEvent, (_, _) => scrollInteractionRevision++, RoutingStrategies.Tunnel, handledEventsToo: true);
         PhoneScroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => scrollInteractionRevision++, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -55,6 +66,11 @@ public partial class PhoneFrame : UserControl
         };
     }
 
+    private Infrastructure.PhoneTabSwipe? tabSwipe;
+    private IPointer? tabSwipePointer;
+    private int tabSwipeIndex;
+    private PageViewModel? tabSwipePage;
+    private bool tabSwipeMenu;
     private ShellViewModel? subscribedShell;
     private Func<Action>? captureScroll;
     private long navigationRevision;
@@ -68,6 +84,85 @@ public partial class PhoneFrame : UserControl
     private sealed class ScrollPosition
     {
         public Vector Offset { get; set; }
+    }
+
+    private bool IsTabSwipeSurface(Visual source, ShellViewModel shell)
+    {
+        var surface = shell.PhoneMenuOpen ? MenuScroll : PhoneScroll;
+        foreach (var item in source.GetSelfAndVisualAncestors())
+        {
+            if (ReferenceEquals(item, surface)) return true;
+            if (item is Control control && control.Classes.Contains("swipeexcluded")) return false;
+            if (item is TextBox or SelectableTextBlock or ComboBox or DatePicker or CalendarDatePicker
+                or NumericUpDown or AutoCompleteBox or Slider or ScrollBar or DataGrid or ToggleButton or ListBox)
+                return false;
+            if (item is ScrollViewer viewer && viewer.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled)
+                return false;
+            // Les cartes/rubriques de navigation acceptent le glissement, les commandes
+            // de formulaire et actions métier non. La prise de capture annule leur clic.
+            if (item is Button button && !button.Classes.Any(c => c is "phonerow" or "phonecategory" or "settingsentry"
+                or "mobileactionrow" or "mobilemetriccard" or "studentcard" or "receiptcard" or "mobilecourse"))
+                return false;
+        }
+        return false;
+    }
+
+    private void OnTabSwipePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Touch) return;
+        if (tabSwipePointer is not null) { CancelTabSwipe(); return; } // pas de geste à deux doigts
+        if (Shell is not { } shell || shell.PhoneSwipeTabIndex < 0 || e.Source is not Visual source
+            || !IsTabSwipeSurface(source, shell)) return;
+        var point = e.GetPosition(this);
+        if (!Infrastructure.PhoneTabSwipe.CanBegin(point, Bounds.Width)) return;
+        tabSwipe = new Infrastructure.PhoneTabSwipe(point);
+        tabSwipePointer = e.Pointer;
+        tabSwipeIndex = shell.PhoneSwipeTabIndex;
+        tabSwipePage = shell.Current;
+        tabSwipeMenu = shell.PhoneMenuOpen;
+    }
+
+    private bool TabSwipeStillCurrent() => Shell is { } shell && shell.PhoneSwipeTabIndex == tabSwipeIndex
+        && ReferenceEquals(shell.Current, tabSwipePage) && shell.PhoneMenuOpen == tabSwipeMenu;
+
+    private void OnTabSwipeMoved(object? sender, PointerEventArgs e)
+    {
+        if (!ReferenceEquals(e.Pointer, tabSwipePointer) || tabSwipe is not { } gesture) return;
+        if (!TabSwipeStillCurrent()) { CancelTabSwipe(); return; }
+        gesture.Observe(e.GetPosition(this));
+        if (gesture.Claimed)
+        {
+            // Annuler le clic de la carte sous le doigt et réserver seulement
+            // ce geste. Une fois pris, ne jamais le transmettre à un autre onglet.
+            if (!ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(this);
+            e.Handled = true;
+        }
+        else if (gesture.Cancelled) CancelTabSwipe();
+    }
+
+    private void OnTabSwipeReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!ReferenceEquals(e.Pointer, tabSwipePointer) || tabSwipe is not { } gesture) return;
+        var direction = gesture.Complete(e.GetPosition(this));
+        if (gesture.Claimed)
+        {
+            e.Handled = true;
+            if (!ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(this);
+        }
+        var index = tabSwipeIndex;
+        var valid = TabSwipeStillCurrent();
+        CancelTabSwipe();
+        if (valid && direction != 0 && Shell is { } shell && shell.TrySwipePhoneTab(index, direction))
+            Infrastructure.Platform.Haptic?.Invoke(Infrastructure.HapticKind.Tap);
+    }
+
+    private void CancelTabSwipe()
+    {
+        var pointer = tabSwipePointer;
+        tabSwipe = null;
+        tabSwipePointer = null;
+        tabSwipePage = null;
+        if (pointer is not null && ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
     }
 
     private void AttachShell()
@@ -105,6 +200,7 @@ public partial class PhoneFrame : UserControl
 
     private void ReleaseShell()
     {
+        CancelTabSwipe();
         navigationRevision++;
         if (subscribedShell is { } shell)
         {
