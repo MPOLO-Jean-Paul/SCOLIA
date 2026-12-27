@@ -251,7 +251,7 @@ public partial class SchoolIllustrationCarousel : UserControl
         PlayButton.IsEnabled = MotionAllowed;
         var action = !MotionAllowed ? "Défilement automatique désactivé avec les animations"
             : paused ? "Reprendre le carrousel" : "Mettre le carrousel en pause";
-        PlayIcon.Kind = paused || !MotionAllowed ? MaterialIconKind.Play : MaterialIconKind.Pause;
+        PlayIcon.Kind = paused || !MotionAllowed ? MaterialIconKind.PlayOutline : MaterialIconKind.Pause;
         AutomationProperties.SetName(PlayButton, action);
         ToolTip.SetTip(PlayButton, action);
     }

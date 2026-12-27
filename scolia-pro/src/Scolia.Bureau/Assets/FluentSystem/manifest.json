@@ -1181,6 +1181,15 @@
       "sha256": "a9f4d1485f11b0702834dee6e4845c134fd197e165211de816102f90e1125899"
     },
     {
+      "name": "Pause Circle",
+      "variant": "regular",
+      "path": "assets/Pause Circle/SVG/ic_fluent_pause_circle_24_regular.svg",
+      "aliases": [
+        "Pause"
+      ],
+      "sha256": "dcb5acedcb43a5b468fe69c6de641a1f11f26dc8b11137bab43a5c5a0e3f10c7"
+    },
+    {
       "name": "Payment",
       "variant": "regular",
       "path": "assets/Payment/SVG/ic_fluent_payment_24_regular.svg",
@@ -3020,6 +3029,16 @@
         "FormTextboxPassword"
       ],
       "sha256": "f0524a0ad51f6b0fd055f4f40e5fcb45644b863895ca064485754ad4357abce6"
+    },
+    {
+      "name": "Pause Circle",
+      "size": 16,
+      "variant": "regular",
+      "path": "assets/Pause Circle/SVG/ic_fluent_pause_circle_16_regular.svg",
+      "aliases": [
+        "Pause"
+      ],
+      "sha256": "b5bdde1d9c00f5531d043e806a0d24a4daa795e7ddde4448f0215b486daf16d9"
     },
     {
       "name": "Payment",
@@ -4929,6 +4948,16 @@
         "FormTextboxPassword"
       ],
       "sha256": "de4e18ad04cde1b1ca3fae35a4aedecf60a41c2700195a0e1b6aa8ce371b74ad"
+    },
+    {
+      "name": "Pause Circle",
+      "size": 20,
+      "variant": "regular",
+      "path": "assets/Pause Circle/SVG/ic_fluent_pause_circle_20_regular.svg",
+      "aliases": [
+        "Pause"
+      ],
+      "sha256": "fe3cf9270609a4c478cc5c5751c8c92d376e3eae3d36a9894362c6b19f73002a"
     },
     {
       "name": "Payment",
