@@ -121,11 +121,37 @@ public sealed class ManagementModeTests : IDisposable
         var paid = await accountant.Post($"/api/personnel/paie/bulletins/{payroll.GetProperty("id").GetString()}/paiement?mode=Banque", new { }).Ok();
         Assert.Equal(50000m, paid.GetProperty("net").GetDecimal());
 
-        var enrollment = (await admin.GetAsync("/api/apprenants?taille=1").Ok()).GetProperty("items")[0].GetProperty("enrollmentId").GetString();
+        // Le jeu de démonstration comporte des paiements variables. Une ligne partiellement payée ne
+        // peut pas forcément accepter une prise en charge à 50 %. Exercer ici le rôle comptable sur
+        // une inscription de recette neuve, sans affaiblir la protection du registre financier.
+        var promotion = await admin.Post("/api/etablissement/promotions", new
+        {
+            code = "PCH1", name = "Promotion de recette prise en charge", level = 1, isActive = true,
+            monthlyFee = 55000m, oneTimeFees = Array.Empty<object>()
+        }).Ok();
+        var learner = await admin.Post("/api/apprenants", new
+        {
+            identity = new { lastName = "RECETTE", middleName = "GESTION", firstName = "COMPTABILITE",
+                birthPlace = "Lubumbashi", birthDate = new DateOnly(2007, 3, 14), gender = "M",
+                guardianPhone = "0810000000", guardianName = "Parent de recette" },
+            promotionId = promotion.GetProperty("id").GetString(), confirmDuplicate = false
+        }).Ok();
+        var enrollment = learner.GetProperty("enrollments")[0].GetProperty("id").GetString();
         var account = await admin.GetAsync($"/api/inscriptions/{enrollment}/compte").Ok();
-        var fee = account.GetProperty("lines").EnumerateArray().First(l => l.GetProperty("remaining").GetDecimal() > 0).GetProperty("feeItemId").GetString();
+        var fees = account.GetProperty("lines").EnumerateArray().Where(l =>
+            l.GetProperty("remaining").GetDecimal() > 0 && l.GetProperty("paid").GetDecimal() == 0m
+            && l.GetProperty("covered").GetDecimal() == 0m).Take(2).Select(l => l.GetProperty("feeItemId").GetString()).ToArray();
+        Assert.Equal(2, fees.Length);
+        var fee = fees[1];
+        // Vérifier également qu'un accord existant sur une autre échéance est préservé.
+        var previous = await accountant.Post($"/api/inscriptions/{enrollment}/prises-en-charge", new
+        {
+            sponsorName = "Fondation de recette", reason = "Accord antérieur", effectiveFrom = DateOnly.FromDateTime(DateTime.Today),
+            lines = new[] { new { feeItemId = fees[0], percent = 25m } }
+        }).Ok();
         var before = (await admin.GetAsync($"/api/inscriptions/{enrollment}/prises-en-charge").Ok())
             .EnumerateArray().Select(s => s.GetProperty("id").GetString()).ToHashSet();
+        Assert.Contains(previous.GetProperty("id").GetString(), before);
         await accountant.Post($"/api/inscriptions/{enrollment}/prises-en-charge", new
         {
             sponsorName = "Association de test", reason = "Aide validée", effectiveFrom = DateOnly.FromDateTime(DateTime.Today),
