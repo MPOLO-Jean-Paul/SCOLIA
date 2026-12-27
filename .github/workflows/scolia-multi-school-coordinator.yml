@@ -1,0 +1,32 @@
+name: SCOLIA multi-school coordinator (isolated Linux)
+on:
+  push:
+    branches: ['feat/native-multi-school-coordinator-20261227']
+  pull_request:
+    paths:
+      - 'scolia-pro/src/Scolia.MultiSchoolCoordinator/**'
+      - 'scolia-pro/tests/Scolia.MultiSchoolCoordinator.Tests/**'
+      - '.github/workflows/scolia-multi-school-coordinator.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: scolia-pro
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - name: Tests synthétiques du registre et des barrières d'autorité
+        run: dotnet test tests/Scolia.MultiSchoolCoordinator.Tests/Scolia.MultiSchoolCoordinator.Tests.csproj -c Release
+      - name: Paquet de recette Linux, aucune installation
+        run: dotnet publish src/Scolia.MultiSchoolCoordinator/Scolia.MultiSchoolCoordinator.csproj -c Release -r linux-x64 --self-contained false -o artifacts/multi-school-coordinator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SCOLIA_coordinateur_multi_ecoles_recette
+          path: scolia-pro/artifacts/multi-school-coordinator/
+          if-no-files-found: error
