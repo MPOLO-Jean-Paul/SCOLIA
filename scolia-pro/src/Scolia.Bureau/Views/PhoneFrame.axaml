@@ -13,7 +13,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                       <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PhoneTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                       </StackPanel>
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
@@ -68,7 +68,7 @@
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
               <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PhoneTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                       </StackPanel>
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
@@ -98,7 +98,7 @@
     <DataTemplate x:Key="PhoneMenuCategoryCard">
       <Border Classes="phonegroup" Margin="0,8,0,0">
         <Button Classes="phonerow phonecategorycard" Command="{Binding Open}" MinHeight="64"
-                AutomationProperties.Name="{Binding DisplayTitle}" ToolTip.Tip="{Binding Summary}">
+                AutomationProperties.Name="{Binding AccessibleName}" ToolTip.Tip="{Binding Summary}">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
@@ -418,7 +418,7 @@
                 <mi:MaterialIcon Kind="ArrowLeft" Width="24" Height="24" />
               </Button>
               <TextBlock Grid.Column="1" Text="{Binding ActivePhoneMenuBlock.DisplayTitle}" FontWeight="SemiBold"
-                         FontSize="{DynamicResource FsTitle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                         FontSize="{DynamicResource FsPageHeading}" VerticalAlignment="Center" TextWrapping="Wrap" />
               <Button Grid.Column="2" Classes="baricon settingssearchcontrol" Command="{Binding SettingsSearch.Activate}"
                       MinWidth="48" MinHeight="48" AutomationProperties.Name="Rechercher dans le menu" ToolTip.Tip="Rechercher dans le menu">
                 <mi:MaterialIcon Kind="Magnify" Width="24" Height="24" />

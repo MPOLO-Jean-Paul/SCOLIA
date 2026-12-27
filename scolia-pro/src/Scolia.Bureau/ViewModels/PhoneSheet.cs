@@ -330,6 +330,7 @@ public sealed class PhoneToolGroupVm : Observable
     public MaterialIconKind Icon { get; }
     public IBrush Brush { get; }
     public IReadOnlyList<RibbonCommandVm> Commands { get; }
+    public string PhoneTitle => PhoneMenuCopy.GroupTitle(Title);
     public string Summary => PhoneMenuCopy.Describe(Commands.Select(c => c.Label));
     public bool IsExpanded { get => isExpanded; set => Set(ref isExpanded, value); }
     public RelayCommand Toggle { get; }
@@ -370,13 +371,14 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
             var count = NavigationGroups.Count + ToolGroups.Count;
             return PhoneMenuCopy.Describe(NavigationGroups.SelectMany(g => count == 1 || !g.HasTitle ||
                     string.Equals(g.Title, DisplayTitle, StringComparison.OrdinalIgnoreCase)
-                ? g.Items.Select(i => i.Label).Concat(g.SupplementalCommands.Select(c => c.Label))
+                ? g.Items.Select(PhoneMenuCopy.LabelFor).Concat(g.SupplementalCommands.Select(c => c.Label))
                 : new[] { g.Title })
                 .Concat(ToolGroups.SelectMany(g => count == 1 ||
                     string.Equals(g.Title, DisplayTitle, StringComparison.OrdinalIgnoreCase)
                     ? g.Commands.Select(c => c.Label) : new[] { g.Title })));
         }
     }
+    public string AccessibleName => DisplayTitle + (Summary.Length > 0 ? ". " + Summary : string.Empty);
     public RelayCommand Open { get; } = new(() => OpenCategory?.Invoke(Title));
 
     public static IReadOnlyList<PhoneMenuBlockVm> Build(IReadOnlyList<NavGroupVm> navigation,
@@ -437,6 +439,22 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
 /// <summary>Des libellés issus du menu autorisé, courts et sans promesse de fonctions absentes.</summary>
 internal static class PhoneMenuCopy
 {
+    public static string GroupTitle(string title) => title switch
+    {
+        "Établissement" => "Configuration scolaire",
+        "Connectivité" => "Réseau et accès",
+        "Aide" => "Guide et assistance",
+        _ => title
+    };
+
+    public static string LabelFor(NavItemVm item) => item.PageType == typeof(HomePage)
+        ? "Accueil de l’application"
+        : item.PageType == typeof(ConnectivityPage) ? "Connexion et fonctionnement du serveur"
+        : item.PageType == typeof(SchoolSettingsPage) ? "Configuration scolaire"
+        : item.PageType == typeof(SettingsPage) ? "Configuration de l’appareil"
+        : item.Label;
+
+
     public static string Describe(IEnumerable<string> labels)
     {
         var names = labels.Where(l => !string.IsNullOrWhiteSpace(l))
