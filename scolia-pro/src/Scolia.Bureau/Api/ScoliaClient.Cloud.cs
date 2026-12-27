@@ -31,7 +31,7 @@ public sealed partial class ScoliaClient
 
     private void RetryCloudDepositWhileHostUnavailable()
     {
-        if (Offline is not { User.Length: > 0 } store) return;
+        if (AuthorityRetired || Offline is not { User.Length: > 0 } store) return;
         var now = DateTime.UtcNow.Ticks;
         var previous = Interlocked.Read(ref lastCloudProbeDepositTicks);
         if (now - previous < TimeSpan.FromMinutes(2).Ticks ||
@@ -44,6 +44,7 @@ public sealed partial class ScoliaClient
     /// <summary>Dépôt en arrière-plan juste après la mise en file : la saisie n'attend jamais Internet.</summary>
     private void DepositSoon()
     {
+        if (AuthorityRetired) return;
         // Ne pas démarrer de travail de fond lorsque ce compte ne possède
         // pas d'autorisation cloud utilisable. Cela évite les lectures différées
         // d'une base locale qui pourrait déjà avoir été fermée et accélère
@@ -69,7 +70,7 @@ public sealed partial class ScoliaClient
     {
         var store = Offline;
         var user = store?.User ?? string.Empty;
-        if (store is null || user.Length == 0 || !IsOnline) return;
+        if (AuthorityRetired || store is null || user.Length == 0 || !IsOnline) return;
         try
         {
             // Lecture directe, hors cache des pages : l'accès n'est gardé qu'à un seul endroit, chiffré.
@@ -115,7 +116,7 @@ public sealed partial class ScoliaClient
     public static bool HasPendingDelegatedDeposits(Infrastructure.OfflineStore store)
     {
         ArgumentNullException.ThrowIfNull(store);
-        return store.AccountsAwaitingCloudDeposit()
+        return !store.IsAuthorityRetired && store.AccountsAwaitingCloudDeposit()
             .Any(account => Usable(ReadAccess(store, account)));
     }
 
@@ -127,7 +128,7 @@ public sealed partial class ScoliaClient
     public async Task<bool> DepositDelegatedAccountsAsync(CancellationToken ct = default)
     {
         var store = Offline;
-        if (store is null) return false;
+        if (AuthorityRetired || store is null) return false;
         var originalUser = store.User;
         try
         {
@@ -155,9 +156,9 @@ public sealed partial class ScoliaClient
     public static bool HasPendingDelegatedMailboxWork(Infrastructure.OfflineStore store)
     {
         ArgumentNullException.ThrowIfNull(store);
-        return HasPendingDelegatedDeposits(store) ||
+        return !store.IsAuthorityRetired && (HasPendingDelegatedDeposits(store) ||
             store.AccountsAwaitingCloudOutcome()
-                .Any(account => Usable(ReadAccess(store, account)));
+                .Any(account => Usable(ReadAccess(store, account))));
     }
 
     /// <summary>
@@ -168,7 +169,7 @@ public sealed partial class ScoliaClient
     public async Task<int> ReconcileDelegatedAccountsAsync(CancellationToken ct = default)
     {
         var store = Offline;
-        if (store is null) return 0;
+        if (AuthorityRetired || store is null) return 0;
         var originalUser = store.User;
         var confirmed = 0;
         try
@@ -196,7 +197,7 @@ public sealed partial class ScoliaClient
     {
         var store = Offline;
         var user = store?.User ?? string.Empty;
-        if (store is null || user.Length == 0) return 0;
+        if (AuthorityRetired || store is null || user.Length == 0) return 0;
         var access = ReadAccess(store, user);
         if (!Usable(access)) return 0;
         if (!await depositGate.WaitAsync(0, ct)) return 0;
@@ -207,6 +208,7 @@ public sealed partial class ScoliaClient
             var deposited = 0;
             foreach (var item in store.OutboxFor(user).Where(i => !i.Deposited).OrderBy(i => i.CreatedAt))
             {
+                if (store.IsAuthorityRetired || AuthorityRetired) break;
                 var operation = new CloudOperation(item.Key, item.Method, item.Path, item.Body, item.Label,
                     access.Delegation!, item.CreatedAt.ToUniversalTime(), Infrastructure.DeviceIdentity.Id);
                 var payload = Base64Url.EncodeToString(CloudSeal.Seal(JsonSerializer.SerializeToUtf8Bytes(operation, Json.Options), key, CloudSeal.OperationContext));
@@ -249,7 +251,7 @@ public sealed partial class ScoliaClient
     {
         var store = Offline;
         var user = store?.User ?? string.Empty;
-        if (store is null || user.Length == 0) return 0;
+        if (AuthorityRetired || store is null || user.Length == 0) return 0;
         var access = ReadAccess(store, user);
         if (!Usable(access)) return 0;
         try

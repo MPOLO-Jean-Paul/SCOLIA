@@ -486,25 +486,37 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
                 throw new DomainException("code", "La classification préserve le code historique et les matricules de cette promotion.");
             if (id is not null && promotion.Level != input.Level)
                 throw new DomainException("niveau", "La classification ne doit pas changer le niveau historique.");
-            var canonical = await db.Sections.FirstOrDefaultAsync(x => x.Code == option.Code, ct);
-            if (canonical is null)
+            // Une classification validée par l'assistant garde la section historique (y compris son ancien code).
+            // Le catalogue se réfère à ItmSectionCode ; ne pas forcer un déplacement de la promotion lors d'une édition ultérieure.
+            if (id is not null && promotion.ItmApproach is not null && promotion.ItmSectionCode is not null)
             {
-                if (input.SectionId is not null || promotion.SectionId is not null)
-                    throw new DomainException("section", "La section historique n’a pas le code officiel choisi. Conservez-la sans classification ou vérifiez sa correspondance avant de créer une nouvelle promotion.");
-                canonical = new Section { Code = option.Code, Name = option.Label };
-                newItmSection = canonical;
-                db.Sections.Add(canonical);
+                if (input.SectionId is { } requested && requested != promotion.SectionId)
+                    throw new DomainException("section", "La section historique de cette promotion ne peut plus changer.");
+                input = input with { SectionId = promotion.SectionId, Name = ItmConfiguration.WithApproach(input.Name, approach!) };
+                if (input.Name.Length > 120) throw new DomainException("name", "Désignation trop longue avec le suffixe de l’approche.");
             }
-            if (!ItmConfiguration.SectionMatches(canonical, option))
-                throw new DomainException("section", "Le code de section existe avec une désignation différente. Vérifiez sa correspondance avant de classer la promotion.");
-            if (!canonical.IsActive && promotion.SectionId != canonical.Id)
-                throw new DomainException("section", "La section choisie est désactivée.");
-            if ((input.SectionId is { } requested && requested != canonical.Id)
-                || (promotion.SectionId is { } historical && historical != canonical.Id))
-                throw new DomainException("section", "La classification ne peut pas déplacer une promotion vers une autre section historique.");
-            var caption = ItmConfiguration.WithApproach(input.Name, approach!);
-            if (caption.Length > 120) throw new DomainException("name", "Désignation trop longue avec le suffixe de l’approche.");
-            input = input with { SectionId = canonical.Id, Name = caption };
+            else
+            {
+                var canonical = await db.Sections.FirstOrDefaultAsync(x => x.Code == option.Code, ct);
+                if (canonical is null)
+                {
+                    if (input.SectionId is not null || promotion.SectionId is not null)
+                        throw new DomainException("section", "La section historique n’a pas le code officiel choisi. Conservez-la sans classification ou vérifiez sa correspondance avant de créer une nouvelle promotion.");
+                    canonical = new Section { Code = option.Code, Name = option.Label };
+                    newItmSection = canonical;
+                    db.Sections.Add(canonical);
+                }
+                if (!ItmConfiguration.SectionMatches(canonical, option))
+                    throw new DomainException("section", "Le code de section existe avec une désignation différente. Vérifiez sa correspondance avant de classer la promotion.");
+                if (!canonical.IsActive && promotion.SectionId != canonical.Id)
+                    throw new DomainException("section", "La section choisie est désactivée.");
+                if ((input.SectionId is { } requested && requested != canonical.Id)
+                    || (promotion.SectionId is { } historical && historical != canonical.Id))
+                    throw new DomainException("section", "La classification ne peut pas déplacer une promotion vers une autre section historique.");
+                var caption = ItmConfiguration.WithApproach(input.Name, approach!);
+                if (caption.Length > 120) throw new DomainException("name", "Désignation trop longue avec le suffixe de l’approche.");
+                input = input with { SectionId = canonical.Id, Name = caption };
+            }
             promotion.ItmSectionCode = option.Code;
             promotion.ItmApproach = approach;
         }
@@ -671,6 +683,113 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
         var count = await db.Enrollments.CountAsync(e => e.PromotionId == promotion.Id && e.Status == EnrollmentStatus.Actif, ct);
         if (promotion.SectionId is not null) promotion.Section = await db.Sections.FindAsync([promotion.SectionId], ct);
         return ToDto(promotion, count);
+    }, ct);
+
+    /// <summary>Importation ciblée dans l'année courante, sans toucher aux inscriptions, frais ni cours existants.</summary>
+    public async Task<ItmCatalogPreview> PreviewItmCatalogAsync(ItmCatalogRequest input, CancellationToken ct = default) =>
+        await BuildItmCatalogPreviewAsync(input, ct);
+
+    private async Task<ItmCatalogPreview> BuildItmCatalogPreviewAsync(ItmCatalogRequest input, CancellationToken ct)
+    {
+        if (input.Selections is null || input.Selections.Count is < 1 or > 200 ||
+            input.Selections.Any(s => s is null || ItmConfiguration.FindSection(s.SectionCode) is null || !ItmConfiguration.IsApproach(s.Approach)) ||
+            input.Selections.Select(s => s.PromotionId).Distinct().Count() != input.Selections.Count)
+            throw new DomainException("programme", "Choisissez une section et une approche pour chaque promotion, sans doublon (200 au maximum).");
+        var school = await YearContext.SchoolAsync(db, ct);
+        if (InstitutionProfiles.Canonicalize(school.InstitutionType) != InstitutionProfiles.ItmIm)
+            throw new DomainException("programme", "Le catalogue APC/APO est réservé aux ITM/IEM.");
+        var year = await YearContext.CurrentAsync(db, ct);
+        if (year.Status == AcademicYearStatus.Closed)
+            throw new DomainException("annee", "L'année scolaire courante est clôturée.");
+        var ids = input.Selections.Select(s => s.PromotionId).ToArray();
+        var promotions = await db.Promotions.AsNoTracking().Include(p => p.Section)
+            .Where(p => ids.Contains(p.Id) && p.AcademicYearId == year.Id && p.IsActive).ToListAsync(ct);
+        if (promotions.Count != ids.Length)
+            throw new DomainException("promotion", "Une promotion est introuvable, inactive ou n'appartient pas à l'année courante. Actualisez la liste.");
+        var courses = await db.Courses.AsNoTracking().Where(c => ids.Contains(c.PromotionId)).ToListAsync(ct);
+        var deliberated = await db.DeliberationSessions.AsNoTracking().Where(d => ids.Contains(d.PromotionId))
+            .Select(d => d.PromotionId).Distinct().ToListAsync(ct);
+        var result = new List<ItmCatalogPromotionPreview>();
+        foreach (var selection in input.Selections.OrderBy(s => s.PromotionId))
+        {
+            var p = promotions.Single(x => x.Id == selection.PromotionId);
+            var option = ItmConfiguration.FindSection(selection.SectionCode)!;
+            if (p.Level is < 1 or > 9)
+                throw new DomainException("niveau", $"Le niveau historique de {p.Code} est invalide. Vérifiez la promotion avant l'importation.");
+            if ((p.ItmSectionCode is not null && p.ItmSectionCode != selection.SectionCode) ||
+                (p.ItmApproach is not null && p.ItmApproach != selection.Approach))
+                throw new ConflictException($"La classification de {p.Code} est déjà enregistrée et ne peut pas être changée.");
+            // Une section historique canonique déjà reconnue ne doit pas être contredite.
+            var historical = p.Section is { } section ? ItmConfiguration.Sections.FirstOrDefault(s => ItmConfiguration.SectionMatches(section, s)) : null;
+            if (historical is not null && historical.Code != option.Code)
+                throw new ConflictException($"La section historique reconnue de {p.Code} ne correspond pas à la section choisie.");
+            var caption = ItmConfiguration.WithApproach(p.Name, selection.Approach);
+            if (caption.Length > 120)
+                throw new DomainException("nom", $"La désignation de {p.Code} est trop longue avec le suffixe de l'approche.");
+            var program = ItmPrograms.Find(option.Code, p.Level, selection.Approach);
+            var blocked = deliberated.Contains(p.Id);
+            var classify = !blocked && (p.ItmApproach is null || p.ItmSectionCode is null || p.Name != caption);
+            var warning = blocked ? "Délibération déjà ouverte ou clôturée : cette promotion est protégée. Aucun changement."
+                : program is null ? "Aucun programme vérifié pour cette combinaison. Seule la classification sera enregistrée ; cours à saisir manuellement."
+                : p.Section is not null && historical is null ? "La section historique reste inchangée ; le catalogue utilise la section officielle sélectionnée." : null;
+            var existing = courses.Where(c => c.PromotionId == p.Id).ToList();
+            var rows = new List<ItmCatalogCoursePreview>();
+            foreach (var row in program?.Courses ?? [])
+            {
+                var nameKey = TextKey.Normalize(row.Name);
+                var collisions = existing.Where(c => c.Number == row.Number || TextKey.Normalize(c.Name) == nameKey).OrderBy(c => c.Id).ToArray();
+                var matched = collisions.Length == 1 ? collisions[0] : null;
+                var exact = matched is { IsActive: true } && matched.Number == row.Number
+                    && TextKey.Normalize(matched.Name) == nameKey && matched.Coefficient == row.Coefficient
+                    && matched.Hours == row.Hours && matched.MaxScore == row.MaxScore && matched.Semester == row.Semester
+                    && string.Equals(matched.ProgramType, row.Type, StringComparison.Ordinal);
+                var status = exact ? "Présent" : collisions.Length > 0 ? "Conflit" : blocked ? "Bloqué" : "Ajouter";
+                var detail = exact ? "Déjà conforme, conservé." : collisions.Length > 0
+                    ? "Numéro ou nom déjà utilisé ; conservé sans remplacement : " +
+                        string.Join(" ; ", collisions.Select(c => FormattableString.Invariant(
+                            $"n° {c.Number} {c.Name} ({c.Hours:0.##} h, coef. {c.Coefficient:0.##}, maxima {c.MaxScore:0.##}, {c.Semester}, {c.ProgramType ?? "cours"}, {(c.IsActive ? "actif" : "archivé")})")))
+                    : blocked ? "Délibération protégée." : null;
+                rows.Add(new(row.Number, row.Name, row.Coefficient, row.Hours, row.MaxScore, row.Semester.ToString(),
+                    row.Type, status, detail, matched?.Id));
+            }
+            result.Add(new(p.Id, p.Code, p.Name, p.Section?.Name, p.Level, option.Code, selection.Approach, classify, blocked,
+                program is null ? null : program.Version + " · " + program.Source, warning, rows));
+        }
+        var serialized = System.Text.Json.JsonSerializer.Serialize(new { school.Id, Year = year.Id, Promotions = result });
+        var token = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(serialized)));
+        return new(year.Id, year.Label, token, result);
+    }
+
+    public Task<ItmCatalogPreview> ImportItmCatalogAsync(ItmCatalogRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
+    {
+        var plan = await BuildItmCatalogPreviewAsync(input, ct);
+        if (input.PreviewToken != plan.Token)
+            throw new ConflictException("L'aperçu a changé. Vérifiez de nouveau les promotions et cours avant de confirmer.");
+        foreach (var item in plan.Promotions)
+        {
+            if (item.IsBlocked) continue;
+            var promotion = await db.Promotions.SingleAsync(p => p.Id == item.PromotionId, ct);
+            if (item.WillClassify)
+            {
+                promotion.ItmSectionCode = item.SectionCode;
+                promotion.ItmApproach = item.Approach;
+                promotion.Name = ItmConfiguration.WithApproach(promotion.Name, item.Approach);
+            }
+            var additions = item.Courses.Where(c => c.Status == "Ajouter").Select(c => c.Number).ToHashSet();
+            if (additions.Count > 0)
+            {
+                var program = ItmPrograms.Find(item.SectionCode, item.Level, item.Approach)!;
+                db.Courses.AddRange(ItmPrograms.Build(promotion, program).Where(c => additions.Contains(c.Number)));
+            }
+            if (item.ProgramReference is not null && item.Courses.All(c => c.Status is "Ajouter" or "Présent")
+                && promotion.ItmProgramReference is null)
+                promotion.ItmProgramReference = item.ProgramReference;
+            if (item.WillClassify || additions.Count > 0)
+                audit.Record("promotion.programme.importe", "Promotion", promotion.Id.ToString(),
+                    $"{promotion.Code} : {item.SectionCode}/{item.Approach}, {additions.Count} cours officiels ajoutés ; données historiques conservées.");
+        }
+        await db.SaveChangesAsync(ct);
+        return plan;
     }, ct);
 
     private static void EnsureNotBelowPaid(FeeItem item, decimal newAmount, IReadOnlyDictionary<Guid, decimal> paidByItem)

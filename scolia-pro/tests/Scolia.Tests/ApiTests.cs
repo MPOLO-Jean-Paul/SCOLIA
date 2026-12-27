@@ -1225,7 +1225,11 @@ public sealed class BusinessApiTests : IDisposable
         await admin.Post("/api/utilisateurs", new { userName = "compta", displayName = "Comptable", role = "Comptabilite", password = "Provisoire1" }).Ok();
         Assert.Contains("compta", (await admin.GetAsync("/api/utilisateurs").Ok()).GetRawText(), StringComparison.Ordinal);
 
-        await admin.Post($"/api/sauvegardes/{name}/restauration", new { }).Ok();
+        using var otherSession = await app.Login("admin", "Scolia2026!");
+        await admin.Post($"/api/sauvegardes/{name}/restauration", new { confirm = true, password = "Scolia2026!" }).Ok();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/utilisateurs")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherSession.GetAsync("/api/utilisateurs")).StatusCode);
+        admin = await app.Login("admin", "Scolia2026!");
         Assert.DoesNotContain("compta", (await admin.GetAsync("/api/utilisateurs").Ok()).GetRawText(), StringComparison.Ordinal);
         Assert.Contains((await admin.GetAsync("/api/sauvegardes").Ok()).EnumerateArray(), b => b.GetProperty("name").GetString()!.Contains("avantrestauration", StringComparison.Ordinal));
         Assert.True((await admin.GetAsync("/api/audit/verification").Ok()).GetProperty("isIntact").GetBoolean());

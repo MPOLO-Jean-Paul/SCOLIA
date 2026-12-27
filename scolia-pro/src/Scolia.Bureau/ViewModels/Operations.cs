@@ -297,12 +297,18 @@ public sealed class DataPage : PageViewModel
             return;
         }
         var name = Selected.Name;
-        var confirmed = await Shell.Confirm("Restaurer la sauvegarde",
-            $"La base sera remplacée par « {name} ». Les données saisies après cette sauvegarde seront perdues. Une copie de la base actuelle est conservée avant.",
-            "Restaurer", danger: true);
-        if (!confirmed) return;
-        await Shell.Api.SendAsync(HttpMethod.Post, $"api/sauvegardes/{Uri.EscapeDataString(name)}/restauration");
-        Shell.Notify("Base restaurée. Reconnectez-vous.");
+        var form = new FormViewModel("Restaurer la sauvegarde",
+            $"La base active sera remplacée par « {name} ». Les saisies postérieures à cette copie peuvent être perdues. Une copie de sécurité est gardée. Les anciennes sessions seront révoquées; reconnectez-vous avec le compte de la copie restaurée.",
+            async f =>
+            {
+                await Shell.Api.SendAsync(HttpMethod.Post, $"api/sauvegardes/{Uri.EscapeDataString(name)}/restauration",
+                    new { password = f.Text("code"), confirm = true, oldServerRetired = f.Flag("retire") });
+                return true;
+            }) { SubmitText = "Restaurer" };
+        form.Add("code", "Code d’accès actuel", FieldKind.Secret, required: true);
+        form.AddFlag("retire", "Si c’est un nouveau serveur : l’ancien a été arrêté ou retiré (ne pas reconnecter deux serveurs)", false);
+        if (!await Shell.Ask(form)) return;
+        Shell.Notify("Base restaurée. Reconnectez-vous; vérifiez les comptes et le dernier reçu.");
         await Shell.LogoutAsync();
     }
 

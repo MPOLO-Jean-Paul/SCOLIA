@@ -18,7 +18,7 @@ public sealed record SchoolUpdate(string Name, string ShortName, string? Motto, 
 public sealed record SetupRequest(string SchoolName, string ShortName, string? Motto, string? City, string? Phone, string CurrencyCode, string CurrencySymbol,
     string YearLabel, int StartMonth, int MonthCount, string AdminUserName, string AdminDisplayName, string AdminPassword, bool LoadDemoData,
     IReadOnlyList<SetupAccount>? Accounts = null, int LastOnTimeDay = 5, int? EndMonth = null,
-    string InstitutionType = "ItmIm", string Governance = "Prive", IReadOnlyList<string>? InitialSchoolCycles = null, bool InitialItmSections = false);
+    string InstitutionType = "ItmIm", string Governance = "Prive", IReadOnlyList<string>? InitialSchoolCycles = null, bool InitialItmSections = false, bool RecoveryMode = false);
 
 /// <summary>Compte métier créé pendant l'installation. Rôle : Secretariat ou Comptabilite.</summary>
 public sealed record SetupAccount(string Role, string UserName, string DisplayName, string Password);
@@ -260,7 +260,7 @@ public sealed record PasswordChange(string CurrentPassword, string NewPassword);
 public sealed record SessionDto(Guid Id, string UserName, string DisplayName, string Role, string RoleLabel, IReadOnlyCollection<string> Permissions,
     bool MustChangePassword, string SchoolName, string? SchoolShortName, string? CurrentYear, string CurrencySymbol, string PhoneCountryCode,
     string InstitutionType = "ItmIm", Scolia.Domain.School.SchoolManagementMode ManagementMode = Scolia.Domain.School.SchoolManagementMode.Mixte,
-    int PermissionPolicyVersion = 2, Guid? SchoolId = null);
+    int PermissionPolicyVersion = 2, Guid? SchoolId = null, string? RecoveryGeneration = null, bool RecoveryPending = false);
 
 public sealed record ManagementModeStatus(Scolia.Domain.School.SchoolManagementMode Mode, int ActiveAccountants, int Version = 1);
 public sealed record ManagementModeChange(Scolia.Domain.School.SchoolManagementMode Mode, string CurrentPassword);
@@ -303,7 +303,8 @@ public sealed record StaffCancelRequest(string Reason);
 public sealed record StaffJustificationDto(Guid Id, DateOnly Date, string Reason, string RecordedBy, string? CancelReason);
 
 /// <summary>Une journée du pointage : statut, heures signées, et si elle sert de conversion de retards.</summary>
-public sealed record StaffDayDto(DateOnly Date, string Status, string? Entry, string? Exit, bool Late, bool Justified, bool Conversion, bool ConversionJustified);
+public sealed record StaffDayDto(DateOnly Date, string Status, string? Entry, string? Exit, bool Late, bool Justified, bool Conversion, bool ConversionJustified,
+    string? EntrySource = null, string? ExitSource = null);
 
 /// <summary>Journée d'un membre actif : tout le personnel en une seule réponse pour l'écran Pointage.</summary>
 public sealed record StaffTodayDto(Guid StaffId, StaffDayDto? Day);
@@ -312,6 +313,7 @@ public sealed record StaffTodayDto(Guid StaffId, StaffDayDto? Day);
 public sealed record StaffBilanDto(Guid StaffMemberId, string Name, int Present, int Late, int Absent, int Justified, int Conversions, int Deductible);
 
 public sealed record StaffRegisterMemberDto(Guid Id, string Name, string Function, StaffDayDto Day);
+public sealed record StaffHistoryDto(Guid SchoolId, DateOnly Date, DateTime CapturedAtUtc, IReadOnlyList<StaffRegisterMemberDto> Members);
 public sealed record StaffRegisterDto(DateOnly Date, DateTime CapturedAtUtc, IReadOnlyList<StaffRegisterMemberDto> Members,
     IReadOnlyList<StaffBilanDto> CurrentMonth, IReadOnlyList<StaffBilanDto> PreviousMonth);
 

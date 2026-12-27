@@ -31,7 +31,9 @@ public static class Idempotency
     public static IApplicationBuilder UseIdempotency(this IApplicationBuilder app) => app.Use(async (HttpContext http, RequestDelegate next) =>
     {
         var key = http.Request.Headers[Header].ToString();
-        if (key.Length is 0 or > 100 || HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)
+        // Le transfert possède déjà une marque durable et une archive finale récupérable.
+        // Ne pas dupliquer en mémoire une archive chiffrée de 48 Mio pour la rejouer.
+        if (http.Request.Path == "/api/serveur-transfert/retirer" || key.Length is 0 or > 100 || HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)
             || !http.Request.Path.StartsWithSegments("/api") || http.User.Identity?.IsAuthenticated != true)
         {
             await next(http);

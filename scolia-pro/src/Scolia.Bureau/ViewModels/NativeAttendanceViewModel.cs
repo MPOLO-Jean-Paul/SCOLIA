@@ -35,11 +35,20 @@ public sealed class NativeAttendanceViewModel : Observable
         Entry = new AsyncCommand(() => MarkAsync("Entree"));
         Exit = new AsyncCommand(() => MarkAsync("Sortie"));
         LinkAccount = new AsyncCommand(LinkAsync);
-        Register = new AsyncCommand(() => shell.Open(() => new StaffAttendancePage(shell)));
+        Register = new AsyncCommand(() => Current && shell.Can(Perm.StaffRead)
+            ? shell.Open(() => new StaffAttendancePage(shell)) : Task.CompletedTask);
+        Administer = new AsyncCommand(() => Current && shell.CanAdministerAttendance
+            ? shell.OpenAttendanceAdministrationAsync() : Task.CompletedTask);
     }
 
     public bool Administration { get; }
     public bool Personal => !Administration;
+    public bool ShowAdministrationShortcut => Personal && Current && shell.CanAdministerAttendance;
+    public string AdministrationShortcut => status?.ZoneVersion is null ? "Configurer la zone GPS" : "Administrer les présences";
+    public bool ZoneConfigured => zone?.Version is not null;
+    public string SaveLabel => ZoneConfigured ? "Enregistrer la modification" : "Enregistrer la zone";
+    public string CaptureLabel => ZoneConfigured ? "Mesurer la nouvelle zone" : "Mesurer le point GPS";
+    public bool CanReadRegister => Current && shell.Can(Perm.StaffRead);
     public string AccountName => account?.DisplayName ?? string.Empty;
     public string SchoolName => account?.SchoolName ?? string.Empty;
     public bool Busy => busy;
@@ -57,8 +66,8 @@ public sealed class NativeAttendanceViewModel : Observable
     }
     private int? RadiusNumber => int.TryParse(Radius, NumberStyles.None, CultureInfo.InvariantCulture, out var meters)
         && meters is >= 15 and <= 50 ? meters : null;
-    public bool CanCapture => Administration && ready && !Busy && GpsAvailable && RadiusNumber.HasValue;
-    public bool CanEdit => Administration && ready && !Busy;
+    public bool CanCapture => Administration && shell.CanAdministerAttendance && ready && !Busy && GpsAvailable && RadiusNumber.HasValue;
+    public bool CanEdit => Administration && shell.CanAdministerAttendance && ready && !Busy;
     public bool CanSave => CanCapture && draft is not null;
     public bool CanLink => CanEdit && shell.Can(Perm.UsersManage) && shell.Can(Perm.StaffManage);
     public bool CanCheck => !Busy && ready && GpsAvailable && (Administration
@@ -86,6 +95,7 @@ public sealed class NativeAttendanceViewModel : Observable
     public AsyncCommand Exit { get; }
     public AsyncCommand LinkAccount { get; }
     public AsyncCommand Register { get; }
+    public AsyncCommand Administer { get; }
 
     private bool Current => account is { MustChangePassword: false } && ReferenceEquals(shell.Session, account)
         && !shell.IsLocked && isVisible();
@@ -93,7 +103,8 @@ public sealed class NativeAttendanceViewModel : Observable
     {
         foreach (var property in new[] { nameof(Busy), nameof(CanEdit), nameof(CanCapture), nameof(CanSave), nameof(CanLink),
             nameof(CanCheck), nameof(CanEntry), nameof(CanExit), nameof(ZoneLabel), nameof(ZoneDetails),
-            nameof(DraftDetails), nameof(PersonLabel), nameof(TodayLabel), nameof(EntryLabel), nameof(ExitLabel), nameof(GpsAvailable), nameof(GpsUnavailable) })
+            nameof(DraftDetails), nameof(PersonLabel), nameof(TodayLabel), nameof(EntryLabel), nameof(ExitLabel), nameof(GpsAvailable), nameof(GpsUnavailable),
+            nameof(ZoneConfigured), nameof(SaveLabel), nameof(CaptureLabel), nameof(ShowAdministrationShortcut), nameof(AdministrationShortcut), nameof(CanReadRegister) })
             Raise(property);
     }
     internal void Cancel()
@@ -114,6 +125,7 @@ public sealed class NativeAttendanceViewModel : Observable
     {
         if (Administration)
         {
+            if (!shell.CanAdministerAttendance) throw new InvalidOperationException("L’administration des présences est réservée au secrétariat autorisé.");
             var updated = await shell.Api.GetFreshAsync<NativeAttendanceZoneDto>("api/localisation/zone", ct);
             if (!Current) return;
             EnsureSchool(updated.SchoolId);
@@ -133,7 +145,9 @@ public sealed class NativeAttendanceViewModel : Observable
             status = updated;
             ready = true;
             Message = updated.StaffName is null
-                ? "Demandez au secrétariat de relier votre compte à votre fiche du personnel."
+                ? shell.CanAdministerAttendance
+                    ? "Configurez la zone et associez votre propre compte à une fiche du personnel dans Localisation et présences."
+                    : "Demandez au secrétariat de relier votre compte à votre fiche du personnel."
                 : !updated.Active ? "Votre fiche du personnel n'est pas en activité aujourd'hui."
                 : updated.ZoneVersion is null ? "Le secrétariat doit d'abord configurer la zone GPS."
                 : "La signature sera vérifiée par le serveur à partir d'une nouvelle mesure GPS.";
@@ -171,7 +185,7 @@ public sealed class NativeAttendanceViewModel : Observable
     private Task SaveAsync() => !CanSave || RadiusNumber is not { } meters || zone is not { } saved || draft is not { } fix
         ? Task.CompletedTask : RunAsync(async ct =>
     {
-        var form = new FormViewModel("Enregistrer la zone de présence",
+        var form = new FormViewModel(ZoneConfigured ? "Modifier la zone de présence" : "Enregistrer la zone de présence",
             $"Ce point de référence et le rayon de {meters} m seront utilisés pour vérifier les signatures de tous les travailleurs.",
             async f =>
             {

@@ -23,7 +23,7 @@ public sealed record CloudRefusal(DateTimeOffset At, string Label, string Path, 
 /// <summary>État de la continuité en ligne, sans aucune clé.</summary>
 public sealed record CloudStatus(bool Registered, bool Enabled, bool RecoveryConfirmed, string? KeyFingerprint, DateTimeOffset? ActivatedAt,
     DateTimeOffset? LastBackupAt, long LastBackupBytes, DateTimeOffset? LastDrainAt, int Applied, int Refused,
-    string? LastError, DateTimeOffset? LastErrorAt, IReadOnlyList<CloudRefusal> Refusals, bool ActivatedByOwner = false);
+    string? LastError, DateTimeOffset? LastErrorAt, IReadOnlyList<CloudRefusal> Refusals, bool ActivatedByOwner = false, bool RecoveryPending = false, bool MailboxAwaitingBoundary = false, int MailboxReviewPending = 0);
 
 /// <summary>Copie en ligne vue par le serveur ; <c>SameKey</c> faux : il faut le code de secours de l'école.</summary>
 public sealed record CloudBackupDto(Guid Id, DateTimeOffset CreatedAt, long SizeBytes, string KeyFingerprint, bool SameKey);
@@ -62,7 +62,7 @@ public sealed partial class CloudContinuityService : BackgroundService
         bool MirrorPaired = false, string? LastCloudBackupId = null,
         string? LastCloudBackupSha256 = null, string? MirroredCloudBackupId = null,
         string? PendingMirrorBackupId = null, string? PendingMirrorPayload = null,
-        long LastRemoteMirrorCursor = 0);
+        long LastRemoteMirrorCursor = 0, bool MailboxAwaitingBoundary = false, int MailboxReviewPending = 0);
 
     private sealed record Delegation(Guid U, string S, long E);
 
@@ -121,7 +121,7 @@ public sealed partial class CloudContinuityService : BackgroundService
             return new CloudStatus(license.IsRegistered, s.Enabled && !corrupted, s.RecoveryConfirmed,
                 s.DataKey is { } key ? CloudSeal.Fingerprint(Convert.FromBase64String(key)) : null, s.ActivatedAt,
                 s.LastBackupAt, s.LastBackupBytes, s.LastDrainAt, s.Applied, s.Refused, s.LastError, s.LastErrorAt, s.Refusals,
-                s.ActivatedByOwner);
+                s.ActivatedByOwner, license.RecoveryPending, s.MailboxAwaitingBoundary, s.MailboxReviewPending);
         }
     }
 
@@ -152,6 +152,8 @@ public sealed partial class CloudContinuityService : BackgroundService
     /// qui prime toujours (un arrêt par l'école n'est jamais annulé par la console).</param>
     public async Task<CloudStatus> EnableAsync(bool enabled, bool byOwner, CancellationToken ct)
     {
+        if (enabled && license.RecoveryPending)
+            throw new DomainException("nuage", "Restaurez d'abord l'archive de l'établissement sur ce nouveau serveur.");
         if (!license.IsRegistered)
             throw new DomainException("nuage", "Inscrivez d'abord ce serveur auprès de JP-Services (Licence) : la sauvegarde en ligne passe par sa console.");
         await gate.WaitAsync(ct);
@@ -259,10 +261,13 @@ public sealed partial class CloudContinuityService : BackgroundService
         try
         {
             var s = state;
+            if (license.RecoveryPending) throw new DomainException("nuage", "Restaurez d'abord l'archive : aucune copie provisoire ne sera envoyée.");
             if (!s.Enabled || s.DataKey is null || corrupted) throw new DomainException("nuage", "La sauvegarde en ligne n'est pas activée.");
             var markRevision = revision.Value;
             var markEpoch = revision.Epoch;
-            var snapshot = await backups.SnapshotAsync(ct);
+            if (!Guid.TryParse(license.Current.SchoolId, out var ownerSchool))
+                throw new DomainException("nuage", "Identité du serveur scolaire non vérifiée.");
+            var snapshot = await backups.SnapshotAsync(ownerSchool, ct);
             byte[] sealedBytes;
             try
             {
@@ -322,9 +327,20 @@ public sealed partial class CloudContinuityService : BackgroundService
     public async Task<BackupInfo> RecoverAsync(Guid id, string? recoveryCode, CancellationToken ct)
     {
         using var client = license.OwnerClient(TimeSpan.FromMinutes(10));
-        using var response = await client.GetAsync($"api/v1/server/cloud/backups/{id}", ct);
+        using var response = await client.GetAsync($"api/v1/server/cloud/backups/{id}", HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(response, ct);
-        var sealedBytes = await response.Content.ReadAsByteArrayAsync(ct);
+        if (response.Content.Headers.ContentLength is > MaxUploadBytes)
+            throw new DomainException("nuage", "Copie en ligne trop volumineuse.");
+        await using var download = await response.Content.ReadAsStreamAsync(ct);
+        using var bounded = new MemoryStream();
+        var buffer = new byte[81920];
+        int n;
+        while ((n = await download.ReadAsync(buffer, ct)) != 0)
+        {
+            if (bounded.Length + n > MaxUploadBytes) throw new DomainException("nuage", "Copie en ligne trop volumineuse.");
+            await bounded.WriteAsync(buffer.AsMemory(0, n), ct);
+        }
+        var sealedBytes = bounded.ToArray();
         var expected = response.Headers.TryGetValues("X-Scolia-Sha256", out var hash) ? hash.FirstOrDefault() : null;
         if (expected is null || !string.Equals(expected, Hex(sealedBytes), StringComparison.OrdinalIgnoreCase))
             throw new DomainException("nuage", "Copie en ligne incomplète ou altérée pendant le téléchargement : réessayez.");
@@ -334,15 +350,18 @@ public sealed partial class CloudContinuityService : BackgroundService
         if (fromCode) key = CloudSeal.ParseRecoveryCode(recoveryCode);
         else if (state.DataKey is { } local) key = Convert.FromBase64String(local);
         else throw new DomainException("codeSecours", "Saisissez le code de secours de l'école pour déchiffrer cette copie.");
-        if (fingerprint is not null && fingerprint != CloudSeal.Fingerprint(key))
-            throw new DomainException("codeSecours", fromCode
-                ? "Ce code de secours ne correspond pas à cette copie."
-                : "Cette copie a été chiffrée avec une autre clé (ancien serveur) : saisissez le code de secours de l'école.");
-        var compressed = CloudSeal.Open(sealedBytes, key, CloudSeal.BackupContext);
-        var plain = CloudSeal.Decompress(compressed, MaxDatabaseBytes);
+        byte[]? compressed = null, plain = null;
         try
         {
-            var info = await backups.ImportPlainAsync(plain, "enligne", ct);
+            if (fingerprint is null || fingerprint != CloudSeal.Fingerprint(key))
+                throw new DomainException("codeSecours", fromCode
+                    ? "Ce code de secours ne correspond pas à cette copie."
+                    : "Cette copie a été chiffrée avec une autre clé (ancien serveur) : saisissez le code de secours de l'école.");
+            if (!Guid.TryParse(license.Current.SchoolId, out var school))
+                throw new DomainException("nuage", "Identité du serveur scolaire non vérifiée.");
+            compressed = CloudSeal.Open(sealedBytes, key, CloudSeal.BackupContext);
+            plain = CloudSeal.Decompress(compressed, MaxDatabaseBytes);
+            var info = await backups.ImportPlainAsync(plain, "enligne", school, ct);
             // Nouveau serveur (sauvegarde en ligne pas encore active) : il adopte la clé de l'école,
             // pour que le même code de secours reste valable pour toutes les copies.
             if (fromCode && !state.Enabled)
@@ -355,9 +374,21 @@ public sealed partial class CloudContinuityService : BackgroundService
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(plain);
-            CryptographicOperations.ZeroMemory(compressed);
+            if (plain is not null) CryptographicOperations.ZeroMemory(plain);
+            if (compressed is not null) CryptographicOperations.ZeroMemory(compressed);
+            CryptographicOperations.ZeroMemory(key);
         }
+    }
+
+    /// <summary>Une reprise ne doit jamais acquitter une boîte de dépôt de l'ancien serveur en aveugle.</summary>
+    public async Task ProtectRecoveredMailboxAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            Save(state with { MailboxAwaitingBoundary = true, MailboxReviewPending = 0 });
+        }
+        finally { gate.Release(); }
     }
 
     // ---------- Relève : opérations déposées pendant une coupure ----------
@@ -366,7 +397,7 @@ public sealed partial class CloudContinuityService : BackgroundService
     public CloudDepositAccess DepositAccess(AppUser user)
     {
         var s = state;
-        if (!s.Enabled || corrupted || s.DepositKey is null || s.DepositToken is null || license.OwnerServiceUrl is null)
+        if (!s.Enabled || corrupted || s.MailboxAwaitingBoundary || s.DepositKey is null || s.DepositToken is null || license.OwnerServiceUrl is null)
             return new CloudDepositAccess(false, null, null, null, null, null);
         var expires = DateTimeOffset.UtcNow + DelegationLifetime;
         var proof = delegations.Protect(JsonSerializer.SerializeToUtf8Bytes(new Delegation(user.Id, user.SecurityStamp, expires.ToUnixTimeSeconds()), Json));
@@ -384,7 +415,7 @@ public sealed partial class CloudContinuityService : BackgroundService
         try
         {
             var s = state;
-            if (!s.Enabled || s.DepositKey is null || corrupted) return 0;
+            if (license.RecoveryPending || !s.Enabled || s.DepositKey is null || corrupted) return 0;
             var depositKey = Convert.FromBase64String(s.DepositKey);
             var applied = 0;
             using var client = license.OwnerClient(TimeSpan.FromSeconds(30));
@@ -393,6 +424,16 @@ public sealed partial class CloudContinuityService : BackgroundService
                 using var response = await client.GetAsync($"api/v1/server/cloud/mailbox?limit={MailboxPage}", ct);
                 await EnsureSuccessAsync(response, ct);
                 var body = await response.Content.ReadFromJsonAsync<JsonElement>(Json, ct);
+                var hasReviewCount = body.TryGetProperty("review_pending", out var review) && review.TryGetInt32(out var reviewCount) && reviewCount >= 0;
+                if (state.MailboxAwaitingBoundary && (!hasReviewCount || !body.TryGetProperty("recovery_cutoff", out var boundary) ||
+                    !boundary.TryGetInt64(out var cutoff) || cutoff < 0))
+                {
+                    // Ancienne version du service propriétaire ou reprise non confirmée.
+                    // Aucun acquittement des anciennes opérations chiffrées; elles y restent.
+                    return applied;
+                }
+                if (hasReviewCount && (state.MailboxAwaitingBoundary || state.MailboxReviewPending != review.GetInt32()))
+                    Save(state with { MailboxAwaitingBoundary = false, MailboxReviewPending = review.GetInt32() });
                 var operations = body.GetProperty("operations").EnumerateArray().ToList();
                 var outcomes = new List<object>();
                 var refusals = new List<CloudRefusal>();
@@ -488,7 +529,7 @@ public sealed partial class CloudContinuityService : BackgroundService
     /// </summary>
     public async Task RunOnceAsync(CancellationToken ct)
     {
-        if (!license.IsRegistered || corrupted) return;
+        if (!license.IsRegistered || corrupted || license.RecoveryPending) return;
         var current = state;
         try
         {

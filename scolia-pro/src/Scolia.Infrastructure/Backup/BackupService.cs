@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Scolia.Domain.Common;
+using Scolia.Infrastructure.Persistence;
 
 namespace Scolia.Infrastructure.Backup;
 
@@ -40,7 +41,8 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             EnsureBackupDirectory();
             var safeReason = new string(reason.Where(char.IsAsciiLetterOrDigit).ToArray());
             var automatic = string.Equals(safeReason, "automatique", StringComparison.OrdinalIgnoreCase);
-            var name = $"scolia-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{(safeReason.Length == 0 ? "manuelle" : safeReason)}-{Guid.NewGuid():N}.db" + (automatic ? LocalBackupProtection.Extension : string.Empty);
+            var protect = automatic || string.Equals(safeReason, "avantrestauration", StringComparison.OrdinalIgnoreCase);
+            var name = $"scolia-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{(safeReason.Length == 0 ? "manuelle" : safeReason)}-{Guid.NewGuid():N}.db" + (protect ? LocalBackupProtection.Extension : string.Empty);
             var target = Path.Combine(settings.BackupDirectory, name);
             var temporary = WorkPath();
             var sealedFile = WorkPath();
@@ -48,7 +50,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             {
                 using (LocalBackupProtection.CreatePrivate(temporary)) { }
                 await CopyLiveDatabaseAsync(temporary, ct);
-                if (automatic)
+                if (protect)
                 {
                     var key = LocalBackupProtection.ReadKey(settings.DataDirectory, !List().Any(x => LocalBackupProtection.IsEncrypted(x.Name)));
                     try
@@ -88,7 +90,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             }
             var info = new FileInfo(target);
             logger.LogInformation("Sauvegarde créée : {Name} ({Size} octets)", name, info.Length);
-            return new BackupInfo(name, info.LastWriteTimeUtc, info.Length, hash, automatic ? true : null);
+            return new BackupInfo(name, info.LastWriteTimeUtc, info.Length, hash, protect ? true : null);
         }
         finally
         {
@@ -117,7 +119,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     /// Instantané pour la sauvegarde en ligne : une copie cohérente et vérifiée, écrite hors du dossier
     /// des sauvegardes locales (elle est chiffrée puis envoyée, et le fichier temporaire est supprimé).
     /// </summary>
-    public async Task<string> SnapshotAsync(CancellationToken ct = default)
+    public async Task<string> SnapshotAsync(Guid? ownerSchoolId = null, CancellationToken ct = default)
     {
         await Lock.WaitAsync(ct);
         try
@@ -126,10 +128,16 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             Directory.CreateDirectory(folder);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            foreach (var stale in Directory.EnumerateFiles(folder, "*.db"))
+            foreach (var stale in Directory.EnumerateFiles(folder, "*.db").Where(file => File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-1)))
                 try { File.Delete(stale); } catch (IOException) { }
             var target = Path.Combine(folder, $"instantane-{Guid.NewGuid():N}.db");
-            try { await CopyLiveDatabaseAsync(target, ct); }
+            try
+            {
+                using (LocalBackupProtection.CreatePrivate(target)) { }
+                await CopyLiveDatabaseAsync(target, ct);
+                if (ownerSchoolId is { } school)
+                    await RecoverySafety.StampCloudSnapshotAsync(target, school, ct);
+            }
             catch
             {
                 if (File.Exists(target)) File.Delete(target);
@@ -144,7 +152,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     /// Range une base reçue en clair (copie en ligne déchiffrée) parmi les sauvegardes locales, après contrôle
     /// d'intégrité et du schéma SCOLIA. Elle n'est jamais restaurée automatiquement.
     /// </summary>
-    public async Task<BackupInfo> ImportPlainAsync(byte[] clear, string origin, CancellationToken ct = default)
+    public async Task<BackupInfo> ImportPlainAsync(byte[] clear, string origin, Guid? ownerSchoolId = null, CancellationToken ct = default)
     {
         if (clear.Length == 0) throw new DomainException("sauvegardes", "Copie vide : récupération refusée.");
         var safeOrigin = new string(origin.Where(char.IsAsciiLetterOrDigit).ToArray());
@@ -154,13 +162,17 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
         {
             EnsureBackupDirectory();
             var name = $"scolia-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{(safeOrigin.Length == 0 ? "importee" : safeOrigin)}-{Guid.NewGuid():N}.db";
-            target = Path.Combine(settings.BackupDirectory, name);
-            await File.WriteAllBytesAsync(target, clear, ct);
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            target = WorkPath();
+            await using (var stream = LocalBackupProtection.CreatePrivate(target))
+                await stream.WriteAsync(clear, ct);
             if (!await IsIntactAsync(target, ct) || !await IsScoliaDatabaseAsync(target, ct))
                 throw new DomainException("sauvegardes", "La copie déchiffrée est endommagée ou ne contient pas le schéma SCOLIA attendu : récupération refusée.");
+            if (ownerSchoolId is { } school)
+                await RecoverySafety.ValidateCloudIdentityAsync(target, school, ct: ct);
             var sha = await Sha256Async(target, ct);
+            var final = Path.Combine(settings.BackupDirectory, name);
+            File.Move(target, final);
+            target = final;
             await File.WriteAllTextAsync(target + FingerprintExtension, $"{sha}  {name}\n", ct);
             var info = new FileInfo(target);
             logger.LogInformation("Copie en ligne récupérée et vérifiée : {Name}", name);
@@ -219,14 +231,16 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             locked = true;
             EnsureBackupDirectory();
             var name = $"scolia-{DateTime.UtcNow:yyyyMMdd-HHmmss}-importee-{Guid.NewGuid():N}.db";
-            target = Path.Combine(settings.BackupDirectory, name);
-            await File.WriteAllBytesAsync(target, clear, ct);
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            target = WorkPath();
+            await using (var stream = LocalBackupProtection.CreatePrivate(target))
+                await stream.WriteAsync(clear, ct);
             if (!await IsIntactAsync(target, ct) || !await IsScoliaDatabaseAsync(target, ct))
                 throw new DomainException("sauvegardes", "Le fichier déchiffré est endommagé ou ne contient pas le schéma SCOLIA attendu : import refusé.");
 
             var sha = await Sha256Async(target, ct);
+            var final = Path.Combine(settings.BackupDirectory, name);
+            File.Move(target, final);
+            target = final;
             await File.WriteAllTextAsync(target + FingerprintExtension, $"{sha}  {name}\n", ct);
             var info = new FileInfo(target);
             logger.LogInformation("Sauvegarde chiffrée importée et vérifiée : {Name}", name);
@@ -415,32 +429,68 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
     }
 
     /// <summary>Restaure une sauvegarde dans la base en service. Une sauvegarde de sécurité de l'état actuel est faite avant.</summary>
-    public async Task RestoreAsync(string name, CancellationToken ct = default)
+    public static Task<string?> RecoveryGenerationAsync(ScoliaDbContext db, CancellationToken ct) =>
+        RecoverySafety.ReadGenerationAsync(db, ct);
+
+    public async Task RestoreAsync(string name, bool recoveryMode = false, Guid? ownerSchoolId = null,
+        Func<Task>? revalidate = null, CancellationToken ct = default)
     {
-        var check = await VerifyAsync(name, ct);
-        if (!check.Intact) throw new DomainException("sauvegardes", check.Problem ?? "Cette sauvegarde est endommagée : restauration refusée.");
-        if (check.HasFingerprint && !check.FingerprintMatches) throw new DomainException("sauvegardes", "L'empreinte de cette sauvegarde ne correspond plus : restauration refusée.");
-        var path = PathOf(name);
-        if (!await WithPlainAsync(path, p => IsScoliaDatabaseAsync(p, ct), ct))
-            throw new DomainException("sauvegardes", "La sauvegarde n'est pas une base SCOLIA reconnue : restauration refusée.");
-        await CreateAsync("avantrestauration", ct);
-        await Lock.WaitAsync(ct);
-        try
+        // Garde commune à toutes les écritures métier, sans transaction EF autour de BackupDatabase.
+        await WriteGate.RunMaintenanceAsync(async () =>
         {
-            await WithPlainAsync(path, async verified =>
+            if (revalidate is not null) await revalidate();
+            var check = await VerifyAsync(name, ct);
+            if (!check.Intact) throw new DomainException("sauvegardes", check.Problem ?? "Cette sauvegarde est endommagée : restauration refusée.");
+            if (check.HasFingerprint && !check.FingerprintMatches)
+                throw new DomainException("sauvegardes", "L'empreinte de cette sauvegarde ne correspond plus : restauration refusée.");
+            var path = PathOf(name);
+            var staged = WorkPath();
+            try
             {
-                if (!await IsIntactAsync(verified, ct) || !await IsScoliaDatabaseAsync(verified, ct))
-                    throw new DomainException("sauvegardes", "Sauvegarde altérée : restauration refusée.");
-                await using var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = verified, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-                await using var destination = new SqliteConnection(settings.ConnectionString);
-                await source.OpenAsync(ct);
-                await destination.OpenAsync(ct);
-                source.BackupDatabase(destination);
-                return true;
-            }, ct);
-            logger.LogWarning("Base restaurée depuis {Name}", name);
-        }
-        finally { Lock.Release(); }
+                await Lock.WaitAsync(ct);
+                try
+                {
+                    await WithPlainAsync(path, async verified =>
+                    {
+                        if (!await IsIntactAsync(verified, ct) || !await IsScoliaDatabaseAsync(verified, ct))
+                            throw new DomainException("sauvegardes", "Sauvegarde altérée : restauration refusée.");
+                        await using (var source = File.OpenRead(verified))
+                        await using (var work = LocalBackupProtection.CreatePrivate(staged))
+                            await source.CopyToAsync(work, ct);
+                        return true;
+                    }, ct);
+                    if (recoveryMode && ownerSchoolId is { } school)
+                        await RecoverySafety.ValidateCloudIdentityAsync(staged, school,
+                            requireNativeIdentity: name.Contains("-importee-", StringComparison.Ordinal), ct: ct);
+                    await RecoverySafety.PrepareRestoreAsync(staged, settings.ConnectionString, recoveryMode, ct);
+                    if (!await IsIntactAsync(staged, ct))
+                        throw new DomainException("sauvegardes", "La copie préparée n'a pas passé l'intégrité SQLite.");
+                }
+                finally { Lock.Release(); }
+
+                // Copie de sécurité avant toute modification active.
+                // Une interruption avant la copie finale laisse la base actuelle inchangée.
+                await CreateAsync("avantrestauration", ct);
+                await Lock.WaitAsync(ct);
+                try
+                {
+                    await using var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = staged, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+                    await using var destination = new SqliteConnection(settings.ConnectionString);
+                    await source.OpenAsync(ct);
+                    await destination.OpenAsync(ct);
+                    ct.ThrowIfCancellationRequested();
+                    // L'API SQLite elle-même réalise la copie de destination dans une transaction.
+                    source.BackupDatabase(destination);
+                    logger.LogWarning("Base restaurée depuis {Name}", name);
+                }
+                finally { Lock.Release(); }
+            }
+            finally
+            {
+                foreach (var file in new[] { staged, staged + "-wal", staged + "-shm", staged + "-journal" })
+                    if (File.Exists(file)) File.Delete(file);
+            }
+        }, ct);
     }
 }
 

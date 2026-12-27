@@ -66,6 +66,12 @@ async function schoolByToken(db, token, sha) {
     WHERE t.token_hash=? AND t.revoked_at IS NULL`).bind(await sha(token)).first();
 }
 
+// Une invitation de reprise consommée marque la fin des écritures du serveur perdu.
+const RECOVERY_CUTOFF = "(SELECT coalesce(max(used_at),-1) FROM owner_invites WHERE recover_school_id=? AND recover_claim IS NOT NULL)";
+async function recoveryCutoff(db, schoolId) {
+  return (await db.prepare("SELECT " + RECOVERY_CUTOFF + " AS cutoff").bind(schoolId).first())?.cutoff ?? -1;
+}
+
 async function cloudOf(db, schoolId) {
   return db.prepare("SELECT * FROM school_cloud WHERE school_id=?").bind(schoolId).first();
 }
@@ -189,11 +195,15 @@ export async function serverCloudRequest(request, env, url, { bearer, sha, fail,
 
   if (request.method === "GET" && path === "/api/v1/server/cloud/mailbox") {
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || "100") | 0));
+    const cutoff = await recoveryCutoff(db, school.id);
     const rows = await db.prepare(`SELECT op_id,device_hash,sequence,payload,created_at FROM school_mailbox
-      WHERE school_id=? ORDER BY created_at, device_hash, sequence LIMIT ?`).bind(school.id, limit).all();
+      WHERE school_id=? AND created_at>${RECOVERY_CUTOFF} ORDER BY created_at, device_hash, sequence LIMIT ?`)
+      .bind(school.id, school.id, limit).all();
+    const review = await db.prepare(`SELECT count(*) AS n FROM school_mailbox WHERE school_id=? AND created_at<=${RECOVERY_CUTOFF}`)
+      .bind(school.id, school.id).first();
     // Le relevé de la boîte vaut signe de vie du serveur : les appareils savent qu'il est revenu.
     await db.prepare("UPDATE school_cloud SET server_seen_at=?,last_drain_at=? WHERE school_id=?").bind(now, now, school.id).run();
-    return result({ operations: rows.results, server_time: now });
+    return result({ operations: rows.results, server_time: now, recovery_cutoff: cutoff, review_pending: review?.n ?? 0 });
   }
 
   if (request.method === "POST" && path === "/api/v1/server/cloud/mailbox/ack") {
@@ -202,12 +212,17 @@ export async function serverCloudRequest(request, env, url, { bearer, sha, fail,
     if (!items || items.length === 0 || items.length > 200 ||
         items.some(x => !OP_ID.test(x?.op_id ?? "") || !["applied", "refused"].includes(x?.outcome)))
       return fail("Issues d'opérations invalides.", 400);
-    // Issue et retrait de la boîte dans la même transaction : une opération n'est jamais perdue.
+    // Une relève arrivée tardivement de l'ancien serveur ne doit jamais acquitter
+    // ni retirer une opération antérieure à la reprise. La garde est dans la transaction.
+    const tokenHash = await sha(bearer(request));
+    const validToken = "EXISTS(SELECT 1 FROM school_tokens WHERE school_id=? AND token_hash=? AND revoked_at IS NULL)";
     await db.batch(items.flatMap(x => [
-      db.prepare(`INSERT INTO school_mailbox_outcomes(school_id,op_id,outcome,done_at) VALUES(?,?,?,?)
-        ON CONFLICT(school_id,op_id) DO UPDATE SET outcome=excluded.outcome,done_at=excluded.done_at`)
-        .bind(school.id, x.op_id, x.outcome, now),
-      db.prepare("DELETE FROM school_mailbox WHERE school_id=? AND op_id=?").bind(school.id, x.op_id),
+      db.prepare(`INSERT INTO school_mailbox_outcomes(school_id,op_id,outcome,done_at)
+        SELECT ?,?,?,? FROM school_mailbox WHERE school_id=? AND op_id=? AND created_at>${RECOVERY_CUTOFF}
+        AND ${validToken} ON CONFLICT(school_id,op_id) DO UPDATE SET outcome=excluded.outcome,done_at=excluded.done_at`)
+        .bind(school.id, x.op_id, x.outcome, now, school.id, x.op_id, school.id, school.id, tokenHash),
+      db.prepare(`DELETE FROM school_mailbox WHERE school_id=? AND op_id=? AND created_at>${RECOVERY_CUTOFF} AND ${validToken}`)
+        .bind(school.id, x.op_id, school.id, school.id, tokenHash),
     ]));
     return result({ acknowledged: items.length });
   }
@@ -254,12 +269,25 @@ export async function deviceCloudRequest(request, env, url, { bearer, sha, fail,
     const done = await db.prepare("SELECT outcome FROM school_mailbox_outcomes WHERE school_id=? AND op_id=?")
       .bind(cloud.school_id, opId).first();
     if (done) return result({ stored: false, outcome: done.outcome, ...status() });
-    const load = await db.prepare("SELECT count(*) AS n, coalesce(sum(size_bytes),0) AS bytes FROM school_mailbox WHERE school_id=?")
-      .bind(cloud.school_id).first();
+    const load = await db.prepare(`SELECT count(*) AS n, coalesce(sum(size_bytes),0) AS bytes FROM school_mailbox WHERE school_id=? AND created_at>${RECOVERY_CUTOFF}`)
+      .bind(cloud.school_id, cloud.school_id).first();
     if ((load?.n ?? 0) >= MAX_PENDING_OPERATIONS || (load?.bytes ?? 0) + payload.length > MAX_PENDING_BYTES)
       return fail("Boîte de dépôt pleine : l'opération reste gardée sur l'appareil.", 507);
+    // Revalider le jeton de dépôt au moment exact de l'insertion : la reprise
+    // peut avoir été consommée pendant la lecture du corps de l'ancienne requête.
+    const currentDepositHash = await sha(bearer(request));
     const inserted = await db.prepare(`INSERT OR IGNORE INTO school_mailbox(school_id,op_id,device_hash,sequence,payload,size_bytes,created_at)
-      VALUES(?,?,?,?,?,?,?)`).bind(cloud.school_id, opId, await sha(device), body.sequence, payload, payload.length, now).run();
+      SELECT ?,?,?,?,?,?,max(?,${RECOVERY_CUTOFF}+1)
+      WHERE EXISTS(SELECT 1 FROM school_cloud WHERE school_id=? AND enabled=1 AND deposit_token_hash=?)`)
+      .bind(cloud.school_id, opId, await sha(device), body.sequence, payload, payload.length, now,
+        cloud.school_id, cloud.school_id, currentDepositHash).run();
+    if (!inserted.meta?.changes) {
+      if (!(await schoolByDepositToken(db, bearer(request), sha))) return fail("Jeton de dépôt révoqué.", 401);
+      const prior = await db.prepare("SELECT created_at FROM school_mailbox WHERE school_id=? AND op_id=?")
+        .bind(cloud.school_id, opId).first();
+      if (prior && prior.created_at <= await recoveryCutoff(db, cloud.school_id))
+        return fail("Opération antérieure à une reprise : rapprochement manuel requis.", 409);
+    }
     return result({ stored: true, duplicate: !inserted.meta?.changes, ...status() }, inserted.meta?.changes ? 201 : 200);
   }
 

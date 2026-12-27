@@ -21,6 +21,10 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     private bool serviceInstalled;
     private bool lanEnabled;
     private bool searching;
+    private bool dedicatedServer;
+    private bool retiredSource;
+    private bool finalArchiveAvailable;
+    private int dedicatedStatusGeneration;
     private string searchLine = string.Empty;
     private IReadOnlyList<string> addresses = [];
 
@@ -71,6 +75,8 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
         OpenPowerOptions = new RelayCommand(PosteAdmin.OpenPowerOptions);
         // Code QR : le serveur le montre, l'autre appareil le scanne.
         ShowCode = new RelayCommand(shell.ShowPairing);
+        RetireSource = new AsyncCommand(RetireSourceAsync);
+        DownloadFinalArchive = new AsyncCommand(() => shell.Download("api/serveur-transfert/archive", "SCOLIA-transfert-final.scolia-enc"));
         ScanCode = new AsyncCommand(ScanCodeAsync);
         ImportQrImage = new AsyncCommand(() => ReadQrAsync(fromPhoto: true));
         // Retour des réglages d'Android : l'état de l'arrière-plan se relit tout de suite, sur la page affichée.
@@ -112,7 +118,17 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public bool IsServerComputer => shell.IsServerComputer;
     public bool IsLinked => !shell.IsServerComputer;
     /// <summary>Un poste relié peut devenir le serveur : tout ordinateur, et le téléphone qui en a les moyens.</summary>
-    public bool CanBecomeServer => IsLinked && Platform.CanHostServer;
+    // Ce poste ne doit jamais devenir une deuxième autorité d'une base dédiée.
+    public bool CanBecomeServer => IsLinked && !dedicatedServer && !shell.Api.AuthorityRetired && Platform.CanHostServer;
+    public bool IsDedicatedServer => IsLinked && dedicatedServer;
+    public bool CanInviteDedicated => IsDedicatedServer && !shell.Api.AuthorityRetired && shell.Can("utilisateurs.gerer");
+    public bool CanCreateSourceInvitation => IsServerComputer && !SourceRetired && !shell.Api.AuthorityRetired && shell.Can("utilisateurs.gerer");
+    public bool ShowSourceTransfer => IsServerComputer && shell.Can("parametres.ecrire") && shell.Can("sauvegardes.gerer");
+    public bool CanRetireSource => ShowSourceTransfer && !retiredSource;
+    public bool SourceRetired => ShowSourceTransfer && retiredSource;
+    public bool HasFinalArchive => SourceRetired && finalArchiveAvailable;
+    public AsyncCommand RetireSource { get; }
+    public AsyncCommand DownloadFinalArchive { get; }
 
     /// <summary>Téléphone serveur de l'établissement : il garde les données et les autres postes s'y connectent.</summary>
     public bool CanCheckMobileUpdates => Platform.IsMobile && Platform.CheckAppUpdatesAsync is not null;
@@ -120,15 +136,17 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public bool IsPhoneServer => Platform.IsMobile && IsServerComputer;
     public bool IsPhoneClient => Platform.IsMobile && !IsServerComputer;
 
-    public string ConnectionTitle => IsServerComputer
+    public string ConnectionTitle => shell.Api.AuthorityRetired || SourceRetired ? "Ancien serveur retiré" : IsServerComputer
         ? (Platform.IsMobile ? "Ce téléphone est le serveur de l'établissement" : "Cet ordinateur est le serveur de l'établissement")
-        : $"Relié à {ConnectionStore.Load()?.School ?? "l'établissement"}";
+        : IsDedicatedServer ? "Serveur indépendant de l'établissement" : $"Relié à {ConnectionStore.Load()?.School ?? "l'établissement"}";
 
-    public string ConnectionLine => IsServerComputer
+    public string ConnectionLine => shell.Api.AuthorityRetired || SourceRetired ? "Aucune écriture ne sera confirmée ici. Reliez ce poste au nouveau serveur ; rapprochement des opérations anciennes nécessaire." : IsServerComputer
         ? (Platform.IsMobile ? "Les données de l'établissement sont sur ce téléphone. Les autres téléphones et ordinateurs du même Wi-Fi le trouvent et s'y connectent."
             : lanEnabled ? "Les autres ordinateurs qui ont SCOLIA le trouvent et s'y connectent automatiquement."
                          : "Le partage n'est pas ouvert : les autres ordinateurs ne le voient pas encore.")
-        : shell.Api.IsLongDistance
+        : IsDedicatedServer
+            ? (shell.Api.IsOnline ? "Accessible par Internet chiffré, même si le téléphone principal est éteint. Le service dépend de l'hôte dédié et de sa connexion." : "Connexion au serveur dédié interrompue. Les opérations locales attendent une confirmation du serveur.")
+            : shell.Api.IsLongDistance
             ? $"Serveur {ConnectionStore.Load()?.Machine ?? "principal"} · par Internet, chiffré. Sur le Wi-Fi de l'établissement, SCOLIA reprend la voie locale seul."
             : $"Serveur {ConnectionStore.Load()?.Machine ?? "principal"} · {shell.Api.Server.Host}. Si son adresse change, SCOLIA le retrouve seul.";
 
@@ -211,14 +229,14 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public RemoteConnectionViewModel Remote { get; }
 
     /// <summary>Les voies ouvertes vers ce serveur, en une phrase : ce qui manque pour qu'un autre appareil le joigne.</summary>
-    public string AccessSummary => (lanEnabled, Remote.IsActive) switch
+    public string AccessSummary => SourceRetired ? "Ce stockage est archivé. Retrouvez le nouvel hôte et ne réactivez pas le partage." : (lanEnabled, Remote.IsActive) switch
     {
         (true, true) => "Ouvert sur le Wi-Fi et par Internet : les appareils autorisés joignent ce serveur où qu'ils soient.",
         (true, false) => "Ouvert sur le Wi-Fi de l'établissement. Les appareils hors de ce réseau ne peuvent pas le joindre.",
         (false, true) => "Ouvert par Internet uniquement. Sur le Wi-Fi, les autres postes passent aussi par Internet.",
         _ => "Aucun autre appareil ne peut le joindre. Ouvrez le partage sur le Wi-Fi ou l'accès par Internet ci-dessous.",
     };
-    public string AccessTitle => lanEnabled || Remote.IsActive ? "Les autres appareils peuvent joindre ce serveur" : "Ce serveur n'est pas partagé";
+    public string AccessTitle => SourceRetired ? "Ancien serveur retiré" : lanEnabled || Remote.IsActive ? "Les autres appareils peuvent joindre ce serveur" : "Ce serveur n'est pas partagé";
     public Avalonia.Media.IBrush AccessBrush => ThemeBrush.Get(lanEnabled || Remote.IsActive ? "ToneGreen" : "ToneOrange");
     public string WifiState => lanEnabled ? "Wi-Fi : ouvert" : "Wi-Fi : fermé";
     public string InternetState => Remote.IsActive ? "Internet : actif" : "Internet : désactivé";
@@ -227,7 +245,7 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
     public Avalonia.Media.IBrush InternetBrush => Remote.StatusBrush;
 
     /// <summary>Le responsable gère les appareils autorisés sur le serveur.</summary>
-    public bool CanManageDevices => IsServerComputer && shell.Can("utilisateurs.gerer");
+    public bool CanManageDevices => !SourceRetired && !shell.Api.AuthorityRetired && (IsServerComputer || IsDedicatedServer) && shell.Can("utilisateurs.gerer");
     public ObservableCollection<AuthorizedDeviceRowVm> Devices { get; } = [];
     public bool HasDevices => Devices.Count > 0;
     public bool NoDevices => Devices.Count == 0;
@@ -319,6 +337,8 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
         addresses = lanEnabled ? PosteAdmin.Addresses() : [];
         Remote.RefreshStatus();
         if (CanManageDevices) _ = LoadDevicesAsync();
+        _ = RefreshDedicatedAsync();
+        _ = RefreshTransferStatusAsync();
         foreach (var name in new[] { nameof(ServiceInstalled), nameof(LanEnabled), nameof(ServiceLine), nameof(LanLine), nameof(AddressLine),
                      nameof(HasAddress), nameof(ConnectionTitle), nameof(ConnectionLine), nameof(IsServerComputer), nameof(IsLinked),
                      nameof(IsPhoneServer), nameof(IsPhoneClient), nameof(CanBecomeServer), nameof(ShowBackground), nameof(BackgroundOk),
@@ -329,6 +349,86 @@ public sealed class PosteViewModel : Observable, ILiveRefresh
                      nameof(AccessSummary), nameof(AccessTitle), nameof(AccessBrush), nameof(WifiState), nameof(InternetState), nameof(WifiBrush),
                      nameof(InternetBrush), nameof(CanManageDevices), nameof(HasAddresses), nameof(AddressList), nameof(IsWindows), nameof(IsServerWindows) })
             Raise(name);
+    }
+
+    private sealed record TransferStatus(bool Retired, bool ArchiveAvailable);
+    private async Task RefreshTransferStatusAsync()
+    {
+        if (!ShowSourceTransfer) return;
+        var current = shell.Api.Server;
+        try
+        {
+            var state = await shell.Api.GetFreshAsync<TransferStatus>("api/serveur-transfert/etat");
+            if (current != shell.Api.Server || !ShowSourceTransfer) return;
+            retiredSource = state.Retired;
+            finalArchiveAvailable = state.ArchiveAvailable;
+            foreach (var name in new[] { nameof(SourceRetired), nameof(CanRetireSource), nameof(HasFinalArchive), nameof(ConnectionTitle), nameof(ConnectionLine), nameof(AccessTitle), nameof(AccessSummary), nameof(CanManageDevices), nameof(CanCreateSourceInvitation) }) Raise(name);
+        }
+        catch (Exception ex) when (ex is Api.ApiException or HttpRequestException or TaskCanceledException or IOException) { }
+    }
+
+    private async Task RetireSourceAsync()
+    {
+        if (!CanRetireSource || shell.Session?.SchoolId is not Guid schoolId) return;
+        if (!await shell.Confirm("Retirer définitivement cet ancien serveur ?",
+            "Seulement lors d'un transfert vers un hôte indépendant déjà préparé. Tous les postes doivent avoir synchronisé leurs opérations et leurs reçus. Le serveur va créer une dernière archive chiffrée, puis arrêter toute écriture. Il ne pourra plus être utilisé comme serveur de travail. Aucun effacement des données. Gardez la phrase secrète séparément de l'archive.",
+            "Préparer le transfert", danger: true)) return;
+        var form = new FormViewModel("Dernière archive et retrait du serveur", "Indiquez le code actuel du responsable et une phrase secrète d'archive. Le retrait est permanent pour ce stockage.", async f =>
+        {
+            var passphrase = f.Text("passphrase");
+            if (passphrase.Length < 12 || passphrase != f.Text("confirmation"))
+            {
+                f.Find("confirmation").Error = "Confirmez la même phrase secrète (au moins 12 caractères).";
+                return false;
+            }
+            var (archive, _) = await shell.Api.PostDocumentAsync("api/serveur-transfert/retirer", new
+                { schoolId, password = f.Text("password"), passphrase, confirm = true });
+            retiredSource = true;
+            finalArchiveAvailable = true;
+            Raise(nameof(SourceRetired)); Raise(nameof(CanRetireSource)); Raise(nameof(HasFinalArchive));
+            var location = Files.Save(archive, "SCOLIA-transfert-final.scolia-enc");
+            try { RemoteConnection.Disable(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
+            shell.Notify($"Ancien serveur retiré. Archive finale chiffrée : {location}. Restaurer sur le nouveau serveur, puis relier les appareils.");
+            return true;
+        }) { SubmitText = "Retirer et sauvegarder" };
+        form.Add("password", "Code actuel du responsable", FieldKind.Secret, required: true);
+        form.Add("passphrase", "Phrase secrète de l'archive", FieldKind.Secret, required: true);
+        form.Add("confirmation", "Confirmer la phrase secrète", FieldKind.Secret, required: true);
+        await shell.Ask(form);
+    }
+
+    private sealed record DedicatedStatus(bool Connected);
+    private async Task RefreshDedicatedAsync()
+    {
+        var generation = ++dedicatedStatusGeneration;
+        var server = shell.Api.Server;
+        var session = shell.Session;
+        if (shell.IsServerComputer || !shell.Api.IsLongDistance || !shell.IsLoggedIn)
+        {
+            SetDedicated(false);
+            return;
+        }
+        var verified = false;
+        try
+        {
+            _ = await shell.Api.GetFreshAsync<DedicatedStatus>("api/serveur-dedie/etat");
+            verified = true;
+        }
+        catch (Exception ex) when (ex is Api.ApiException or HttpRequestException or TaskCanceledException or IOException)
+        {
+            // En cas de coupure, conserver seulement le type d'hôte déjà constaté
+            // pour cette adresse ; ne jamais afficher comme connecté par supposition.
+            if (!shell.Api.IsOnline && dedicatedServer) verified = true;
+        }
+        if (generation != dedicatedStatusGeneration || shell.Api.Server != server || shell.Session != session) return;
+        SetDedicated(verified);
+        if (CanInviteDedicated) await LoadDevicesAsync();
+    }
+    private void SetDedicated(bool value)
+    {
+        dedicatedServer = value;
+        foreach (var name in new[] { nameof(IsDedicatedServer), nameof(CanInviteDedicated), nameof(CanBecomeServer), nameof(ConnectionTitle), nameof(ConnectionLine), nameof(CanManageDevices) }) Raise(name);
     }
 
     private async Task SearchAsync()

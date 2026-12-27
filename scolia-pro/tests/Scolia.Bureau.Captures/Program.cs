@@ -3019,6 +3019,46 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             if (previousSettings is null) File.Delete(settings); else File.WriteAllText(settings, previousSettings);
         }
     }
+    // Vérifier la véritable page Avalonia d'importation avec un serveur de recette,
+    // sans appliquer les modifications à ses autres promotions.
+    if (strict && ItmCatalogImportPage.CanAccess(shell) &&
+        (onlyPages is null || onlyPages.Contains(nameof(ItmCatalogImportPage))))
+    {
+        try
+        {
+            var currentPromotions = Result(api.GetFreshAsync<List<PromotionDto>>("api/etablissement/promotions"));
+            var legacy = currentPromotions.FirstOrDefault(p => p.Code == "A0C1");
+            if (legacy is null)
+                legacy = Result(api.SendAsync<PromotionDto>(HttpMethod.Post, "api/etablissement/promotions",
+                    new { code = "A0C1", name = "Promotion de recette", level = 1, monthlyFee = 1000, isActive = true, oneTimeFees = Array.Empty<object>() }));
+            Wait(shell.Open(() => new ItmCatalogImportPage(shell)));
+            var importer = shell.Current as ItmCatalogImportPage ?? throw new InvalidOperationException("Assistant d'import absent.");
+            var draft = importer.Drafts.Single(d => d.Promotion.Id == legacy.Id);
+            draft.Included = true;
+            draft.Section = draft.Sections.Single(s => s.Value == "INF");
+            draft.Approach = draft.Approaches.Single(s => s.Value == "APO");
+            Wait(Task.Delay(140));
+            if (!importer.CanPreview) throw new InvalidOperationException("Sélection de la promotion incomplète.");
+            Save(window, $"import-cours-selection-{suffix}.png");
+            Wait(importer.Preview.ExecuteAsync());
+            if (!importer.Reviewing || !importer.CanApply || importer.Results.Count != 1 ||
+                importer.Results[0].Courses.Count != 18)
+                throw new InvalidOperationException("Le serveur n'a pas renvoyé les 18 lignes INF1 APO.");
+            Save(window, $"import-cours-apercu-{suffix}.png");
+            var expander = window.GetVisualDescendants().OfType<Expander>()
+                .First(e => e.Header?.ToString() == "Détails du programme" && e.IsEffectivelyVisible);
+            expander.IsExpanded = true;
+            Wait(Task.Delay(140));
+            expander.BringIntoView();
+            Wait(Task.Delay(140));
+            Save(window, $"import-cours-detail-{suffix}.png");
+            VerifyFluentArtwork(window);
+            visited.Add("ItmCatalogImportPreview");
+            importer.Back.Execute(null);
+            if (!importer.Choosing) throw new InvalidOperationException("Retour à la sélection impossible.");
+        }
+        catch (Exception ex) { failures.Add($"VISITE ItmCatalogImportPreview : {ex.GetBaseException().Message}"); }
+    }
     // Le parcours de présence doit conserver le compte local déjà ouvert. Le GPS de recette
     // est synthétique et n'est jamais fourni au système hors de cette exécution de captures.
     if (strict && (onlyPages is null || onlyPages.Length == 0))
@@ -3031,7 +3071,13 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
         };
         try
         {
-            Wait(shell.Open(() => new SettingsPage(shell, "presences")));
+            Wait(shell.OpenPointageAsync());
+            if (shell.Current is not NativePointagePage initialPointage) throw new InvalidOperationException("Mon pointage est introuvable.");
+            Wait(initialPointage.Panel.Refresh.ExecuteAsync());
+            if (!initialPointage.Panel.ShowAdministrationShortcut)
+                throw new InvalidOperationException("Le secrétariat ne voit pas l’accès direct à l’administration.");
+            Save(window, $"pointage-raccourci-secretariat-{suffix}.png");
+            Wait(initialPointage.Panel.Administer.ExecuteAsync());
             if (shell.Current is not SettingsPage { IsAttendanceAdministration: true } settingsPage)
                 throw new InvalidOperationException("La rubrique de présence est introuvable.");
             var panel = settingsPage.AttendanceConfiguration;
@@ -3044,7 +3090,7 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             Save(window, $"pointage-admin-zone-{suffix}.png");
             var saving = panel.Save.ExecuteAsync();
             for (var i = 0; i < 150 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(20));
-            if (shell.Dialog is not FormViewModel confirmation || confirmation.Title != "Enregistrer la zone de présence")
+            if (shell.Dialog is not FormViewModel confirmation || confirmation.Title is not ("Enregistrer la zone de présence" or "Modifier la zone de présence"))
                 throw new InvalidOperationException("La confirmation du compte scolaire courant est absente.");
             Save(window, $"pointage-admin-validation-{suffix}.png");
             confirmation.Find("code").Text = password;
@@ -3056,6 +3102,41 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             if (!panel.Message.Contains("Position autorisée", StringComparison.Ordinal))
                 throw new InvalidOperationException("Le serveur scolaire n'a pas vérifié la zone : " + panel.Message);
             Save(window, $"pointage-admin-configuration-enregistree-{suffix}.png");
+            // Modifier l'ancienne zone sans nouvelle connexion ni changement de compte.
+            panel.Radius = panel.Radius == "40" ? "45" : "40";
+            Wait(panel.Capture.ExecuteAsync());
+            if (!panel.CanSave || !panel.ZoneConfigured || panel.SaveLabel != "Enregistrer la modification")
+                throw new InvalidOperationException("Modification de la zone non disponible.");
+            var modifying = panel.Save.ExecuteAsync();
+            for (var i = 0; i < 150 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(20));
+            if (shell.Dialog is not FormViewModel edit || edit.Title != "Modifier la zone de présence")
+                throw new InvalidOperationException("Confirmation de modification absente.");
+            edit.Find("code").Text = password;
+            Wait(edit.Submit.ExecuteAsync());
+            if (shell.Dialog is not null) throw new InvalidOperationException("La zone modifiée n'a pas été enregistrée : " + edit.Error);
+            Wait(modifying);
+            Wait(panel.Check.ExecuteAsync());
+            if (!panel.Message.Contains("Position autorisée", StringComparison.Ordinal))
+                throw new InvalidOperationException("La nouvelle zone n'est pas vérifiée.");
+            Save(window, $"pointage-admin-zone-modifiee-{suffix}.png");
+            Wait(panel.Register.ExecuteAsync());
+            if (shell.Current is not StaffAttendancePage register || !register.CanReadHistory)
+                throw new InvalidOperationException("Registre du secrétariat inaccessible.");
+            var choosing = register.ChooseDate.ExecuteAsync();
+            for (var i = 0; i < 150 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(20));
+            if (shell.Dialog is not FormViewModel dateForm || dateForm.Title != "Consulter une journée")
+                throw new InvalidOperationException("Le filtre de date est introuvable.");
+            Save(window, $"pointage-registre-filtre-date-{suffix}.png");
+            Wait(dateForm.Submit.ExecuteAsync()); Wait(choosing);
+            if (!register.HistoryMode || !register.HistoryMessage.Contains("Registre confirmé", StringComparison.Ordinal))
+                throw new InvalidOperationException("Le registre historique n'a pas été confirmé.");
+            Save(window, $"pointage-registre-historique-{suffix}.png");
+            register.Search = "zzz sans correspondance";
+            if (!register.Empty) throw new InvalidOperationException("Le filtre de travailleurs n’a pas été appliqué.");
+            register.Search = string.Empty;
+            Wait(register.ReturnToday.ExecuteAsync());
+            if (register.HistoryMode) throw new InvalidOperationException("Le retour au registre actuel a échoué.");
+            visited.Add("NativeAttendanceHistory");
             Wait(shell.OpenPointageAsync());
             if (shell.HasSharedSchool || shell.Current is not NativePointagePage pointage)
                 throw new InvalidOperationException("Le pointage ouvre encore une autre authentification.");

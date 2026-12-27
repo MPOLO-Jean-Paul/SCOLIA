@@ -133,7 +133,7 @@ public sealed class RemoteConnectionViewModel : Observable
         foreach (var name in new[] { nameof(IsActive), nameof(IsInactive), nameof(RelayHost), nameof(StatusTitle), nameof(StatusLine), nameof(StatusBrush), nameof(EnableLabel), nameof(PrincipalState), nameof(BackupState) })
             Raise(name);
     }
-    public bool CanManage => shell.IsServerComputer && shell.Can("parametres.ecrire");
+    public bool CanManage => shell.IsServerComputer && !shell.Api.AuthorityRetired && shell.Can("parametres.ecrire");
 
     public string Relay { get => relay; set => Set(ref relay, value); }
     public string BackupRelay { get => backupRelay; set => Set(ref backupRelay, value); }

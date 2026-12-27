@@ -45,11 +45,11 @@ public sealed partial class SchoolLicenseService
     /// <summary>File locale après configuration ; aucun appel réseau dans la requête de configuration.</summary>
     public async Task QueueAutomaticRegistrationAsync(AutomaticSchoolIdentity school, CancellationToken ct = default)
     {
-        if (!automaticRegistration || configuredOwnerUrl is null || corrupted || state.Registration is not null) return;
+        if (!automaticRegistration || configuredOwnerUrl is null || corrupted || state.RecoveryMode || state.AwaitingRecoveryLicense || state.Registration is not null) return;
         if (!await gate.WaitAsync(TimeSpan.FromMilliseconds(250), ct)) return;
         try
         {
-            if (state.Registration is not null) return;
+            if (state.Registration is not null || state.RecoveryMode || state.AwaitingRecoveryLicense) return;
             var key = state.PendingRegistration?.Key ?? NewRegistrationKey();
             state = state with { PendingRegistration = new PendingAutomaticRegistration(school, key) };
             Save();
@@ -80,7 +80,7 @@ public sealed partial class SchoolLicenseService
     // Appelé sous gate : la clé est sauvegardée avant le premier envoi et réutilisée à chaque reprise.
     private async Task<bool> EnsureAutomaticRegistrationAsync(CancellationToken ct)
     {
-        if (!automaticRegistration || configuredOwnerUrl is null || corrupted) return false;
+        if (!automaticRegistration || configuredOwnerUrl is null || corrupted || state.RecoveryMode || state.AwaitingRecoveryLicense) return false;
         try
         {
             if (state.PendingRegistration is null)

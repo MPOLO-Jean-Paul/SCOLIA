@@ -162,13 +162,29 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
             facts.Select(fact => BuildBilan(fact, previous, current.AddDays(-1), today)).ToList());
     }
 
+    /// <summary>Registre historique confirmé par le serveur, incluant les anciens travailleurs ayant une trace à cette date.</summary>
+    public async Task<StaffHistoryDto> HistoryAsync(DateOnly date, CancellationToken ct = default)
+    {
+        if (!user.HasPermission(Permissions.StaffManage))
+            throw new ForbiddenException("La consultation de l'historique est réservée au secrétariat autorisé.");
+        if (date.Year < 1900 || date > clock.Today)
+            throw new DomainException("pointage", "Choisissez une date passée ou la journée actuelle.");
+        var school = await YearContext.SchoolAsync(db, ct);
+        var facts = await ReadRegisterAsync(date, date, ct, includeHistorical: true);
+        return new StaffHistoryDto(school.Id, date, clock.UtcNow, facts.Select(fact =>
+            new StaffRegisterMemberDto(fact.Member.Id, fact.Member.FullName, fact.Member.Function,
+                Build(fact.Member, fact.Marks, fact.Justified, date, date, clock.Today).Days[0])).ToList());
+    }
+
     private sealed record RegisterFacts(StaffMember Member, IReadOnlyCollection<StaffAttendanceMark> Marks,
         ISet<DateOnly> Justified);
 
-    private async Task<List<RegisterFacts>> ReadRegisterAsync(DateOnly from, DateOnly to, CancellationToken ct)
+    private async Task<List<RegisterFacts>> ReadRegisterAsync(DateOnly from, DateOnly to, CancellationToken ct, bool includeHistorical = false)
     {
         var (weekFrom, weekTo) = FullWeeks(from, to);
-        var members = await db.Staff.AsNoTracking().Where(s => s.IsActive)
+        var members = await db.Staff.AsNoTracking().Where(s => s.IsActive || (includeHistorical &&
+                (db.StaffMarks.Any(m => m.StaffMemberId == s.Id && m.Date >= from && m.Date <= to)
+                    || db.StaffJustifications.Any(j => j.StaffMemberId == s.Id && j.Date >= from && j.Date <= to))))
             .OrderBy(s => s.LastName).ThenBy(s => s.MiddleName).ThenBy(s => s.FirstName).ThenBy(s => s.Id).ToListAsync(ct);
         if (members.Count == 0) return [];
         var ids = members.Select(m => m.Id).ToList();
@@ -234,7 +250,8 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
         var days = statuses.Select(s => new StaffDayDto(
             s.Date, Label(s.Status), s.Entry?.Time.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
             s.Exit?.Time.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), s.Entry?.IsLate == true, s.Justified,
-            conversionDates.Contains(s.Date), conversionDates.Contains(s.Date) && s.Justified)).ToList();
+            conversionDates.Contains(s.Date), conversionDates.Contains(s.Date) && s.Justified,
+            MarkSource(s.Entry), MarkSource(s.Exit))).ToList();
         return new Built(
             days,
             statuses.Count(s => s.Status is StaffDayStatus.Present),
@@ -244,6 +261,9 @@ public sealed class StaffAttendanceService(IAppDbContext db, IWriteGate gate, IA
             conversions.Count,
             deductible);
     }
+
+    private static string? MarkSource(StaffAttendanceMark? mark) => mark is null ? null
+        : mark.LocationMeasuredAt.HasValue ? "GPS" : "Manuel";
 
     private static string Label(StaffDayStatus status) => status switch
     {

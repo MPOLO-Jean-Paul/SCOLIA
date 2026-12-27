@@ -8,7 +8,7 @@ public sealed record SchoolLicenseStatus(
     bool Managed, bool OwnerConfigured, bool ReadOnly, string LicenseStatus,
     int? DaysRemaining, long? ExpiresAt, string Reason,
     bool BillingEnabled, DateTimeOffset? LastVerifiedAt, bool RegistrationPending = false,
-    bool AutomaticRegistration = false, string? SchoolId = null);
+    bool AutomaticRegistration = false, string? SchoolId = null, bool RecoveryPending = false, bool AwaitingRecoveryLicense = false);
 
 /// <summary>Vue de licence propre à l'établissement serveur. Les postes liés
 /// consultent le même état, sans pouvoir changer la licence ni les relais.</summary>
@@ -36,6 +36,7 @@ public sealed class SchoolLicenseViewModel : Observable
     public SchoolLicenseStatus? Current => current;
     public string Badge => current switch
     {
+        { RecoveryPending: true } => "Reprise du serveur",
         { ReadOnly: true } => "Licence · Lecture seule",
         { Managed: false } => "Licence",
         { BillingEnabled: false } => "Licence · Gratuite",
@@ -45,6 +46,8 @@ public sealed class SchoolLicenseViewModel : Observable
     };
     public string Details => current switch
     {
+        { AwaitingRecoveryLicense: true } => "Les données ont été restaurées localement. Pour rétablir la sauvegarde en ligne et révoquer le précédent jeton, saisissez une invitation de reprise de la même école.",
+        { RecoveryPending: true } => "Reprise : associez l’invitation de reprise de votre établissement, puis récupérez et restaurez la dernière copie vérifiée. Ne reconnectez pas l’ancien serveur.",
         { ReadOnly: true } => "Licence en lecture seule : consultations autorisées, modifications suspendues sur tous les postes.",
         { Managed: false, OwnerConfigured: false } => "La console JP-Services n'est pas encore activée dans cette distribution. Aucune licence n'est facturée.",
         { Managed: false, AutomaticRegistration: true } => "L’enregistrement auprès de JP-Services est automatique. Les envois en attente sont réessayés sans interrompre SCOLIA.",
@@ -62,6 +65,7 @@ public sealed class SchoolLicenseViewModel : Observable
     public string AccessHint => !shell.IsServerComputer
         ? "L’invitation se saisit sur l’appareil principal de l’établissement. Ce poste consulte la même liaison."
         : !CanManage ? "Le responsable de l’établissement peut renseigner l’invitation depuis son compte."
+        : (current?.RecoveryPending == true || current?.AwaitingRecoveryLicense == true) && !IsManaged ? "Saisissez l’invitation de reprise à usage unique fournie par JP-Services, pas une invitation de nouvelle école."
         : IsManaged ? "L’établissement est déjà associé à JP-Services. Vous pouvez consulter son statut ci-dessous."
         : "Saisissez l’invitation fournie par JP-Services pour associer cet établissement.";
     public string Message { get => message; private set => Set(ref message, value); }
@@ -131,7 +135,7 @@ public sealed class SchoolLicenseViewModel : Observable
             Invitation = string.Empty;
             enrolled = true;
             lastCheckUtc = DateTime.MinValue;
-            Message = "Enregistrement du serveur terminé. Les données scolaires ne sont pas transmises.";
+            Message = current?.RecoveryPending == true ? "Serveur de reprise associé. Récupérez maintenant la copie en ligne avec le code de secours." : "Enregistrement du serveur terminé. Les données scolaires ne sont pas transmises.";
         }
         catch (Exception ex) when (ex is ApiException or InvalidOperationException
             or HttpRequestException or TaskCanceledException)

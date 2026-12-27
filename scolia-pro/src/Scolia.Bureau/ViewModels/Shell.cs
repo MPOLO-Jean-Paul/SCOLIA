@@ -63,7 +63,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         Login.Authenticated += (user, secret, s) =>
         {
             api.Offline = new OfflineStore(ConnectionStore.CacheAddress(api.Server)) { User = s.UserName };
-            api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
+            api.LicenseReadOnly = s.RecoveryPending || api.Offline.IsLicenseReadOnlyFor(s.UserName);
+            if (s.RecoveryPending) api.Offline.SaveLicenseReadOnlyFor(s.UserName, true);
             api.Offline.SaveCredential(user, secret, s, api.SessionCookie);
             api.Offline.RememberAccount(s.UserName);
             Login.RememberAccount(s.UserName);
@@ -410,7 +411,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public string UserInitials => session is null ? string.Empty : Initials(session.DisplayName);
     /// <summary>Nom affiché en tête du volet latéral, au-dessus de « Compte et poste ».</summary>
     public string AccountName => session?.DisplayName ?? string.Empty;
-    public string ServerLine => IsServerComputer
+    public string ServerLine => api.AuthorityRetired ? "Ancien serveur retiré · rejoindre le nouveau serveur" : IsServerComputer
         ? $"Serveur de l'établissement · port {api.Server.Port}"
         : api.IsLongDistance ? "Internet chiffré · relais SCOLIA"
         : ConnectionStore.Load() is { IsRemote: true } direct ? $"Réseau local · {direct.School ?? direct.Machine}" : $"Serveur {api.Server.Host}:{api.Server.Port}";
@@ -1234,7 +1235,8 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             s.UserName, !s.MustChangePassword && !s.Permissions.Contains(Perm.ParentRead));
         nextCentralSyncUtc = DateTime.MinValue;
         nextCentralCatalogSyncUtc = DateTime.MinValue;
-        api.LicenseReadOnly = api.Offline.IsLicenseReadOnlyFor(s.UserName);
+        api.LicenseReadOnly = s.RecoveryPending || api.Offline.IsLicenseReadOnlyFor(s.UserName);
+        if (s.RecoveryPending) api.Offline.SaveLicenseReadOnlyFor(s.UserName, true);
         Login.RememberAccount(s.UserName);
         // Un étudiant ne lit que ses résultats : ni données gardées des autres, ni direct, ni licence.
         var student = s.Permissions.Contains(Perm.OwnResultsRead) || s.Permissions.Contains(Perm.ParentRead);
@@ -1750,9 +1752,12 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         return Open(() => new NativePointagePage(this));
     }
 
+    internal bool CanAdministerAttendance => session is { MustChangePassword: false, Role: "Secretariat" or "Administrateur" or "Direction" }
+        && !IsLocked && Can(Perm.SettingsWrite) && Can(Perm.StaffManage);
+
     internal Task OpenAttendanceAdministrationAsync()
     {
-        if (session is not { MustChangePassword: false } || !Can(Perm.SettingsWrite) || !Can(Perm.StaffManage) || IsLocked)
+        if (!CanAdministerAttendance)
         {
             Notify("L’administration des présences est réservée au secrétariat autorisé.");
             return Task.CompletedTask;
@@ -2398,8 +2403,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         if (name is "Thème" or "Couleurs" or "Couleur d'accent" or "Thème et couleurs"
             or "Police et taille du texte" or "Texte et polices" or "Police"
             or "Taille de police" or "Animations et fluidité" or "Sons"
-            or "Apparence" or "Préférences" or "Nouvelle promotion" or "Nouvelle année")
+            or "Apparence" or "Préférences")
             return "Paramètres";
+
+        if (name is "Nouvelle promotion" or "Nouvelle année" or "Importer automatiquement les cours" or "Configuration de l’établissement")
+            return "Établissement";
 
         if (name is "À propos" or "Info sur l'application" or "Aide" or "Aide et gestes" or "Documentation"
             or "Guide utilisateur" or "Raccourcis clavier")
@@ -2408,7 +2416,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // Les comptes de connexion se règlent avec l'établissement ; les membres du personnel ont leur propre groupe.
         if (name is "Gestion des utilisateurs" or "Gestion des comptes"
             or "Permissions" or "Nouvel utilisateur")
-            return "Paramètres";
+            return "Comptes et droits";
         if (name is "Nouveau membre" or "Pointage")
             return "Personnel";
         if (name == "Inventaire du matériel") return "Ressources et stocks";

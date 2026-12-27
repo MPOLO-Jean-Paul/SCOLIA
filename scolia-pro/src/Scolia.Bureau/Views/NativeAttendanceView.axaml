@@ -18,6 +18,14 @@
         </StackPanel>
       </Grid>
     </Border>
+    <Border Classes="card mobilecard" IsVisible="{Binding ShowAdministrationShortcut}">
+      <StackPanel Spacing="9">
+        <TextBlock Text="Administration du secrétariat" Classes="heading" TextWrapping="Wrap"/>
+        <TextBlock Text="Définissez ou modifiez la zone GPS, associez les comptes et consultez les entrées et sorties du personnel." Classes="muted" TextWrapping="Wrap"/>
+        <Button Classes="primary" Command="{Binding Administer}" infra:Icons.Lead="ClockCheckOutline" HorizontalAlignment="Stretch" MinHeight="48" Content="{Binding AdministrationShortcut}"/>
+        <Button Command="{Binding Register}" IsEnabled="{Binding CanReadRegister}" infra:Icons.Lead="CalendarCheck" HorizontalAlignment="Stretch" MinHeight="48" Content="Registre du personnel"/>
+      </StackPanel>
+    </Border>
     <Border Classes="band">
       <StackPanel Spacing="7">
         <TextBlock IsVisible="{Binding Busy}" Text="Traitement en cours…" Classes="muted" TextWrapping="Wrap" />
@@ -34,15 +42,15 @@
         <StackPanel Spacing="10">
           <TextBlock Text="Point de référence et rayon" Classes="heading" TextWrapping="Wrap" />
           <TextBlock Text="{Binding ZoneDetails}" Classes="muted" TextWrapping="Wrap"/>
-          <TextBlock Text="Placez-vous au centre de la zone de présence, avec le GPS activé." TextWrapping="Wrap"/>
+          <TextBlock Text="Placez-vous au centre de la zone, avec le GPS activé. Pour modifier une zone existante, choisissez le rayon puis mesurez un nouveau point." TextWrapping="Wrap"/>
           <TextBlock Text="Rayon autorisé (15 à 50 m)" FontWeight="SemiBold" TextWrapping="Wrap"/>
           <TextBox Text="{Binding Radius, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" PlaceholderText="50" MaxLength="2" MinHeight="48"
                    AutomationProperties.Name="Rayon de présence en mètres" />
           <Button Classes="primary" Command="{Binding Capture}" IsEnabled="{Binding CanCapture}"
-                  infra:Icons.Lead="CellphoneCheck" HorizontalAlignment="Stretch" MinHeight="48" Content="Mesurer le point GPS" />
+                  infra:Icons.Lead="CellphoneCheck" HorizontalAlignment="Stretch" MinHeight="48" Content="{Binding CaptureLabel}" />
           <TextBlock Text="{Binding DraftDetails}" TextWrapping="Wrap" Classes="muted" />
           <Button Command="{Binding Save}" IsEnabled="{Binding CanSave}" infra:Icons.Lead="ContentSaveOutline"
-                  HorizontalAlignment="Stretch" MinHeight="48" Content="Enregistrer la zone" />
+                  HorizontalAlignment="Stretch" MinHeight="48" Content="{Binding SaveLabel}" />
           <Button Command="{Binding Check}" IsEnabled="{Binding CanCheck}" infra:Icons.Lead="CheckCircleOutline"
                   HorizontalAlignment="Stretch" MinHeight="48" Content="Tester la zone enregistrée" />
           <TextBlock Text="Le serveur vérifie les limites, la date et la précision GPS. Le test ne crée aucune signature." Classes="muted" TextWrapping="Wrap"/>
@@ -54,7 +62,7 @@
           <TextBlock Text="Les enseignants utilisent leur fiche déjà associée à leur compte. Pour les autres travailleurs, reliez explicitement leur fiche au compte scolaire. Les signatures apparaissent dans le registre existant." Classes="muted" TextWrapping="Wrap"/>
           <Button Command="{Binding LinkAccount}" IsEnabled="{Binding CanLink}" infra:Icons.Lead="AccountCogOutline"
                   HorizontalAlignment="Stretch" MinHeight="48" Content="Associer un compte au personnel" />
-          <Button Command="{Binding Register}" infra:Icons.Lead="CalendarCheck" HorizontalAlignment="Stretch" MinHeight="48" Content="Ouvrir le registre des présences" />
+          <Button Command="{Binding Register}" infra:Icons.Lead="CalendarCheck" HorizontalAlignment="Stretch" MinHeight="48" Content="Ouvrir le registre des présences" IsEnabled="{Binding CanReadRegister}" />
         </StackPanel>
       </Border>
     </StackPanel>

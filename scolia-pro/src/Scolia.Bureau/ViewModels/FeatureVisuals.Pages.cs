@@ -54,6 +54,8 @@ public static partial class FeatureVisuals
             [typeof(StaffAttendancePage)] = MaterialIconKind.ClockCheck,
             [typeof(NetworkHubPage)] = MaterialIconKind.LanConnect,
             [typeof(SettingsPage)] = MaterialIconKind.Cog,
+            [typeof(SchoolSettingsPage)] = MaterialIconKind.OfficeBuilding,
+            [typeof(ItmCatalogImportPage)] = MaterialIconKind.FileImportOutline,
             [typeof(ManagementModePage)] = MaterialIconKind.AccountSwitch,
             [typeof(UsersPage)] = MaterialIconKind.AccountCog,
             [typeof(DataPage)] = MaterialIconKind.DatabaseExport,

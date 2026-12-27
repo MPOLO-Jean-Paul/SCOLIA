@@ -309,7 +309,8 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <CheckBox IsChecked="{Binding LoadDemo}" IsVisible="{Binding CanLoadDemo}"><TextBlock Text="Charger des données de démonstration fictives" TextWrapping="Wrap" /></CheckBox>
+              <CheckBox IsChecked="{Binding RecoveryMode}" AutomationProperties.Name="Reprendre un serveur SCOLIA perdu ou remplacé"><TextBlock Text="Reprendre un établissement existant (serveur perdu ou remplacé)" TextWrapping="Wrap" /></CheckBox>
+                  <CheckBox IsChecked="{Binding LoadDemo}" IsVisible="{Binding CanLoadDemo}"><TextBlock Text="Charger des données de démonstration fictives" TextWrapping="Wrap" /></CheckBox>
               <TextBlock Text="{Binding CurrencyLine}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
             </StackPanel>
           </Border>

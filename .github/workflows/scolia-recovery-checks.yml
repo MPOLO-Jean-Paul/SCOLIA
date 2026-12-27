@@ -1,0 +1,30 @@
+name: SCOLIA - reprise et rapprochement
+on:
+  pull_request:
+    paths:
+      - 'scolia-pro/src/Scolia.Infrastructure/Backup/**'
+      - 'scolia-pro/src/Scolia.Api/Cloud/**'
+      - 'scolia-pro/src/Scolia.Api/Security/SchoolLicenseService*'
+      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/OfflineStore.cs'
+      - 'scolia-pro/tests/Scolia.Tests/CloudContinuityTests.cs'
+      - 'scolia-pro/tests/Scolia.Tests/DataSafetyTests.cs'
+      - 'scolia-pro/tests/Scolia.Bureau.Tests/RecoveryQueueTests.cs'
+      - '.github/workflows/scolia-recovery-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  disaster-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Serveur natif, restauration et sauvegardes (données synthétiques)
+        working-directory: scolia-pro
+        run: dotnet test tests/Scolia.Tests/Scolia.Tests.csproj --configuration Release --filter 'FullyQualifiedName~CloudContinuityTests|FullyQualifiedName~EncryptedBackupTests|FullyQualifiedName~DataSafetyTests|FullyQualifiedName~Restore_brings_back_the_saved_state_from_a_standalone_file' --logger 'console;verbosity=normal'
+      - name: Client natif, rapprochement de la file après restauration
+        working-directory: scolia-pro
+        run: dotnet test tests/Scolia.Bureau.Tests/Scolia.Bureau.Tests.csproj --configuration Release --filter 'FullyQualifiedName~RecoveryQueueTests' --logger 'console;verbosity=normal'
