@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Scolia.Application.Dtos;
+using Scolia.Application.Services;
 using Scolia.Application.Abstractions;
 using Scolia.Api;
 using Scolia.Domain.Common;
@@ -356,6 +357,156 @@ public sealed class NativeBootstrapTests : IDisposable
         finally { if (serverB is not null) await serverB.DisposeAsync(); }
     }
 
+    [Fact]
+    public async Task Real_offline_setup_import_keeps_school_calendar_sections_cycles_and_first_secretary_ids()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var sourceRegistry = new SchoolRegistry(Path.Combine(root, "source-control"), Path.Combine(root, "source-tenants"));
+        sourceRegistry.Initialize();
+        var sourceBootstrap = new NewSchoolBootstrap(sourceRegistry);
+        var sourceA = await sourceBootstrap.PrepareAsync(School("OFFLINE-A", "Recette_OfflineA2026!") with { InitialItmSections = true }, "Africa/Lubumbashi");
+        var sourceB = await sourceBootstrap.PrepareAsync(School("OFFLINE-B", "Recette_OfflineB2026!") with
+        {
+            InstitutionType = InstitutionProfiles.ComplexeScolaire,
+            InitialSchoolCycles = new[] { "Primaire", "Secondaire" }
+        }, "Africa/Lubumbashi");
+        using var sourceKeyA = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var sourceKeyB = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var destA = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        using var destB = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        var packetA = await ReadInitialPacket(sourceA, sourceKeyA, destA);
+        var packetB = await ReadInitialPacket(sourceB, sourceKeyB, destB);
+        await using (var failureHost = await OpenImportRecipe(Path.Combine(root, "failure-initial-transfer")))
+        {
+            using (var s = failureHost.Services.CreateScope())
+                await s.ServiceProvider.GetRequiredService<ScoliaDbContext>().Database.ExecuteSqlRawAsync("""
+                    CREATE TRIGGER fail_initial_receipt BEFORE INSERT ON CentralInitialSchoolReceipts
+                    BEGIN SELECT RAISE(ABORT,'panne synthétique'); END;
+                    """);
+            using (var s = failureHost.Services.CreateScope())
+            {
+                var setup = s.ServiceProvider.GetRequiredService<SetupService>();
+                await Assert.ThrowsAsync<DbUpdateException>(() => setup.InitializeTransferredRecipeAsync(packetA.Packet,
+                    packetA.Envelope, packetA.Scope, packetA.SourcePublic, packetA.ManifestDigest, destA));
+            }
+            using (var s = failureHost.Services.CreateScope())
+            {
+                var db = s.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+                Assert.Empty(await db.Schools.ToListAsync());
+                Assert.Empty(await db.AcademicYears.ToListAsync());
+                Assert.Empty(await db.Users.ToListAsync());
+                Assert.Empty(await db.CentralInitialSchoolReceipts.ToListAsync());
+            }
+        }
+        var central = Registry();
+        var destination = new NewSchoolBootstrap(central);
+        // A different tenant scope prevents staging before any volume is created.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => destination.PrepareTransferredRecipeAsync(packetA.Packet,
+            packetA.Envelope, packetB.Scope, packetA.SourcePublic, packetA.ManifestDigest, destA, "Africa/Lubumbashi"));
+        Assert.Equal(0, central.Health().Schools);
+        var a = await destination.PrepareTransferredRecipeAsync(packetA.Packet, packetA.Envelope, packetA.Scope,
+            packetA.SourcePublic, packetA.ManifestDigest, destA, "Africa/Lubumbashi");
+        var b = await destination.PrepareTransferredRecipeAsync(packetB.Packet, packetB.Envelope, packetB.Scope,
+            packetB.SourcePublic, packetB.ManifestDigest, destB, "Africa/Lubumbashi");
+        Assert.Equal(sourceA.SchoolId, a.SchoolId);
+        Assert.Equal(sourceB.SchoolId, b.SchoolId);
+        Assert.NotEqual(sourceA.DataDirectory, a.DataDirectory);
+        Assert.NotEqual(sourceB.DataDirectory, b.DataDirectory);
+        Assert.Equal(SchoolOrigin.OfflineCreated, a.Origin);
+        Assert.Equal(AuthorityStatus.ExternalPhone, a.Authority);
+        Assert.Equal(AuthorityStatus.ExternalPhone, b.Authority);
+        Assert.False(a.MayStart);
+        Assert.Throws<InvalidOperationException>(() => central.RequireWriterAuthorization(a.SchoolId));
+        var replay = await destination.PrepareTransferredRecipeAsync(packetA.Packet, packetA.Envelope, packetA.Scope,
+            packetA.SourcePublic, packetA.ManifestDigest, destA, "Africa/Lubumbashi");
+        Assert.Equal(a.DataDirectory, replay.DataDirectory);
+        Assert.Equal(2, central.Health().Schools);
+        await VerifyInitialIdentity(a, packetA.Packet.Manifest);
+        await VerifyInitialIdentity(b, packetB.Packet.Manifest);
+        // Source was never started as a listening server. Only the two synthetic destinations now
+        // run via the explicitly loopback-only test mode; production is still blocked by registry.
+        a = central.Accept(a.SchoolId, central.IssueInvitation(a.SchoolId));
+        b = central.Accept(b.SchoolId, central.IssueInvitation(b.SchoolId));
+        await using var relayServer = RelayApplication.Build(["--urls", "http://127.0.0.1:0"]);
+        await relayServer.StartAsync();
+        var relayAddress = relayServer.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        var relayUri = new UriBuilder(relayAddress) { Scheme = "ws" }.Uri.ToString();
+        MakeTestLink(a, relayUri);
+        MakeTestLink(b, relayUri);
+        await using var serverA = await DedicatedServer.StartAsync(a.DataDirectory, a.LoopbackPort, a.SchoolId, a.PrivateLinkPath, automaticRegistration: false);
+        await using var serverB = await DedicatedServer.StartAsync(b.DataDirectory, b.LoopbackPort, b.SchoolId, b.PrivateLinkPath, automaticRegistration: false);
+        using var auth = new GatewayAuth([
+            new(a.LoginCode!, a.SchoolId, new Uri($"http://127.0.0.1:{a.LoopbackPort}/")),
+            new(b.LoginCode!, b.SchoolId, new Uri($"http://127.0.0.1:{b.LoopbackPort}/"))
+        ]);
+        await using var gateway = RecipeGateway.Build(auth);
+        await gateway.StartAsync();
+        var origin = new Uri(gateway.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single() + "/");
+        await using var nativeA = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+        await using var nativeB = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+        Assert.Equal(CentralSchoolConnectionState.LoginRequired,
+            await nativeA.SignInAsync(a.LoginCode!, "secretariat", "Recette_OfflineB2026!"));
+        Assert.Equal(CentralSchoolConnectionState.Connected,
+            await nativeA.SignInAsync(a.LoginCode!, "secretariat", "Recette_OfflineA2026!"));
+        Assert.Equal(CentralSchoolConnectionState.Connected,
+            await nativeB.SignInAsync(b.LoginCode!, "secretariat", "Recette_OfflineB2026!"));
+        Assert.Equal(packetA.Packet.Manifest.Secretary.AccountId, nativeA.Identity!.AccountId);
+        Assert.Equal(packetB.Packet.Manifest.Secretary.AccountId, nativeB.Identity!.AccountId);
+        Assert.Equal(0, central.Health().ActiveCentralAuthorities);
+    }
+
+    private sealed record TestInitialTransfer(SignedInitialSchoolTransfer Packet, CredentialTransferEnvelope Envelope,
+        CredentialTransferScope Scope, byte[] SourcePublic, string ManifestDigest);
+
+    private static async Task<TestInitialTransfer> ReadInitialPacket(SchoolPlan plan, ECDsa sourceKey, ECDiffieHellman destination)
+    {
+        await using var host = await OpenImportRecipe(plan);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+        var school = await db.Schools.AsNoTracking().SingleAsync();
+        var year = await db.AcademicYears.AsNoTracking().Include(x => x.Periods).SingleAsync();
+        var secretary = await db.Users.AsNoTracking().SingleAsync();
+        Assert.Empty(await db.Students.ToListAsync());
+        Assert.Empty(await db.Promotions.ToListAsync());
+        Assert.Empty(await db.Receipts.ToListAsync());
+        var periods = year.Periods.OrderBy(x => x.Order).Select(x => new InitialPeriodIdentity(x.Id, x.Order, x.Month, x.CalendarYear, x.DueDate)).ToArray();
+        var sections = await db.Sections.AsNoTracking().OrderBy(x => x.Code).Select(x => new InitialSectionIdentity(x.Id, x.Code, x.Name)).ToArrayAsync();
+        var cycleRows = await db.SchoolCycles.AsNoTracking().ToListAsync();
+        var policies = await db.SchoolCycleFeePolicies.AsNoTracking().ToListAsync();
+        var cycles = cycleRows.Select(x => new InitialCycleIdentity(x.Id, policies.Single(y => y.SchoolCycleId == x.Id).Id, x.Kind.ToString())).ToArray();
+        var now = DateTimeOffset.UtcNow;
+        var manifest = new InitialSchoolTransferManifest(school.Id, Guid.NewGuid(), 1, Guid.NewGuid(), year.Id,
+            new BootstrapSchoolProfile(school.Name, school.ShortName, school.InstitutionType, school.Governance.ToString(),
+                school.CurrencyCode, school.CurrencySymbol, year.Label, periods[0].Month, periods.Length, 5),
+            new BootstrapAccount(secretary.Id, secretary.UserName, secretary.DisplayName, secretary.Role.ToString(),
+                secretary.IsActive, secretary.MustChangePassword, secretary.Version + 1), periods, sections, cycles, now.AddMinutes(9),
+            school.Motto, school.City, school.Phone);
+        var packet = InitialSchoolTransferProtocol.Sign(manifest, sourceKey);
+        var credentialScope = new CredentialTransferScope(school.Id, manifest.InstallationId, 1, secretary.Id,
+            manifest.Secretary.CredentialRevision, manifest.OperationId, now.AddMinutes(9),
+            CentralCredentialEnvelope.PublicKeyId(destination.ExportSubjectPublicKeyInfo()));
+        return new(packet, CentralCredentialEnvelope.Seal(credentialScope, secretary.PasswordHash, sourceKey,
+            destination.ExportSubjectPublicKeyInfo(), now), credentialScope, sourceKey.ExportSubjectPublicKeyInfo(),
+            Convert.ToHexString(SHA256.HashData(InitialSchoolTransferProtocol.Canonical(manifest))));
+    }
+
+    private static async Task VerifyInitialIdentity(SchoolPlan plan, InitialSchoolTransferManifest manifest)
+    {
+        await using var host = await OpenImportRecipe(plan);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+        var school = await db.Schools.AsNoTracking().SingleAsync();
+        var year = await db.AcademicYears.AsNoTracking().Include(x => x.Periods).SingleAsync();
+        Assert.Equal(manifest.SchoolId, school.Id);
+        Assert.Equal(manifest.AcademicYearId, year.Id);
+        Assert.Equal(manifest.Periods.Select(x => x.Id), year.Periods.OrderBy(x => x.Order).Select(x => x.Id));
+        Assert.Equal(manifest.Sections.Select(x => x.Id).Order(), (await db.Sections.Select(x => x.Id).ToArrayAsync()).Order());
+        Assert.Equal(manifest.Cycles.Select(x => x.Id).Order(), (await db.SchoolCycles.Select(x => x.Id).ToArrayAsync()).Order());
+        Assert.Equal(manifest.Cycles.Select(x => x.FeePolicyId).Order(), (await db.SchoolCycleFeePolicies.Select(x => x.Id).ToArrayAsync()).Order());
+        Assert.Equal(manifest.Secretary.AccountId, (await db.Users.SingleAsync()).Id);
+        Assert.Equal(manifest.OperationId, (await db.CentralInitialSchoolReceipts.SingleAsync()).OperationId);
+    }
+
     private sealed record TestTransfer(SignedBootstrapOperation Packet, CredentialTransferEnvelope Envelope, ApprovedAccountTransfer Approval);
 
     private static TestTransfer MakeTransfer(Guid school, Guid installation, Guid account, long revision, bool active, string verifier,
@@ -372,9 +523,11 @@ public sealed class NativeBootstrapTests : IDisposable
             new ApprovedAccountTransfer(scope, source.ExportSubjectPublicKeyInfo(), Role.Comptabilite, now.AddMinutes(9)));
     }
 
-    private static async Task<Microsoft.AspNetCore.Builder.WebApplication> OpenImportRecipe(SchoolPlan plan) =>
+    private static Task<Microsoft.AspNetCore.Builder.WebApplication> OpenImportRecipe(SchoolPlan plan) => OpenImportRecipe(plan.DataDirectory);
+
+    private static async Task<Microsoft.AspNetCore.Builder.WebApplication> OpenImportRecipe(string directory) =>
         await ScoliaHost.CreateAsync([
-            "--Scolia:Stockage:DataDirectory", plan.DataDirectory, "--Scolia:Reseau:ServeurDedie", "true",
+            "--Scolia:Stockage:DataDirectory", directory, "--Scolia:Reseau:ServeurDedie", "true",
             "--Scolia:Reseau:Port", "5080", "--Scolia:Reseau:AccesReseauLocal", "false", "--Scolia:Reseau:Https:Actif", "false",
             "--Scolia:Licence:AutomaticRegistration", "false", "--Scolia:Licence:ServiceUrl", "",
             "--Scolia:Central:Origin", "", "--Scolia:Central:CaptureBootstrapOutbox", "false",

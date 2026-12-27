@@ -20,6 +20,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     private static readonly SemaphoreSlim AuditChainLock = new(1, 1);
 
     public DbSet<SchoolProfile> Schools => Set<SchoolProfile>();
+    public DbSet<CentralInitialSchoolReceipt> CentralInitialSchoolReceipts => Set<CentralInitialSchoolReceipt>();
     public DbSet<SchoolCycle> SchoolCycles => Set<SchoolCycle>();
     public DbSet<SchoolCycleFeePolicy> SchoolCycleFeePolicies => Set<SchoolCycleFeePolicy>();
     public DbSet<SchoolCyclePeriod> SchoolCyclePeriods => Set<SchoolCyclePeriod>();
@@ -102,6 +103,14 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             b.Entity(type.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
         }
 
+        b.Entity<CentralInitialSchoolReceipt>(e =>
+        {
+            e.ToTable("CentralInitialSchoolReceipts");
+            e.HasKey(x => x.OperationId);
+            e.Property(x => x.OperationId).ValueGeneratedNever();
+            e.HasIndex(x => x.SchoolId).IsUnique();
+            e.Property(x => x.Digest).HasMaxLength(64);
+        });
         b.Entity<CentralAppliedAccountReceipt>(e =>
         {
             e.ToTable("CentralAppliedAccounts");
@@ -566,6 +575,8 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        if (ChangeTracker.Entries<CentralInitialSchoolReceipt>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Le reçu initial central est immuable.");
         if (ChangeTracker.Entries<CentralAppliedAccountReceipt>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Les reçus d'import central sont immuables.");
         // Seul AuditBuffer peut ajouter des événements chaînés. Interdire toute mutation EF directe.

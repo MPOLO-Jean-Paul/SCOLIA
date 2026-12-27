@@ -13,6 +13,7 @@ namespace Scolia.Application.Abstractions;
 public interface IAppDbContext
 {
     DbSet<SchoolProfile> Schools { get; }
+    DbSet<CentralInitialSchoolReceipt> CentralInitialSchoolReceipts { get; }
     DbSet<SchoolCycle> SchoolCycles { get; }
     DbSet<SchoolCycleFeePolicy> SchoolCycleFeePolicies { get; }
     DbSet<SchoolCyclePeriod> SchoolCyclePeriods { get; }

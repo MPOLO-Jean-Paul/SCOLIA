@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Scolia.Application.Abstractions;
 using Scolia.Application.Dtos;
 using Scolia.Domain.Academics;
@@ -27,9 +30,54 @@ public sealed class SetupService(IAppDbContext db, IWriteGate gate, IAuditLog au
         return $"{first}-{first + 1}";
     }
 
-    public Task<AppUser> InitializeAsync(SetupRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
+    public Task<AppUser> InitializeAsync(SetupRequest input, CancellationToken ct = default) => InitializeCoreAsync(input, null, ct);
+
+    private sealed record VerifiedInitialTransfer(InitialSchoolTransferManifest Manifest, string Verifier, string Digest);
+
+    /// <summary>Local coordinator recipe only; not exposed via the ordinary setup endpoint.
+    /// The operator has independently approved the exact source key and credential scope. It grants
+    /// no license, writer lease, or authority to accept a real source transfer.</summary>
+    public async Task<AppUser> InitializeTransferredRecipeAsync(SignedInitialSchoolTransfer packet,
+        CredentialTransferEnvelope envelope, CredentialTransferScope approvedScope, byte[] approvedSourcePublicKey,
+        string approvedManifestDigest, ECDiffieHellman destination, CancellationToken ct = default)
     {
-        if (await db.Users.AnyAsync(ct) || await db.Schools.AnyAsync(ct)) throw new ConflictException("SCOLIA est déjà configuré.");
+        var now = new DateTimeOffset(DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc));
+        var m = packet.Manifest;
+        if (!InitialSchoolTransferProtocol.Verify(packet, approvedSourcePublicKey, now) ||
+            approvedManifestDigest != Convert.ToHexString(SHA256.HashData(InitialSchoolTransferProtocol.Canonical(m))) ||
+            approvedScope.SchoolId != m.SchoolId || approvedScope.InstallationId != m.InstallationId ||
+            approvedScope.AuthorityGeneration != m.Generation || approvedScope.OperationId != m.OperationId ||
+            approvedScope.AccountId != m.Secretary.AccountId || approvedScope.Revision != m.Secretary.CredentialRevision)
+            throw new ForbiddenException("Autorisation de création transférée non reconnue.");
+        var bytes = CentralCredentialEnvelope.Open(envelope, approvedScope, approvedSourcePublicKey, destination, now);
+        try
+        {
+            var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { packet, envelope })));
+            var input = new SetupRequest(m.Profile.Name, m.Profile.ShortName, m.Motto, m.City, m.Phone,
+                m.Profile.CurrencyCode, m.Profile.CurrencySymbol, m.Profile.YearLabel, m.Profile.StartMonth, m.Profile.MonthCount,
+                m.Secretary.UserName, m.Secretary.DisplayName, "", false, LastOnTimeDay: m.Profile.LastOnTimeDay,
+                InstitutionType: m.Profile.InstitutionType, Governance: m.Profile.Governance,
+                InitialSchoolCycles: m.Profile.InstitutionType == InstitutionProfiles.ComplexeScolaire ? m.Cycles.Select(x => x.Kind).ToArray() : null,
+                InitialItmSections: m.Sections.Count > 0);
+            return await InitializeCoreAsync(input, new VerifiedInitialTransfer(m, Encoding.ASCII.GetString(bytes), digest), ct);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private Task<AppUser> InitializeCoreAsync(SetupRequest input, VerifiedInitialTransfer? transfer, CancellationToken ct) => gate.RunAsync(async () =>
+    {
+        if (await db.Users.AnyAsync(ct) || await db.Schools.AnyAsync(ct))
+        {
+            if (transfer is { } prior)
+            {
+                var receipt = await db.CentralInitialSchoolReceipts.AsNoTracking().SingleOrDefaultAsync(x => x.OperationId == prior.Manifest.OperationId, ct);
+                if (receipt is not null && receipt.Digest == prior.Digest && receipt.SchoolId == prior.Manifest.SchoolId &&
+                    receipt.AccountId == prior.Manifest.Secretary.AccountId &&
+                    await db.Schools.CountAsync(ct) == 1 && await db.Schools.AnyAsync(x => x.Id == receipt.SchoolId, ct))
+                    return await db.Users.SingleAsync(x => x.Id == receipt.AccountId, ct);
+            }
+            throw new ConflictException("SCOLIA est déjà configuré.");
+        }
         var userName = (input.AdminUserName ?? string.Empty).Trim().ToLowerInvariant();
         new ValidationBuilder()
             .Require(!string.IsNullOrWhiteSpace(input.SchoolName), "schoolName", "Nom de l'établissement obligatoire.")
@@ -38,7 +86,7 @@ public sealed class SetupService(IAppDbContext db, IWriteGate gate, IAuditLog au
             .Require(userName.Length is >= 3 and <= 40 && userName.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'), "adminUserName", "Identifiant de 3 à 40 caractères.")
             .Require(!string.IsNullOrWhiteSpace(input.AdminDisplayName), "adminDisplayName", "Nom du compte secrétariat obligatoire.")
             .ThrowIfInvalid();
-        PasswordPolicy.Validate(input.AdminPassword);
+        if (transfer is null) PasswordPolicy.Validate(input.AdminPassword);
         var institutionType = InstitutionProfiles.Canonicalize(string.IsNullOrWhiteSpace(input.InstitutionType) ? null : input.InstitutionType.Trim());
         if (!InstitutionProfiles.IsKnown(institutionType))
             throw new DomainException("typeEtablissement", "Type d'établissement inconnu.");
@@ -60,9 +108,22 @@ public sealed class SetupService(IAppDbContext db, IWriteGate gate, IAuditLog au
             // Le dollar se compte en cents ; le franc congolais reste en unités entières.
             WholeAmountsOnly = !string.Equals(input.CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase),
         };
+        if (transfer is { } importedSchool) school.Id = importedSchool.Manifest.SchoolId;
         db.Schools.Add(school);
-        if (input.InitialItmSections && institutionType == InstitutionProfiles.ItmIm && !input.LoadDemoData)
-            db.Sections.AddRange(ItmConfiguration.Sections.Select(x => new Section { Code = x.Code, Name = x.Label }));
+        var initialSections = input.InitialItmSections && institutionType == InstitutionProfiles.ItmIm && !input.LoadDemoData
+            ? ItmConfiguration.Sections.Select(x => new Section { Code = x.Code, Name = x.Label }).ToList() : [];
+        if (transfer is { } importedSections)
+        {
+            if (importedSections.Manifest.Sections.Count != initialSections.Count)
+                throw new DomainException("sections", "Les sections initiales ne correspondent pas au manifeste.");
+            foreach (var section in initialSections)
+            {
+                var expected = importedSections.Manifest.Sections.SingleOrDefault(x => x.Code == section.Code && x.Name == section.Name)
+                    ?? throw new DomainException("sections", "Section initiale différente du catalogue.");
+                section.Id = expected.Id;
+            }
+        }
+        db.Sections.AddRange(initialSections);
         if (input.LastOnTimeDay is < 1 or > 28)
             throw new DomainException("echeance", "Le dernier jour autorisé sans retard doit être compris entre 1 et 28.");
         var count = input.EndMonth is { } endMonth
@@ -70,6 +131,20 @@ public sealed class SetupService(IAppDbContext db, IWriteGate gate, IAuditLog au
             : input.MonthCount;
         var year = SchoolService.BuildYear(input.YearLabel, input.StartMonth, count, input.LastOnTimeDay + 1);
         year.IsCurrent = true;
+        if (transfer is { } importedYear)
+        {
+            year.Id = importedYear.Manifest.AcademicYearId;
+            if (year.Periods.Count != importedYear.Manifest.Periods.Count)
+                throw new DomainException("periodes", "Nombre de périodes différent du manifeste.");
+            foreach (var period in year.Periods)
+            {
+                var exact = importedYear.Manifest.Periods.SingleOrDefault(x => x.Order == period.Order && x.Month == period.Month &&
+                    x.CalendarYear == period.CalendarYear && x.DueDate == period.DueDate)
+                    ?? throw new DomainException("periodes", "Calendrier différent du manifeste signé.");
+                period.Id = exact.Id;
+                period.AcademicYearId = year.Id;
+            }
+        }
         db.AcademicYears.Add(year);
         // Le nouvel assistant peut déclarer les cycles du complexe dès l'installation.
         // Un ancien client sans ce champ conserve le parcours Paramètres > Cycles scolaires.
@@ -99,20 +174,38 @@ public sealed class SetupService(IAppDbContext db, IWriteGate gate, IAuditLog au
         }
         else if (initialCycle is not null)
             SchoolCycleRules.ValidateOffering(school, initialCycles);
+        if (transfer is { } importedCycles && importedCycles.Manifest.Cycles.Count != initialCycles.Count)
+            throw new DomainException("cycles", "Cycles initiaux différents du manifeste.");
         foreach (var cycle in initialCycles)
         {
-            db.SchoolCycles.Add(cycle);
-            db.SchoolCycleFeePolicies.Add(new SchoolCycleFeePolicy
+            var policy = new SchoolCycleFeePolicy { SchoolCycleId = cycle.Id, AcademicYearId = year.Id, ChargeMonthlyTuition = false, MonthlyAmount = 0 };
+            if (transfer is { } transferredCycle)
             {
-                SchoolCycleId = cycle.Id, AcademicYearId = year.Id,
-                ChargeMonthlyTuition = false, MonthlyAmount = 0,
-            });
+                var exact = transferredCycle.Manifest.Cycles.SingleOrDefault(x => x.Kind == cycle.Kind.ToString())
+                    ?? throw new DomainException("cycles", "Cycle initial absent du manifeste.");
+                cycle.Id = exact.Id;
+                policy.Id = exact.FeePolicyId;
+                policy.SchoolCycleId = cycle.Id;
+            }
+            db.SchoolCycles.Add(cycle);
+            db.SchoolCycleFeePolicies.Add(policy);
         }
         var admin = new AppUser
         {
             UserName = userName, NormalizedUserName = TextKey.Normalize(userName), DisplayName = input.AdminDisplayName.Trim(),
-            Role = Role.Secretariat, PasswordHash = passwords.Hash(input.AdminPassword),
+            Role = Role.Secretariat, PasswordHash = transfer?.Verifier ?? passwords.Hash(input.AdminPassword),
         };
+        if (transfer is { } importedAdmin)
+        {
+            admin.Id = importedAdmin.Manifest.Secretary.AccountId;
+            admin.MustChangePassword = importedAdmin.Manifest.Secretary.MustChangePassword;
+            db.CentralInitialSchoolReceipts.Add(new CentralInitialSchoolReceipt
+            {
+                OperationId = importedAdmin.Manifest.OperationId, SchoolId = school.Id, InstallationId = importedAdmin.Manifest.InstallationId,
+                AccountId = admin.Id, AcademicYearId = year.Id, Generation = importedAdmin.Manifest.Generation,
+                CredentialRevision = importedAdmin.Manifest.Secretary.CredentialRevision, Digest = importedAdmin.Digest, AppliedUtc = clock.UtcNow
+            });
+        }
         db.Users.Add(admin);
         var others = new List<AppUser>();
         foreach (var account in input.Accounts ?? [])

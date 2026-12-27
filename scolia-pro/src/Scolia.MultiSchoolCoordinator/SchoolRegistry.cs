@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace Scolia.MultiSchoolCoordinator;
 
 /// <summary>Control plane only. The actual native school server remains the sole business writer.</summary>
-public enum SchoolOrigin { NewSchool, ExistingPhone }
+public enum SchoolOrigin { NewSchool, ExistingPhone, OfflineCreated }
 public enum EnrollmentStatus { Prepared, InvitationIssued, Enrolled }
 public enum AuthorityStatus { Unassigned, ExternalPhone }
 
@@ -68,7 +68,7 @@ public sealed class SchoolRegistry
     public SchoolPlan Prepare(Guid schoolId, SchoolOrigin origin, string timeZone)
     {
         NeedSchoolId(schoolId);
-        if (!Enum.IsDefined(origin)) throw new ArgumentException("Origine inconnue.");
+        if (!Enum.IsDefined(origin) || origin == SchoolOrigin.OfflineCreated) throw new ArgumentException("Origine inconnue ou import signé requis.");
         ValidateTimeZone(timeZone);
         using var lease = Acquire();
         var state = Read();
@@ -119,7 +119,7 @@ public sealed class SchoolRegistry
     /// database created by the real SetupService, never supplied by a remote caller.
     /// Data is already stopped/closed before this atomic move. The central writer gate stays closed.
     /// </summary>
-    internal SchoolPlan AdoptBootstrapStage(string stage, Guid schoolId, string timeZone)
+    internal SchoolPlan AdoptBootstrapStage(string stage, Guid schoolId, string timeZone, bool importedOffline = false)
     {
         NeedSchoolId(schoolId);
         ValidateTimeZone(timeZone);
@@ -148,9 +148,18 @@ public sealed class SchoolRegistry
             command.CommandText = "PRAGMA quick_check";
             if (command.ExecuteScalar() as string != "ok") throw new InvalidDataException("Intégrité de la base non confirmée.");
             command.CommandText = "SELECT Id FROM Etablissement LIMIT 2";
-            using var reader = command.ExecuteReader();
-            if (!reader.Read() || !Guid.TryParse(reader.GetString(0), out var actual) || actual != schoolId || reader.Read())
-                throw new InvalidDataException("Identité native d'établissement inattendue.");
+            using (var reader = command.ExecuteReader())
+            {
+                if (!reader.Read() || !Guid.TryParse(reader.GetString(0), out var actual) || actual != schoolId || reader.Read())
+                    throw new InvalidDataException("Identité native d'établissement inattendue.");
+            }
+            if (importedOffline)
+            {
+                command.CommandText = "SELECT SchoolId FROM CentralInitialSchoolReceipts LIMIT 2";
+                using var receipt = command.ExecuteReader();
+                if (!receipt.Read() || !Guid.TryParse(receipt.GetString(0), out var receiptSchool) || receiptSchool != schoolId || receipt.Read())
+                    throw new InvalidDataException("Reçu initial signé absent de la base préparée.");
+            }
         }
         if (state.Schools.Any(s => s.SchoolId == schoolId || UnixAccount(s.SchoolId) == UnixAccount(schoolId)))
             throw new InvalidOperationException("Identité ou compte Unix déjà réservé.");
@@ -159,7 +168,8 @@ public sealed class SchoolRegistry
         if (port == 0) throw new InvalidOperationException("Capacité du coordinateur atteinte.");
         var destination = TenantDirectory(schoolId);
         if (PathExists(destination)) throw new InvalidOperationException("Dossier scolaire déjà présent.");
-        var entry = new SchoolEntry(schoolId, SchoolOrigin.NewSchool, AuthorityStatus.Unassigned,
+        var entry = new SchoolEntry(schoolId, importedOffline ? SchoolOrigin.OfflineCreated : SchoolOrigin.NewSchool,
+            importedOffline ? AuthorityStatus.ExternalPhone : AuthorityStatus.Unassigned,
             EnrollmentStatus.Prepared, port, timeZone, clock.GetUtcNow(), DatabasePrepared: true);
         // Same filesystem, unique destination. If the manifest write fails, leave an orphan for
         // supervised recovery, never silently delete the school or use it as an active authority.
@@ -209,6 +219,13 @@ public sealed class SchoolRegistry
         Replace(state, enrolled);
         Write(state);
         return PlanOf(enrolled);
+    }
+
+    internal SchoolPlan? FindPrepared(Guid schoolId)
+    {
+        using var lease = Acquire();
+        var entry = Read().Schools.SingleOrDefault(x => x.SchoolId == schoolId);
+        return entry is null ? null : PlanOf(entry);
     }
 
     public SchoolPlan Plan(Guid schoolId)
@@ -281,8 +298,9 @@ public sealed class SchoolRegistry
             NeedSchoolId(s.SchoolId);
             ValidateTimeZone(s.TimeZone);
             if (s.Port is < FirstPort or > LastPort || !Enum.IsDefined(s.Origin) || !Enum.IsDefined(s.Enrollment) ||
-                s.Authority != (s.Origin == SchoolOrigin.ExistingPhone ? AuthorityStatus.ExternalPhone : AuthorityStatus.Unassigned) ||
-                (s.DatabasePrepared && s.Origin != SchoolOrigin.NewSchool) ||
+                s.Authority != (s.Origin is SchoolOrigin.ExistingPhone or SchoolOrigin.OfflineCreated ? AuthorityStatus.ExternalPhone : AuthorityStatus.Unassigned) ||
+                (s.DatabasePrepared && s.Origin == SchoolOrigin.ExistingPhone) ||
+                (s.Origin == SchoolOrigin.OfflineCreated && !s.DatabasePrepared) ||
                 (s.Enrollment == EnrollmentStatus.Enrolled) != (s.LoginCode is { Length: 20 } code && code.All(char.IsAsciiHexDigit) && code == code.ToUpperInvariant()) ||
                 (s.Enrollment == EnrollmentStatus.InvitationIssued) != (s.InvitationDigest is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit) && s.InvitationExpiresUtc.HasValue) ||
                 (s.Enrollment != EnrollmentStatus.InvitationIssued && (s.InvitationDigest is not null || s.InvitationExpiresUtc is not null)))
