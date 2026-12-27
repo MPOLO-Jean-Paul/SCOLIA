@@ -362,6 +362,9 @@ public static class LicenseMutationPolicy
             !path.AsSpan(backupPrefix.Length,
                 path.Length - backupPrefix.Length - backupSuffix.Length).Contains('/'))
             return true;
+        // Un retrait volontaire crée exclusivement une archive chiffrée et ferme l'ancienne
+        // autorité ; le futur hôte reste soumis à sa licence, jamais une réactivation métier.
+        if (method == "POST" && path == "/api/serveur-transfert/retirer") return true;
         // Sauvegarde et relève en ligne : jamais bloquées par la licence (protéger les données
         // n'est pas les modifier). Les permissions BackupManage restent obligatoires.
         if (method == "POST" && path.StartsWith("/api/nuage/", StringComparison.Ordinal)) return true;

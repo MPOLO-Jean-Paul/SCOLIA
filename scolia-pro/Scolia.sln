@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -24,6 +24,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scolia.Mobile.Tests", "tests\Scolia.Mobile.Tests\Scolia.Mobile.Tests.csproj", "{F4A7EBC5-AB6A-4383-835D-F78DCE74B749}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scolia.Relay", "src\Scolia.Relay\Scolia.Relay.csproj", "{087B17B3-7A22-456E-99B2-EC29F2D487A5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scolia.DedicatedHost", "src\Scolia.DedicatedHost\Scolia.DedicatedHost.csproj", "{99EB95A5-E598-4369-8D23-9E935443FC3E}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -143,6 +145,18 @@ Global
 		{087B17B3-7A22-456E-99B2-EC29F2D487A5}.Release|x64.Build.0 = Release|Any CPU
 		{087B17B3-7A22-456E-99B2-EC29F2D487A5}.Release|x86.ActiveCfg = Release|Any CPU
 		{087B17B3-7A22-456E-99B2-EC29F2D487A5}.Release|x86.Build.0 = Release|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Debug|x64.Build.0 = Debug|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Debug|x86.Build.0 = Debug|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Release|x64.ActiveCfg = Release|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Release|x64.Build.0 = Release|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Release|x86.ActiveCfg = Release|Any CPU
+		{99EB95A5-E598-4369-8D23-9E935443FC3E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -156,5 +170,6 @@ Global
 		{A9B6D315-D460-4F08-959F-DE96368F2B7E} = {A51ECCAE-DEEA-45A3-A0B0-D6724A217BEA}
 		{0F58487F-33DE-4700-894C-1BCF80A077EC} = {69CFDED4-126C-4338-9F26-0CEFE6378AAC}
 		{F4A7EBC5-AB6A-4383-835D-F78DCE74B749} = {69CFDED4-126C-4338-9F26-0CEFE6378AAC}
+		{99EB95A5-E598-4369-8D23-9E935443FC3E} = {A51ECCAE-DEEA-45A3-A0B0-D6724A217BEA}
 	EndGlobalSection
 EndGlobal

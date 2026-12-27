@@ -43,6 +43,11 @@ public static class ScoliaHost
 
         // Données à côté de l'exécutable (copie portable), sauf configuration contraire.
         var defaultData = Path.Combine(AppContext.BaseDirectory, "donnees");
+        var configuredData = builder.Configuration["Scolia:Stockage:DataDirectory"];
+        var initialData = string.IsNullOrWhiteSpace(configuredData) ? defaultData : Path.GetFullPath(Environment.ExpandEnvironmentVariables(configuredData));
+        var retiredAtStartup = AuthorityHandoff.WasRetired(initialData);
+        if (retiredAtStartup && builder.Configuration.GetValue("Scolia:Reseau:ServeurDedie", false))
+            throw new InvalidOperationException("Ce volume appartient à une autorité retirée. Restaurez l'archive finale sur un nouveau volume.");
 
         builder.Host.UseSerilog((context, configuration) =>
         {
@@ -57,10 +62,17 @@ public static class ScoliaHost
         });
 
         var port = builder.Configuration.GetValue("Scolia:Reseau:Port", 5080);
-        var lan = builder.Configuration.GetValue("Scolia:Reseau:AccesReseauLocal", false);
+        var lan = !retiredAtStartup && builder.Configuration.GetValue("Scolia:Reseau:AccesReseauLocal", false);
         // Migration volontaire : aucun changement de port ou de protocole sans certificat
         // configuré et approuvé sur tous les clients. Ne pas créer un certificat éphémère.
+        var dedicated = builder.Configuration.GetValue("Scolia:Reseau:ServeurDedie", false);
+        if (dedicated && (embedded is not null || lan || builder.Configuration.GetSection("Kestrel:Endpoints").Exists()
+            || !Path.IsPathFullyQualified(builder.Configuration["Scolia:Stockage:DataDirectory"] ?? string.Empty)
+            || port is < 1024 or > 65535))
+            throw new InvalidOperationException("Le serveur dédié exige un dossier de données absolu, un port local et aucun autre point d'écoute.");
         var httpsEnabled = builder.Configuration.GetValue("Scolia:Reseau:Https:Actif", false);
+        if (dedicated && httpsEnabled)
+            throw new InvalidOperationException("Le serveur dédié utilise exclusivement le relais chiffré vers son API locale.");
         var scheme = httpsEnabled ? "https" : "http";
         var configuredUrls = builder.Configuration["urls"] ?? Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
         X509Certificate2? httpsCertificate = null;
@@ -82,7 +94,7 @@ public static class ScoliaHost
             if (httpsCertificate.NotBefore.ToUniversalTime() > now || httpsCertificate.NotAfter.ToUniversalTime() <= now)
                 throw new InvalidOperationException("Le certificat HTTPS est expiré ou n'est pas encore valide.");
         }
-        var desktop = embedded is null && OperatingSystem.IsWindows() && Environment.UserInteractive && !Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService();
+        var desktop = !dedicated && embedded is null && OperatingSystem.IsWindows() && Environment.UserInteractive && !Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService();
 
         // Deuxième lancement sur le même poste : on rouvre la fenêtre au lieu de démarrer un second serveur.
         if (desktop && DesktopLauncher.AlreadyRunning(port))
@@ -97,6 +109,12 @@ public static class ScoliaHost
         builder.WebHost.ConfigureKestrel(k =>
         {
             k.Limits.MaxRequestBodySize = 60 * 1024 * 1024;
+            // Le processus dédié ne publie jamais l'API HTTP sur Internet ; le relais WSS
+            // chiffre de bout en bout et vérifie chaque appareil. Aucun autre bind.
+            if (dedicated || retiredAtStartup) k.Listen(IPAddress.Loopback, port, listen =>
+            {
+                if (httpsCertificate is not null) listen.UseHttps(httpsCertificate);
+            });
             if (httpsCertificate is not null)
                 k.ConfigureHttpsDefaults(options => options.ServerCertificate = httpsCertificate);
         });
@@ -116,18 +134,30 @@ public static class ScoliaHost
         // répliqué à tous les clients via la même API. Secrets protégés localement.
         builder.Services.AddDataProtection();
         builder.Services.AddSingleton<SchoolLicenseService>();
-        builder.Services.AddHostedService(sp => sp.GetRequiredService<SchoolLicenseService>());
+        if (!retiredAtStartup) builder.Services.AddHostedService(sp => sp.GetRequiredService<SchoolLicenseService>());
         // Continuité en ligne : sauvegardes chiffrées par l'école et relève des opérations faites pendant une coupure.
         builder.Services.AddSingleton<Scolia.Api.Cloud.CloudDispatcher>();
         builder.Services.AddSingleton<Scolia.Api.Cloud.CloudContinuityService>();
-        builder.Services.AddHostedService(sp => sp.GetRequiredService<Scolia.Api.Cloud.CloudContinuityService>());
+        if (!retiredAtStartup) builder.Services.AddHostedService(sp => sp.GetRequiredService<Scolia.Api.Cloud.CloudContinuityService>());
         builder.Services.AddSingleton(sp => new RecoveryKeyStore(sp.GetRequiredService<IOptions<ScoliaStorageOptions>>().Value.DataDirectory));
         builder.Services.AddSingleton(sp => new DevicePairingRegistry(sp.GetRequiredService<IOptions<ScoliaStorageOptions>>().Value.DataDirectory));
-        if (embedded is not null)
+        if (embedded is not null || dedicated)
         {
-            // Serveur dans l'application : les clés des sessions restent avec les données, une session survit à un redémarrage.
-            builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(embedded.DataDirectory, "cles")));
-            embedded.ConfigureServices?.Invoke(builder.Services);
+            // Clés de cookies et du nuage persistantes sur le volume scolaire ;
+            // le compte système du service doit être seul à lire ce dossier.
+            builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(
+                embedded?.DataDirectory ?? builder.Configuration["Scolia:Stockage:DataDirectory"]!, "cles")));
+            embedded?.ConfigureServices?.Invoke(builder.Services);
+        }
+        builder.Services.AddSingleton(sp => new DataDirectoryLease(sp.GetRequiredService<IOptions<ScoliaStorageOptions>>().Value.DataDirectory));
+        builder.Services.AddSingleton(sp => new AuthorityHandoff(sp.GetRequiredService<IOptions<ScoliaStorageOptions>>().Value.DataDirectory));
+        if (retiredAtStartup)
+        {
+            // Ouverture locale en lecture uniquement pour récupérer l'archive si le
+            // précédent téléchargement a été interrompu. Pas de relance des tâches métier.
+            var background = builder.Services.Where(service => service.ServiceType == typeof(IHostedService) &&
+                service.ImplementationType?.Name is "AutomaticBackupWorker" or "ParentNotificationWorker" or "DailyReportWorker" or "LanAnnouncer").ToArray();
+            foreach (var service in background) builder.Services.Remove(service);
         }
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
@@ -165,8 +195,19 @@ public static class ScoliaHost
         builder.Services.Configure<ForwardedHeadersOptions>(o => o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
 
         var app = builder.Build();
-        await app.Services.InitializeDatabaseAsync();
-        app.Services.GetRequiredService<RecoveryKeyStore>().EnsureCreated();
+        try
+        {
+            // Avant la première migration SQLite ou écriture : ne jamais ouvrir deux
+            // serveurs sur le même répertoire (y compris avec un autre port).
+            _ = app.Services.GetRequiredService<DataDirectoryLease>();
+            await app.Services.InitializeDatabaseAsync();
+            app.Services.GetRequiredService<RecoveryKeyStore>().EnsureCreated();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
 
         app.UseExceptionHandler();
         app.UseResponseCompression();
@@ -204,6 +245,29 @@ public static class ScoliaHost
             },
         });
         app.UseRateLimiter();
+        // Retrait volontaire local : attendre les appels métier déjà en cours ;
+        // ne jamais laisser l'ancienne base redevenir une autorité par restauration.
+        app.Use(async (http, next) =>
+        {
+            if (!http.Request.Path.StartsWithSegments("/api")) { await next(); return; }
+            var handoff = http.RequestServices.GetRequiredService<AuthorityHandoff>();
+            if (handoff.IsRetired)
+            {
+                if (AuthorityHandoff.RecoveryOnly(http)) { await next(); return; }
+                http.Response.StatusCode = StatusCodes.Status410Gone;
+                await http.Response.WriteAsJsonAsync(new { title = "Ancien serveur retiré. Rejoignez le nouveau serveur de votre établissement.", code = "serveur_retire" });
+                return;
+            }
+            if (http.Request.Path == "/api/serveur-transfert/retirer" || http.Request.Path == "/api/direct") { await next(); return; }
+            using var activity = handoff.Enter();
+            if (activity is null)
+            {
+                http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                await http.Response.WriteAsJsonAsync(new { title = "Transfert du serveur scolaire en cours : aucune écriture validée." });
+                return;
+            }
+            await next();
+        });
         app.UseAuthentication();
         // Opérations relevées en ligne et rejouées par ce serveur lui-même, au nom de leur auteur.
         app.UseCloudDispatch();
@@ -211,6 +275,15 @@ public static class ScoliaHost
         // l'autorisation individuelle : un appareil retiré est refusé dès l'appel suivant.
         app.Use(async (http, next) =>
         {
+            // L'installation initiale du poste dédié reste locale (SSH). Ne jamais
+            // laisser un relais accéder à la création de l'école ni au compte suggéré.
+            if (dedicated && http.Request.Headers["X-Scolia-Relay-Connection"] == "1" &&
+                http.Request.Path.StartsWithSegments("/api/installation") &&
+                !(http.Request.Path == "/api/installation" && HttpMethods.IsGet(http.Request.Method)))
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
             if (http.Request.Headers["X-Scolia-Relay-Connection"] == "1" &&
                 http.Request.Path.StartsWithSegments("/api") &&
                 !http.Request.Path.StartsWithSegments("/api/installation") &&
@@ -327,6 +400,7 @@ public static class ScoliaHost
 
         if (app.Environment.IsDevelopment()) app.MapOpenApi();
         app.MapScoliaEndpoints();
+        app.MapAuthorityHandoff();
         app.MapLicenseEndpoints();
         app.MapLiveEndpoints();
         app.MapCloudEndpoints();

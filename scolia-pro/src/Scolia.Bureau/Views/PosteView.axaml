@@ -94,6 +94,17 @@
       </Grid>
     </Border>
 
+    <!-- Transfert explicite de l'ancienne autorité scolaire : jamais automatique. -->
+    <Border Classes="card" Padding="16" IsVisible="{Binding ShowSourceTransfer}">
+      <StackPanel Spacing="{DynamicResource ContentGap6}">
+        <TextBlock Text="Transfert vers un serveur indépendant" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Text="Préparez le nouvel hôte avant de retirer ce téléphone ou cet ordinateur. Le transfert arrête les écritures et génère une archive finale chiffrée." Classes="muted" TextWrapping="Wrap" />
+        <TextBlock Text="Cet ancien serveur est retiré. Récupérez son archive si nécessaire ; rejoignez le nouvel hôte pour travailler." IsVisible="{Binding SourceRetired}" TextWrapping="Wrap" />
+        <Button Content="Retirer l’ancien serveur" Command="{Binding RetireSource}" IsVisible="{Binding CanRetireSource}" HorizontalAlignment="Stretch" />
+        <Button Content="Télécharger l’archive finale" Command="{Binding DownloadFinalArchive}" IsVisible="{Binding HasFinalArchive}" HorizontalAlignment="Stretch" />
+      </StackPanel>
+    </Border>
+
     <!-- ===== Poste relié : à quel serveur, et comment en changer ===== -->
     <TextBlock Text="Ce poste" Classes="sectiontitle" IsVisible="{Binding IsLinked}" />
     <Border Classes="card" Padding="0" IsVisible="{Binding IsLinked}">
@@ -105,6 +116,7 @@
             <TextBlock Text="{Binding ConnectionLine}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource FsSmall}" />
           </StackPanel>
         </Grid>
+        <Button infra:Icons.Lead="QrcodeScan" Classes="primary" Content="Relier un appareil" Command="{Binding ShowCode}" IsVisible="{Binding CanInviteDedicated}" Margin="18,0,18,12" HorizontalAlignment="Stretch" />
         <Border Height="1" Background="{DynamicResource LineBrush}" Margin="58,0,0,0" />
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource JoinActions}" Margin="58,12,18,10" />
       </StackPanel>

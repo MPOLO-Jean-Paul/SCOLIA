@@ -22,8 +22,8 @@ public sealed class PairingViewModel : Observable
         var machine = Platform.DeviceName ?? Environment.MachineName;
         var remote = RemoteConnection.Load();
         var invitation = remote is { Host: true, Enabled: true } && remote.Link.ExpiresUtc > DateTime.UtcNow ? remote.Link.Invitation() : null;
-        var localAvailable = Platform.IsMobile || PosteAdmin.LanEnabled();
-        Shared = localAvailable || invitation is not null;
+        var localAvailable = shell.IsServerComputer && (Platform.IsMobile || PosteAdmin.LanEnabled());
+        Shared = localAvailable || invitation is not null || shell.Api.IsLongDistance;
         InternetOnly = !localAvailable && invitation is not null;
         Code = PairingCode.ForThisServer(school, machine, localAvailable ? PosteAdmin.Addresses() : [], invitation);
         School = school;
@@ -101,24 +101,27 @@ public sealed class PairingViewModel : Observable
     }
 
     /// <summary>Wi-Fi fermé mais Internet actif : le code fonctionne, par Internet uniquement.</summary>
-    public bool InternetOnly { get; }
+    public bool InternetOnly { get; private set; }
     public RelayCommand OpenSharing { get; }
 
     private sealed record InvitationReply(string Token, DateTime ExpiresUtc);
+    private sealed record DedicatedLinkReply(string Invitation, bool Connected);
     public PairingCode Code { get; private set; }
     public string School { get; }
     public string CodeText { get; private set; }
     public Bitmap? Image { get; private set; }
     public bool Ready => Image is not null && Code.AccessTicket is not null;
     public string ProgressText { get; private set; } = "Préparation d'une invitation sécurisée…";
-    public bool CanInvite => shell.IsServerComputer && shell.Can("utilisateurs.gerer");
+    // Les clients d'un serveur dédié peuvent inviter depuis leur propre compte ;
+    // la route serveur authentifiée confirme réellement ce mode avant émission.
+    public bool CanInvite => (shell.IsServerComputer || shell.Api.IsLongDistance) && shell.Can("utilisateurs.gerer");
     public AsyncCommand Renew { get; }
 
     private async Task RenewInvitationAsync()
     {
         if (!CanInvite)
         {
-            ProgressText = "Seul un responsable connecté sur le serveur peut inviter un appareil.";
+            ProgressText = "Seul un responsable autorisé peut inviter un appareil.";
             Raise(nameof(ProgressText));
             return;
         }
@@ -137,7 +140,25 @@ public sealed class PairingViewModel : Observable
         Raise(nameof(Ready));
         try
         {
+            var server = shell.Api.Server;
+            var session = shell.Session;
+            if (!shell.IsServerComputer)
+            {
+                // Pas de route de remplacement inventée depuis un appareil client.
+                // La réponse fraîche du même serveur certifie la liaison dédiée.
+                var info = await shell.Api.GetFreshAsync<DedicatedLinkReply>("api/serveur-dedie/liaison");
+                var link = Scolia.Transport.RemoteLink.Parse(info.Invitation);
+                if (!info.Connected || link.VirtualServer != server || shell.Api.Server != server || shell.Session != session)
+                    throw new InvalidOperationException("La liaison du serveur dédié ne correspond plus à cette session.");
+                Code = PairingCode.ForThisServer(School, "Serveur indépendant", [], info.Invitation);
+                InternetOnly = true;
+                Shared = true;
+                Routes = [new(Material.Icons.MaterialIconKind.Web, "Serveur indépendant", "Internet chiffré · invitation valable 5 minutes")];
+                Raise(nameof(Routes)); Raise(nameof(HasRoutes)); Raise(nameof(InternetOnly)); Raise(nameof(Shared)); Raise(nameof(NotShared));
+            }
             var invite = await shell.Api.SendAsync<InvitationReply>(HttpMethod.Post, "api/jumelage/inviter", new { });
+            if (shell.Api.Server != server || shell.Session != session)
+                throw new InvalidOperationException("La session a changé pendant l'invitation.");
             Code = Code with { AccessTicket = invite.Token };
             if (Code.Addresses.Count == 0 && !Code.HasInvitation)
             {
@@ -159,7 +180,7 @@ public sealed class PairingViewModel : Observable
             Raise(nameof(Image));
             Raise(nameof(Ready));
         }
-        catch (Exception ex) when (ex is Api.ApiException or HttpRequestException or TaskCanceledException or IOException)
+        catch (Exception ex) when (ex is Api.ApiException or HttpRequestException or TaskCanceledException or IOException or FormatException or InvalidOperationException)
         {
             ProgressText = "Impossible de générer l'invitation. Vérifiez l'accès au serveur et vos autorisations.";
         }
