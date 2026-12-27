@@ -15,7 +15,28 @@ public static class IdentityCardDesign
     public static float LeftMarginMm(bool back) => back
         ? 210f - StudentCardRules.MarginMm - (2 * StudentCardRules.CardWidthMm + StudentCardRules.ColumnGapMm)
         : StudentCardRules.MarginMm;
-    public static bool Institutional(CardDocument d) => d.IdentityStyle == StudentIdentityStyle.Institutional;
+    // Formule officielle demandée par l'établissement : conserver mot pour mot.
+    public static IReadOnlyList<string> AssistanceLines { get; } =
+    [
+        "Les autorités tant civiles, policières que militaires",
+        "sont priées de porter assistance au porteur",
+        "de la présente carte."
+    ];
+    public static IReadOnlyList<string> RestitutionLines { get; } =
+    [
+        "En cas de perte, veuillez restituer cette carte",
+        "au secrétariat de l’établissement."
+    ];
+    public const float AssistanceTopMm = 22.6f;
+    public const float AssistanceStepMm = 3.65f;
+    public const float AssistancePt = 7.5f;
+    public const float RestitutionTopMm = 34f;
+    public const float RestitutionStepMm = 2.8f;
+    public const float RestitutionPt = 6.8f;
+    public const float BackYearTopMm = 39.2f;
+    public const float BackYearHeightMm = 3.1f;
+    public const float SealTopMm = 42.5f;
+    public const float SealHeightMm = 7.4f;
     public static bool Emphasized(int field) => field is 0 or 2 or 4;
     public const float TitleTopMm = 16.8f;
     public const float TitleHeightMm = 5.2f;

@@ -533,13 +533,9 @@ public sealed class SkiaDocumentService : IDocumentService
             var baseline = y + Mm(top) + (Mm(height) - (metrics.Descent - metrics.Ascent)) / 2 - metrics.Ascent;
             Draw(canvas, text, x + (w - font.MeasureText(text)) / 2, baseline, font, PdfFlow.Color(color), 0);
         }
-        var institutional = IdentityCardDesign.Institutional(d);
-        if (institutional)
-            f.Fill(x, y + Mm(IdentityCardDesign.TitleTopMm), w, Mm(IdentityCardDesign.TitleHeightMm), IdentityCardDesign.Ink);
-        else
-            f.Fill(x + Mm(4.1f), y + Mm(17.5f), Mm(1.2f), Mm(4.2f), card.Color.StartsWith('#') ? card.Color : "#" + card.Color);
+        f.Fill(x, y + Mm(IdentityCardDesign.TitleTopMm), w, Mm(IdentityCardDesign.TitleHeightMm), IdentityCardDesign.Ink);
         Center(IdentityCardDesign.Title(d.Kind), "Roboto-Bold.ttf", IdentityCardDesign.TitlePt,
-            IdentityCardDesign.TitleTopMm, IdentityCardDesign.TitleHeightMm, institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
+            IdentityCardDesign.TitleTopMm, IdentityCardDesign.TitleHeightMm, "#FFFFFF");
         Center(IdentityCardDesign.Year(d), "Roboto-Regular.ttf", IdentityCardDesign.YearPt,
             IdentityCardDesign.YearTopMm, IdentityCardDesign.YearHeightMm, CardDesign.HeaderMuted);
         var hasPhoto = card.IdentityPhoto is { Length: > 0 };
@@ -579,10 +575,8 @@ public sealed class SkiaDocumentService : IDocumentService
 
     private static void IdentityBack(PdfFlow f, CardDocument d, CardItem card, float x, float y, float w)
     {
-        var institutional = IdentityCardDesign.Institutional(d);
         var band = card.Color.StartsWith('#') ? card.Color : "#" + card.Color;
-        if (institutional) f.Fill(x, y + Mm(IdentityCardDesign.TitleTopMm), w, Mm(IdentityCardDesign.TitleHeightMm), IdentityCardDesign.Ink);
-        else f.Fill(x + Mm(4.1f), y + Mm(17.5f), Mm(1.2f), Mm(4.2f), band);
+        f.Fill(x, y + Mm(IdentityCardDesign.TitleTopMm), w, Mm(IdentityCardDesign.TitleHeightMm), IdentityCardDesign.Ink);
         void Center(string value, float top, float height, float size, bool bold, string color)
         {
             using var probe = CardText(bold ? "Roboto-Bold.ttf" : "Roboto-Regular.ttf", size);
@@ -593,12 +587,16 @@ public sealed class SkiaDocumentService : IDocumentService
                 y + Mm(top) + (Mm(height) - (metrics.Descent - metrics.Ascent)) / 2 - metrics.Ascent, font, PdfFlow.Color(color), 0);
         }
         Center("INFORMATIONS", IdentityCardDesign.TitleTopMm, IdentityCardDesign.TitleHeightMm, IdentityCardDesign.TitlePt, true,
-            institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
-        Center("En cas de perte, veuillez restituer cette carte", 23.1f, 3.7f, 8, false, IdentityCardDesign.BodyInk);
-        Center("au secrétariat de l’établissement.", 26.8f, 3.7f, 8, false, IdentityCardDesign.BodyInk);
-        Center(IdentityCardDesign.Year(d), 31.3f, 4.2f, 8, true, IdentityCardDesign.BodyInk);
-        f.Stroke(x + Mm(5.5f), y + Mm(38f), w - Mm(11f), Mm(9f), IdentityCardDesign.PhotoBorder, 0.5f);
-        Center("Signature / cachet de l’établissement", 38.5f, 3.1f, 6.8f, false, CardDesign.HeaderMuted);
+            "#FFFFFF");
+        for (var i = 0; i < IdentityCardDesign.AssistanceLines.Count; i++)
+            Center(IdentityCardDesign.AssistanceLines[i], IdentityCardDesign.AssistanceTopMm + i * IdentityCardDesign.AssistanceStepMm,
+                IdentityCardDesign.AssistanceStepMm, IdentityCardDesign.AssistancePt, false, IdentityCardDesign.BodyInk);
+        for (var i = 0; i < IdentityCardDesign.RestitutionLines.Count; i++)
+            Center(IdentityCardDesign.RestitutionLines[i], IdentityCardDesign.RestitutionTopMm + i * IdentityCardDesign.RestitutionStepMm,
+                IdentityCardDesign.RestitutionStepMm, IdentityCardDesign.RestitutionPt, false, IdentityCardDesign.BodyInk);
+        Center(IdentityCardDesign.Year(d), IdentityCardDesign.BackYearTopMm, IdentityCardDesign.BackYearHeightMm, 7.2f, true, IdentityCardDesign.BodyInk);
+        f.Stroke(x + Mm(5.5f), y + Mm(IdentityCardDesign.SealTopMm), w - Mm(11f), Mm(IdentityCardDesign.SealHeightMm), IdentityCardDesign.PhotoBorder, 0.5f);
+        Center("Signature / cachet de l’établissement", IdentityCardDesign.SealTopMm + 0.4f, 2.8f, 6.4f, false, CardDesign.HeaderMuted);
         f.Fill(x, y + Mm(CardDesign.BandTopMm), w, Mm(CardDesign.BandMm), band);
     }
 

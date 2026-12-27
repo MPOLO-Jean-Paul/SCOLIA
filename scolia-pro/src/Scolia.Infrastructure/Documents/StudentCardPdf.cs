@@ -135,14 +135,10 @@ internal static class StudentCardPdf
 
     private static void IdentityBody(LayersDescriptor layers, CardDocument d, CardItem card)
     {
-        var institutional = IdentityCardDesign.Institutional(d);
-        if (institutional)
-            At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm).Background(IdentityCardDesign.Ink);
-        else
-            At(layers, 4.1f, 17.5f, 1.2f, 4.2f).Background(Band(card.Color));
+        At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm).Background(IdentityCardDesign.Ink);
         At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
             .AlignCenter().AlignMiddle().ScaleToFit().Text(IdentityCardDesign.Title(d.Kind))
-            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).LineHeight(1f).FontColor(institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
+            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).LineHeight(1f).FontColor("#FFFFFF");
         At(layers, 0, IdentityCardDesign.YearTopMm, CardWidth, IdentityCardDesign.YearHeightMm)
             .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Year(d))
             .FontFamily("Roboto").FontSize(IdentityCardDesign.YearPt).FontColor(CardDesign.HeaderMuted);
@@ -178,22 +174,29 @@ internal static class StudentCardPdf
 
     private static void IdentityBack(LayersDescriptor layers, CardDocument d, CardItem card)
     {
-        var institutional = IdentityCardDesign.Institutional(d);
-        if (institutional)
-            At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm).Background(IdentityCardDesign.Ink);
-        else
-            At(layers, 4.1f, 17.5f, 1.2f, 4.2f).Background(Band(card.Color));
+        At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm).Background(IdentityCardDesign.Ink);
         At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
             .AlignCenter().AlignMiddle().ScaleToFit().Text("INFORMATIONS")
-            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor(institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
-        At(layers, 4.5f, 23.1f, CardWidth - 9f, 7.5f).AlignCenter().AlignMiddle()
-            .Text("En cas de perte, veuillez restituer cette carte au secrétariat de l’établissement.").FontFamily("Roboto")
-            .FontSize(8).FontColor(IdentityCardDesign.BodyInk);
-        At(layers, 0, 31.3f, CardWidth, 4.2f).AlignCenter().AlignMiddle()
-            .Text(IdentityCardDesign.Year(d)).FontFamily("Roboto").FontSize(8).Bold().FontColor(IdentityCardDesign.BodyInk);
-        At(layers, 5.5f, 38f, CardWidth - 11f, 9f).Border(0.5f).BorderColor(IdentityCardDesign.PhotoBorder)
-            .Padding(3).AlignTop().AlignCenter().Text("Signature / cachet de l’établissement")
-            .FontFamily("Roboto").FontSize(6.8f).FontColor(CardDesign.HeaderMuted);
+            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor("#FFFFFF");
+        void Center(string value, float top, float height, float size, bool bold = false)
+        {
+            At(layers, 4.5f, top, CardWidth - 9f, height).AlignCenter().AlignMiddle().ScaleToFit().Text(text =>
+            {
+                var span = text.Span(value).FontFamily("Roboto").FontSize(size).LineHeight(1f).FontColor(IdentityCardDesign.BodyInk);
+                if (bold) span.Bold();
+            });
+        }
+        for (var i = 0; i < IdentityCardDesign.AssistanceLines.Count; i++)
+            Center(IdentityCardDesign.AssistanceLines[i], IdentityCardDesign.AssistanceTopMm + i * IdentityCardDesign.AssistanceStepMm,
+                IdentityCardDesign.AssistanceStepMm, IdentityCardDesign.AssistancePt);
+        for (var i = 0; i < IdentityCardDesign.RestitutionLines.Count; i++)
+            Center(IdentityCardDesign.RestitutionLines[i], IdentityCardDesign.RestitutionTopMm + i * IdentityCardDesign.RestitutionStepMm,
+                IdentityCardDesign.RestitutionStepMm, IdentityCardDesign.RestitutionPt);
+        Center(IdentityCardDesign.Year(d), IdentityCardDesign.BackYearTopMm, IdentityCardDesign.BackYearHeightMm, 7.2f, true);
+        At(layers, 5.5f, IdentityCardDesign.SealTopMm, CardWidth - 11f, IdentityCardDesign.SealHeightMm)
+            .Border(0.5f).BorderColor(IdentityCardDesign.PhotoBorder)
+            .Padding(2).AlignTop().AlignCenter().Text("Signature / cachet de l’établissement")
+            .FontFamily("Roboto").FontSize(6.4f).LineHeight(1f).FontColor(CardDesign.HeaderMuted);
         At(layers, 0, CardDesign.BandTopMm, CardWidth, CardDesign.BandMm).Background(Band(card.Color));
     }
 

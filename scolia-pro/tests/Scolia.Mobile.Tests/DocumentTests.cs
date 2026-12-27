@@ -163,15 +163,16 @@ public sealed class DocumentTests
         foreach (var (kind, file) in new[] { (StudentCardKind.PupilIdentity, "cartes-identite-eleves"),
             (StudentCardKind.UniversityIdentity, "cartes-identite-etudiants") })
         {
-            foreach (var style in new[] { StudentIdentityStyle.Institutional, StudentIdentityStyle.Minimal })
-            {
             var applicableCards = kind == StudentCardKind.UniversityIdentity ? cards.Select(c => c with { Classe = "G2 MSI" }).ToList() : cards;
-            var doc = new CardDocument(header, "", "2026-2027", applicableCards, kind, style);
+            var doc = new CardDocument(header, "", "2026-2027", applicableCards, kind);
             Assert.Equal(8, StudentCardRules.CardsPerPage);
             Assert.Equal(85.6f, StudentCardRules.CardWidthMm);
             Assert.Equal(53.98f, StudentCardRules.CardHeightMm);
             Assert.True(IdentityCardDesign.FieldsTopMm + 4 * IdentityCardDesign.FieldStepMm + IdentityCardDesign.FieldHeightMm < CardDesign.BandTopMm);
             Assert.True(IdentityCardDesign.PhotoTopMm + IdentityCardDesign.PhotoHeightMm < CardDesign.BandTopMm);
+            Assert.Equal("Les autorités tant civiles, policières que militaires sont priées de porter assistance au porteur de la présente carte.",
+                string.Join(" ", IdentityCardDesign.AssistanceLines));
+            Assert.True(IdentityCardDesign.SealTopMm + IdentityCardDesign.SealHeightMm < CardDesign.BandTopMm);
             Assert.All(IdentityCardDesign.Fields(cards[0]), field => Assert.DoesNotContain("ANON-EXAM-SECRET", field));
             var mobile = phone.StudentCards(doc);
             AssertPdf(mobile, 4);
@@ -182,8 +183,7 @@ public sealed class DocumentTests
             }
             var desktop = new DocumentService().StudentCards(doc);
             Assert.StartsWith("%PDF", Encoding.ASCII.GetString(desktop, 0, 4));
-            Keep(file + (style == StudentIdentityStyle.Institutional ? "-A-institutionnelle" : "-B-minimale"), mobile, () => desktop);
-            }
+            Keep(file + "-A-institutionnelle", mobile, () => desktop);
         }
     }
 
