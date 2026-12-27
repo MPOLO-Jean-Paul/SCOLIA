@@ -58,7 +58,10 @@ public sealed record LeadershipDisplayRow(string Title,string Detail,string Stat
 public abstract class LeadershipListPage(ShellViewModel shell) : PageViewModel(shell)
 {
     public ObservableCollection<LeadershipDisplayRow> Rows { get; }=[];
-    protected void Replace(IEnumerable<LeadershipDisplayRow> rows) { Rows.Clear();foreach(var row in rows) Rows.Add(row); }
+    public virtual string Hint=>"";
+    public bool HasHint=>!string.IsNullOrWhiteSpace(Hint);
+    public bool IsEmpty=>Rows.Count==0;
+    protected void Replace(IEnumerable<LeadershipDisplayRow> rows) { Rows.Clear();foreach(var row in rows) Rows.Add(row);Raise(nameof(IsEmpty)); }
     protected static string Time(int n)=>$"{n/60:00}h{n%60:00}";
     protected static string Minutes(decimal n)=>$"{decimal.Floor(n/60):0} h {n%60:00.##} min";
     protected static readonly string[] Days=["","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
@@ -71,17 +74,18 @@ public sealed class LeadershipWeekPage : LeadershipListPage
     public LeadershipWeekPage(ShellViewModel shell) : base(shell)
     {
         Action("Choisir la semaine",MaterialIconKind.CalendarRange,SelectWeek,primary:true);
-        if(Shell.Can(Permissions.LeadershipScheduleManage))
+        if(Shell.Can(Permissions.LeadershipScheduleManage)||Shell.Can(Permissions.AcademicsWrite))
         {
             Action("Planifier un cours",MaterialIconKind.Plus,Plan);
             Action("Annuler une séance",MaterialIconKind.Close,Cancel);
         }
-        Action("Exporter PDF",MaterialIconKind.FilePdfBox,()=>Export("pdf"));
+        Action("Aperçu / PDF",MaterialIconKind.FilePdfBox,()=>Export("pdf"));
         Action("Exporter Excel",MaterialIconKind.FileExcel,()=>Export("xlsx"));
         ActionRefresh();
     }
     public override string Title=>"Horaire hebdomadaire";
-    public override string Subtitle=>$"Du {week:dd/MM/yyyy} au {week.AddDays(6):dd/MM/yyyy} · temps réel";
+    public override string Subtitle=>$"Du {week:dd/MM/yyyy} au {week.AddDays(plan?.Grid.Count>0?plan.Grid.Max(b=>b.Day)-1:5):dd/MM/yyyy} · temps réel";
+    public override string Hint=>"Choisissez la semaine avec le calendrier. Le menu « ⋯ » regroupe la planification autorisée et les exports.";
     public override async Task LoadAsync()
     {
         plan=await Shell.Api.GetFreshAsync<LeadershipPlan>(Base+"semaine?semaine="+week.ToString("yyyy-MM-dd"));
@@ -159,19 +163,118 @@ internal sealed record LeadershipProgress(Guid CourseId,Guid PromotionId,string 
 public sealed class LeadershipProgressPage : LeadershipListPage
 {
     private const string Base="api/direction-pedagogique/avancement";
+    private string? section,approach;
+    private Guid? promotion;
+    private CourseSemester? semester;
+    private string Filter=>ScoliaClient.Query(("promotionId",promotion),("section",section),("approach",approach),("semester",semester));
     public LeadershipProgressPage(ShellViewModel shell):base(shell)
     {
-        Action("PDF",MaterialIconKind.FilePdfBox,()=>Shell.Download(Base+"/export?format=pdf","avancement.pdf"));
-        Action("Excel",MaterialIconKind.FileExcel,()=>Shell.Download(Base+"/export?format=xlsx","avancement.xlsx"));ActionRefresh();
+        Action("Filtrer",MaterialIconKind.FilterVariant,Filters,primary:true);
+        Action("PDF",MaterialIconKind.FilePdfBox,()=>Export("pdf"));
+        Action("Excel",MaterialIconKind.FileExcel,()=>Export("xlsx"));ActionRefresh();
     }
     public override string Title=>"État d'avancement";
-    public override string Subtitle=>"Les minutes planifiées ne sont pas des minutes prestées.";
+    public override string Subtitle=>string.Join(" · ",new[]{"Charge officielle et temps réel",section,approach,semester?.ToString()}.Where(x=>!string.IsNullOrWhiteSpace(x)));
+    public override string Hint=>"Le filtre s'applique aussi aux deux exports. Planifié et presté validé sont distincts.";
+    private Task Export(string format)=>Shell.Download(Base+"/export"+ScoliaClient.Query(("promotionId",promotion),("section",section),("approach",approach),("semester",semester),("format",format)),"avancement."+format);
+    private async Task Filters()
+    {
+        var all=await Shell.Api.GetFreshAsync<List<LeadershipProgress>>(Base);
+        List<ChoiceItem> Options(IEnumerable<string?> values)=>values.Where(v=>!string.IsNullOrWhiteSpace(v)).Distinct().Order().Select(v=>new ChoiceItem(v!,v!)).Prepend(new("","Toutes")).ToList();
+        var form=new FormViewModel("Filtrer le rapport","Les filtres s'appliquent à l'écran et aux exports PDF/Excel.",f=>
+        {
+            section=f.ChoiceValue("section") is {Length:>0} value?value:null;
+            approach=f.ChoiceValue("approach") is {Length:>0} a?a:null;
+            promotion=Guid.TryParse(f.ChoiceValue("promotion"),out var p)?p:null;
+            semester=Enum.TryParse<CourseSemester>(f.ChoiceValue("semester"),out var term)?term:null;
+            return Task.FromResult(true);
+        });
+        form.AddChoice("section","Section",Options(all.Select(x=>x.Section)),section);
+        form.AddChoice("approach","Système de formation",Options(all.Select(x=>x.Approach)),approach);
+        form.AddChoice("promotion","Promotion",all.DistinctBy(x=>x.PromotionId).OrderBy(x=>x.Promotion).Select(x=>new ChoiceItem(x.PromotionId.ToString(),x.Promotion+" · "+x.Approach)).Prepend(new("","Toutes")).ToList(),promotion?.ToString());
+        form.AddChoice("semester","Semestre",[new("","Tous"),new("S1","Premier semestre"),new("S2","Deuxième semestre"),new("Annuel","Annuel")],semester?.ToString());
+        if(await Shell.Ask(form))await ReloadAsync();
+    }
     public override async Task LoadAsync()
     {
-        var rows=await Shell.Api.GetFreshAsync<List<LeadershipProgress>>(Base);
+        var rows=await Shell.Api.GetFreshAsync<List<LeadershipProgress>>(Base+Filter);
+        static string Percent(decimal? value)=>value is { } n?$"{n:0.##} %":"—";
         Replace(rows.Select(r=>new LeadershipDisplayRow($"{r.Promotion} · {r.Approach} · {r.Semester} · {r.Course}",
-            $"Charge {Minutes(r.OfficialMinutes)} · Aligné {Minutes(r.ScheduledMinutes)} ({r.PlannedPercent:0.##} %) · Validé {Minutes(r.ValidatedMinutes)} ({r.ValidatedPercent:0.##} %) · Solde validé {Minutes(r.ValidatedRemaining)} · Dépassement {Minutes(r.ValidatedExcess)}",
-            $"Solde planifié {Minutes(r.PlannedRemaining)} · Dépassement {Minutes(r.PlannedExcess)}")));
+            $"Charge : {Minutes(r.OfficialMinutes)}\nPlanifié : {Minutes(r.ScheduledMinutes)} ({Percent(r.PlannedPercent)})\nValidé : {Minutes(r.ValidatedMinutes)} ({Percent(r.ValidatedPercent)})",
+            $"Solde planifié : {Minutes(r.PlannedRemaining)} · validé : {Minutes(r.ValidatedRemaining)}"+(r.PlannedExcess>0||r.ValidatedExcess>0?$"\nDépassement planifié : {Minutes(r.PlannedExcess)} · validé : {Minutes(r.ValidatedExcess)}":""))));
+        Raise(nameof(Subtitle));
+    }
+}
+public sealed class LeadershipGridPage : LeadershipListPage
+{
+    private const string Path="api/enseignant/horaire/grille";
+    private List<TimetableBlock> blocks=[];
+    private int day=1;
+    public LeadershipGridPage(ShellViewModel shell):base(shell)
+    {
+        Action("Ajouter une plage",MaterialIconKind.Plus,()=>Edit(null),primary:true);
+        Action("Choisir le jour",MaterialIconKind.CalendarRange,ChooseDay);
+        Action("Modifier une plage",MaterialIconKind.Pencil,ChooseEdit);
+        Action("Supprimer une plage",MaterialIconKind.Close,Remove);
+        Action("Appliquer la grille",MaterialIconKind.Check,Save);
+        Action("Modèle ITM",MaterialIconKind.CalendarRange,Reset);
+        ActionRefresh();
+    }
+    public override string Title=>"Grille des horaires";
+    public override string Subtitle=>$"{(day==0?"Tous les jours":Days[day])} · créneaux, récréations et sortie";
+    public override string Hint=>"Changez de jour pour vérifier les plages. Le menu « ⋯ » permet d'appliquer toute la grille après vos modifications.";
+    public override async Task LoadAsync(){blocks=await Shell.Api.GetFreshAsync<List<TimetableBlock>>(Path);Show();}
+    private string Label(TimetableBlock p)=>$"{Days[p.Day]} · {Time(p.StartMinute)}–{Time(p.EndMinute)}";
+    private static string Type(TimetableGridKind k)=>k switch{TimetableGridKind.Teaching=>"Cours",TimetableGridKind.Break=>"Récréation",_=>"Sortie / fermeture"};
+    private void Show(){Replace(blocks.Where(b=>day==0||b.Day==day).OrderBy(b=>b.Day).ThenBy(b=>b.StartMinute).Select(b=>new LeadershipDisplayRow(Label(b),Type(b.Kind),Minutes(b.EndMinute-b.StartMinute))));Raise(nameof(Subtitle));}
+    private List<ChoiceItem> Choices()=>blocks.Select((b,i)=>(b,i)).Where(x=>day==0||x.b.Day==day).Select(x=>new ChoiceItem(x.i.ToString(),Label(x.b)+" · "+Type(x.b.Kind))).ToList();
+    private async Task ChooseDay()
+    {
+        var form=new FormViewModel("Jour de la semaine","La modification et l'enregistrement concernent la grille entière.",f=>
+        {day=int.Parse(f.ChoiceValue("day")!);Show();return Task.FromResult(true);});
+        form.AddChoice("day","Jour",Enumerable.Range(1,7).Select(d=>new ChoiceItem(d.ToString(),Days[d])).Prepend(new("0","Tous les jours")).ToList(),day.ToString(),true);
+        await Shell.Ask(form);
+    }
+    private async Task ChooseEdit()
+    {
+        int? index=null;
+        var form=new FormViewModel("Modifier une plage","Choisissez le créneau à modifier.",f=>{index=int.Parse(f.ChoiceValue("block")!);return Task.FromResult(true);});
+        form.AddChoice("block","Plage",Choices(),required:true);
+        if(await Shell.Ask(form)&&index is { } i)await Edit(i);
+    }
+    private async Task Edit(int? index)
+    {
+        var block=index is { } i?blocks[i]:new TimetableBlock(day==0?1:day,450,500,TimetableGridKind.Teaching);
+        var form=new FormViewModel(index is null?"Nouvelle plage":"Modifier une plage","Les heures sont des minutes réelles et ne peuvent pas se chevaucher.",f=>
+        {
+            if(!TimeOnly.TryParseExact(f.Text("from"),"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var from)
+              ||!TimeOnly.TryParseExact(f.Text("to"),"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var to))
+            {f.Fail("Saisissez les heures au format HH:mm, par exemple 07:30.");return Task.FromResult(false);}
+            var value=new TimetableBlock(int.Parse(f.ChoiceValue("day")!),from.Hour*60+from.Minute,to.Hour*60+to.Minute,Enum.Parse<TimetableGridKind>(f.ChoiceValue("kind")!));
+            if(value.EndMinute<=value.StartMinute||blocks.Where((_,n)=>n!=index).Any(b=>b.Day==value.Day&&b.StartMinute<value.EndMinute&&value.StartMinute<b.EndMinute))
+            {f.Fail("La plage chevauche un créneau existant ou son heure de fin est invalide.");return Task.FromResult(false);}
+            if(index is { } pos)blocks[pos]=value;else blocks.Add(value);Show();return Task.FromResult(true);
+        });
+        form.AddChoice("day","Jour",Enumerable.Range(1,7).Select(d=>new ChoiceItem(d.ToString(),Days[d])).ToList(),block.Day.ToString(),true);
+        form.AddChoice("kind","Type",[new("Teaching","Cours"),new("Break","Récréation"),new("Closed","Fermeture / sortie")],block.Kind.ToString(),true);
+        form.Add("from","Début (HH:mm)",value:$"{block.StartMinute/60:00}:{block.StartMinute%60:00}",required:true);
+        form.Add("to","Fin (HH:mm)",value:$"{block.EndMinute/60:00}:{block.EndMinute%60:00}",required:true);
+        await Shell.Ask(form);
+    }
+    private async Task Remove()
+    {
+        var form=new FormViewModel("Retirer une plage","La grille n'est pas encore enregistrée.",f=>{blocks.RemoveAt(int.Parse(f.ChoiceValue("block")!));Show();return Task.FromResult(true);}){Danger=true};
+        form.AddChoice("block","Plage",Choices(),required:true);await Shell.Ask(form);
+    }
+    private async Task Reset()
+    {
+        if(await Shell.Ask(new FormViewModel("Modèle officiel ITM","Remplacer le brouillon local par les créneaux de 50 minutes, pauses et sortie samedi ?",_=>Task.FromResult(true)))){blocks=TimetableRules.ItmDefault().ToList();Show();}
+    }
+    private async Task Save()
+    {
+        TimetableRules.ValidateGrid(blocks);
+        if(await Shell.Ask(new FormViewModel("Appliquer la grille","Le serveur refuse un changement incompatible avec des séances planifiées.",async _=>
+        {await Shell.Api.SendAsync(HttpMethod.Put,Path,new{Blocks=blocks});return true;})))await ReloadAsync();
     }
 }
 internal sealed record LeadershipDelegation(Guid Id,Guid SessionId,DateOnly Date,Guid OriginalTeacherId,Guid DelegateTeacherId,string Reason,TeachingDecision? Decision);

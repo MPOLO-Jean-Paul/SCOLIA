@@ -239,6 +239,10 @@ public static class Sidebar
             Group("Établissement",
                 Item("Configuration de l’établissement", MaterialIconKind.OfficeBuilding, "ToneBlue", Perm.SettingsWrite,
                     typeof(SchoolSettingsPage), () => new SchoolSettingsPage(shell)),
+                Item("Horaire hebdomadaire",MaterialIconKind.CalendarRange,"ToneIndigo",Perm.AcademicsRead,
+                    typeof(LeadershipWeekPage),()=>new LeadershipWeekPage(shell)),
+                Item("Grille des horaires",MaterialIconKind.CalendarRange,"ToneIndigo",Scolia.Domain.Security.Permissions.TimetableGridManage,
+                    typeof(LeadershipGridPage),()=>new LeadershipGridPage(shell)),
                 ItmCatalogImportPage.CanAccess(shell)
                     ? Item("Importer automatiquement les cours", MaterialIconKind.FileImportOutline, "ToneIndigo", Perm.SettingsWrite,
                         typeof(ItmCatalogImportPage), () => new ItmCatalogImportPage(shell)) : null),

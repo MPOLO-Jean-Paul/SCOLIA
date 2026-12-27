@@ -70,6 +70,7 @@ public static class Permissions
     public const string OwnResultsRead = "resultats.consulter";
     public const string ParentRead = "parent.consulter";
     // Droits ciblés : ne jamais les remplacer par les droits de gestion de l'établissement ou de la paie.
+    public const string TimetableGridManage = "horaires.grille.gerer";
     public const string LeadershipScheduleRead = "horaires.direction.lire";
     public const string LeadershipScheduleManage = "horaires.direction.gerer";
     public const string CourseProgressRead = "enseignements.avancement.lire";
@@ -84,7 +85,7 @@ public static class Permissions
         StudentsRead, StudentsWrite, PaymentsRead, PaymentsCreate, PaymentsCancel, ExpensesWrite, CashClose,
         ReportsRead, PilotageRead, SettingsWrite, UsersManage, AuditRead, BackupManage, AcademicsWrite, AcademicsRead, StaffManage, DisciplineCancel, DeliberationManage,
         MarksEncode, JuryEncode, OwnResultsRead, ParentRead, StudentFinanceRead, StaffRead, PayrollManage, SponsorshipManage,
-        LeadershipScheduleRead, LeadershipScheduleManage, CourseProgressRead, StudentAttendanceRead, StaffAttendanceRead,
+        TimetableGridManage, LeadershipScheduleRead, LeadershipScheduleManage, CourseProgressRead, StudentAttendanceRead, StaffAttendanceRead,
         TeacherDelegationApprove, TeacherAttendanceValidate, PrefectFinanceRead,
     ];
 

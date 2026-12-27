@@ -265,10 +265,11 @@ public sealed class WeeklySlotService(IAppDbContext db, IWriteGate gate, IAuditL
             throw new DomainException("promotion","Choisissez une ou plusieurs promotions compatibles.");
         var school=await YearContext.SchoolAsync(db,ct);
         var year=await YearContext.CurrentAsync(db,ct);
-        var selected=await db.Promotions.AsNoTracking().Where(p=>p.AcademicYearId==year.Id&&p.IsActive&&promotionIds.Contains(p.Id)).ToListAsync(ct);
+        var selected=await db.Promotions.AsNoTracking().Include(p=>p.Section).Where(p=>p.AcademicYearId==year.Id&&p.IsActive&&promotionIds.Contains(p.Id)).ToListAsync(ct);
         if(selected.Count!=promotionIds.Count)throw new NotFoundException("Promotion introuvable.");
         var plan=await ReadWeekAsync(weekStart,ct);
         var days=plan.Grid.Select(b=>b.Day).Distinct().Order().ToList();
+        if(days.Count==0)throw new DomainException("grille","Configurez d'abord les plages horaires de l'établissement.");
         string[] dayNames=["","LUNDI","MARDI","MERCREDI","JEUDI","VENDREDI","SAMEDI","DIMANCHE"];
         string Hour(int m)=>$"{m/60:00}h{m%60:00}";
         var times=plan.Grid.Where(b=>b.Kind!=TimetableGridKind.Closed).Select(b=>(b.StartMinute,b.EndMinute)).Distinct().OrderBy(b=>b.StartMinute).ToList();
@@ -289,13 +290,22 @@ public sealed class WeeklySlotService(IAppDbContext db, IWriteGate gate, IAuditL
         }
         var signature=Enumerable.Repeat("",days.Count+1).ToArray();
         signature[0]="Préfet des études : __________________";signature[^1]="Proviseur : __________________";
-        var subtitle=$"Semaine du {plan.WeekStart:dd/MM/yyyy} au {plan.WeekEnd:dd/MM/yyyy} · Section : {string.Join(" + ",selected.Select(p=>p.ItmSectionCode??p.Code).Distinct())} · Classe : {string.Join(" + ",selected.Select(p=>p.Name+" "+p.ItmApproach))} · Fait à {school.City}, le {clock.Today:dd/MM/yyyy}";
-        return new TableDocument(PaymentService.Header(school),"HORAIRE DE COURS",subtitle,["HEURE",..days.Select(d=>dayNames[d])],rows,signature,Landscape:true);
+        string SectionName(Promotion p)=>ItmConfiguration.FindSection(p.ItmSectionCode)?.Label??p.Section?.Name??"Section non renseignée";
+        string ClassName(Promotion p)=>ItmConfiguration.IsApproach(p.ItmApproach)?ItmConfiguration.WithApproach(p.Name,p.ItmApproach!):p.Name;
+        var lastDay=plan.WeekStart.AddDays(days.Max()-1);
+        var subtitle=$"Semaine du {plan.WeekStart:dd/MM/yyyy} au {lastDay:dd/MM/yyyy} · Section : {string.Join(" + ",selected.Select(SectionName).Distinct())} · Classe : {string.Join(" + ",selected.Select(ClassName))} · Fait à {school.City??"____________"}, le {clock.Today:dd/MM/yyyy}";
+        return new TableDocument(PaymentService.Header(school),"HORAIRE DE COURS",subtitle,["HEURE",..days.Select(d=>dayNames[d])],rows,signature,Landscape:true,Layout:TableLayout.WeeklyTimetable);
+    }
+
+    public async Task<IReadOnlyList<TimetableBlock>> ReadGridAsync(CancellationToken ct=default)
+    {
+        await EffectivePermissions.RequireAsync(db,user,Permissions.TimetableGridManage,ct);
+        return await GridAsync(await YearContext.SchoolAsync(db,ct),ct);
     }
 
     public Task<IReadOnlyList<TimetableBlock>> ReplaceGridAsync(TimetableGridInput input, CancellationToken ct=default)=>gate.RunAsync<IReadOnlyList<TimetableBlock>>(async()=>
     {
-        await EffectivePermissions.RequireAsync(db,user,Permissions.SettingsWrite,ct);
+        await EffectivePermissions.RequireAsync(db,user,Permissions.TimetableGridManage,ct);
         var school=await YearContext.SchoolAsync(db,ct);
         if(input.Blocks is null) throw new DomainException("grilleHoraire","Grille requise.");
         TimetableRules.ValidateGrid(input.Blocks);

@@ -2,12 +2,12 @@
              x:Class="Scolia.Bureau.Views.LeadershipListView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="0,0,4,8" Spacing="12">
-      <Border Classes="desktopgroup" Padding="16">
+      <Border Classes="desktopgroup" Padding="12" IsVisible="{Binding HasHint}">
         <StackPanel Spacing="6">
-          <TextBlock Text="{Binding Subtitle}" TextWrapping="Wrap" FontWeight="SemiBold"/>
-          <TextBlock Classes="muted" Text="Les informations affichées sont vérifiées par le serveur. Utilisez les actions de la page pour sélectionner une semaine, exporter ou traiter les demandes autorisées." TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Text="{Binding Hint}" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
+      <TextBlock Classes="muted" Text="Aucune donnée pour la sélection actuelle." IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Margin="8"/>
       <ItemsControl ItemsSource="{Binding Rows}">
         <ItemsControl.ItemTemplate>
           <DataTemplate>

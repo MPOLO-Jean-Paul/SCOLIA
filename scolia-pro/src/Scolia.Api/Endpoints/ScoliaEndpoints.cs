@@ -912,8 +912,10 @@ public static class ScoliaEndpoints
             => Table(await s.PrintWeekAsync(semaine,promotionIds,ct),format,"horaire-semaine",reports));
         teacher.MapPost("/horaire/semaine", (WeeklyPlanInput input, WeeklySlotService s, CancellationToken ct) => s.PlanWeekAsync(input,ct));
         teacher.MapPost("/horaire/semaine/{id:guid}/annulation", (Guid id, WeeklySlotCancel input, WeeklySlotService s, CancellationToken ct) => s.CancelWeekAsync(id,input,ct));
+        teacher.MapGet("/horaire/grille",(WeeklySlotService s,CancellationToken ct)=>s.ReadGridAsync(ct))
+            .RequireAuthorization(Permissions.TimetableGridManage);
         teacher.MapPut("/horaire/grille", (TimetableGridInput input, WeeklySlotService s, CancellationToken ct) => s.ReplaceGridAsync(input,ct))
-            .RequireAuthorization(Permissions.SettingsWrite);
+            .RequireAuthorization(Permissions.TimetableGridManage);
         // Espace direction médicale, sans toucher aux registres journaliers ni à la comptabilité existante.
         var leadership = api.MapGroup("/direction-pedagogique").RequireAuthorization();
         leadership.MapGet("/personnel", (LeadershipTeachingService s,CancellationToken ct)=>s.StaffOptionsAsync(ct));

@@ -417,6 +417,8 @@ public class SettingsPage : PageViewModel
             : [];
         if (!deviceOnly && Shell.CanAdministerAttendance)
             SchoolSections = [.. SchoolSections, new BackstageItemVm("presences", "Localisation et présences", MaterialIconKind.ClockCheckOutline, "ToneTeal")];
+        if(!deviceOnly&&Shell.Can(Scolia.Domain.Security.Permissions.TimetableGridManage))
+            Action("Grille des horaires",MaterialIconKind.CalendarRange,()=>Shell.Open(()=>new LeadershipGridPage(Shell)));
         OpenAttendanceAdministration = new AsyncCommand(Shell.OpenAttendanceAdministrationAsync);
         AttendanceConfiguration = new NativeAttendanceViewModel(Shell, administration: true, () =>
             ReferenceEquals(Shell.Current, this) && IsAttendanceAdministration && SettingsDetailVisible);

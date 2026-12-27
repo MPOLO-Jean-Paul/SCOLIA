@@ -5,8 +5,8 @@
       <Border Classes="desktopwelcome" Padding="18" Background="{DynamicResource WelcomeBrush}">
         <StackPanel Spacing="8">
           <mi:MaterialIcon Kind="AccountSchool" Width="28" Height="28" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}"/>
-          <TextBlock Text="{Binding Title}" Classes="heading" TextWrapping="Wrap"/>
-          <TextBlock Text="Retrouvez les outils de votre fonction et vos cours attribués. Les décisions de gestion sont séparées de votre travail d'enseignant." TextWrapping="Wrap"/>
+          <TextBlock Text="Votre espace pédagogique" Classes="heading" TextWrapping="Wrap"/>
+          <TextBlock Text="Retrouvez vos cours attribués et vos outils de direction. Les responsabilités sont séparées." TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
       <ItemsControl ItemsSource="{Binding Cards}">

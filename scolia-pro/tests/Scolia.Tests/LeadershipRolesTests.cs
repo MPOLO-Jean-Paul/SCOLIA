@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Scolia.Domain.School;
 using Scolia.Domain.Academics;
 using Scolia.Domain.Staff;
+using Scolia.Application.Abstractions;
 using Scolia.Domain.Security;
 using Scolia.Infrastructure.Persistence;
 
@@ -125,28 +126,29 @@ public sealed class LeadershipRolesTests : IDisposable
         var prefect=await app.FirstLogin("pref-paie","Provisoire2026!","Prefet2026!");
         var prior=DateOnly.FromDateTime(DateTime.Today.AddMonths(-1));
         var month=new DateOnly(prior.Year,prior.Month,1);
-        var contract=new TeacherContractVersion{TeacherId=teacher,Kind=TeacherContractKind.PartTime,RateUnit=TeacherRateUnit.Hour,Currency="CDF",
-            Amount=6000,EffectiveFrom=month,ProposedByUserId=Guid.NewGuid(),Revision=1};
-        var draft=new TeacherPayrollDraft{TeacherId=teacher,Month=month,Currency="CDF",BaseAmount=10000,Total=10000,Adjustment=0,
-            Reason="Test de recette",CalculationSnapshot="[]",ProposedByUserId=Guid.NewGuid()};
         using(var scope=app.Services.CreateScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
-            db.TeacherContractVersions.Add(contract);
-            db.TeacherContractDecisions.Add(new TeacherContractDecision{ContractId=contract.Id,Outcome=TeachingDecision.Approved,ActorUserId=Guid.NewGuid(),Reason="Test"});
-            db.TeacherPayrollDrafts.Add(draft);await db.SaveChangesAsync();
+            var member=await db.Staff.SingleAsync(x=>x.Id==teacher);
+            member.HireDate=month;
+            scope.ServiceProvider.GetRequiredService<IAuditLog>().Record("tests.paie","Personnel",teacher.ToString(),"Date synthétique pour recette du contrat.");
+            await db.SaveChangesAsync();
         }
-        var import=$"/api/direction-pedagogique/remunerations/brouillon/{draft.Id}/importer";
-        Assert.Equal(HttpStatusCode.Conflict,(await admin.Post(import,new {}).Fail()).Status);
-        Assert.Equal(HttpStatusCode.Forbidden,(await prefect.Post(import,new {}).Fail()).Status);
+        var contract=(await admin.Post("/api/direction-pedagogique/contrats",new{teacherId=teacher,kind="FullTime",currency="CDF",
+            amount=10000,rateUnit="None",effectiveFrom=month}).Ok()).GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.Forbidden,(await admin.Post($"/api/direction-pedagogique/contrats/{contract}/decision",new{outcome="Approved",reason="Contrôle synthétique"}).Fail()).Status);
+        await prefect.Post($"/api/direction-pedagogique/contrats/{contract}/decision",new{outcome="Approved",reason="Contrôle synthétique"}).Ok();
+        var draft=(await admin.Post("/api/direction-pedagogique/remunerations/brouillon",new{teacherId=teacher,month,adjustment=0,reason="Mois de recette clôturé"}).Ok()).GetProperty("id").GetString();
+        var import=$"/api/direction-pedagogique/remunerations/brouillon/{draft}/importer";
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.Post(import,new{}).Fail()).Status);
+        Assert.Equal(HttpStatusCode.Forbidden,(await prefect.Post(import,new{}).Fail()).Status);
         await admin.Post($"/api/personnel/paie/{month:yyyy-MM}/preparation",new{}).Ok();
         using(var scope=app.Services.CreateScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
             Assert.False(await db.Payroll.AnyAsync(x=>x.StaffMemberId==teacher));
-            db.TeacherPayrollDraftDecisions.Add(new TeacherPayrollDraftDecision{DraftId=draft.Id,Outcome=TeachingDecision.Approved,ActorUserId=Guid.NewGuid(),Reason="Test"});
-            await db.SaveChangesAsync();
         }
+        await prefect.Post($"/api/direction-pedagogique/remunerations/brouillon/{draft}/decision",new{outcome="Approved",reason="Montant de recette contrôlé"}).Ok();
         var first=await admin.Post(import,new{}).Ok();var second=await admin.Post(import,new{}).Ok();
         Assert.Equal(first.GetProperty("id").GetString(),second.GetProperty("id").GetString());
         Assert.Equal(10000m,first.GetProperty("net").GetDecimal());
