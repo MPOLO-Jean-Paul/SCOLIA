@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
 mm = 72 / 25.4
 pdfs = sorted(root.glob("cartes-identite-*.pdf"))
-assert len(pdfs) == 4, pdfs
+assert len(pdfs) == 8, pdfs
 for pdf in pdfs:
     data = subprocess.check_output(["pdftotext", "-bbox", str(pdf), "-"])
     xml = ET.fromstring(data)

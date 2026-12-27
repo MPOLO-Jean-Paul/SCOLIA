@@ -148,7 +148,7 @@ public sealed class DocumentTests
             canvas.Clear(photo ? SkiaSharp.SKColors.LightBlue : SkiaSharp.SKColors.White);
             using var ink = new SkiaSharp.SKPaint { Color = photo ? SkiaSharp.SKColors.SlateGray : SkiaSharp.SKColors.Navy, IsAntialias = true };
             canvas.DrawCircle(photo ? 56 : 50, photo ? 48 : 50, 28, ink);
-            if (photo) canvas.DrawOval(new SkiaSharp.SKRect(15, 78, 97, 142), ink);
+            if (photo) canvas.DrawRect(15, 75, 82, 65, ink); // image géométrique de test, aucun visage fictif
             else { ink.Color = SkiaSharp.SKColors.White; canvas.DrawRect(35, 35, 30, 30, ink); }
             using var image = surface.Snapshot();
             using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
@@ -163,7 +163,9 @@ public sealed class DocumentTests
         foreach (var (kind, file) in new[] { (StudentCardKind.PupilIdentity, "cartes-identite-eleves"),
             (StudentCardKind.UniversityIdentity, "cartes-identite-etudiants") })
         {
-            var doc = new CardDocument(header, "", "2026-2027", cards, kind);
+            foreach (var style in new[] { StudentIdentityStyle.Institutional, StudentIdentityStyle.Minimal })
+            {
+            var doc = new CardDocument(header, "", "2026-2027", cards, kind, style);
             Assert.Equal(8, StudentCardRules.CardsPerPage);
             Assert.Equal(85.6f, StudentCardRules.CardWidthMm);
             Assert.Equal(53.98f, StudentCardRules.CardHeightMm);
@@ -174,7 +176,8 @@ public sealed class DocumentTests
             AssertPdf(mobile, 2);
             var desktop = new DocumentService().StudentCards(doc);
             Assert.StartsWith("%PDF", Encoding.ASCII.GetString(desktop, 0, 4));
-            Keep(file, mobile, () => desktop);
+            Keep(file + (style == StudentIdentityStyle.Institutional ? "-A-institutionnelle" : "-B-minimale"), mobile, () => desktop);
+            }
         }
     }
 

@@ -133,9 +133,14 @@ internal static class StudentCardPdf
 
     private static void IdentityBody(LayersDescriptor layers, CardDocument d, CardItem card)
     {
+        var institutional = IdentityCardDesign.Institutional(d);
+        if (institutional)
+            At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm).Background(IdentityCardDesign.Ink);
+        else
+            At(layers, 4.1f, 17.5f, 1.2f, 4.2f).Background(Band(card.Color));
         At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
             .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Title(d.Kind))
-            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor(IdentityCardDesign.Ink);
+            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor(institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
         At(layers, 0, IdentityCardDesign.YearTopMm, CardWidth, IdentityCardDesign.YearHeightMm)
             .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Year(d))
             .FontFamily("Roboto").FontSize(IdentityCardDesign.YearPt).FontColor(CardDesign.HeaderMuted);
@@ -143,9 +148,19 @@ internal static class StudentCardPdf
         var lines = IdentityCardDesign.Fields(card);
         for (var i = 0; i < lines.Count; i++)
             At(layers, IdentityCardDesign.FieldsLeftMm, IdentityCardDesign.FieldsTopMm + i * IdentityCardDesign.FieldStepMm,
-                IdentityCardDesign.FieldsWidthMm(hasPhoto), IdentityCardDesign.FieldHeightMm)
-                .AlignMiddle().ScaleToFit().Text(lines[i])
-                .FontFamily("Roboto").FontSize(IdentityCardDesign.FieldPt).FontColor(IdentityCardDesign.BodyInk);
+                IdentityCardDesign.FieldsWidthMm(true), IdentityCardDesign.FieldHeightMm)
+                .AlignMiddle().ScaleToFit().Text(text =>
+                {
+                    var span = text.Span(lines[i]).FontFamily("Roboto").FontSize(IdentityCardDesign.FieldPt).FontColor(IdentityCardDesign.BodyInk);
+                    if (IdentityCardDesign.Emphasized(i)) span.Bold();
+                });
+        At(layers, IdentityCardDesign.PhotoLeftMm, IdentityCardDesign.PhotoTopMm,
+            IdentityCardDesign.PhotoWidthMm, IdentityCardDesign.PhotoHeightMm)
+            .Border(0.5f).BorderColor(IdentityCardDesign.PhotoBorder).Background(IdentityCardDesign.PhotoFill);
+        if (!hasPhoto)
+            At(layers, IdentityCardDesign.PhotoLeftMm, IdentityCardDesign.PhotoTopMm,
+                IdentityCardDesign.PhotoWidthMm, IdentityCardDesign.PhotoHeightMm).AlignCenter().AlignMiddle()
+                .Text("Sans photo").FontFamily("Roboto").FontSize(6).FontColor(CardDesign.HeaderMuted);
         if (card.IdentityPhoto is { Length: > 0 } photo)
         {
             // La carte reste imprimable si une ancienne photo est endommagée.

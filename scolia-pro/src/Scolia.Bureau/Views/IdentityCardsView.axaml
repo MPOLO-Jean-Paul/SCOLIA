@@ -10,7 +10,7 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" infra:Adaptive.StackBelow="630">
         <StackPanel Spacing="{DynamicResource ContentGap4}">
           <StackPanel Orientation="Horizontal" Spacing="9">
-            <mi:MaterialIcon Kind="CardAccountDetailsOutline" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}" />
+            <mi:MaterialIcon Kind="AccountCircleOutline" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}" />
             <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
           </StackPanel>
           <TextBlock Text="Sélectionnez les dossiers actifs. La carte porte l’identité officielle et l’année en cours, sans code d’examen."
@@ -100,9 +100,9 @@
                                 ToolTip.Tip="Inclure cette carte dans le lot" />
                       <StackPanel Grid.Column="1" Spacing="{DynamicResource ContentGap5}">
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <TextBlock Text="{Binding Promotion}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
-                          <TextBlock Text="{Binding Matricule}" Classes="muted" />
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="{Binding Promotion}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Matricule}" Classes="muted" TextWrapping="Wrap" />
                         </StackPanel>
                         <TextBlock Text="{Binding Status}" Classes="muted" />
                         <TextBlock Text="{Binding Diagnostic}" Classes="muted" TextWrapping="Wrap" />
@@ -113,7 +113,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-          <c:EmptyState Grid.Row="1" Icon="CardAccountDetailsOutline" Title="{infra:Terms 'Aucun apprenant pour ces critères'}" Hint="Changez de promotion ou de recherche." IsVisible="{Binding !Rows.Count}" />
+          <c:EmptyState Grid.Row="1" Icon="AccountCircleOutline" Title="{infra:Terms 'Aucun apprenant pour ces critères'}" Hint="Changez de promotion ou de recherche." IsVisible="{Binding !Rows.Count}" />
         </Grid>
       </Border>
       <Border Grid.Column="1" Classes="card" Padding="15">

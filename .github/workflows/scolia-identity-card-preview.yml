@@ -26,8 +26,6 @@ jobs:
         env:
           SCOLIA_PDF_DIR: ${{ github.workspace }}/scolia-pro/artifacts/cartes-identite
         run: dotnet test tests/Scolia.Mobile.Tests/Scolia.Mobile.Tests.csproj -c Release --filter "FullyQualifiedName~Cartes_identite_deux_moteurs|FullyQualifiedName~Dix_cartes_donnent_deux_pages_de_huit_cartes"
-      - name: API et non-regression
-        run: dotnet test tests/Scolia.Tests/Scolia.Tests.csproj -c Release --filter "FullyQualifiedName~StudentCardsApiTests|FullyQualifiedName~CardGeneratorContractTests"
       - name: Vérification des PDF et images
         run: |
           sudo apt-get update -qq
@@ -38,3 +36,5 @@ jobs:
           name: scolia-cartes-identite-apercus
           path: scolia-pro/artifacts/cartes-identite/
           if-no-files-found: error
+      - name: API et non-regression
+        run: dotnet test tests/Scolia.Tests/Scolia.Tests.csproj -c Release --filter "FullyQualifiedName~StudentCardsApiTests|FullyQualifiedName~CardGeneratorContractTests"

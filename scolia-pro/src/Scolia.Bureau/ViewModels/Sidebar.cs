@@ -169,7 +169,7 @@ public static class Sidebar
                     typeof(StudentAccountsPage), () => new StudentAccountsPage(shell)) : null,
                 Item("Réinscriptions", MaterialIconKind.School, "ToneIndigo", Perm.StudentsWrite, typeof(ReEnrollmentPage), () => new ReEnrollmentPage(shell)),
                 Item("Cartes d'accès", MaterialIconKind.CardAccountDetails, "ToneBlue", Perm.AcademicsRead, typeof(CardsPage), () => new CardsPage(shell)),
-                Item(university ? "Cartes d'étudiants" : "Cartes d'élèves", MaterialIconKind.CardAccountDetailsOutline, "ToneBlue",
+                Item(university ? "Cartes d'étudiants" : "Cartes d'élèves", MaterialIconKind.AccountCircleOutline, "ToneBlue",
                     Perm.StudentsWrite, typeof(IdentityCardsPage), () => new IdentityCardsPage(shell))),
             Group("Encaissements",
                 Item("Paiements", MaterialIconKind.HandCoin, "ToneGreen", Perm.PaymentsRead, typeof(ReceiptsPage), () => new ReceiptsPage(shell)),

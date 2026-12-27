@@ -170,11 +170,12 @@ public sealed record SchoolCardHeader(
 
 /// <summary>Une carte à imprimer. La couleur est celle de la promotion ; le QR contient l'identité, la classe, l'établissement, la session et l'année.</summary>
 public enum StudentCardKind { ExamAccess, PupilIdentity, UniversityIdentity }
+public enum StudentIdentityStyle { Institutional, Minimal }
 public sealed record CardItem(string LastName, string MiddleName, string FirstName, string Classe, string Color, string QrText,
     string Matricule = "", string PermanentNumber = "", byte[]? IdentityPhoto = null);
 
 public sealed record CardDocument(SchoolCardHeader Header, string Session, string AcademicYear, IReadOnlyList<CardItem> Cards,
-    StudentCardKind Kind = StudentCardKind.ExamAccess);
+    StudentCardKind Kind = StudentCardKind.ExamAccess, StudentIdentityStyle IdentityStyle = StudentIdentityStyle.Institutional);
 
 /// <summary>Partie d'un rapport : un titre, un tableau, et un texte quand il n'y a rien à montrer.</summary>
 public sealed record ReportSection(string Title, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows,

@@ -8,7 +8,11 @@ namespace Scolia.Infrastructure.Documents;
 public static class IdentityCardDesign
 {
     public const string Ink = "#243B64";
-    public const string BodyInk = "#263445";
+    public const string BodyInk = "#202B3C";
+    public const string PhotoFill = "#F0F3F7";
+    public const string PhotoBorder = "#A7B3C4";
+    public static bool Institutional(CardDocument d) => d.IdentityStyle == StudentIdentityStyle.Institutional;
+    public static bool Emphasized(int field) => field is 0 or 2 or 4;
     public const float TitleTopMm = 16.8f;
     public const float TitleHeightMm = 5.2f;
     public const float TitlePt = 11.4f;
