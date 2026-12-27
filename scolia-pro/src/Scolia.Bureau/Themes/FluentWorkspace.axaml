@@ -129,7 +129,13 @@
     <Setter Property="Background" Value="{DynamicResource NeutralSoftBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
   </Style>
-  <Style Selector="Button.primary:not(.danger):disabled TextBlock, Button.primary:not(.danger):disabled mi|MaterialIcon, Button.primary:not(.danger):disabled PathIcon">
+  <Style Selector="Button.primary:not(.danger):disabled TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+  </Style>
+  <Style Selector="Button.primary:not(.danger):disabled mi|MaterialIcon">
+    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+  </Style>
+  <Style Selector="Button.primary:not(.danger):disabled PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
   </Style>
   <Style Selector="Button.outline">
