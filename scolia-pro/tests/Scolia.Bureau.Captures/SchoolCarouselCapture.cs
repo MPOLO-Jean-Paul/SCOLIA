@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Headless;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Scolia.Bureau.Controls;
 using Scolia.Bureau.Infrastructure;
@@ -91,7 +92,11 @@ internal static class SchoolCarouselCapture
             if (window.Width == 390 && window.Height == 844 && shell.Session?.UserName == "admin")
             {
                 var timed = carousel.ActiveSlideIndex;
-                wait(Task.Delay(SchoolCarouselPolicy.Dwell + TimeSpan.FromMilliseconds(500)));
+                // RunJobs seul ne délivre pas les échéances du DispatcherTimer dans
+                // Avalonia Headless. La boucle native, avec une échéance réelle,
+                // les délivre sans simuler de Tick ni faire avancer l'index nous-mêmes.
+                using (var stop = new CancellationTokenSource(SchoolCarouselPolicy.Dwell + TimeSpan.FromMilliseconds(600)))
+                    Dispatcher.UIThread.MainLoop(stop.Token);
                 check("Carrousel : le délai natif fait avancer une seule illustration automatiquement",
                     carousel.ActiveSlideIndex == SchoolCarouselPolicy.StepIndex(timed, carousel.SlideCount, 1));
                 render("illustrations-accueil-automatique");
