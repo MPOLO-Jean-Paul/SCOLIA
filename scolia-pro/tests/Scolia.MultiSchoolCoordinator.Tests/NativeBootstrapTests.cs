@@ -104,6 +104,8 @@ public sealed class NativeBootstrapTests : IDisposable
         Assert.Equal(b.SchoolId, sessionB.RootElement.GetProperty("schoolId").GetGuid());
         Assert.Equal(0, Registry().Health().ActiveCentralAuthorities);
 
+        var promotionA = await MakePromotion(apiA, "SYN-A");
+        var promotionB = await MakePromotion(apiB, "SYN-B");
         var teacherA = await MakeTeacher(apiA, a, "Modele_A2026!");
         var teacherB = await MakeTeacher(apiB, b, "Modele_B2026!");
         Assert.Equal(teacherA.Login, teacherB.Login);
@@ -128,6 +130,55 @@ public sealed class NativeBootstrapTests : IDisposable
         Assert.Equal(teacherA.Id, nativeA.Identity!.AccountId);
         Assert.Equal(teacherB.Id, nativeB.Identity!.AccountId);
         Assert.False(nativeA.Identity!.MustChangePassword);
+
+        // Actual read and write through the gateway's fixed business routes, from the native contract.
+        await using var secretaryA = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+        await using var secretaryB = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+        Assert.Equal(CentralSchoolConnectionState.Connected,
+            await secretaryA.SignInAsync(a.LoginCode!, "secretariat", "Recette_A2026!"));
+        Assert.Equal(CentralSchoolConnectionState.Connected,
+            await secretaryB.SignInAsync(b.LoginCode!, "secretariat", "Recette_B2026!"));
+        var catalogA = await secretaryA.ReadPromotionsAsync();
+        var catalogB = await secretaryB.ReadPromotionsAsync();
+        Assert.True(catalogA.Confirmed);
+        Assert.True(catalogB.Confirmed);
+        Assert.Contains("SYN-A", catalogA.Json!);
+        Assert.DoesNotContain("SYN-B", catalogA.Json!);
+        Assert.Contains("SYN-B", catalogB.Json!);
+        Assert.DoesNotContain("SYN-A", catalogB.Json!);
+        Assert.Equal(403, (await nativeA.ReadFirstLearnersAsync()).Status);
+        Assert.True((await nativeA.ReadOwnCoursesAsync()).Confirmed);
+        var operation = Guid.NewGuid();
+        var identityA = Learner("RECETTE-A", promotionA);
+        var identityB = Learner("RECETTE-B", promotionB);
+        Assert.Equal(403, (await nativeA.RegisterLearnerAsync(identityA, Guid.NewGuid())).Status);
+        var createdA = await secretaryA.RegisterLearnerAsync(identityA, operation);
+        var createdB = await secretaryB.RegisterLearnerAsync(identityB, operation);
+        Assert.True(createdA.Confirmed, $"A status {createdA.Status}");
+        Assert.True(createdB.Confirmed, $"B status {createdB.Status}");
+        Assert.Contains("RECETTE-A", createdA.Json!);
+        Assert.Contains("RECETTE-B", createdB.Json!);
+        var replay = await secretaryA.RegisterLearnerAsync(identityA, operation);
+        Assert.True(replay.Confirmed);
+        Assert.True(replay.Replayed);
+        using var first = JsonDocument.Parse(createdA.Json!);
+        using var replayed = JsonDocument.Parse(replay.Json!);
+        Assert.Equal(first.RootElement.GetProperty("id").GetGuid(), replayed.RootElement.GetProperty("id").GetGuid());
+        var conflict = await secretaryA.RegisterLearnerAsync(identityA with { Identity = identityA.Identity with { FirstName = "AUTRE" } }, operation);
+        Assert.Equal(409, conflict.Status);
+        Assert.False((await secretaryA.RegisterLearnerAsync(identityA with { PromotionId = promotionB }, Guid.NewGuid())).Confirmed);
+        var listA = await secretaryA.ReadFirstLearnersAsync();
+        var listB = await secretaryB.ReadFirstLearnersAsync();
+        Assert.True(listA.Confirmed);
+        Assert.True(listB.Confirmed);
+        Assert.Contains("RECETTE-A", listA.Json!);
+        Assert.DoesNotContain("RECETTE-B", listA.Json!);
+        Assert.Contains("RECETTE-B", listB.Json!);
+        Assert.DoesNotContain("RECETTE-A", listB.Json!);
+        using var pageA = JsonDocument.Parse(listA.Json!);
+        using var pageB = JsonDocument.Parse(listB.Json!);
+        Assert.Single(pageA.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Single(pageB.RootElement.GetProperty("items").EnumerateArray());
 
         // Reconnection revalidates the same tenant/account; unavailable never yields a positive auth.
         await serverB.DisposeAsync();
@@ -165,6 +216,7 @@ public sealed class NativeBootstrapTests : IDisposable
         Assert.True((await apiB.PutAsJsonAsync($"/api/comptes-enseignants/{teacherB.Id}", new { isActive = false, juryAccess = false })).IsSuccessStatusCode);
         Assert.Equal(CentralSchoolConnectionState.LoginRequired, await nativeB.VerifyAsync());
         Assert.False(nativeB.HasSession);
+        Assert.Equal(401, (await nativeB.ReadOwnCoursesAsync()).Status);
         Assert.Equal(CentralSchoolConnectionState.LoginRequired,
             await nativeB.SignInAsync(b.LoginCode!, teacherB.Login, "Modele_B2026!"));
         Assert.Equal(CentralSchoolConnectionState.Connected,
@@ -189,6 +241,22 @@ public sealed class NativeBootstrapTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => bootstrap.PrepareAsync(setup with { LoadDemoData = true }, "Africa/Lubumbashi"));
         Assert.Equal(0, registry.Health().Schools);
         Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "tenants")));
+    }
+
+    private static CentralSchoolStudentRegistration Learner(string lastName, Guid promotion) => new(
+        new CentralSchoolStudentIdentity(lastName, "FICTIF", "DEMO", "F", new DateOnly(2007, 3, 14), "Lubumbashi",
+            "Parent fictif", "0810000000"), promotion);
+
+    private static async Task<Guid> MakePromotion(HttpClient administrator, string code)
+    {
+        using var response = await administrator.PostAsJsonAsync("/api/etablissement/promotions", new
+        {
+            code, name = "Promotion de recette " + code, level = 1, isActive = true, monthlyFee = 50000m,
+            oneTimeFees = Array.Empty<object>()
+        });
+        Assert.True(response.IsSuccessStatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("id").GetGuid();
     }
 
     private static async Task<(string Login, Guid Id)> MakeTeacher(HttpClient administrator, SchoolPlan plan, string newPassword)
