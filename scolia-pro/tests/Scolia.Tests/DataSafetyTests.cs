@@ -32,6 +32,44 @@ public sealed class DataSafetyTests : IDisposable
     }
 
     [Fact]
+    public async Task A_valid_foreign_school_or_future_schema_cannot_replace_the_active_school()
+    {
+        using var admin = await app.InstalledAdmin();
+        using var other = new ScoliaApp();
+        using var otherAdmin = await other.InstalledAdmin();
+        var source = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Scolia.Infrastructure.Backup.BackupService>(other.Services);
+        var target = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Scolia.Infrastructure.Backup.BackupService>(app.Services);
+        var otherSaved = await source.CreateAsync("source");
+        var archive = await source.ExportEncryptedAsync(otherSaved.Name, "Phrase secrete ecole de test autre");
+        var imported = await target.ImportEncryptedAsync(archive, "Phrase secrete ecole de test autre");
+        var before = (await admin.GetAsync("/api/session").Ok()).GetProperty("schoolId").GetString();
+        var (refused, _) = await admin.Post($"/api/sauvegardes/{imported.Name}/restauration", new { confirm = true, password = "Scolia2026!" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, refused);
+        Assert.Equal(before, (await admin.GetAsync("/api/session").Ok()).GetProperty("schoolId").GetString());
+
+        var current = await target.CreateAsync("schema");
+        var work = Path.Combine(app.DataDirectory, "schema-test.db");
+        File.Copy(target.PathOf(current.Name), work);
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        { DataSource = work, Pooling = false }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO __EFMigrationsHistory (MigrationId,ProductVersion) VALUES ('99999999999999_FutureTest','99.0.0');";
+            await command.ExecuteNonQueryAsync();
+        }
+        var future = await target.ImportPlainAsync(await File.ReadAllBytesAsync(work), "versioninconnue");
+        var (futureStatus, _) = await admin.Post($"/api/sauvegardes/{future.Name}/restauration", new { confirm = true, password = "Scolia2026!" }).Fail();
+        Assert.Equal(HttpStatusCode.BadRequest, futureStatus);
+        Assert.Equal(before, (await admin.GetAsync("/api/session").Ok()).GetProperty("schoolId").GetString());
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => target.RestoreAsync(current.Name, ct: cancelled.Token));
+        Assert.Equal(before, (await admin.GetAsync("/api/session").Ok()).GetProperty("schoolId").GetString());
+    }
+
+    [Fact]
     public async Task Cleanup_is_manual_and_keeps_the_most_recent_backups()
     {
         var admin = await app.InstalledAdmin();

@@ -64,3 +64,9 @@ et la relève en ligne (les files locales restent disponibles). Le code de secou
 de la base, pas les anciennes délégations du serveur perdu. Mettre à jour tous les appareils avant de
 les reconnecter et contrôler les opérations locales non confirmées ; ne pas reconnecter un ancien
 client non mis à jour en supposant que son ancien journal d'idempotence a été restauré.
+
+Le serveur restauré refuse les écritures susceptibles d'être rejouées par une version cliente ancienne
+qui ne présente pas la génération de restauration (la consultation reste disponible). Ce marqueur
+n'est pas un secret ni un moyen d'authentification ; les droits, comptes et preuves d'appareil
+continuent à être contrôlés. Le Worker propriétaire doit être validé et publié séparément pour
+activer les nouveaux dépôts après sinistre. La version native seule ne déploie pas ce Worker.

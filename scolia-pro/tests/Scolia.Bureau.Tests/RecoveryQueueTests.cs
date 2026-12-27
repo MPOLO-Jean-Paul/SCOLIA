@@ -34,6 +34,35 @@ public sealed class RecoveryQueueTests
     }
 
     [Fact]
+    public async Task Native_login_negotiates_restoration_generation_for_new_business_requests()
+    {
+        var endpoint = new Uri("https://scolia.example.test/");
+        using var api = new ScoliaClient(endpoint);
+        var session = new SessionDto(Guid.NewGuid(), "admin", "Test", "Secretariat", "Secrétariat", [],
+            false, "Institut", null, null, "FC", "243", SchoolId: Guid.NewGuid(), RecoveryGeneration: Guid.NewGuid().ToString("N"));
+        var handler = new RecoveryHandler(session);
+        var field = typeof(ScoliaClient).GetField("http", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        ((HttpClient)field.GetValue(api)!).Dispose();
+        field.SetValue(api, new HttpClient(handler) { BaseAddress = endpoint });
+        await api.LoginAsync("admin", "Test2026!");
+        await api.SendAsync(HttpMethod.Post, "api/paiements", new { amount = 50000 });
+        Assert.Equal(session.RecoveryGeneration, handler.Generation);
+    }
+
+    private sealed class RecoveryHandler(SessionDto session) : HttpMessageHandler
+    {
+        public string? Generation { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/session")
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = System.Net.Http.Json.JsonContent.Create(session) });
+            Generation = request.Headers.TryGetValues("X-Scolia-Recovery-Generation", out var values) ? values.Single() : null;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NoContent));
+        }
+    }
+
+    [Fact]
     public void Only_an_empty_provisional_recovery_cache_can_rebind_to_restored_school()
     {
         var folder = Path.Combine(Path.GetTempPath(), "scolia-recovery-cache-" + Guid.NewGuid().ToString("N"));

@@ -318,6 +318,17 @@ public sealed class CloudContinuityTests : IDisposable
         Assert.True((await restored.GetAsync("/api/audit/verification").Ok()).GetProperty("isIntact").GetBoolean());
         Assert.Contains((await restored.GetAsync("/api/sauvegardes").Ok()).EnumerateArray(), b => b.GetProperty("name").GetString()!.Contains("avantrestauration", StringComparison.Ordinal));
 
+        // Les anciens clients 1.3.48 ne comprennent pas la génération de rapprochement:
+        // ils peuvent consulter, mais un renvoi de paiement/cote ne doit rien écrire.
+        var currentSession = await restored.GetAsync("/api/session").Ok();
+        var generation = currentSession.GetProperty("recoveryGeneration").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(generation));
+        var (oldClient, problem) = await restored.Post("/api/personnel", Staff("GARDE")).Fail();
+        Assert.Equal(HttpStatusCode.Conflict, oldClient);
+        Assert.Equal("reprise_generation", problem.GetProperty("code").GetString());
+        restored.DefaultRequestHeaders.Add("X-Scolia-Recovery-Generation", generation);
+        await restored.Post("/api/personnel", Staff("GARDE")).Ok();
+
         // Un ancien Worker qui ne connaît pas la limite de reprise ne reçoit aucun acquittement.
         console.Mailbox.Add(("ancienne-operation", "ancienne-enveloppe-chiffree-test"));
         await restored.Post("/api/nuage/activation", new { enabled = true, confirm = true }).Ok();

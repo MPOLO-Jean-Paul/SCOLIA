@@ -254,6 +254,32 @@ public static class ScoliaHost
             await next();
         });
         app.UseAuthorization();
+        // Une ancienne version cliente ne sait pas rapprocher son journal d'opérations après restauration.
+        // Les écritures rejouables sont suspendues jusqu'à une connexion qui comprend la nouvelle génération.
+        // Le répartiteur local authentifié a déjà vérifié la nouvelle délégation et son empreinte de sécurité.
+        app.Use(async (http, next) =>
+        {
+            var relative = (http.Request.Path.Value ?? string.Empty).TrimStart('/').ToLowerInvariant();
+            var queueable = Scolia.Domain.Cloud.CloudOperationRules.Queueable(http.Request.Method, relative) ||
+                (HttpMethods.IsPost(http.Request.Method) && relative == "api/deliberation/cotes-par-code");
+            if (queueable && http.User.Identity?.IsAuthenticated == true &&
+                !http.Request.Headers.ContainsKey(CloudDispatcher.SecretHeader))
+            {
+                var db = http.RequestServices.GetRequiredService<Scolia.Infrastructure.Persistence.ScoliaDbContext>();
+                var generation = await BackupService.RecoveryGenerationAsync(db, http.RequestAborted);
+                if (generation is not null && http.Request.Headers["X-Scolia-Recovery-Generation"].ToString() != generation)
+                {
+                    http.Response.StatusCode = StatusCodes.Status409Conflict;
+                    await http.Response.WriteAsJsonAsync(new
+                    {
+                        title = "Le serveur a été restauré. Mettez SCOLIA à jour et reconnectez-vous pour rapprocher les écritures de l'ancienne copie.",
+                        code = "reprise_generation"
+                    });
+                    return;
+                }
+            }
+            await next();
+        });
         // Lecture seule de licence : toutes les requêtes d'écriture de tous les
         // appareils sont refusées côté serveur (pas simplement boutons grisés).
         // Cette protection passe AVANT l'idempotence, les verrous et les endpoints.

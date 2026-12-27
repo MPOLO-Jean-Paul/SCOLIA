@@ -177,6 +177,7 @@ public sealed partial class ScoliaClient : IDisposable
             finally { loginCookies.GetAllCookies().Cast<Cookie>().ToList().ForEach(c => c.Expired = true); }
             throw new ApiException("Cet établissement ou compte diffère de celui enregistré. Les données et envois locaux sont conservés ; choisissez une autre adresse vérifiée.", 409);
         }
+        ApplyRecoveryGeneration(loginHttp, session);
         return session;
     }
 
@@ -314,12 +315,28 @@ public sealed partial class ScoliaClient : IDisposable
         }
     }
 
+    private static void ApplyRecoveryGeneration(HttpClient client, SessionDto session)
+    {
+        const string header = "X-Scolia-Recovery-Generation";
+        var generation = session.RecoveryGeneration;
+        if (client.DefaultRequestHeaders.TryGetValues(header, out var existing))
+        {
+            if (string.Equals(existing.SingleOrDefault(), generation, StringComparison.Ordinal)) return;
+            client.DefaultRequestHeaders.Remove(header);
+        }
+        if (Guid.TryParse(generation, out _)) client.DefaultRequestHeaders.Add(header, generation);
+    }
+
     public async Task<SessionDto?> CurrentSessionAsync(CancellationToken ct = default)
     {
-        using var response = await http.GetAsync("api/session", ct);
+        var client = http;
+        using var response = await client.GetAsync("api/session", ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
         if (!response.IsSuccessStatusCode) throw await ToException(response);
-        return await response.Content.ReadFromJsonAsync<SessionDto>(Json.Options, ct);
+        var session = await response.Content.ReadFromJsonAsync<SessionDto>(Json.Options, ct);
+        if (session is not null && ReferenceEquals(client, http) && (Offline is null || Offline.MatchesReplaySession(session)))
+            ApplyRecoveryGeneration(client, session);
+        return session;
     }
 
     /// <summary>
