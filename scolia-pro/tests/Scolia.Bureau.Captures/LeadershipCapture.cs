@@ -78,9 +78,14 @@ internal static class LeadershipCapture
                 for(var i=0;i<12;i++){Dispatcher.UIThread.RunJobs();AvaloniaHeadlessPlatform.ForceRenderTimerTick();Thread.Sleep(30);}
                 var view=window.GetVisualDescendants().OfType<UserControl>().FirstOrDefault(v=>ReferenceEquals(v.DataContext,page)&&v.IsEffectivelyVisible&&v is LeadershipHomeView or LeadershipListView);
                 if(view is null)throw new InvalidOperationException("Écran natif absent : "+name);
-                var cards=view.GetVisualDescendants().OfType<Button>().Where(b=>b.IsEffectivelyVisible&&b.Bounds.Width>0&&b.Bounds.Height>0).ToList();
-                if(name is "proviseur" or "prefet"&&cards.Any(b=>b.Bounds.Height<43.5||b.Bounds.Width>view.Bounds.Width+1))
-                    throw new InvalidOperationException("Carte non accessible ou trop large.");
+                var cards=view.GetVisualDescendants().OfType<Button>().Where(b=>b.DataContext is LeadershipCard card&&ReferenceEquals(b.Command,card.Command)&&b.IsEffectivelyVisible&&b.Bounds.Width>0&&b.Bounds.Height>0).ToList();
+                if(name is "proviseur" or "prefet")
+                {
+                    if(cards.Count==0)throw new InvalidOperationException("Aucune carte métier active.");
+                    foreach(var card in cards)
+                        if(card.Bounds.Height<43.5||card.Bounds.Width>view.Bounds.Width+1)
+                            throw new InvalidOperationException($"Carte non accessible : {((LeadershipCard)card.DataContext!).Title}, {card.Bounds.Width}×{card.Bounds.Height}, vue {view.Bounds.Width}.");
+                }
                 if(page is LeadershipListPage p&&p.Rows.Count==0)throw new InvalidOperationException("Fixture métier non chargée.");
                 var measuredWidth=(int)Math.Round(window.Bounds.Width);var measuredHeight=(int)Math.Round(window.Bounds.Height);
                 using var frame=new RenderTargetBitmap(new PixelSize(measuredWidth,measuredHeight),new Vector(96,96));

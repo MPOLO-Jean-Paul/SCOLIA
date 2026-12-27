@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Windows.Input;
 using Material.Icons;
 using Scolia.Bureau.Api;
@@ -20,16 +21,17 @@ public sealed class LeadershipHomePage : PageViewModel
     public LeadershipHomePage(ShellViewModel shell) : base(shell)
     {
         Add("Mes cours","Encodage anonyme, mes affectations et export de mes cotes",MaterialIconKind.BookOpenVariant,()=>Shell.Open(()=>new TeacherHomePage(Shell)));
-        Add("Horaire de cours","Planification hebdomadaire, créneaux et promotions fusionnées",MaterialIconKind.CalendarRange,()=>Shell.Open(()=>new LeadershipWeekPage(Shell)));
+        var proviseur=Shell.Session?.Role=="Proviseur";
+        Add("Horaire de cours",proviseur?"Planifier les créneaux et fusionner les promotions":"Consulter l'horaire et les promotions",MaterialIconKind.CalendarRange,()=>Shell.Open(()=>new LeadershipWeekPage(Shell)));
         Add("État d'avancement","Charge officielle, minutes alignées et prestations validées",MaterialIconKind.ChartBar,()=>Shell.Open(()=>new LeadershipProgressPage(Shell)));
-        Add("Délégations","Demandes et décisions de remplacement des enseignants",MaterialIconKind.AccountSchool,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"delegations")));
-        Add("Prestations","Déclarations et décisions de validation des séances",MaterialIconKind.ClockCheckOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"prestations")));
-        Add("Présences des enseignants","Consulter les traces et, pour le préfet, valider une journée",MaterialIconKind.ClockCheckOutline,StaffDays);
+        Add("Délégations",proviseur?"Examiner et approuver les demandes de remplacement":"Consulter les délégations et leurs décisions",MaterialIconKind.AccountSchool,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"delegations")));
+        Add("Prestations",proviseur?"Suivre les déclarations des séances":"Examiner et valider les prestations déclarées",MaterialIconKind.ClockCheckOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"prestations")));
+        Add("Présences des enseignants",proviseur?"Consulter les signatures et les délégations":"Consulter les traces et valider les journées",MaterialIconKind.ClockCheckOutline,StaffDays);
         if(Shell.Can(Permissions.TeacherAttendanceValidate))
         {
-            Add("Pilotage financier","Consultation uniquement des paiements et encaissements",MaterialIconKind.ChartBar,()=>Shell.Open(()=>new PromoterDashboardPage(Shell)));
-            Add("Contrats","Vérifier les conditions et versions proposées",MaterialIconKind.FileDocumentOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"contrats")));
-            Add("Rémunérations","Contrôler les brouillons mensuels, sans paiement automatique",MaterialIconKind.FileDocumentOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"remunerations")));
+            Add("Pilotage financier","Consulter paiements, encaissements, retards et exports par promotion et par mois",MaterialIconKind.ChartBar,()=>Shell.Open(()=>new PromoterDashboardPage(Shell)));
+            Add("Contrats des enseignants","Examiner les paramètres et versions contractuels",MaterialIconKind.FileDocumentOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"contrats")));
+            Add("Rémunérations","Valider les brouillons mensuels, sans paiement automatique",MaterialIconKind.FileDocumentOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"remunerations")));
         }
     }
     private void Add(string label,string detail,MaterialIconKind icon,Func<Task> action)
@@ -40,7 +42,7 @@ public sealed class LeadershipHomePage : PageViewModel
         var form=new FormViewModel("Présences des enseignants","Sélectionnez l'enseignant et la journée.",async f=>
         {
             var id=Guid.Parse(f.ChoiceValue("teacher")!);var date=f.Day("date")!.Value;
-            await Shell.Open(()=>new LeadershipStaffDayPage(Shell,id,date,people.First(p=>p.Id==id).Name));
+            await Shell.Open(()=>new LeadershipStaffDayPage(Shell,id,date,people.First(p=>p.Id==id).Name,people.First(p=>p.Id==id).CanValidate));
             return true;
         });
         form.AddChoice("teacher","Enseignant",people.Select(p=>new ChoiceItem(p.Id.ToString(),p.Name)).ToList(),required:true);
@@ -49,7 +51,7 @@ public sealed class LeadershipHomePage : PageViewModel
     }
 }
 public sealed record LeadershipCard(string Title,string Detail,MaterialIconKind Icon,ICommand Command);
-internal sealed record LeadershipPerson(Guid Id,string Name);
+internal sealed record LeadershipPerson(Guid Id,string Name,bool CanValidate=false);
 internal sealed record LeadershipPlanRow(Guid Id,Guid SessionId,Guid CourseId,Guid PromotionId,string Promotion,string Course,Guid TeacherId,string Teacher,
     string? Section,string? Approach,CourseSemester CourseSemester,CourseSemester? PlanningSemester,DateOnly? WeekStart,int Day,int StartMinute,int EndMinute,string? Room);
 internal sealed record LeadershipPlan(DateOnly WeekStart,DateOnly WeekEnd,IReadOnlyList<TimetableBlock> Grid,IReadOnlyList<LeadershipPlanRow> Rows);
@@ -85,7 +87,9 @@ public sealed class LeadershipWeekPage : LeadershipListPage
     }
     public override string Title=>"Horaire hebdomadaire";
     public override string Subtitle=>$"Du {week:dd/MM/yyyy} au {week.AddDays(plan?.Grid.Count>0?plan.Grid.Max(b=>b.Day)-1:5):dd/MM/yyyy} · temps réel";
-    public override string Hint=>"Choisissez la semaine avec le calendrier. Le menu « ⋯ » regroupe la planification autorisée et les exports.";
+    public override string Hint=>Shell.Can(Permissions.LeadershipScheduleManage)||Shell.Can(Permissions.AcademicsWrite)
+        ?"Choisissez la semaine avec le calendrier. Le menu « ⋯ » regroupe la planification et les exports."
+        :"Choisissez la semaine avec le calendrier. Le menu « ⋯ » permet de consulter et exporter l'horaire.";
     public override async Task LoadAsync()
     {
         plan=await Shell.Api.GetFreshAsync<LeadershipPlan>(Base+"semaine?semaine="+week.ToString("yyyy-MM-dd"));
@@ -198,7 +202,7 @@ public sealed class LeadershipProgressPage : LeadershipListPage
     public override async Task LoadAsync()
     {
         var rows=await Shell.Api.GetFreshAsync<List<LeadershipProgress>>(Base+Filter);
-        static string Percent(decimal? value)=>value is { } n?$"{n:0.##} %":"—";
+        static string Percent(decimal? value)=>value is { } n?n.ToString("0.##",CultureInfo.GetCultureInfo("fr-FR"))+" %":"—";
         Replace(rows.Select(r=>new LeadershipDisplayRow($"{r.Promotion} · {r.Approach} · {r.Semester} · {r.Course}",
             $"Charge : {Minutes(r.OfficialMinutes)}\nPlanifié : {Minutes(r.ScheduledMinutes)} ({Percent(r.PlannedPercent)})\nValidé : {Minutes(r.ValidatedMinutes)} ({Percent(r.ValidatedPercent)})",
             $"Solde planifié : {Minutes(r.PlannedRemaining)} · validé : {Minutes(r.ValidatedRemaining)}"+(r.PlannedExcess>0||r.ValidatedExcess>0?$"\nDépassement planifié : {Minutes(r.PlannedExcess)} · validé : {Minutes(r.ValidatedExcess)}":""))));
@@ -277,10 +281,10 @@ public sealed class LeadershipGridPage : LeadershipListPage
         {await Shell.Api.SendAsync(HttpMethod.Put,Path,new{Blocks=blocks});return true;})))await ReloadAsync();
     }
 }
-internal sealed record LeadershipDelegation(Guid Id,Guid SessionId,DateOnly Date,Guid OriginalTeacherId,Guid DelegateTeacherId,string Reason,TeachingDecision? Decision);
-internal sealed record LeadershipDelivery(Guid Id,Guid SessionId,Guid TeacherId,DateOnly Date,int Minutes,string Topic,TeachingDecision? Decision);
-internal sealed record LeadershipContract(Guid Id,Guid TeacherId,int Revision,TeacherContractKind Kind,string Currency,decimal Amount,TeacherRateUnit RateUnit,DateOnly EffectiveFrom,DateOnly? EffectiveTo,Guid? SupersedesId,TeachingDecision? Decision);
-internal sealed record LeadershipPayroll(Guid Id,Guid TeacherId,DateOnly Month,string Currency,decimal Total,TeachingDecision? Decision);
+internal sealed record LeadershipDelegation(Guid Id,Guid SessionId,DateOnly Date,Guid OriginalTeacherId,Guid DelegateTeacherId,string Reason,TeachingDecision? Decision,bool CanDecide=false);
+internal sealed record LeadershipDelivery(Guid Id,Guid SessionId,Guid TeacherId,DateOnly Date,int Minutes,string Topic,TeachingDecision? Decision,bool CanDecide=false);
+internal sealed record LeadershipContract(Guid Id,Guid TeacherId,int Revision,TeacherContractKind Kind,string Currency,decimal Amount,TeacherRateUnit RateUnit,DateOnly EffectiveFrom,DateOnly? EffectiveTo,Guid? SupersedesId,TeachingDecision? Decision,bool CanDecide=false);
+internal sealed record LeadershipPayroll(Guid Id,Guid TeacherId,DateOnly Month,string Currency,decimal Total,TeachingDecision? Decision,bool CanDecide=false);
 public sealed class LeadershipReviewPage : LeadershipListPage
 {
     private const string Base="api/direction-pedagogique/";
@@ -290,7 +294,7 @@ public sealed class LeadershipReviewPage : LeadershipListPage
     public LeadershipReviewPage(ShellViewModel shell,string kind):base(shell)
     {
         this.kind=kind;
-        if(Shell.Can(kind=="delegations"?Permissions.TeacherDelegationApprove:Permissions.TeacherAttendanceValidate))
+        if(Shell.Session?.Role==(kind=="delegations"?"Proviseur":"Prefet")&&Shell.Can(kind=="delegations"?Permissions.TeacherDelegationApprove:Permissions.TeacherAttendanceValidate))
             Action("Examiner une demande",MaterialIconKind.Check,Decide,primary:true);
         if(Shell.Can(Permissions.PayrollManage))
         {
@@ -307,18 +311,21 @@ public sealed class LeadershipReviewPage : LeadershipListPage
         string Name(Guid id)=>staff.FirstOrDefault(p=>p.Id==id)?.Name??"Enseignant";
         pending.Clear();approved.Clear();
         var result=new List<LeadershipDisplayRow>();
-        void Row(Guid id,string title,string detail,TeachingDecision? d)
-        {var state=d switch{TeachingDecision.Approved=>"Approuvé",TeachingDecision.Rejected=>"Refusé",_=>"En attente"};result.Add(new(title,detail,state));if(d is null)pending.Add(new(id.ToString(),title));else if(d==TeachingDecision.Approved)approved.Add(new(id.ToString(),title));}
+        void Row(Guid id,string title,string detail,TeachingDecision? d,bool canDecide)
+        {var state=d switch{TeachingDecision.Approved=>"Approuvé",TeachingDecision.Rejected=>"Refusé",_=>"En attente"};result.Add(new(title,detail,state));if(d is null&&canDecide)pending.Add(new(id.ToString(),title));else if(d==TeachingDecision.Approved)approved.Add(new(id.ToString(),title));}
+        string Kind(TeacherContractKind k)=>k==TeacherContractKind.FullTime?"Temps plein":"Temps partiel";
+        string Unit(TeacherRateUnit u)=>u switch{TeacherRateUnit.Hour=>"par heure réelle",TeacherRateUnit.Session=>"par séance validée",_=>"par mois"};
+        string Amount(decimal n)=>n.ToString("N2",CultureInfo.GetCultureInfo("fr-FR"));
         switch(kind)
         {
             case "delegations":
-                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipDelegation>>(Base+kind))Row(r.Id,$"{r.Date:dd/MM} · {Name(r.OriginalTeacherId)} → {Name(r.DelegateTeacherId)}",r.Reason,r.Decision);break;
+                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipDelegation>>(Base+kind))Row(r.Id,$"{r.Date:dd/MM} · {Name(r.OriginalTeacherId)} → {Name(r.DelegateTeacherId)}",r.Reason,r.Decision,r.CanDecide);break;
             case "prestations":
-                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipDelivery>>(Base+kind))Row(r.Id,$"{r.Date:dd/MM} · {Name(r.TeacherId)} · {Minutes(r.Minutes)}",r.Topic,r.Decision);break;
+                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipDelivery>>(Base+kind))Row(r.Id,$"{r.Date:dd/MM} · {Name(r.TeacherId)} · {Minutes(r.Minutes)}",r.Topic,r.Decision,r.CanDecide);break;
             case "contrats":
-                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipContract>>(Base+kind))Row(r.Id,Name(r.TeacherId)+" · Version "+r.Revision,$"{r.Kind} · {r.Amount:0.##} {r.Currency} · {r.RateUnit} · {r.EffectiveFrom:dd/MM/yyyy}",r.Decision);break;
+                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipContract>>(Base+kind))Row(r.Id,Name(r.TeacherId)+" · Version "+r.Revision,$"{Kind(r.Kind)} · {Amount(r.Amount)} {r.Currency} {Unit(r.RateUnit)} · {r.EffectiveFrom:dd/MM/yyyy}",r.Decision,r.CanDecide);break;
             default:
-                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipPayroll>>(Base+kind))Row(r.Id,$"{Name(r.TeacherId)} · {r.Month:MM/yyyy}",$"Brouillon {r.Total:0.##} {r.Currency}",r.Decision);break;
+                foreach(var r in await Shell.Api.GetFreshAsync<List<LeadershipPayroll>>(Base+kind))Row(r.Id,$"{Name(r.TeacherId)} · {r.Month:MM/yyyy}",$"Brouillon {Amount(r.Total)} {r.Currency}",r.Decision,r.CanDecide);break;
         }
         Replace(result);
     }
@@ -368,6 +375,7 @@ public sealed class LeadershipReviewPage : LeadershipListPage
     }
     private async Task Decide()
     {
+        if(pending.Count==0){await Shell.Ask(new FormViewModel("Aucune demande éligible","Il n'y a aucune demande en attente que votre rôle puisse valider. Votre propre dossier requiert un autre responsable.",_=>Task.FromResult(true)));return;}
         var form=new FormViewModel("Décision", "La décision est définitive pour cette demande. Indiquez un motif.",async f=>
         {
             var path=Base+kind+(kind=="remunerations"?"/brouillon":"")+"/"+f.ChoiceValue("id")+"/decision";
@@ -382,10 +390,10 @@ public sealed class LeadershipStaffDayPage : LeadershipListPage
 {
     private readonly Guid id;private readonly DateOnly date;private readonly string name;
     private const string Base="api/direction-pedagogique/";
-    public LeadershipStaffDayPage(ShellViewModel shell,Guid id,DateOnly date,string name):base(shell)
+    public LeadershipStaffDayPage(ShellViewModel shell,Guid id,DateOnly date,string name,bool canValidate=false):base(shell)
     {
         this.id=id;this.date=date;this.name=name;
-        if(Shell.Can(Permissions.TeacherAttendanceValidate))Action("Valider",MaterialIconKind.Check,Validate,primary:true);
+        if(canValidate&&Shell.Session?.Role=="Prefet"&&Shell.Can(Permissions.TeacherAttendanceValidate))Action("Valider",MaterialIconKind.Check,Validate,primary:true);
         ActionRefresh();
     }
     public override string Title=>"Présences des enseignants";

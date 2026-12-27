@@ -37,6 +37,13 @@ public sealed class LeadershipTeachingService(IAppDbContext db,IWriteGate gate,I
         if(actor.Id==otherUser || actor.StaffMemberId==teacher || secondTeacher is { } second && actor.StaffMemberId==second)
             throw new ForbiddenException("Il est interdit de valider sa propre prestation, présence, délégation ou proposition.");
     }
+    private async Task<AppUser?> DecisionReaderAsync(Role role,string permission,CancellationToken ct)
+    {
+        if(!await EffectivePermissions.AllowsAsync(db,user,permission,ct))return null;
+        return await db.Users.AsNoTracking().FirstOrDefaultAsync(a=>a.Id==user.Id&&a.IsActive&&!a.MustChangePassword&&a.Role==role,ct);
+    }
+    private static bool CanDecide(AppUser? actor,Guid teacher,Guid creator,Guid? second=null)
+        => actor is not null&&actor.Id!=creator&&actor.StaffMemberId!=teacher&&(second is null||actor.StaffMemberId!=second);
     private static string Reason(string? value)=>StaffAttendanceRules.Reason(value);
     private static void Decision(TeachingDecision value)
     {
@@ -111,8 +118,10 @@ public sealed class LeadershipTeachingService(IAppDbContext db,IWriteGate gate,I
             (staff==null||d.OriginalTeacherId==staff||d.DelegateTeacherId==staff)).OrderByDescending(d=>d.Date).ToListAsync(ct);
         var ids=rows.Select(x=>x.Id).ToList();
         var decisions=await db.TeacherDelegationDecisions.AsNoTracking().Where(x=>ids.Contains(x.DelegationId)).ToDictionaryAsync(x=>x.DelegationId,ct);
+        var reviewer=await DecisionReaderAsync(Role.Proviseur,Permissions.TeacherDelegationApprove,ct);
         return rows.Select(d=>new LeadershipDelegationRow(d.Id,d.SessionId,d.Date,d.OriginalTeacherId,d.DelegateTeacherId,d.Reason,
-            decisions.TryGetValue(d.Id,out var v)?v.Outcome:null)).ToList();
+            decisions.TryGetValue(d.Id,out var v)?v.Outcome:null,
+            !decisions.ContainsKey(d.Id)&&CanDecide(reviewer,d.OriginalTeacherId,d.RequestedByUserId,d.DelegateTeacherId))).ToList();
     }
     public async Task<IReadOnlyList<LeadershipDeliveryRow>> DeliveriesAsync(CancellationToken ct=default)
     {
@@ -121,8 +130,9 @@ public sealed class LeadershipTeachingService(IAppDbContext db,IWriteGate gate,I
             .OrderByDescending(d=>d.Date).ToListAsync(ct);
         var ids=rows.Select(x=>x.Id).ToList();
         var decisions=await db.TeachingDeliveryDecisions.AsNoTracking().Where(x=>ids.Contains(x.DeliveryId)).ToDictionaryAsync(x=>x.DeliveryId,ct);
+        var reviewer=await DecisionReaderAsync(Role.Prefet,Permissions.TeacherAttendanceValidate,ct);
         return rows.Select(d=>new LeadershipDeliveryRow(d.Id,d.SessionId,d.TeacherId,d.Date,d.Minutes,d.Topic,
-            decisions.TryGetValue(d.Id,out var v)?v.Outcome:null)).ToList();
+            decisions.TryGetValue(d.Id,out var v)?v.Outcome:null,!decisions.ContainsKey(d.Id)&&CanDecide(reviewer,d.TeacherId,d.DeclaredByUserId))).ToList();
     }
 
     public Task<LeadershipActionResult> RequestDelegationAsync(DelegationInput input,CancellationToken ct=default)=>gate.RunAsync(async()=>
@@ -291,8 +301,9 @@ public sealed class LeadershipTeachingService(IAppDbContext db,IWriteGate gate,I
         if(!privileged)throw new ForbiddenException("Liste pédagogique non autorisée.");
         var active=await db.Staff.AsNoTracking().Where(s=>s.IsActive).ToListAsync(ct);
         var ids=(await db.CourseAssignments.AsNoTracking().Where(a=>a.EndedOn==null).Select(a=>a.TeacherId).Distinct().ToListAsync(ct)).ToHashSet();
+        var reviewer=await DecisionReaderAsync(Role.Prefet,Permissions.TeacherAttendanceValidate,ct);
         return active.Where(s=>ids.Contains(s.Id)||TeacherAccountService.TeachingFunction(s.Function))
-            .OrderBy(s=>s.FullName).Select(s=>new LeadershipStaffOption(s.Id,s.FullName)).ToList();
+            .OrderBy(s=>s.FullName).Select(s=>new LeadershipStaffOption(s.Id,s.FullName,reviewer is not null&&reviewer.StaffMemberId!=s.Id)).ToList();
     }
 
     private async Task RequireFinanceReaderAsync(CancellationToken ct)
@@ -306,16 +317,19 @@ public sealed class LeadershipTeachingService(IAppDbContext db,IWriteGate gate,I
         await ItmYearAsync(false,ct);await RequireFinanceReaderAsync(ct);
         var rows=await db.TeacherContractVersions.AsNoTracking().OrderByDescending(x=>x.Revision).ToListAsync(ct);
         var decisions=await db.TeacherContractDecisions.AsNoTracking().ToDictionaryAsync(x=>x.ContractId,ct);
+        var reviewer=await DecisionReaderAsync(Role.Prefet,Permissions.TeacherAttendanceValidate,ct);
         return rows.Select(x=>new LeadershipContractRow(x.Id,x.TeacherId,x.Revision,x.Kind,x.Currency,x.Amount,x.RateUnit,
-            x.EffectiveFrom,x.EffectiveTo,x.SupersedesId,decisions.TryGetValue(x.Id,out var d)?d.Outcome:null)).ToList();
+            x.EffectiveFrom,x.EffectiveTo,x.SupersedesId,decisions.TryGetValue(x.Id,out var d)?d.Outcome:null,
+            !decisions.ContainsKey(x.Id)&&CanDecide(reviewer,x.TeacherId,x.ProposedByUserId))).ToList();
     }
     public async Task<IReadOnlyList<LeadershipPayrollRow>> PayrollDraftsAsync(CancellationToken ct=default)
     {
         await ItmYearAsync(false,ct);await RequireFinanceReaderAsync(ct);
         var rows=await db.TeacherPayrollDrafts.AsNoTracking().OrderByDescending(x=>x.Month).ToListAsync(ct);
         var decisions=await db.TeacherPayrollDraftDecisions.AsNoTracking().ToDictionaryAsync(x=>x.DraftId,ct);
+        var reviewer=await DecisionReaderAsync(Role.Prefet,Permissions.TeacherAttendanceValidate,ct);
         return rows.Select(x=>new LeadershipPayrollRow(x.Id,x.TeacherId,x.Month,x.Currency,x.Total,
-            decisions.TryGetValue(x.Id,out var d)?d.Outcome:null)).ToList();
+            decisions.TryGetValue(x.Id,out var d)?d.Outcome:null,!decisions.ContainsKey(x.Id)&&CanDecide(reviewer,x.TeacherId,x.ProposedByUserId))).ToList();
     }
 
     private IQueryable<TeacherContractVersion> ApprovedContracts() =>

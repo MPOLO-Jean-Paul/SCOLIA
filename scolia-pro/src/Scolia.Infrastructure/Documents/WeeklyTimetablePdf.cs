@@ -18,7 +18,7 @@ public static class WeeklyTimetablePdf
         return Document.Create(doc=>doc.Page(page=>
         {
             page.Size(PageSizes.A4.Landscape());
-            page.Margin(22);
+            page.Margin(19);
             page.DefaultTextStyle(s=>s.FontFamily("Roboto").FontSize(9).FontColor(Colors.Black));
             page.Header().Column(col=>
             {
@@ -32,7 +32,7 @@ public static class WeeklyTimetablePdf
                 table.ColumnsDefinition(c=>{c.ConstantColumn(75);for(var i=1;i<count;i++)c.RelativeColumn();});
                 table.Header(h=>
                 {
-                    foreach(var label in d.Columns)h.Cell().Border(1).Padding(5).AlignMiddle().AlignCenter().Text(label).Bold().FontSize(9);
+                    foreach(var label in d.Columns)h.Cell().Border(1).Padding(4).AlignMiddle().AlignCenter().Text(label).Bold().FontSize(9);
                 });
                 var occupied=new HashSet<(int Row,int Col)>();
                 string At(int row,int col)=>col<d.Rows[row].Count?d.Rows[row][col]:"";
@@ -54,7 +54,7 @@ public static class WeeklyTimetablePdf
                         if(spanAcross)cell=cell.ColumnSpan((uint)(count-1));
                         if(rows>1)cell=cell.RowSpan((uint)rows);
                         var bar=value is "RÉCRÉATION" or "SORTIE";
-                        var box=cell.Border(1).MinHeight(bar?22:36).Padding(3).AlignMiddle().AlignCenter();
+                        var box=cell.Border(1).MinHeight(bar?18:30).Padding(2).AlignMiddle().AlignCenter();
                         if(bar||c==0)box.Text(value).SemiBold();
                         else
                         {
@@ -80,13 +80,13 @@ public static class WeeklyTimetablePdf
                     r.RelativeItem().Column(c=>
                     {
                         c.Item().AlignCenter().Text("Le Préfet des études").Bold();
-                        c.Item().Height(26);
+                        c.Item().Height(21);
                         c.Item().AlignCenter().Text("Signature : ______________________");
                     });
                     r.RelativeItem().Column(c=>
                     {
                         c.Item().AlignCenter().Text("Le Proviseur").Bold();
-                        c.Item().Height(26);
+                        c.Item().Height(21);
                         c.Item().AlignCenter().Text("Signature : ______________________");
                     });
                 });

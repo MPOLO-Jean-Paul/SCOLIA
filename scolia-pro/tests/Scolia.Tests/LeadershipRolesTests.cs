@@ -137,6 +137,15 @@ public sealed class LeadershipRolesTests : IDisposable
         var contract=(await admin.Post("/api/direction-pedagogique/contrats",new{teacherId=teacher,kind="FullTime",currency="CDF",
             amount=10000,rateUnit="None",effectiveFrom=month}).Ok()).GetProperty("id").GetString();
         Assert.Equal(HttpStatusCode.Forbidden,(await admin.Post($"/api/direction-pedagogique/contrats/{contract}/decision",new{outcome="Approved",reason="Contrôle synthétique"}).Fail()).Status);
+        var own=(await admin.Post("/api/direction-pedagogique/contrats",new{teacherId=prefStaff,kind="FullTime",currency="CDF",amount=10000,
+            rateUnit="None",effectiveFrom=DateOnly.FromDateTime(DateTime.Today)}).Ok()).GetProperty("id").GetString();
+        var review=await prefect.GetAsync("/api/direction-pedagogique/contrats").Ok();
+        Assert.True(review.EnumerateArray().Single(x=>x.GetProperty("id").GetString()==contract).GetProperty("canDecide").GetBoolean());
+        Assert.False(review.EnumerateArray().Single(x=>x.GetProperty("id").GetString()==own).GetProperty("canDecide").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden,(await prefect.Post($"/api/direction-pedagogique/contrats/{own}/decision",new{outcome="Approved",reason="Tentative personnelle"}).Fail()).Status);
+        var staff=await prefect.GetAsync("/api/direction-pedagogique/personnel").Ok();
+        Assert.False(staff.EnumerateArray().Single(x=>x.GetProperty("id").GetString()==prefStaff).GetProperty("canValidate").GetBoolean());
+        Assert.True(staff.EnumerateArray().Single(x=>x.GetProperty("id").GetGuid()==teacher).GetProperty("canValidate").GetBoolean());
         await prefect.Post($"/api/direction-pedagogique/contrats/{contract}/decision",new{outcome="Approved",reason="Contrôle synthétique"}).Ok();
         var draft=(await admin.Post("/api/direction-pedagogique/remunerations/brouillon",new{teacherId=teacher,month,adjustment=0,reason="Mois de recette clôturé"}).Ok()).GetProperty("id").GetString();
         var import=$"/api/direction-pedagogique/remunerations/brouillon/{draft}/importer";

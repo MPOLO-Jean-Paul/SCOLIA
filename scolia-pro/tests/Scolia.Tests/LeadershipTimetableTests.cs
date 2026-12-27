@@ -105,6 +105,9 @@ public sealed class LeadershipTimetableTests : IDisposable
         Assert.Equal("application/pdf",pdf.Content.Headers.ContentType!.MediaType);
         var bytes=await pdf.Content.ReadAsByteArrayAsync();
         Assert.True(bytes.Length>1000&&System.Text.Encoding.ASCII.GetString(bytes,0,4)=="%PDF");
+        // Le modèle hebdomadaire de recette avec des intitulés longs tient en une seule feuille A4.
+        var raw=System.Text.Encoding.Latin1.GetString(bytes);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(raw,@"/Type\s*/Page(?!s)"));
         if(Environment.GetEnvironmentVariable("SCOLIA_TIMETABLE_PDF_FIXTURE_DIR") is { Length:>0 } folder)
         {Directory.CreateDirectory(folder);await File.WriteAllBytesAsync(Path.Combine(folder,"horaire-itm-recette.pdf"),bytes);}
         var excel=await pref.GetAsync($"{Plan}/export?semaine={week:yyyy-MM-dd}&promotionIds={p1}&promotionIds={p2}&format=xlsx");
@@ -172,5 +175,13 @@ public sealed class LeadershipTimetableTests : IDisposable
         Assert.Equal(45,item.GetProperty("validatedMinutes").GetInt32());
         Assert.Equal(4500m,item.GetProperty("draftAmount").GetDecimal());
         Assert.Equal(HttpStatusCode.Conflict,(await prov.Post($"{Plan}/{slotId}/annulation",new{reason="Tentative d'effacement"}).Fail()).Status);
+        var p3=await Promotion(admin,"TLA4","TLM","Quatrième laboratoire");
+        var ownCourse=await Assigned(admin,p3,provId,1,"Hygiène de laboratoire");
+        var ownPlan=await prov.Post(Plan,new{weekStart=week,day,startMinute=450,endMinute=500,room="Salle direction",semester="S1",courseIds=new[]{ownCourse}}).Ok();
+        var ownSession=ownPlan.GetProperty("rows").EnumerateArray().Single(r=>r.GetProperty("courseId").GetString()==ownCourse).GetProperty("sessionId").GetString();
+        var ownDelegation=(await prov.Post(root+"/delegations",new{sessionId=ownSession,delegateTeacherId=prefId,reason="Demande propre de recette"}).Ok()).GetProperty("id").GetString();
+        var requests=await prov.GetAsync(root+"/delegations").Ok();
+        Assert.False(requests.EnumerateArray().Single(x=>x.GetProperty("id").GetString()==ownDelegation).GetProperty("canDecide").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden,(await prov.Post(root+$"/delegations/{ownDelegation}/decision",new{outcome="Approved",reason="Tentative personnelle"}).Fail()).Status);
     }
 }
