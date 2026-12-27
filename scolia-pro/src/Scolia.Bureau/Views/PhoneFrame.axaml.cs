@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Scolia.Bureau.ViewModels;
 
 namespace Scolia.Bureau.Views;
@@ -23,6 +24,7 @@ public partial class PhoneFrame : UserControl
         {
             if (e.Source is Button button && button.Command is not null
                 && !button.Classes.Contains("phonecategory")
+                && !button.Classes.Contains("phonecategorycard")
                 && !button.Classes.Contains("settingssearchcontrol")
                 && !button.Classes.Contains("settingssearchresult"))
                 CloseMenu();
@@ -57,6 +59,9 @@ public partial class PhoneFrame : UserControl
     private long scrollInteractionRevision;
     private readonly ConditionalWeakTable<PageViewModel, ScrollPosition> scrollPositions = new();
     private PageViewModel? displayedPage;
+    private Vector menuRootOffset;
+    private long menuNavigationRevision;
+    private string? menuCategoryTitle;
 
     private sealed class ScrollPosition
     {
@@ -109,6 +114,9 @@ public partial class PhoneFrame : UserControl
         }
         subscribedShell = null;
         displayedPage = null;
+        menuRootOffset = default;
+        menuCategoryTitle = null;
+        menuNavigationRevision++;
         captureScroll = null;
     }
 
@@ -166,6 +174,39 @@ public partial class PhoneFrame : UserControl
             }
         }
         if (args.PropertyName == nameof(ShellViewModel.PhoneTabs)) QueueAlignBottomTabs();
+        if (args.PropertyName == nameof(ShellViewModel.PhoneMenuOpen) && subscribedShell is { PhoneMenuOpen: false })
+        {
+            menuRootOffset = default;
+            menuCategoryTitle = null;
+            menuNavigationRevision++;
+            MenuScroll.Offset = default;
+        }
+        if (args.PropertyName == nameof(ShellViewModel.ActivePhoneMenuBlock) && subscribedShell is { } menuShell)
+        {
+            var revision = ++menuNavigationRevision;
+            if (menuShell.ActivePhoneMenuBlock is { } block)
+            {
+                if (menuCategoryTitle is null) menuRootOffset = MenuScroll.Offset;
+                menuCategoryTitle = block.Title;
+                MenuScroll.Offset = default;
+            }
+            else
+            {
+                var previous = menuCategoryTitle;
+                menuCategoryTitle = null;
+                var offset = menuRootOffset;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!ReferenceEquals(Shell, menuShell) || menuNavigationRevision != revision ||
+                        !menuShell.PhoneMenuOpen || !menuShell.PhoneMenuAtRoot || menuShell.SettingsSearch.IsOpen) return;
+                    var target = MenuPanel.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(b => b.IsEffectivelyVisible && b.Classes.Contains("phonecategorycard")
+                            && b.DataContext is PhoneMenuBlockVm vm && vm.Title == previous);
+                    target?.Focus();
+                    MenuScroll.Offset = offset;
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+            }
+        }
     }
 
     private void OnSettingsSearchChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -207,6 +248,8 @@ public partial class PhoneFrame : UserControl
     }
 
     private void OnPageBackClick(object? sender, RoutedEventArgs e) => Shell?.TryGoBackOnPhone();
+
+    private void OnMenuCategoryBackClick(object? sender, RoutedEventArgs e) => Shell?.ReturnToPhoneMenuRoot();
 
     /// <summary>Le clavier entre dans le résultat sans ouvrir de recherche globale.</summary>
     private void OnSettingsSearchKeyDown(object? sender, KeyEventArgs e)

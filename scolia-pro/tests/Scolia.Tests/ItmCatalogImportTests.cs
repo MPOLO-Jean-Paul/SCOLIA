@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Scolia.Domain.Academics;
+using Scolia.Application.Abstractions;
 using Scolia.Domain.Deliberation;
 using Scolia.Domain.School;
 using Scolia.Infrastructure.Persistence;
@@ -115,6 +116,8 @@ public sealed class ItmCatalogImportTests : IDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
             db.DeliberationSessions.Add(new DeliberationSession { PromotionId = id, AcademicYearId = p.GetProperty("academicYearId").GetGuid(), Status = SessionStatus.Ouverte });
+            var audit = scope.ServiceProvider.GetRequiredService<IAuditLog>();
+            audit.RecordAs("test-catalogue", "TestSeed", "DeliberationSession", id.ToString(), "Session de délibération synthétique ouverte.");
             await db.SaveChangesAsync();
         }
         var blocked = await admin.Post(Endpoint + "apercu", new ItmCatalogRequest(selected)).Ok();

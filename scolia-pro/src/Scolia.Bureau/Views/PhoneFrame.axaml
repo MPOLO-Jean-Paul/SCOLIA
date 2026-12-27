@@ -12,7 +12,10 @@
                   <Button Classes="phonecategory" IsVisible="{Binding HasTitle}" Command="{Binding Toggle}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                       <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
-                      <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                      </StackPanel>
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
                     </Grid>
@@ -64,7 +67,10 @@
           <Button Classes="phonecategory" Command="{Binding Toggle}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
               <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
-              <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                      </StackPanel>
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
             </Grid>
@@ -88,16 +94,35 @@
         </StackPanel>
       </Border>
     </DataTemplate>
-    <!-- Un bloc unique pour chaque famille : pages et commandes dans une seule carte. -->
+    <!-- Les catégories du menu ont le même langage visuel que Mon pointage. -->
+    <DataTemplate x:Key="PhoneMenuCategoryCard">
+      <Border Classes="phonegroup" Margin="0,8,0,0">
+        <Button Classes="phonerow phonecategorycard" Command="{Binding Open}" MinHeight="64"
+                AutomationProperties.Name="{Binding DisplayTitle}" ToolTip.Tip="{Binding Summary}">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+            </StackPanel>
+            <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource MutedBrush}" />
+          </Grid>
+        </Button>
+      </Border>
+    </DataTemplate>
+    <!-- Une seule catégorie à l'écran : ses sous-groupes conservent les outils et commandes existants. -->
     <DataTemplate x:Key="UnifiedPhoneBlock">
-      <StackPanel Spacing="{DynamicResource ContentGap4}" Margin="0,10,0,6">
-        <TextBlock Text="{Binding Title}" Classes="phoneblocktitle" />
-        <Border Classes="phoneblockcard">
-          <StackPanel Spacing="0">
-            <ItemsControl ItemsSource="{Binding NavigationGroups}" ItemTemplate="{StaticResource NavGroup}" />
-            <ItemsControl ItemsSource="{Binding ToolGroups}" ItemTemplate="{StaticResource PhoneToolGroup}" />
-          </StackPanel>
-        </Border>
+      <StackPanel Spacing="8">
+        <ItemsControl ItemsSource="{Binding NavigationGroups}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate><Border Classes="phonegroup" Margin="0,0,0,8"><ContentControl Content="{Binding}" ContentTemplate="{StaticResource NavGroup}" /></Border></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding ToolGroups}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate><Border Classes="phonegroup" Margin="0,0,0,8"><ContentControl Content="{Binding}" ContentTemplate="{StaticResource PhoneToolGroup}" /></Border></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="PhoneToolBlock">
@@ -277,6 +302,7 @@
       <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
       <ScrollViewer x:Name="MenuScroll" HorizontalScrollBarVisibility="Disabled">
         <StackPanel x:Name="MenuPanel" Margin="12,12,12,20">
+          <StackPanel IsVisible="{Binding PhoneMenuAtRoot}">
           <!-- Recherche du menu : la barre de la recherche de l'accueil, façon Google. Fermée, l'en-tête montre l'école et la loupe ;
                ouverte, il devient retour, champ, croix et micro, sans nouvelle page. -->
           <StackPanel Spacing="12" Margin="4,16,4,8" IsVisible="{Binding !SettingsSearch.IsOpen}">
@@ -370,7 +396,7 @@
           </StackPanel>
 
           <!-- Navigation normale tant qu'aucune recherche n'est saisie. -->
-          <ItemsControl ItemsSource="{Binding PhoneMenuBlocks}" ItemTemplate="{StaticResource UnifiedPhoneBlock}"
+          <ItemsControl ItemsSource="{Binding PhoneMenuBlocks}" ItemTemplate="{StaticResource PhoneMenuCategoryCard}"
                         IsVisible="{Binding !SettingsSearch.HasQuery}" />
 
           <Border Classes="phonegroup" Margin="0,18,0,0" IsVisible="{Binding !SettingsSearch.HasQuery}">
@@ -384,6 +410,22 @@
             </StackPanel>
           </Border>
           <TextBlock Text="{Binding ServerLine}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,16,0,0" IsVisible="{Binding !SettingsSearch.HasQuery}" />
+          </StackPanel>
+          <StackPanel IsVisible="{Binding !PhoneMenuAtRoot}" Spacing="12">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,4,0,4">
+              <Button x:Name="MenuCategoryBack" Classes="baricon" Click="OnMenuCategoryBackClick"
+                      MinWidth="48" MinHeight="48" AutomationProperties.Name="Retour au menu" ToolTip.Tip="Retour au menu">
+                <mi:MaterialIcon Kind="ArrowLeft" Width="24" Height="24" />
+              </Button>
+              <TextBlock Grid.Column="1" Text="{Binding ActivePhoneMenuBlock.DisplayTitle}" FontWeight="SemiBold"
+                         FontSize="{DynamicResource FsTitle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+              <Button Grid.Column="2" Classes="baricon settingssearchcontrol" Command="{Binding SettingsSearch.Activate}"
+                      MinWidth="48" MinHeight="48" AutomationProperties.Name="Rechercher dans le menu" ToolTip.Tip="Rechercher dans le menu">
+                <mi:MaterialIcon Kind="Magnify" Width="24" Height="24" />
+              </Button>
+            </Grid>
+            <ContentControl Content="{Binding ActivePhoneMenuBlock}" ContentTemplate="{StaticResource UnifiedPhoneBlock}" />
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </Border>
