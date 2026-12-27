@@ -482,7 +482,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     // Toutes les destinations initiales des métiers, sans afficher cette
     // commande sur les dossiers, les paiements ou les pages de détail.
     public bool ShowPhoneThemeToggle => phone && (Platform.IsMobile || Preferences.MobileLayout)
-        && current is not null && PhoneTabs.FirstOrDefault()?.PageType == current.GetType()
+        && current is not null && PhoneTabs.Count > 0 && PhoneTabs[0].PageType == current.GetType()
         && current is HomePage or TeacherHomePage or TeacherCurriculumPage or PromoterDashboardPage
             or StudentResultsPage or ParentPortalPage;
     public bool ShowWorkspaceTab => HasPage && !IsStartPage && !IsHomePage;

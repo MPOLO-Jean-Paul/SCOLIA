@@ -3578,7 +3578,7 @@ if (args.Length > 3 && args[3] == "finitions-roles")
                 var theme = frame.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "PhoneThemeToggle");
                 var expectedHome = shell.Current is HomePage or TeacherHomePage or TeacherCurriculumPage or PromoterDashboardPage
                     or StudentResultsPage or ParentPortalPage;
-                expectedHome = expectedHome && shell.PhoneTabs.FirstOrDefault()?.PageType == shell.Current?.GetType();
+                expectedHome = expectedHome && shell.PhoneTabs.Count > 0 && shell.PhoneTabs[0].PageType == shell.Current?.GetType();
                 CheckRole("Raccourci du thème uniquement sur l'accueil du métier", theme.IsEffectivelyVisible == expectedHome);
                 if (expectedHome)
                 {
