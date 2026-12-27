@@ -27,13 +27,17 @@ public sealed class TeacherAttendanceRowVm : Observable
     public bool PresentSelected => status == "Present";
     public bool AbsentSelected => status == "Absent";
     public bool LateSelected => status == "Retard";
+    public string PresentButtonLabel => PresentSelected ? "✓ Présent" : "Présent";
+    public string AbsentButtonLabel => AbsentSelected ? "✓ Absent" : "Absent";
+    public string LateButtonLabel => LateSelected ? "✓ Retard" : "Retard";
     public void Enable(bool value) { enabled = value; Raise(nameof(CanChange)); Raise(nameof(CanUndo)); }
     public void Mark(string value)
     {
         if (!CanChange || status == value) return;
         status = value;
         Raise(nameof(StatusLabel)); Raise(nameof(Status)); Raise(nameof(PresentSelected));
-        Raise(nameof(AbsentSelected)); Raise(nameof(LateSelected)); Raise(nameof(CanUndo));
+        Raise(nameof(AbsentSelected)); Raise(nameof(LateSelected));
+        Raise(nameof(PresentButtonLabel)); Raise(nameof(AbsentButtonLabel)); Raise(nameof(LateButtonLabel)); Raise(nameof(CanUndo));
         changed();
     }
     private void Undo()
@@ -41,7 +45,8 @@ public sealed class TeacherAttendanceRowVm : Observable
         if (!CanUndo) return;
         status = Source.Status;
         Raise(nameof(StatusLabel)); Raise(nameof(Status)); Raise(nameof(PresentSelected));
-        Raise(nameof(AbsentSelected)); Raise(nameof(LateSelected)); Raise(nameof(CanUndo)); changed();
+        Raise(nameof(AbsentSelected)); Raise(nameof(LateSelected));
+        Raise(nameof(PresentButtonLabel)); Raise(nameof(AbsentButtonLabel)); Raise(nameof(LateButtonLabel)); Raise(nameof(CanUndo)); changed();
     }
     public RelayCommand Reset => new(Undo);
     public RelayCommand Present => new(() => Mark("Present"));
@@ -90,7 +95,11 @@ public sealed class TeacherAttendancePage : PageViewModel
     }
     public string Message { get => message; private set => Set(ref message,value); }
     public string DateLabel => sheet is null ? "" : $"Journée du {sheet.Date:dd/MM/yyyy}";
-    public string Counters => $"Non pointés {Rows.Count(r => !r.Source.Excluded && r.Status is null)} · Présents {Rows.Count(r => r.Status == "Present")} · Absents {Rows.Count(r => r.Status == "Absent")} · Retards {Rows.Count(r => r.Status == "Retard")}";
+    public int UnmarkedCount => Rows.Count(r => !r.Source.Excluded && r.Status is null);
+    public int PresentCount => Rows.Count(r => r.Status == "Present");
+    public int AbsentCount => Rows.Count(r => r.Status == "Absent");
+    public int LateCount => Rows.Count(r => r.Status == "Retard");
+    public string Counters => $"Non pointés {UnmarkedCount} · Présents {PresentCount} · Absents {AbsentCount} · Retards {LateCount}";
     public bool CanEdit => !supervisor && !loading && !submitting && !pendingLocal && sheet is { CanWrite: true, Pending: false } &&
         ReferenceEquals(sessionAtLoad,Shell.Session);
     public bool CanSelect => !loading && !submitting;
@@ -167,7 +176,7 @@ public sealed class TeacherAttendancePage : PageViewModel
     private void Update()
     {
         foreach (var row in Rows) row.Enable(CanEdit);
-        Raise(nameof(CanEdit)); Raise(nameof(CanSelect)); Raise(nameof(Counters)); Raise(nameof(DateLabel)); Raise(nameof(IsEmpty));
+        Raise(nameof(CanEdit)); Raise(nameof(CanSelect)); Raise(nameof(Counters)); Raise(nameof(UnmarkedCount)); Raise(nameof(PresentCount)); Raise(nameof(AbsentCount)); Raise(nameof(LateCount)); Raise(nameof(DateLabel)); Raise(nameof(IsEmpty));
         if (Sticky is { } sticky)
         {
             sticky.CanRun = CanEdit && Rows.Count > 0 && Rows.All(r => r.Source.Excluded || r.Status is not null);
