@@ -72,7 +72,7 @@ public sealed class SchoolCarouselTests
         var band = Assert.Single(home.Descendants(), e => e.Name.LocalName == "SchoolIllustrationCarousel");
         var recommendations = Assert.Single(home.Descendants(), e => Attr(e, "Text") == "Outils recommandés").Parent!;
         Assert.Same(band.Parent, recommendations.Parent);
-        Assert.True(band.ElementsAfterSelf().Contains(recommendations));
+        Assert.Contains(recommendations, band.ElementsAfterSelf());
         Assert.DoesNotContain(home.Descendants(), e => Attr(e, "Name") is "RecentReceiptsLink" or "RecentReceiptsFallback"
             || Attr(e, "ItemsSource") == "{Binding Receipts}" || Attr(e, "Command") == "{Binding OpenRecentReceipts}");
         // Le journal n'est pas supprimé : l'itinéraire Paiement et sa permission restent inchangés.
