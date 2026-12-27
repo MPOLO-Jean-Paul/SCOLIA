@@ -3638,12 +3638,19 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         }
         CheckRole("Conseil de premier démarrage visible", initialPage.Guidance.Visible);
         RenderRole("guide-premiers-pas");
-        // Signal distant synthétique : le nouvel en-tête ne doit masquer aucun conseil.
+        // Le vrai mécanisme diffère un rafraîchissement pendant une saisie.
+        // Une injection directe de RemoteWaiting pouvait être aussitôt effacée
+        // par la surveillance réseau de la recette (signal transitoire, pas un
+        // problème de géométrie). Maintenir la saisie pendant la mesure exerce
+        // le chemin de production et permet de tester les DEUX éléments visibles.
         var noticeProperty = shell.GetType().GetProperty(nameof(shell.RemoteWaiting))!;
         var previousNotice = shell.RemoteWaiting;
+        var previousTyping = shell.IsTyping;
         try
         {
-            noticeProperty.SetValue(shell, true);
+            shell.IsTyping = () => true;
+            Wait(shell.RefreshQuietlyAsync());
+            CheckRole("Le rafraîchissement distant attend pendant une saisie", shell.RemoteWaiting);
             Wait(Task.Delay(80));
             RenderRole("guide-avec-notice");
             var notice = window.GetVisualDescendants().OfType<Button>()
@@ -3657,7 +3664,11 @@ if (args.Length > 3 && args[3] == "finitions-roles")
                 panel.TranslatePoint(default, window) is { } panelStart &&
                 noticeBottom.Y <= panelStart.Y + 1);
         }
-        finally { noticeProperty.SetValue(shell, previousNotice); }
+        finally
+        {
+            shell.IsTyping = previousTyping;
+            noticeProperty.SetValue(shell, previousNotice);
+        }
 
         Wait(guideAccess.Open.ExecuteAsync());
         CheckRole("Guide adapté aux destinations du compte", shell.Current is GuidedUsePage guided && guided.Steps.Count > 0);
