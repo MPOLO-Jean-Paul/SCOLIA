@@ -73,7 +73,7 @@ jobs:
   qualite-native:
     name: Tests de navigation et composants Avalonia natifs
     outputs:
-      android48_only: ${{ steps.release_scope.outputs.android48_only }}
+      android_recent_only: ${{ steps.release_scope.outputs.android_recent_only }}
     env:
       Scolia__Licence__AutomaticRegistration: 'false'
     runs-on: ubuntu-latest
@@ -86,15 +86,15 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: scolia-pro/global.json
-      - name: Déterminer la portée Android seule de la version 1.3.48
+      - name: Déterminer la portée Android seule des versions 1.3.48 et 1.3.49
         id: release_scope
         shell: bash
         run: |
           version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
-          if [[ "$version" == "1.3.48" ]]; then
-            echo "android48_only=true" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == "1.3.48" || "$version" == "1.3.49" ]]; then
+            echo "android_recent_only=true" >> "$GITHUB_OUTPUT"
           else
-            echo "android48_only=false" >> "$GITHUB_OUTPUT"
+            echo "android_recent_only=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Controler la source de recuperation PR18 sans secret
         shell: bash
@@ -343,7 +343,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
-          if [[ "$version" == "1.3.26" || "$version" == "1.3.27" || "$version" == "1.3.28" || "$version" == "1.3.29" || "$version" == "1.3.30" || "$version" == "1.3.31" || "$version" == "1.3.32" || "$version" == "1.3.33" || "$version" == "1.3.34" || "$version" == "1.3.35" || "$version" == "1.3.36" || "$version" == "1.3.44" || "$version" == "1.3.45" || "$version" == "1.3.46" || "$version" == "1.3.47" || "$version" == "1.3.48" ]]; then
+          if [[ "$version" == "1.3.26" || "$version" == "1.3.27" || "$version" == "1.3.28" || "$version" == "1.3.29" || "$version" == "1.3.30" || "$version" == "1.3.31" || "$version" == "1.3.32" || "$version" == "1.3.33" || "$version" == "1.3.34" || "$version" == "1.3.35" || "$version" == "1.3.36" || "$version" == "1.3.44" || "$version" == "1.3.45" || "$version" == "1.3.46" || "$version" == "1.3.47" || "$version" == "1.3.48" || "$version" == "1.3.49" ]]; then
             echo "android_only=true" >> "$GITHUB_OUTPUT"
           else
             echo "android_only=false" >> "$GITHUB_OUTPUT"
@@ -390,11 +390,11 @@ jobs:
   windows-natif:
     name: Produire un EXE Windows natif apres les tests
     needs: qualite-native
-    # La publication Android 1.3.48 n'autorise ni paquet ni signature Windows officiels.
+    # La publication Android 1.3.48/1.3.49 n'autorise ni paquet ni signature Windows officiels.
     # Les validations ordinaires continuent de compiler Windows ; les autres versions gardent leurs gardes.
     if: >-
       needs.qualite-native.result == 'success' &&
-      (needs.qualite-native.outputs.android48_only != 'true' ||
+      (needs.qualite-native.outputs.android_recent_only != 'true' ||
        !((github.event_name == 'push' && github.ref == 'refs/heads/release/direct-apk-scolia-pro-20261103') ||
          (github.event_name == 'pull_request' && github.event.pull_request.number == 18 &&
           github.event.pull_request.head.repo.full_name == github.repository &&
@@ -609,7 +609,7 @@ jobs:
             exit 1
           fi
           # Cette version est destinée exclusivement à la mise à jour Android.
-          if [[ "$version" == "1.3.26" || "$version" == "1.3.27" || "$version" == "1.3.28" || "$version" == "1.3.29" || "$version" == "1.3.30" || "$version" == "1.3.31" || "$version" == "1.3.32" || "$version" == "1.3.33" || "$version" == "1.3.34" || "$version" == "1.3.35" || "$version" == "1.3.36" || "$version" == "1.3.44" || "$version" == "1.3.45" || "$version" == "1.3.46" || "$version" == "1.3.47" || "$version" == "1.3.48" ]]; then WINDOWS_VERIFIED=false; fi
+          if [[ "$version" == "1.3.26" || "$version" == "1.3.27" || "$version" == "1.3.28" || "$version" == "1.3.29" || "$version" == "1.3.30" || "$version" == "1.3.31" || "$version" == "1.3.32" || "$version" == "1.3.33" || "$version" == "1.3.34" || "$version" == "1.3.35" || "$version" == "1.3.36" || "$version" == "1.3.44" || "$version" == "1.3.45" || "$version" == "1.3.46" || "$version" == "1.3.47" || "$version" == "1.3.48" || "$version" == "1.3.49" ]]; then WINDOWS_VERIFIED=false; fi
           apk="artifacts/ota-apk/SCOLIA_Pro_${version}_Android.apk"
           sha="$apk.sha256"
           test -s "$apk" && test -s "$sha"
