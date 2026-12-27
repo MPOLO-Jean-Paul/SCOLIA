@@ -17,6 +17,21 @@ namespace Scolia.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.13");
 
+            modelBuilder.Entity("Scolia.Infrastructure.Persistence.CentralAppliedAccountReceipt", b =>
+                {
+                    b.Property<Guid>("OperationId").HasColumnType("TEXT");
+                    b.Property<Guid>("SchoolId").HasColumnType("TEXT");
+                    b.Property<Guid>("InstallationId").HasColumnType("TEXT");
+                    b.Property<Guid>("AccountId").HasColumnType("TEXT");
+                    b.Property<long>("Generation").HasColumnType("INTEGER");
+                    b.Property<long>("Revision").HasColumnType("INTEGER");
+                    b.Property<string>("Digest").IsRequired().HasMaxLength(64).HasColumnType("TEXT");
+                    b.Property<DateTime>("AppliedUtc").HasColumnType("TEXT");
+                    b.HasKey("OperationId");
+                    b.HasIndex("SchoolId", "AccountId", "Revision").IsUnique();
+                    b.ToTable("CentralAppliedAccounts", (string)null);
+                });
+
             modelBuilder.Entity("Scolia.Infrastructure.Persistence.CentralBootstrapMutation", b =>
                 {
                     b.Property<long>("Sequence").HasColumnType("INTEGER");
