@@ -1,13 +1,16 @@
 name: SCOLIA multi-school coordinator (isolated Linux)
 on:
   push:
-    branches: ['feat/native-multi-school-coordinator-20261227', 'feat/native-multi-school-bootstrap-20261227', 'feat/native-multi-school-auth-20261227', 'feat/native-multi-school-business-20261227']
+    branches: ['feat/native-multi-school-coordinator-20261227', 'feat/native-multi-school-bootstrap-20261227', 'feat/native-multi-school-auth-20261227', 'feat/native-multi-school-business-20261227', 'feat/native-multi-school-offline-bootstrap-20261227']
   pull_request:
     paths:
       - 'scolia-pro/src/Scolia.MultiSchoolCoordinator/**'
       - 'scolia-pro/tests/Scolia.MultiSchoolCoordinator.Tests/**'
       - 'scolia-pro/src/Scolia.MultiSchoolGateway/**'
       - 'scolia-pro/src/Scolia.Bureau/Api/NativeMultiSchoolSignInClient.cs'
+      - 'scolia-pro/src/Scolia.Domain/School/CentralBootstrapProtocol.cs'
+      - 'scolia-pro/src/Scolia.Bureau/Infrastructure/CentralBootstrap*.cs'
+      - 'scolia-pro/src/Scolia.Bureau/Api/BootstrapRecipeTransport.cs'
       - '.github/workflows/scolia-multi-school-coordinator.yml'
 permissions:
   contents: read
