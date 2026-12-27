@@ -231,9 +231,16 @@ public static class Sidebar
             Group("Connectivité",
                 Item("Connectivité", MaterialIconKind.LanConnect, "ToneTeal", null,
                     typeof(ConnectivityPage), () => new ConnectivityPage(shell))),
-            Group("Paramètres",
-                Item("Configuration", MaterialIconKind.Cog, "TonePurple", null, typeof(SettingsPage), () => new SettingsPage(shell)),
+            Group("Établissement",
+                Item("Configuration de l’établissement", MaterialIconKind.OfficeBuilding, "ToneBlue", Perm.SettingsWrite,
+                    typeof(SchoolSettingsPage), () => new SchoolSettingsPage(shell)),
+                ItmCatalogImportPage.CanAccess(shell)
+                    ? Item("Importer automatiquement les cours", MaterialIconKind.FileImportOutline, "ToneIndigo", Perm.SettingsWrite,
+                        typeof(ItmCatalogImportPage), () => new ItmCatalogImportPage(shell)) : null),
+            Group("Comptes et droits",
                 Item("Utilisateurs", MaterialIconKind.AccountCog, "ToneBlue", Perm.UsersManage, typeof(UsersPage), () => new UsersPage(shell))),
+            Group("Paramètres",
+                Item("Configuration", MaterialIconKind.Cog, "TonePurple", null, typeof(SettingsPage), () => new SettingsPage(shell, deviceOnly: true))),
             // Données : protéger, contrôler et, si besoin, effacer.
             Group("Données",
                 Item("Sauvegardes", MaterialIconKind.DatabaseExport, "ToneGreen", Perm.BackupManage, typeof(DataPage), () => new DataPage(shell)),
@@ -257,6 +264,7 @@ public static class Sidebar
             blocks.Add(new NavBlockVm(title, entries));
         }
         Add("VUE D’ENSEMBLE", "", "Pilotage");
+        Add("ÉTABLISSEMENT", "Établissement", "Comptes et droits");
         Add("ESPACE ENSEIGNANT", "Espace enseignant");
         Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Vie scolaire", "Organisation pédagogique");
         Add("GESTION FINANCIÈRE", "Encaissements", "Suivi des frais", "Caisse et dépenses");

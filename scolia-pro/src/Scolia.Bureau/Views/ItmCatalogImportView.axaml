@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia" x:Class="Scolia.Bureau.Views.ItmCatalogImportView">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="12" Margin="0,0,4,16">
+      <Border Classes="card" Padding="14">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Mise à niveau des promotions" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="Seuls les programmes vérifiés sont proposés. Aucun cours existant, matricule, frais ni cote ne sera remplacé." Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+      <StackPanel IsVisible="{Binding Choosing}" Spacing="12" IsEnabled="{Binding !Working}">
+        <TextBlock Text="1. Associer les promotions" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding Drafts}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="card" Margin="0,0,0,8" Padding="12">
+                <StackPanel Spacing="8">
+                  <CheckBox IsChecked="{Binding Included}" IsEnabled="{Binding ValidLevel}" MinHeight="44"
+                            AutomationProperties.Name="{Binding Title}">
+                    <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                  </CheckBox>
+                  <TextBlock Text="{Binding Details}" Classes="muted" TextWrapping="Wrap" />
+                  <TextBlock Text="Section officielle" Classes="caption" />
+                  <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding Section}" IsEnabled="{Binding CanEditSection}"
+                            PlaceholderText="Choisir la section" HorizontalAlignment="Stretch" MinHeight="44" AutomationProperties.Name="Section officielle">
+                    <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Text="Système de formation" Classes="caption" />
+                  <ComboBox ItemsSource="{Binding Approaches}" SelectedItem="{Binding Approach}" IsEnabled="{Binding CanEditApproach}"
+                            PlaceholderText="Choisir APC ou APO" HorizontalAlignment="Stretch" MinHeight="44" AutomationProperties.Name="Système de formation">
+                    <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="Vérifier les programmes" Command="{Binding Preview}" IsEnabled="{Binding CanPreview}" Classes="primary"
+                HorizontalAlignment="Stretch" MinHeight="48" />
+      </StackPanel>
+      <StackPanel IsVisible="{Binding Reviewing}" Spacing="12">
+        <TextBlock Text="2. Aperçu avant importation" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding Results}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="card" Margin="0,0,0,8" Padding="12">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Mapping}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Summary}" Classes="muted" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Warning}" IsVisible="{Binding HasWarning}" TextWrapping="Wrap" />
+                  <Expander Header="Détails du programme" IsVisible="{Binding HasSource}" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="{Binding Source}" Classes="muted" TextWrapping="Wrap" />
+                      <ItemsControl ItemsSource="{Binding Courses}">
+                        <ItemsControl.ItemTemplate><DataTemplate>
+                          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,7">
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                              <TextBlock Text="{Binding Number, StringFormat='N° {0}'}" Classes="muted" />
+                              <TextBlock Text="{Binding Hours, StringFormat='Heures : {0:0.##}'}" />
+                              <TextBlock Text="{Binding Coefficient, StringFormat='Coefficient : {0:0.##}'}" />
+                              <TextBlock Text="{Binding MaxScore, StringFormat='Maxima : {0:0.##}'}" />
+                              <TextBlock Text="{Binding Semester}" />
+                              <TextBlock Text="{Binding ProgramType}" TextWrapping="Wrap" />
+                              <TextBlock Text="{Binding Status}" FontWeight="SemiBold" />
+                              <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Classes="muted" />
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate></ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Expander>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="Confirmer l’importation" Classes="primary" Command="{Binding Confirm}" IsEnabled="{Binding CanApply}"
+                HorizontalAlignment="Stretch" MinHeight="48" />
+        <Button Content="Revenir à la sélection" Command="{Binding Back}" IsEnabled="{Binding !Working}" MinHeight="48" HorizontalAlignment="Stretch" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

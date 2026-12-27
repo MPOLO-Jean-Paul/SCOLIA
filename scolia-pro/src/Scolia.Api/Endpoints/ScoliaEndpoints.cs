@@ -10,6 +10,7 @@ using Scolia.Application.Dtos;
 using Scolia.Application.Services;
 using Scolia.Domain.Common;
 using Scolia.Domain.Security;
+using Scolia.Domain.School;
 using Scolia.Domain.Students;
 using Scolia.Infrastructure.Backup;
 using Scolia.Infrastructure.Import;
@@ -521,6 +522,11 @@ public static class ScoliaEndpoints
             .RequireAuthorization(Permissions.SettingsWrite);
         g.MapDelete("/categories-frais/{id:guid}", async (Guid id, FeeCategoryService s, CancellationToken ct) => { await s.DeleteAsync(id, ct); return Results.NoContent(); })
             .RequireAuthorization(Permissions.SettingsWrite);
+
+        g.MapPost("/programmes-itm/apercu", (ItmCatalogRequest input, SchoolService s, CancellationToken ct) => s.PreviewItmCatalogAsync(input, ct))
+            .RequireAuthorization(Permissions.SettingsWrite, Permissions.AcademicsWrite);
+        g.MapPost("/programmes-itm/importer", (ItmCatalogRequest input, SchoolService s, CancellationToken ct) => s.ImportItmCatalogAsync(input, ct))
+            .RequireAuthorization(Permissions.SettingsWrite, Permissions.AcademicsWrite);
 
         g.MapGet("/promotions", (Guid? anneeId, SchoolService s, CancellationToken ct) => s.PromotionsAsync(anneeId, ct));
         g.MapPost("/promotions", (PromotionUpsert input, SchoolService s, CancellationToken ct) => s.UpsertPromotionAsync(null, input, ct)).RequireAuthorization(Permissions.SettingsWrite);

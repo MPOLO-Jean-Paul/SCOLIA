@@ -228,7 +228,9 @@ public static class RibbonCatalog
             new("parametres", "Paramètres",
             [
                 Group("Établissement",
-                    Large(shell, "Configuration", FeatureVisuals.ForPage<SettingsPage>(), "Établissement, années scolaires, sections et promotions, puis l'apparence de cet appareil.", () => shell.Open(() => new SettingsPage(shell)), Neutral),
+                    Large(shell, "Configuration", FeatureVisuals.ForPage<SettingsPage>(), "Réglages de cet appareil.", () => shell.Open(() => new SettingsPage(shell, deviceOnly: true)), Neutral),
+                    Large(shell, "Configuration de l’établissement", MaterialIconKind.OfficeBuilding, "Établissement, années scolaires, sections et promotions.", () => shell.Open(() => new SchoolSettingsPage(shell)), Blue, perm: Perm.SettingsWrite),
+                    ItmCatalogImportPage.CanAccess(shell) ? Large(shell, "Importer automatiquement les cours", MaterialIconKind.FileImportOutline, "Associer les promotions existantes au catalogue officiel APC/APO.", () => shell.Open(() => new ItmCatalogImportPage(shell)), Blue, perm: Perm.SettingsWrite) : null,
                     Large(shell, "Utilisateurs", FeatureVisuals.ForPage<UsersPage>(), "Comptes nominatifs, rôles et mots de passe provisoires.", () => shell.Open(() => new UsersPage(shell)), Neutral, perm: Perm.UsersManage),
                     Small(shell, "Nouvelle promotion", School, "Crée une promotion avec ses frais.", () => SettingsPage.NewPromotionAsync(shell), Neutral, perm: Perm.SettingsWrite),
                     Small(shell, "Nouvelle année", CalendarPlus, "Prépare une nouvelle année scolaire.", () => SettingsPage.NewYearAsync(shell), Neutral, perm: Perm.SettingsWrite),

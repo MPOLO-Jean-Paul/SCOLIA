@@ -142,6 +142,7 @@ public sealed class PhoneSettingsSearchVm : Observable
                 (shell.Can(Perm.StudentsWrite) ? "certificat attestation documents officiels" : "")
             : item.PageType == typeof(TeachingPage) ? "cahier de matières emploi du temps horaire créneaux progression cours"
             : item.PageType == typeof(MarksPage) && shell.TeacherOnly ? "cahier de matières progression cours encodage des cotes"
+            : item.PageType == typeof(ItmCatalogImportPage) ? "catalogue programme officiel importation automatique AP C APC APO formation sections promotions anciens serveurs"
             : item.PageType == typeof(ParentPortalPage) ? "enfant résultats publiés solde présence"
             : item.PageType == typeof(ReceiptsPage) ? "journal des reçus encaissements payés paiement"
             : item.PageType == typeof(DeliberationPage) ? "jury bulletins de cotes résultats délibération"
@@ -168,7 +169,9 @@ public sealed class PhoneSettingsSearchVm : Observable
         // le nouvel écran. Effacer les résultats avant de naviguer pouvait retirer
         // le bouton sélectionné pendant son propre clic et laisser l'accueil visible.
         ICommand Page(string? section) => new AsyncCommand(() =>
-            shell.Run(() => shell.Open(() => new SettingsPage(shell, section))));
+            shell.Run(() => shell.Open(() => new SettingsPage(shell, section, deviceOnly: true))));
+        ICommand SchoolPage(string? section) => new AsyncCommand(() =>
+            shell.Run(() => shell.Open(() => new SchoolSettingsPage(shell, section))));
         ICommand Account(string key) => new RelayCommand(() =>
         {
             shell.PhoneMenuOpen = false;
@@ -234,25 +237,25 @@ public sealed class PhoneSettingsSearchVm : Observable
         if (shell.Can(Perm.SettingsWrite))
         {
             Add("Établissement", "Établissement", MaterialIconKind.OfficeBuilding, "ToneNeutral",
-                "ecole institut logo nom coordonnees identite monnaie carte", Page("etablissement"));
+                "ecole institut logo nom coordonnees identite monnaie carte", SchoolPage("etablissement"));
             Add("Années scolaires", "Établissement", MaterialIconKind.Calendar, "ToneRed",
-                "annee cours rentree periode mois paiement", Page("annees"));
+                "annee cours rentree periode mois paiement", SchoolPage("annees"));
             Add("Sections", "Établissement", MaterialIconKind.ViewGrid, "ToneIndigo",
-                "section filiere options infirmiere laboratoire", Page("sections"));
+                "section filiere options infirmiere laboratoire", SchoolPage("sections"));
             Add("Promotions et frais", "Établissement", MaterialIconKind.School, "ToneBlue",
-                "classes promotions mensualite cout frais scolarite", Page("promotions"));
+                "classes promotions mensualite cout frais scolarite", SchoolPage("promotions"));
             Add("Catégories de frais", "Établissement", MaterialIconKind.TagMultipleOutline, "ToneGreen",
-                "categorie frais inscription examen tenue carte montant", Page("frais"));
+                "categorie frais inscription examen tenue carte montant", SchoolPage("frais"));
             if (shell.Can(Perm.StaffManage))
                 Add("Localisation et présences", "Établissement", MaterialIconKind.ClockCheckOutline, "ToneTeal",
-                    "presence pointage geolocalisation gps zone distance rayon travailleurs", Page("presences"));
+                    "presence pointage geolocalisation gps zone distance rayon travailleurs", new AsyncCommand(shell.OpenAttendanceAdministrationAsync));
             Add("Nouvelle promotion", "Établissement", MaterialIconKind.FolderPlusOutline, "ToneBlue",
                 "ajouter creer classe promotion frais", new AsyncCommand(async () => { shell.PhoneMenuOpen = false; await shell.Run(() => SettingsPage.NewPromotionAsync(shell)); }));
             Add("Nouvelle année", "Établissement", MaterialIconKind.CalendarPlusOutline, "ToneRed",
                 "ajouter creer annee scolaire", new AsyncCommand(async () => { shell.PhoneMenuOpen = false; await shell.Run(() => SettingsPage.NewYearAsync(shell)); }));
         }
         if (shell.Can(Perm.UsersManage))
-            Add("Utilisateurs", "Paramètres", MaterialIconKind.AccountCog, "ToneBlue",
+            Add("Utilisateurs", "Comptes et droits", MaterialIconKind.AccountCog, "ToneBlue",
                 "compte membre permission roles acces utilisateur personnel",
                 OpenPage(() => new UsersPage(shell)));
 
@@ -262,7 +265,7 @@ public sealed class PhoneSettingsSearchVm : Observable
         {
             foreach (var item in group.Items)
             {
-                if (item.PageType == typeof(SettingsPage) || item.PageType == typeof(UsersPage) || item.PageType == typeof(ConnectivityPage))
+                if (item.PageType == typeof(SettingsPage) || item.PageType == typeof(SchoolSettingsPage) || item.PageType == typeof(UsersPage) || item.PageType == typeof(ConnectivityPage))
                     continue; // déjà indexés plus haut avec leurs rubriques ciblées
                 var destination = item;
                 var category = string.IsNullOrWhiteSpace(group.Title) ? "Navigation" : group.Title;
@@ -374,6 +377,7 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
 
         // Mêmes blocs que le volet de l'ordinateur, dans le même ordre.
         Add("VUE D’ENSEMBLE", ["", "Pilotage"], ["Pilotage", "Exports", "Export", "Rapports"]);
+        Add("ÉTABLISSEMENT", ["Établissement", "Comptes et droits"], ["Établissement", "Comptes et droits"]);
         Add("ESPACE ENSEIGNANT", ["Espace enseignant"], ["Espace enseignant", "Mon espace"]);
         Add("GESTION SCOLAIRE", ["Secrétariat", "Scolarité", "Vie scolaire", "Organisation pédagogique"], ["Secrétariat", "Scolarité", "Vie scolaire", "Apprenants", "Organisation pédagogique"]);
         Add("GESTION FINANCIÈRE", ["Encaissements", "Suivi des frais", "Caisse et dépenses"], ["Encaissements", "Suivi des frais", "Caisse et dépenses", "Finances", "Paiements"]);
@@ -420,6 +424,7 @@ public sealed record PhoneToolBlockVm(string Title, IReadOnlyList<PhoneToolGroup
             blocks.Add(new PhoneToolBlockVm(title, entries));
         }
         Add("VUE D’ENSEMBLE", "Pilotage", "Rapports", "Export", "Exports");
+        Add("ÉTABLISSEMENT", "Établissement", "Comptes et droits");
         Add("ESPACE ENSEIGNANT", "Espace enseignant", "Mon espace");
         Add("GESTION SCOLAIRE", "Secrétariat", "Scolarité", "Vie scolaire", "Apprenants", "Organisation pédagogique");
         Add("GESTION FINANCIÈRE", "Encaissements", "Suivi des frais", "Caisse et dépenses", "Finances", "Paiements");

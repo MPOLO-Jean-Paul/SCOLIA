@@ -33,6 +33,8 @@ public static partial class FeatureVisuals
         "Délibérations" => MaterialIconKind.Gavel,
         "Administration" or "Personnel" => MaterialIconKind.Briefcase,
         "Pilotage" => ForPage<PromoterDashboardPage>(),
+        "Établissement" => MaterialIconKind.OfficeBuilding,
+        "Comptes et droits" => MaterialIconKind.AccountCog,
         "Paramètres" or "Préférences" => MaterialIconKind.Cog,
         "Sécurité" => MaterialIconKind.ShieldCheck,
         "Exports" or "Export" or "Rapports" => MaterialIconKind.FileChart,

@@ -28,9 +28,9 @@ public sealed class PhoneMenuGroupingTests
     }
 
     [Theory]
-    [InlineData("Nouvelle promotion", "Administration", "Paramètres")]
-    [InlineData("Nouvelle année", "Administration", "Paramètres")]
-    [InlineData("Nouvel utilisateur", "Administration", "Paramètres")]
+    [InlineData("Nouvelle promotion", "Administration", "Établissement")]
+    [InlineData("Nouvelle année", "Administration", "Établissement")]
+    [InlineData("Nouvel utilisateur", "Administration", "Comptes et droits")]
     [InlineData("Nouveau membre", "Administration", "Personnel")]
     [InlineData("Nouvelle inscription", "Secrétariat", "Secrétariat")]
     [InlineData("Nouveau cours", "Scolarité", "Scolarité")]
@@ -44,7 +44,7 @@ public sealed class PhoneMenuGroupingTests
     [InlineData("Sons", "Administration", "Paramètres")]
     [InlineData("Texte et polices", "Paramètres", "Paramètres")]
     [InlineData("Aide et gestes", "Affichage", "Aide")]
-    [InlineData("Gestion des utilisateurs", "Paramètres", "Paramètres")]
+    [InlineData("Gestion des utilisateurs", "Paramètres", "Comptes et droits")]
     [InlineData("Encaisser", "Finances", "Encaissements")]
     [InlineData("Option d'affichage", "Affichage", "Paramètres")]
     public void Une_commande_va_dans_son_unique_bloc(string label, string source, string destination)

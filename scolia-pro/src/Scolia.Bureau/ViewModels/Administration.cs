@@ -347,7 +347,7 @@ public sealed class AccentSwatchVm(string key, string label, IBrush brush, Relay
     public void Refresh() => Raise(nameof(IsSelected));
 }
 
-public sealed class SettingsPage : PageViewModel
+public class SettingsPage : PageViewModel
 {
     private BackstageItemVm? section;
     private YearRowVm? selectedYear;
@@ -392,11 +392,15 @@ public sealed class SettingsPage : PageViewModel
         Raise(nameof(SettingsDetailVisible));
     }
 
-    public SettingsPage(ShellViewModel shell, string? open = null) : base(shell)
+    private readonly bool schoolOnly;
+    private readonly bool deviceOnly;
+    public SettingsPage(ShellViewModel shell, string? open = null, bool schoolOnly = false, bool deviceOnly = false) : base(shell)
     {
         // Rubriques avec leur icône, comme la liste des Réglages de macOS : l'établissement pour le secrétariat,
         // puis les réglages de ce poste, ouverts à tous les comptes.
-        SchoolSections = Shell.Can(Perm.SettingsWrite)
+        this.schoolOnly = schoolOnly;
+        this.deviceOnly = deviceOnly;
+        SchoolSections = !deviceOnly && Shell.Can(Perm.SettingsWrite)
             ?
             [
                 new BackstageItemVm("etablissement", "Établissement", MaterialIconKind.OfficeBuilding, "ToneNeutral"),
@@ -406,16 +410,16 @@ public sealed class SettingsPage : PageViewModel
                 new BackstageItemVm("frais", "Catégories de frais", MaterialIconKind.TagMultipleOutline, "ToneGreen"),
             ]
             : [];
-        if (Shell.Can(Perm.SettingsWrite) && Shell.Can(Perm.StaffManage))
+        if (!deviceOnly && Shell.Can(Perm.SettingsWrite) && Shell.Can(Perm.StaffManage))
             SchoolSections = [.. SchoolSections, new BackstageItemVm("presences", "Localisation et présences", MaterialIconKind.ClockCheckOutline, "ToneTeal")];
         OpenAttendanceAdministration = new AsyncCommand(Shell.OpenAttendanceAdministrationAsync);
         AttendanceConfiguration = new NativeAttendanceViewModel(Shell, administration: true, () =>
             ReferenceEquals(Shell.Current, this) && IsAttendanceAdministration && SettingsDetailVisible);
-        if (Shell.IsServerComputer && Shell.Can(Perm.SettingsWrite))
+        if (!deviceOnly && Shell.IsServerComputer && Shell.Can(Perm.SettingsWrite))
             SchoolSections = [.. SchoolSections,
                 new BackstageItemVm("licence", "Licence SCOLIA Pro",
                     MaterialIconKind.ShieldLockOutline, "ToneBlue")];
-        if (Shell.Can(Perm.SettingsWrite) && Shell.Can(Perm.BackupManage))
+        if (!deviceOnly && Shell.Can(Perm.SettingsWrite) && Shell.Can(Perm.BackupManage))
             SchoolSections = [.. SchoolSections, new BackstageItemVm("sauvegardes", "Sauvegardes", MaterialIconKind.DatabaseExport, "ToneGreen")];
         ConfigureBackupSchedule = new AsyncCommand(() => Shell.Run(() => DataPage.ConfigureBackupsAsync(Shell)));
         BrowseBackups = new AsyncCommand(() => Shell.Open(() => new DataPage(Shell)));
@@ -450,6 +454,7 @@ public sealed class SettingsPage : PageViewModel
                 });
             }
         }
+        if (schoolOnly && HasSchoolSections) PosteSections = [];
         var all = SchoolSections.Concat(PosteSections).ToList();
         section = all.FirstOrDefault(s => s.Value == open) ?? all[0];
         // Ouverture ciblée depuis une autre fonctionnalité : afficher directement la rubrique.
@@ -606,6 +611,8 @@ public sealed class SettingsPage : PageViewModel
                 }
                 break;
             case "promotions":
+                if (CanImportCatalog)
+                    Action("Importer automatiquement les cours", MaterialIconKind.FileImportOutline, () => Shell.Open(() => new ItmCatalogImportPage(Shell)));
                 Action("Nouvelle promotion", MaterialIconKind.FolderPlus, () => NewPromotionAsync(Shell), primary: true);
                 Action("Modifier", MaterialIconKind.Pencil, EditSelectedAsync, open: true);
                 Action("Supprimer", MaterialIconKind.Delete, DeletePromotionAsync, row: true);
@@ -634,13 +641,17 @@ public sealed class SettingsPage : PageViewModel
         ActionRefresh();
     }
 
-    public override string Title => "Configuration";
+    public override string Title => schoolOnly ? "Établissement" : "Configuration";
     public override string Subtitle => subtitle;
     public override MaterialIconKind Glyph => MaterialIconKind.CogOutline;
 
     public IReadOnlyList<BackstageItemVm> SchoolSections { get; }
     public IReadOnlyList<BackstageItemVm> PosteSections { get; }
     public bool HasSchoolSections => SchoolSections.Count > 0;
+    public bool HasPosteSections => PosteSections.Count > 0;
+    public bool CanImportCatalog => !deviceOnly && ItmCatalogImportPage.CanAccess(Shell);
+    public AsyncCommand OpenCatalogImport => openCatalogImport ??= new AsyncCommand(() => Shell.Open(() => new ItmCatalogImportPage(Shell)));
+    private AsyncCommand? openCatalogImport;
 
     /// <summary>Toutes les rubriques, pour la liste déroulante du téléphone.</summary>
     public IReadOnlyList<BackstageItemVm> AllSections => [.. SchoolSections, .. PosteSections];
@@ -1178,7 +1189,7 @@ public sealed class SettingsPage : PageViewModel
         Promotions.Clear();
         var university = Shell.Session?.InstitutionType == InstitutionProfiles.SuperieurLmd;
         foreach (var p in promotions)
-            Promotions.Add(new PromotionRowVm(p.Id, p.Code, p.Name, p.SectionName ?? "—", $"{p.Level}", $"{p.StudentCount}",
+            Promotions.Add(new PromotionRowVm(p.Id, p.Code, p.Name, ItmConfiguration.FindSection(p.ItmSectionCode) is { } official ? official.Label + (p.SectionName is { } historic && historic != official.Label ? " · historique : " + historic : string.Empty) : p.SectionName ?? "—", $"{p.Level}", $"{p.StudentCount}",
                 university ? $"{p.Fees.Count(f => LmdInstallmentPlan.IsTranche(f.Label))} tranche(s)" : Money(p.MonthlyFee), Money(p.AnnualTotal), p.IsActive ? "Oui" : "Non", p, university ? "Échéancier" : "Mensualité"));
         SelectedPromotion = Promotions.FirstOrDefault(p => p.Id == previouslySelectedId);
         Raise(nameof(HasPromotionRows));
@@ -2284,4 +2295,10 @@ public sealed class UsersPage : PageViewModel
             hint: "Ressaisissez exactement le même code pour éviter les erreurs.");
         return form;
     }
+}
+
+/// <summary>L'espace Établissement, séparé des réglages personnels du poste.</summary>
+public sealed class SchoolSettingsPage(ShellViewModel shell, string? open = null) : SettingsPage(shell, open, schoolOnly: true)
+{
+    public override MaterialIconKind Glyph => MaterialIconKind.OfficeBuilding;
 }

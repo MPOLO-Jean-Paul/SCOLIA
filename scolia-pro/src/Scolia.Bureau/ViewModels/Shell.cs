@@ -2398,8 +2398,11 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         if (name is "Thème" or "Couleurs" or "Couleur d'accent" or "Thème et couleurs"
             or "Police et taille du texte" or "Texte et polices" or "Police"
             or "Taille de police" or "Animations et fluidité" or "Sons"
-            or "Apparence" or "Préférences" or "Nouvelle promotion" or "Nouvelle année")
+            or "Apparence" or "Préférences")
             return "Paramètres";
+
+        if (name is "Nouvelle promotion" or "Nouvelle année" or "Importer automatiquement les cours" or "Configuration de l’établissement")
+            return "Établissement";
 
         if (name is "À propos" or "Info sur l'application" or "Aide" or "Aide et gestes" or "Documentation"
             or "Guide utilisateur" or "Raccourcis clavier")
@@ -2408,7 +2411,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         // Les comptes de connexion se règlent avec l'établissement ; les membres du personnel ont leur propre groupe.
         if (name is "Gestion des utilisateurs" or "Gestion des comptes"
             or "Permissions" or "Nouvel utilisateur")
-            return "Paramètres";
+            return "Comptes et droits";
         if (name is "Nouveau membre" or "Pointage")
             return "Personnel";
         if (name == "Inventaire du matériel") return "Ressources et stocks";

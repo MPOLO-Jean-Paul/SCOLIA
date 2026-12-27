@@ -31,7 +31,7 @@ public sealed class ViewLocator : IDataTemplate
     private static string? ViewName(Type type)
     {
         if (type.Namespace != "Scolia.Bureau.ViewModels") return null;
-        var name = type.Name;
+        var name = type == typeof(ViewModels.SchoolSettingsPage) ? "SettingsPage" : type.Name;
         if (name.EndsWith("ViewModel", StringComparison.Ordinal)) return name[..^"ViewModel".Length] + "View";
         if (name.EndsWith("Page", StringComparison.Ordinal)) return name[..^"Page".Length] + "View";
         return null;

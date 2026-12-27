@@ -3019,6 +3019,46 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             if (previousSettings is null) File.Delete(settings); else File.WriteAllText(settings, previousSettings);
         }
     }
+    // Vérifier la véritable page Avalonia d'importation avec un serveur de recette,
+    // sans appliquer les modifications à ses autres promotions.
+    if (strict && ItmCatalogImportPage.CanAccess(shell) &&
+        (onlyPages is null || onlyPages.Contains(nameof(ItmCatalogImportPage))))
+    {
+        try
+        {
+            var currentPromotions = Result(api.GetFreshAsync<List<PromotionDto>>("api/etablissement/promotions"));
+            var legacy = currentPromotions.FirstOrDefault(p => p.Code == "A0C1");
+            if (legacy is null)
+                legacy = Result(api.SendAsync<PromotionDto>(HttpMethod.Post, "api/etablissement/promotions",
+                    new { code = "A0C1", name = "Promotion de recette", level = 1, monthlyFee = 1000, isActive = true, oneTimeFees = Array.Empty<object>() }));
+            Wait(shell.Open(() => new ItmCatalogImportPage(shell)));
+            var importer = shell.Current as ItmCatalogImportPage ?? throw new InvalidOperationException("Assistant d'import absent.");
+            var draft = importer.Drafts.Single(d => d.Promotion.Id == legacy.Id);
+            draft.Included = true;
+            draft.Section = draft.Sections.Single(s => s.Value == "INF");
+            draft.Approach = draft.Approaches.Single(s => s.Value == "APO");
+            Wait(Task.Delay(140));
+            if (!importer.CanPreview) throw new InvalidOperationException("Sélection de la promotion incomplète.");
+            Save(window, $"import-cours-selection-{suffix}.png");
+            Wait(importer.Preview.ExecuteAsync());
+            if (!importer.Reviewing || !importer.CanApply || importer.Results.Count != 1 ||
+                importer.Results[0].Courses.Count != 18)
+                throw new InvalidOperationException("Le serveur n'a pas renvoyé les 18 lignes INF1 APO.");
+            Save(window, $"import-cours-apercu-{suffix}.png");
+            var expander = window.GetVisualDescendants().OfType<Expander>()
+                .First(e => e.Header?.ToString() == "Détails du programme" && e.IsEffectivelyVisible);
+            expander.IsExpanded = true;
+            Wait(Task.Delay(140));
+            expander.BringIntoView();
+            Wait(Task.Delay(140));
+            Save(window, $"import-cours-detail-{suffix}.png");
+            VerifyFluentArtwork(window);
+            visited.Add("ItmCatalogImportPreview");
+            importer.Back.Execute(null);
+            if (!importer.Choosing) throw new InvalidOperationException("Retour à la sélection impossible.");
+        }
+        catch (Exception ex) { failures.Add($"VISITE ItmCatalogImportPreview : {ex.GetBaseException().Message}"); }
+    }
     // Le parcours de présence doit conserver le compte local déjà ouvert. Le GPS de recette
     // est synthétique et n'est jamais fourni au système hors de cette exécution de captures.
     if (strict && (onlyPages is null || onlyPages.Length == 0))

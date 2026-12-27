@@ -97,8 +97,8 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <TextBlock Text="CET APPAREIL" Classes="caption" Margin="10,10,0,2" />
-        <ListBox Classes="side" ItemsSource="{Binding PosteSections}" SelectedItem="{Binding PosteSection}" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Rubriques de cet appareil">
+        <TextBlock Text="CET APPAREIL" Classes="caption" Margin="10,10,0,2" IsVisible="{Binding HasPosteSections}" />
+        <ListBox IsVisible="{Binding HasPosteSections}" Classes="side" ItemsSource="{Binding PosteSections}" SelectedItem="{Binding PosteSection}" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Rubriques de cet appareil">
           <ListBox.ItemTemplate>
             <DataTemplate>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
@@ -141,7 +141,10 @@
             </Border>
           </StackPanel>
 
-          <StackPanel Spacing="{DynamicResource ContentGap5}">
+          <Button IsVisible="{Binding CanImportCatalog}" Command="{Binding OpenCatalogImport}" Content="Importer les cours officiels"
+                  MinHeight="48" HorizontalAlignment="Stretch" Classes="primary" />
+
+          <StackPanel IsVisible="{Binding HasPosteSections}" Spacing="{DynamicResource ContentGap5}">
             <TextBlock Text="Cet appareil" Classes="phoneblocktitle" />
             <Border Classes="phonegroup">
               <ItemsControl ItemsSource="{Binding PosteSections}">
