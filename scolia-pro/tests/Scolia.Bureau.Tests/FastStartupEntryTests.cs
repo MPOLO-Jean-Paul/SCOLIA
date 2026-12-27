@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Scolia.Bureau.Tests;
 
+[Collection("Plateforme")]
 public sealed class FastStartupEntryTests
 {
     [Fact]
@@ -55,5 +56,28 @@ public sealed class FastStartupEntryTests
             Assert.Equal(1, api.Server.Port);
         }
         finally { listener.Stop(); }
+    }
+    [Fact]
+    public async Task MobileEntryCreatesOnlyTheNeededFormAndKeepsVisitedModelsWithoutAuthenticating()
+    {
+        var previous = Platform.IsMobile;
+        try
+        {
+            Platform.IsMobile = true;
+            using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+            var shell = new ShellViewModel(api, new Preferences());
+            Assert.Null(shell.SetupEntryContent);
+            Assert.Null(shell.LoginEntryContent);
+            Assert.Null(shell.ConnectionEntryContent);
+            shell.ApplyInstallationStatus(configured: true);
+            Assert.Same(shell.Login, shell.LoginEntryContent);
+            Assert.Null(shell.SetupEntryContent);
+            await shell.PresentMobileChooser(() => Task.FromResult<IReadOnlyList<DiscoveredServer>>([]));
+            Assert.Same(shell.Connection, shell.ConnectionEntryContent);
+            Assert.Same(shell.Login, shell.LoginEntryContent);
+            Assert.Null(shell.SetupEntryContent);
+            Assert.False(shell.IsLoggedIn);
+        }
+        finally { Platform.IsMobile = previous; }
     }
 }

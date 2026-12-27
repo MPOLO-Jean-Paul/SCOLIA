@@ -47,6 +47,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             if (args.PropertyName != nameof(ConnectionViewModel.PairingInProgress)) return;
             Raise(nameof(ShowConnection));
             Raise(nameof(ShowLogin));
+            RefreshEntryContents();
         };
         Login.LoggedIn += s => _ = OpenSessionAsync(s);
         Login.ResumeRequested += ReturnToLockedSession;
@@ -362,6 +363,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         {
             if (!Set(ref opening, value)) return;
             Raise(nameof(ShowLogin)); Raise(nameof(ShowSetup)); Raise(nameof(ShowStartup)); Raise(nameof(ShowOpening)); Raise(nameof(ShowApp)); Raise(nameof(CompactWindow)); Raise(nameof(ShowConnection));
+            RefreshEntryContents();
         }
     }
 
@@ -391,6 +393,26 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     public SetupViewModel Setup { get; }
 
+    // Les formes d'entrée invisibles sont coûteuses à construire sur le téléphone.
+    // Leur VM reste la même; chaque vue visitée garde ensuite son contenu (pas de
+    // reconstruction de formulaire à chaque aller-retour). Le bureau reste inchangé.
+    private bool setupContentVisited, loginContentVisited, connectionContentVisited;
+    public SetupViewModel? SetupEntryContent => !Platform.IsMobile || setupContentVisited || ShowSetup ? Setup : null;
+    public LoginViewModel? LoginEntryContent => !Platform.IsMobile || loginContentVisited || ShowLogin ? Login : null;
+    public ConnectionViewModel? ConnectionEntryContent => !Platform.IsMobile || connectionContentVisited || ShowConnection ? Connection : null;
+
+    private void RefreshEntryContents()
+    {
+        setupContentVisited |= ShowSetup;
+        // Après lecture d'une invitation, préparer le formulaire pendant le vrai
+        // jumelage (qui vérifie déjà le serveur), avant qu'il puisse être affiché.
+        loginContentVisited |= ShowLogin || Connection.PairingInProgress;
+        connectionContentVisited |= ShowConnection;
+        Raise(nameof(SetupEntryContent));
+        Raise(nameof(LoginEntryContent));
+        Raise(nameof(ConnectionEntryContent));
+    }
+
     private void RaiseLogin()
     {
         Login.ConfigureClientMode(!IsServerComputer);
@@ -403,6 +425,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         Raise(nameof(ShowApp));
         Raise(nameof(ShowConnection));
         Raise(nameof(CompactWindow));
+        RefreshEntryContents();
     }
 
     /// <summary>L'assistant a créé la configuration et ouvert la première session ; l'ouverture garde la grande fenêtre.</summary>

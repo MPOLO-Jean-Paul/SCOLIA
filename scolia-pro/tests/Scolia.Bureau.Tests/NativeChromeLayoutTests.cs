@@ -112,4 +112,18 @@ public sealed class NativeChromeLayoutTests
         var view = XDocument.Load(Source("Views/PhoneFrame.axaml"));
         Assert.Contains(view.Descendants(), e => Attr(e, "Classes.anim") == "{Binding Prefs.EffectiveAnimations}");
     }
+    [Fact]
+    public void Le_telephone_ne_construit_pas_le_grand_arbre_du_bureau()
+    {
+        var view = XDocument.Load(Source("Views/MainView.axaml"));
+        var desktop = Named(view, "DesktopArea");
+        var branch = desktop.Parent;
+        Assert.NotNull(branch);
+        Assert.Equal("Default", Attr(branch, "Options"));
+        Assert.Equal("OnPlatform", branch.Parent?.Name.LocalName);
+        var mobile = Assert.Single(branch.Parent!.Elements(), e => Attr(e, "Options") == "Android, iOS");
+        Assert.Equal("False", Attr(Assert.Single(mobile.Elements()), "IsVisible"));
+        Assert.DoesNotContain(mobile.Descendants(), e => Attr(e, "Name") == "DesktopArea");
+        Assert.Single(view.Descendants(), e => e.Name.LocalName == "PhoneFrame");
+    }
 }
