@@ -26,7 +26,11 @@ public sealed record DisciplineRowDto(Guid Id, Guid EnrollmentId, string Matricu
 public sealed record SessionDto(
     Guid Id, string UserName, string DisplayName, string Role, string RoleLabel, string[] Permissions, bool MustChangePassword,
     string SchoolName, string? SchoolShortName, string? CurrentYear, string CurrencySymbol, string PhoneCountryCode,
-    string InstitutionType = "ItmIm", string ManagementMode = "Mixte", int PermissionPolicyVersion = 0, Guid? SchoolId = null, string? RecoveryGeneration = null, bool RecoveryPending = false);
+    string InstitutionType = "ItmIm", string ManagementMode = "Mixte", int PermissionPolicyVersion = 0, Guid? SchoolId = null, string? RecoveryGeneration = null, bool RecoveryPending = false)
+{
+    /// <summary>Profil visuel attesté par une réponse de session; jamais déduit du défaut métier ni d'une ancienne copie.</summary>
+    public string? IllustrationInstitutionType { get; init; }
+}
 
 public sealed record ManagementModeStatusDto(string Mode, int ActiveAccountants, int Version = 0);
 

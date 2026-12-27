@@ -161,6 +161,19 @@ jobs:
             scolia-pro/artifacts/controle-a-propos/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Vérifier les illustrations par profil, l’installation et le changement d’établissement
+        env:
+          SCOLIA_ASTUCES: '0'
+        run: |
+          XDG_CONFIG_HOME="${RUNNER_TEMP}/scolia-profils-mobile" SCOLIA_MOBILE=1 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-profils/mobile http://127.0.0.1:1/ inutilise illustrations-profils
+          XDG_CONFIG_HOME="${RUNNER_TEMP}/scolia-profils-windows" SCOLIA_MOBILE=0 dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-profils/bureau http://127.0.0.1:1/ inutilise illustrations-profils
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Illustrations_Par_Profil
+          path: scolia-pro/artifacts/controle-profils/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Vérifier les proportions, le contraste et les ressources partagées des icônes
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/controle-icones http://127.0.0.1:1/ inutilise icones-scolia
       - uses: actions/upload-artifact@v4

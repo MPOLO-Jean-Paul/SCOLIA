@@ -120,6 +120,7 @@
     <Border Classes="workpanel" IsVisible="{Binding OverviewUnavailable}">
       <TextBlock Text="Les indicateurs ne sont pas disponibles pour le moment. Vos outils restent accessibles." Classes="muted" TextWrapping="Wrap" />
     </Border>
+    <c:SchoolIllustrationCarousel x:Name="SchoolCarousel" />
     <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding !!Tools.Count}">
       <TextBlock Text="Outils recommandés" Classes="worksection" />
       <Border Classes="workpanel" Padding="4">
@@ -194,7 +195,6 @@
         </StackPanel>
       </Border>
     </StackPanel>
-    <c:SchoolIllustrationCarousel x:Name="SchoolCarousel" />
     <StackPanel Spacing="{DynamicResource ContentGap6}" IsVisible="{Binding Sync.HasPeers}">
       <TextBlock Text="Postes de l'établissement" Classes="worksection" />
       <Border Classes="workpanel">

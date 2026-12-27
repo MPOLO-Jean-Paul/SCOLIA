@@ -228,6 +228,7 @@ public sealed class SetupViewModel : Observable
         new("SuperieurLmd", "Université / institut supérieur LMD"),
     ];
     private ChoiceItem institutionType = null!;
+    private string? selectedIllustrationProfile;
     public ChoiceItem InstitutionType
     {
         get => institutionType;
@@ -236,6 +237,7 @@ public sealed class SetupViewModel : Observable
             if (!Set(ref institutionType, value)) return;
             if (!CanLoadDemo) LoadDemo = false;
             Raise(nameof(CurrencyLine)); Raise(nameof(ProfileLabel)); Raise(nameof(ProfileHint));
+            Raise(nameof(IllustrationInstitutionType));
             foreach (var draft in Promotions) { draft.IsLmd = InstitutionType.Value == InstitutionProfiles.SuperieurLmd; draft.IsItm = InstitutionType.Value == InstitutionProfiles.ItmIm; }
             Raise(nameof(PromotionHeading)); Raise(nameof(FeeHeading)); Raise(nameof(CanLoadDemo)); Raise(nameof(IsComplexSchool)); Raise(nameof(ShowPromotionEditor));
         }
@@ -245,12 +247,18 @@ public sealed class SetupViewModel : Observable
     private void ChooseInstitution(string? value)
     {
         if (Busy || Step != 0) return;
-        var profile = InstitutionTypes.FirstOrDefault(p => p.Value == value);
+        if (!InstitutionProfiles.IsKnown(value)) return;
+        var canonical = InstitutionProfiles.Canonicalize(value);
+        var profile = InstitutionTypes.FirstOrDefault(p => p.Value == canonical);
         if (profile is null || !InstitutionProfiles.IsEnabled(profile.Value)) return;
         InstitutionType = profile;
+        selectedIllustrationProfile = profile.Value;
         Error = string.Empty;
         Step = 1;
     }
+    /// <summary>Le premier écran reste neutre; la vignette apparaît après le choix explicite.</summary>
+    public string? IllustrationInstitutionType => Step > 0 && selectedIllustrationProfile == InstitutionType.Value
+        ? selectedIllustrationProfile : null;
     public string ProfileLabel => InstitutionType?.Label ?? "Type d'établissement";
     public string ProfileHint => InstitutionType?.Value switch
     {
@@ -326,7 +334,9 @@ public sealed class SetupViewModel : Observable
         {
             if (Set(ref step, value))
             {
+                if (step == 0) selectedIllustrationProfile = null;
                 Raise(nameof(IsChoosingInstitution));
+                Raise(nameof(IllustrationInstitutionType));
                 Raise(nameof(CanGoBack));
                 Raise(nameof(IsStepOne));
                 Raise(nameof(IsStepTwo));

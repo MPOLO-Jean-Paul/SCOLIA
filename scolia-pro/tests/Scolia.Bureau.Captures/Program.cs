@@ -74,6 +74,12 @@ if (args.Length > 3 && args[3] == "latence-recherche")
     return;
 }
 
+if (args.Length > 3 && args[3] == "illustrations-profils")
+{
+    Scolia.Bureau.Captures.SchoolProfileCapture.Run(output, Environment.GetEnvironmentVariable("SCOLIA_MOBILE") != "0");
+    return;
+}
+
 if (args.Length > 3 && args[3] == "routes-actions")
 {
     PhoneActionRouteChecks.Run(output, server, password);
@@ -3716,13 +3722,25 @@ if (args.Length > 3 && args[3] == "finitions-roles")
                 var expected = window.ActualThemeVariant == ThemeVariant.Dark ? "light" : "dark";
                 var expectedLabel = expected == "light" ? "Activer le thème clair" : "Activer le thème sombre";
                 CheckRole("Thème : nom accessible de l'action", Avalonia.Automation.AutomationProperties.GetName(theme) == expectedLabel);
+                // Le retour du guide peut laisser un calcul de géométrie en attente
+                // sur le moteur sans écran. Actualiser la vraie mise en page puis
+                // effectuer un seul contact tactile, comme sur Android.
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 var point = theme.TranslatePoint(new Point(theme.Bounds.Width / 2, theme.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, Avalonia.Input.MouseButton.Left);
-                window.MouseUp(point, Avalonia.Input.MouseButton.Left);
-                Wait(Task.Delay(100));
-                CheckRole("Thème : application directe et préférence sauvegardée",
-                    prefs.Theme == expected && Preferences.Load().Theme == expected &&
-                    window.ActualThemeVariant == (expected == "dark" ? ThemeVariant.Dark : ThemeVariant.Light));
+                using (var contact = window.TouchBegin(point)) window.TouchEnd(contact, point);
+                Wait(Task.Delay(50));
+                CheckRole("Thème : changement de préférence direct après un seul appui", prefs.Theme == expected);
+                CheckRole("Thème : préférence sauvegardée immédiatement", Preferences.Load().Theme == expected);
+                var expectedVariant = expected == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+                var themeDeadline = DateTime.UtcNow.AddMilliseconds(500);
+                while (window.ActualThemeVariant != expectedVariant && DateTime.UtcNow < themeDeadline)
+                {
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Wait(Task.Delay(15));
+                }
+                CheckRole("Thème : palette effective au prochain cycle natif", window.ActualThemeVariant == expectedVariant);
                 CheckRole("Thème : même écran, session et navigation", ReferenceEquals(initialPage, shell.Current)
                     && ReferenceEquals(originalSession, shell.Session) && ReferenceEquals(originalNavigation, shell.Navigation));
                 RenderRole($"accueil-theme-{expected}");

@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Material.Icons;
 using Scolia.Bureau.Infrastructure;
@@ -23,18 +24,16 @@ namespace Scolia.Bureau.Controls;
 public partial class SchoolIllustrationCarousel : UserControl
 {
     private sealed record Slide(Uri Asset, string Caption);
-    private static readonly (string File, string Caption)[] Slots =
-    [
-        ("school-01.jpg", "Apprendre avec confiance"),
-        ("school-02.jpg", "Réussir son parcours"),
-        ("school-03.jpg", "Cultiver le savoir"),
-        ("school-04.jpg", "Grandir ensemble"),
-    ];
-
-    private readonly IReadOnlyList<Slide> slides;
+    private IReadOnlyList<Slide> slides = [];
+    private string? visualProfile;
+    private Guid? visualSession;
+    private static readonly IBrush ActiveLight = new SolidColorBrush(Color.Parse("#2D5BBD"));
+    private static readonly IBrush IdleLight = new SolidColorBrush(Color.Parse("#91A8C8"));
+    private static readonly IBrush ActiveDark = new SolidColorBrush(Color.Parse("#91C3FF"));
+    private static readonly IBrush IdleDark = new SolidColorBrush(Color.Parse("#5D7488"));
     private readonly DispatcherTimer playback = new() { Interval = SchoolCarouselPolicy.Dwell };
     private readonly Dictionary<int, Bitmap> visibleImages = [];
-    private readonly List<(Button Button, Border Mark)> indicators = [];
+    private readonly List<Border> indicators = [];
     private HomePage? home;
     private ShellViewModel? shell;
     private Rect visibleViewport;
@@ -55,13 +54,10 @@ public partial class SchoolIllustrationCarousel : UserControl
     public SchoolIllustrationCarousel()
     {
         InitializeComponent();
-        slides = Slots.Select(s => new Slide(new Uri($"avares://SCOLIA/Assets/SchoolCarousel/{s.File}"), s.Caption))
-            .Where(s => AssetLoader.Exists(s.Asset)).ToArray();
-        HasSlides = slides.Count >= SchoolCarouselPolicy.MinimumSlides;
-        IsVisible = HasSlides;
-        if (!HasSlides) return;
-
-        BuildIndicators();
+        // La session authentifiée, et non une valeur de démonstration ou un
+        // serveur détecté sur le réseau, détermine la famille d'illustrations.
+        IsVisible = false;
+        ActualThemeVariantChanged += (_, _) => UpdateIndicators();
         AddHandler(KeyDownEvent, OnCarouselKeyDown, RoutingStrategies.Tunnel);
         playback.Tick += (_, _) =>
         {
@@ -77,7 +73,7 @@ public partial class SchoolIllustrationCarousel : UserControl
         SizeChanged += (_, _) =>
         {
             if (ImageArea.Bounds.Width > 0)
-                ImageArea.Height = Math.Clamp(ImageArea.Bounds.Width * 428 / 870, 126, 240);
+                PhotoArea.Height = Math.Clamp(ImageArea.Bounds.Width * 428 / 870, 100, 240);
             RefreshVisibility();
         };
         ImageArea.PointerPressed += OnImagePressed;
@@ -96,7 +92,9 @@ public partial class SchoolIllustrationCarousel : UserControl
     }
 
     /// <summary>False si le lot approuvé n'a pas été fourni à la compilation.</summary>
-    public bool HasSlides { get; }
+    public bool HasSlides => slides.Count > 0;
+    internal string? VisualInstitutionType => visualProfile;
+    internal Uri? ActiveAsset => HasSlides ? slides[index].Asset : null;
     internal bool IsAutoplayRunning => playback.IsEnabled;
     internal int ActiveSlideIndex => index;
     internal int SlideCount => slides.Count;
@@ -123,7 +121,6 @@ public partial class SchoolIllustrationCarousel : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (!HasSlides) return;
         attached = true;
         presented = Platform.IsInForeground?.Invoke() != false;
         window = TopLevel.GetTopLevel(this) as Window;
@@ -166,6 +163,32 @@ public partial class SchoolIllustrationCarousel : UserControl
             shell.PropertyChanged += OnShellChanged;
             shell.Prefs.PropertyChanged += OnPrefsChanged;
         }
+        RefreshProfile();
+        RefreshVisibility();
+    }
+
+    private void RefreshProfile()
+    {
+        var session = shell?.Session;
+        var nextProfile = session?.IllustrationInstitutionType;
+        var nextSession = session?.Id;
+        if (visualProfile == nextProfile && visualSession == nextSession) return;
+        playback.Stop();
+        ReleaseImages();
+        visualProfile = nextProfile;
+        visualSession = nextSession;
+        paused = false;
+        index = 0;
+        // Ne retenir que les actifs de ce type : un ancien compte ou un profil
+        // inconnu ne reçoit jamais les portraits d'un autre enseignement.
+        slides = SchoolArtCatalog.For(nextProfile)
+            .Select(s => new Slide(SchoolArtCatalog.AssetUri(s), s.Caption))
+            .Where(s => AssetLoader.Exists(s.Asset)).ToArray();
+        ProfileHeading.Text = SchoolArtCatalog.HeadingFor(nextProfile);
+        SlideCaption.Text = HasSlides ? slides[0].Caption : string.Empty;
+        IsVisible = HasSlides;
+        BuildIndicators();
+        UpdatePlayButton();
         RefreshVisibility();
     }
 
@@ -182,6 +205,8 @@ public partial class SchoolIllustrationCarousel : UserControl
 
     private void OnShellChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ShellViewModel.Current) or nameof(ShellViewModel.Session) or nameof(ShellViewModel.IsLoggedIn)
+            or nameof(ShellViewModel.SchoolTitle) or nameof(ShellViewModel.SchoolLine)) RefreshProfile();
         if (e.PropertyName is nameof(ShellViewModel.Current) or nameof(ShellViewModel.Phone)
             or nameof(ShellViewModel.IsLoggedIn) or nameof(ShellViewModel.Opening) or nameof(ShellViewModel.IsLocked)
             or nameof(ShellViewModel.HasDialog) or nameof(ShellViewModel.HasSheet) or nameof(ShellViewModel.PhoneMenuOpen)
@@ -241,52 +266,52 @@ public partial class SchoolIllustrationCarousel : UserControl
 
     private void BuildIndicators()
     {
+        indicators.Clear();
+        SlideButtons.Children.Clear();
         for (var i = 0; i < slides.Count; i++)
         {
-            var target = i;
             var mark = new Border
             {
-                Width = 7, Height = 4, CornerRadius = new CornerRadius(2),
+                Width = 6, Height = 4, CornerRadius = new CornerRadius(2),
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Background = new SolidColorBrush(Color.Parse("#B3FFFFFF")),
+                IsHitTestVisible = false,
             };
-            var button = new Button
-            {
-                Name = $"SlideButton{target + 1}", Width = 44, Height = 44, Content = mark,
-            };
-            button.Classes.Add("carouselcontrol");
-            button.Click += (_, _) => Select(target, animate: MotionAllowed);
-            indicators.Add((button, mark));
-            SlideButtons.Children.Add(button);
+            indicators.Add(mark);
+            SlideButtons.Children.Add(mark);
         }
         UpdateIndicators();
     }
 
     private void UpdateIndicators()
     {
+        ProgressButton.IsVisible = slides.Count > 1;
+        if (slides.Count == 0) return;
+        var dark = ActualThemeVariant == ThemeVariant.Dark;
         for (var i = 0; i < indicators.Count; i++)
         {
-            var (button, mark) = indicators[i];
+            var mark = indicators[i];
             var selected = i == index;
-            mark.Width = selected ? 20 : 7;
-            mark.Background = selected ? Brushes.White : new SolidColorBrush(Color.Parse("#B3FFFFFF"));
-            var label = $"Illustration {i + 1} sur {slides.Count} : {slides[i].Caption}";
-            AutomationProperties.SetName(button, selected ? label + " (affichée)" : label);
-            ToolTip.SetTip(button, label);
+            mark.Width = selected ? 20 : 6;
+            mark.Background = selected ? (dark ? ActiveDark : ActiveLight) : (dark ? IdleDark : IdleLight);
         }
+        var label = $"Illustration {index + 1} sur {slides.Count} : {slides[index].Caption}. Afficher la suivante.";
+        AutomationProperties.SetName(ProgressButton, label);
+        ToolTip.SetTip(ProgressButton, label);
     }
+
+    private void OnNext(object? sender, RoutedEventArgs e) => Advance(1, animate: MotionAllowed);
 
     private void OnCarouselKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key is not (Key.Left or Key.Right)) return;
+        if (slides.Count < 2 || e.Key is not (Key.Left or Key.Right)) return;
         e.Handled = true;
         Advance(e.Key == Key.Right ? 1 : -1, animate: MotionAllowed);
     }
 
     private void OnTogglePlayback(object? sender, RoutedEventArgs e)
     {
-        if (!MotionAllowed) return;
+        if (!MotionAllowed || slides.Count < 2) return;
         paused = !paused;
         UpdatePlayButton();
         RefreshPlayback();
@@ -294,7 +319,8 @@ public partial class SchoolIllustrationCarousel : UserControl
 
     private void UpdatePlayButton()
     {
-        PlayButton.IsEnabled = MotionAllowed;
+        PlayButton.IsVisible = slides.Count > 1;
+        PlayButton.IsEnabled = MotionAllowed && slides.Count > 1;
         var action = !MotionAllowed ? "Défilement automatique désactivé avec les animations"
             : paused ? "Reprendre le carrousel" : "Mettre le carrousel en pause";
         PlayIcon.Kind = paused || !MotionAllowed ? MaterialIconKind.PlayOutline : MaterialIconKind.Pause;
@@ -304,7 +330,7 @@ public partial class SchoolIllustrationCarousel : UserControl
 
     private void Advance(int direction, bool animate)
     {
-        if (!OnScreen || !IsPresented || !IsActiveHome || slides.Count < SchoolCarouselPolicy.MinimumSlides) return;
+        if (!OnScreen || !IsPresented || !IsActiveHome || slides.Count < 2) return;
         Select(SchoolCarouselPolicy.StepIndex(index, slides.Count, direction), animate);
     }
 
@@ -319,15 +345,15 @@ public partial class SchoolIllustrationCarousel : UserControl
 
     private void ShowSlide(bool animate)
     {
-        if (slides.Count < SchoolCarouselPolicy.MinimumSlides) return;
+        if (!HasSlides) return;
         var slide = slides[index];
         if (!visibleImages.TryGetValue(index, out var next))
         {
             try
             {
                 using var stream = AssetLoader.Open(slide.Asset);
-                // Décodage paresseux, au plus quatre images de 720 px de large pendant
-                // la consultation (≈ 4,1 Mo au total pour des illustrations 2:1).
+                // Décodage paresseux, au plus trois images de 720 px de large pendant
+                // la consultation (≈ 3,1 Mo pour des illustrations 2:1).
                 // Le cache est libéré dès que la carte devient invisible.
                 next = Bitmap.DecodeToWidth(stream, 720);
                 visibleImages.Add(index, next);
@@ -365,7 +391,7 @@ public partial class SchoolIllustrationCarousel : UserControl
 
     private void OnImagePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Pointer.Type != PointerType.Touch || pointer is not null ||
+        if (slides.Count < 2 || e.Pointer.Type != PointerType.Touch || pointer is not null ||
             e.Source is Visual source && source.GetSelfAndVisualAncestors().Any(v => v is Button)) return;
         pointer = e.Pointer;
         start = e.GetPosition(ImageArea);

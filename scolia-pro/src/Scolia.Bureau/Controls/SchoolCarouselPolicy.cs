@@ -3,8 +3,8 @@ namespace Scolia.Bureau.Controls;
 /// <summary>Règles de défilement pures, indépendantes du calendrier et du rendu natif.</summary>
 internal static class SchoolCarouselPolicy
 {
-    internal const int MinimumSlides = 3;
-    internal const int MaximumSlides = 4;
+    internal const int MinimumSlides = 2;
+    internal const int MaximumSlides = 3;
     internal static readonly TimeSpan Dwell = TimeSpan.FromSeconds(6);
     internal static readonly TimeSpan Fade = TimeSpan.FromMilliseconds(250);
 

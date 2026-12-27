@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -6,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Scolia.Transport;
+using Scolia.Domain.School;
 
 namespace Scolia.Bureau.Api;
 
@@ -361,13 +363,54 @@ public sealed partial class ScoliaClient : IDisposable
         if (Guid.TryParse(generation, out _)) client.DefaultRequestHeaders.Add(header, generation);
     }
 
+    /// <summary>
+    /// Seul le profil de l'établissement explicitement reçu du serveur authentifié
+    /// permet d'afficher une illustration. Le défaut historique du DTO métier
+    /// (ItmIm) et un champ visuel injecté dans la réponse ne constituent pas une preuve.
+    /// Les anciennes sessions du cache sont lues par leur désérialisation habituelle.
+    /// </summary>
+    internal static SessionDto? ReadSession(string rawJson)
+    {
+        using var document = JsonDocument.Parse(rawJson);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return root.Deserialize<SessionDto>(Json.Options);
+
+        string? profile = null;
+        var profileCount = 0;
+        // Exclure le champ dérivé de la désérialisation réseau, même si sa valeur
+        // est d'un type inattendu; il est calculé uniquement depuis institutionType.
+        var payload = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(payload))
+        {
+            writer.WriteStartObject();
+            foreach (var field in root.EnumerateObject())
+            {
+                if (string.Equals(field.Name, "illustrationInstitutionType", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (string.Equals(field.Name, "institutionType", StringComparison.OrdinalIgnoreCase))
+                {
+                    profileCount++;
+                    profile = field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString() : null;
+                }
+                field.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        }
+        var result = JsonSerializer.Deserialize<SessionDto>(payload.WrittenSpan, Json.Options);
+        return result is null ? null : result with
+        {
+            IllustrationInstitutionType = profileCount == 1 && InstitutionProfiles.IsKnown(profile)
+                ? InstitutionProfiles.Canonicalize(profile) : null,
+        };
+    }
+
     public async Task<SessionDto?> CurrentSessionAsync(CancellationToken ct = default)
     {
         var client = http;
         using var response = await client.GetAsync("api/session", ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
         if (!response.IsSuccessStatusCode) throw await ToException(response);
-        var session = await response.Content.ReadFromJsonAsync<SessionDto>(Json.Options, ct);
+        var session = ReadSession(await response.Content.ReadAsStringAsync(ct));
         if (session is not null && ReferenceEquals(client, http) && (Offline is null || Offline.MatchesReplaySession(session)))
             ApplyRecoveryGeneration(client, session);
         return session;
@@ -391,7 +434,7 @@ public sealed partial class ScoliaClient : IDisposable
         var sourceStore = Offline;
         var sourceUser = sourceStore?.User ?? string.Empty;
         var sourceGeneration = sourceStore?.ReadGeneration ?? 0;
-        var canCache = Cacheable(path) && sourceUser.Length > 0;
+        var canCache = typeof(T) != typeof(SessionDto) && Cacheable(path) && sourceUser.Length > 0;
         var sourceHttp = http;
         void VerifyReadScope()
         {
@@ -528,6 +571,10 @@ public sealed partial class ScoliaClient : IDisposable
         // Une réponse réseau plus ancienne que les écritures encore en file
         // ne doit pas faire disparaître la saisie locale de l'utilisateur.
         VerifyReadScope();
+        // Les lectures de session réseau ne sont jamais des instantanés métier.
+        // Le chemin CachedAsync conserve expressément la désérialisation du cache.
+        if (typeof(T) == typeof(SessionDto) && !canCache)
+            return (T)(object)ReadSession(text)!;
         if (canCache || text.Length >= 16384)
         {
             var result = await Task.Run(() =>
@@ -548,6 +595,8 @@ public sealed partial class ScoliaClient : IDisposable
         if (method == HttpMethod.Get) return await GetAsync<T>(path, ct);
         using var response = await WriteAsync(method, path, body, ct);
         if (response.StatusCode == HttpStatusCode.NoContent) return default!;
+        if (typeof(T) == typeof(SessionDto))
+            return (T)(object)ReadSession(await response.Content.ReadAsStringAsync(ct))!;
         return (await response.Content.ReadFromJsonAsync<T>(Json.Options, ct))!;
     }
 

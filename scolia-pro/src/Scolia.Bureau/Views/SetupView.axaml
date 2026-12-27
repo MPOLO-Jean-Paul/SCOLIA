@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:infra="using:Scolia.Bureau.Infrastructure"
+             xmlns:c="using:Scolia.Bureau.Controls"
              xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Scolia.Bureau.Views.SetupView">
   <UserControl.Styles>
@@ -289,6 +290,8 @@
             </StackPanel>
 
             <ScrollViewer x:Name="SetupBodyScroll" Grid.Row="1" ClipToBounds="True" HorizontalScrollBarVisibility="Disabled" Margin="0,12,0,0">
+              <StackPanel Spacing="{DynamicResource ContentGap8}">
+                <c:InstitutionProfileIllustration x:Name="SetupProfileIllustration" InstitutionType="{Binding IllustrationInstitutionType}" />
               <Panel>
             <!-- Étape 1 : établissement, année, promotions -->
             <StackPanel IsVisible="{Binding IsStepOne}" Spacing="{DynamicResource ContentGap12}" Margin="0,0,12,8">
@@ -530,6 +533,7 @@
             </Grid>
 
               </Panel>
+              </StackPanel>
             </ScrollViewer>
             <!-- Navigation fixe : seul le formulaire défile, pas ses commandes. -->
             <StackPanel Grid.Row="2" Spacing="{DynamicResource ContentGap8}" Margin="0,10,0,0">
