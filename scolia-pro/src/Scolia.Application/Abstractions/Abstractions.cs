@@ -55,6 +55,16 @@ public interface IAppDbContext
     DbSet<CourseAssignment> CourseAssignments { get; }
     DbSet<LessonLog> LessonLogs { get; }
     DbSet<WeeklySlot> WeeklySlots { get; }
+    DbSet<TimetableGridPeriod> TimetableGridPeriods { get; }
+    DbSet<TeacherDelegation> TeacherDelegations { get; }
+    DbSet<TeacherDelegationDecision> TeacherDelegationDecisions { get; }
+    DbSet<TeachingDelivery> TeachingDeliveries { get; }
+    DbSet<TeachingDeliveryDecision> TeachingDeliveryDecisions { get; }
+    DbSet<TeacherDailyValidation> TeacherDailyValidations { get; }
+    DbSet<TeacherContractVersion> TeacherContractVersions { get; }
+    DbSet<TeacherContractDecision> TeacherContractDecisions { get; }
+    DbSet<TeacherPayrollDraft> TeacherPayrollDrafts { get; }
+    DbSet<TeacherPayrollDraftDecision> TeacherPayrollDraftDecisions { get; }
     DbSet<CourseDay> CourseDays { get; }
     DbSet<CardBatch> CardBatches { get; }
     DbSet<Assessment> Assessments { get; }

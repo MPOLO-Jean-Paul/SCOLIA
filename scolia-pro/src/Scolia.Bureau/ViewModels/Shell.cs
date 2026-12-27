@@ -1336,7 +1336,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         }
         // Une première session Promoteur vérifiée mémorise son appareil :
         // reconnexion future au même serveur, sans QR et sans privilèges ajoutés.
-        if (s.Permissions.Contains(Perm.PilotageRead) &&
+        if (s.Role == "Promoteur" && s.Permissions.Contains(Perm.PilotageRead) &&
             !s.Permissions.Contains(Perm.ReportsRead) &&
             !s.MustChangePassword && !api.Server.IsLoopback && api.IsOnline)
             _ = RememberPromoterDeviceAsync(s.UserName);
@@ -1378,6 +1378,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             var itmTeacher = Scolia.Domain.School.InstitutionProfiles.Canonicalize(s.InstitutionType) == Scolia.Domain.School.InstitutionProfiles.ItmIm;
             await Open(() => s.Permissions.Contains(Perm.ParentRead) ? new ParentPortalPage(this)
                 : s.Permissions.Contains(Perm.OwnResultsRead) ? new StudentResultsPage(this)
+                : s.Role is "Proviseur" or "Prefet" ? new LeadershipHomePage(this)
                 : teacherOnly && !itmTeacher ? new TeacherCurriculumPage(this)
                 : teacherOnly
                 ? new TeacherHomePage(this)
@@ -2409,7 +2410,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public IReadOnlyList<NavItemVm> PhoneTabs { get; private set; } = [];
 
     private static readonly Type[] PhoneTabOrder =
-        [typeof(StartPage), typeof(HomePage), typeof(PromoterDashboardPage), typeof(TeacherHomePage), typeof(TeacherCurriculumPage), typeof(StudentResultsPage), typeof(ParentPortalPage), typeof(StudentsPage), typeof(ReceiptsPage),
+        [typeof(StartPage), typeof(HomePage), typeof(PromoterDashboardPage), typeof(LeadershipHomePage), typeof(TeacherHomePage), typeof(TeacherCurriculumPage), typeof(StudentResultsPage), typeof(ParentPortalPage), typeof(StudentsPage), typeof(ReceiptsPage),
             typeof(MonthlyPage), typeof(DebtorsPage), typeof(CashPage), typeof(MarksPage)];
 
     private void RebuildPhoneTabs()

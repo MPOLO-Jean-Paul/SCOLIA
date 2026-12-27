@@ -287,6 +287,11 @@ public sealed class TeacherHomePage : PageViewModel
         Pointage = Actions[^1].Command;
         Action("Mon emploi du temps", MaterialIconKind.CalendarRange, () => WeeklyTimetableDialog.OpenAsync(Shell));
         OpenTimetable = Actions[^1].Command;
+        if(Shell.Session?.InstitutionType is InstitutionProfiles.ItmIm or InstitutionProfiles.ItmIem)
+        {
+            Action("Demander une délégation", MaterialIconKind.AccountSchool, ()=>LeadershipTeacherActions.Declare(Shell,true));
+            Action("Déclarer une prestation", MaterialIconKind.ClockCheckOutline, ()=>LeadershipTeacherActions.Declare(Shell,false));
+        }
         Action("Choisir mon code d'accès", MaterialIconKind.ShieldLockOutline, () => { Shell.AskForOwnCode(); return Task.CompletedTask; });
         ActionRefresh();
     }

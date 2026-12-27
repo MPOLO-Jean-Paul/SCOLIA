@@ -41,6 +41,11 @@ public sealed class StaffPage : PageViewModel
             Action("Payer le salaire", MaterialIconKind.CashCheck, PayAsync, row: true);
             if (!CanManageStaff) Action("Salaire de base", MaterialIconKind.CashEdit, ChangeSalaryAsync, row: true);
         }
+        if(CanManagePayroll && Shell.Session?.InstitutionType is InstitutionProfiles.ItmIm or InstitutionProfiles.ItmIem)
+        {
+            Action("Contrats enseignants",MaterialIconKind.FileDocumentOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"contrats")));
+            Action("Brouillons de rémunération",MaterialIconKind.FileDocumentOutline,()=>Shell.Open(()=>new LeadershipReviewPage(Shell,"remunerations")));
+        }
         Action("Pointage et bilan", MaterialIconKind.ClockCheck, () => Shell.Open(() => new StaffAttendancePage(Shell)));
         periodChoice = Periods.FirstOrDefault(p => p.Value == period);
         ActionRefresh();
@@ -2007,9 +2012,13 @@ public sealed class UsersPage : PageViewModel
     }
 
     private static Guid? TeacherLink(FormViewModel f) =>
-        f.ChoiceValue("role") == "Enseignant" && Guid.TryParse(f.ChoiceValue("enseignant"), out var id) ? id : null;
+        TeachingRoleValue(f.ChoiceValue("role")) && Guid.TryParse(f.ChoiceValue("enseignant"), out var id) ? id : null;
 
-    private static readonly IReadOnlyList<ChoiceItem> AccountRoles = Labels.Roles.Select(r => new ChoiceItem(r.Value, r.Value switch
+    private static bool TeachingRoleValue(string? role) => role is "Enseignant" or "Proviseur" or "Prefet";
+
+    private static IReadOnlyList<ChoiceItem> AccountRoles(ShellViewModel shell) => Labels.Roles.Concat(
+        shell.Session?.InstitutionType is InstitutionProfiles.ItmIm or InstitutionProfiles.ItmIem
+            ? [new ChoiceItem("Proviseur", "Proviseur · enseignant"), new ChoiceItem("Prefet", "Préfet · enseignant")] : Array.Empty<ChoiceItem>()).Select(r => new ChoiceItem(r.Value, r.Value switch
     {
         "Secretariat" => "Secrétariat",
         "Comptabilite" => "Comptabilité",
@@ -2028,7 +2037,7 @@ public sealed class UsersPage : PageViewModel
         var isItm = shell.Session?.InstitutionType is not { } type ||
             (!InstitutionProfiles.UsesSchoolCycles(type) && type != InstitutionProfiles.SuperieurLmd);
 
-        bool IsTeacher() => role.Choice?.Value == "Enseignant";
+        bool IsTeacher() => TeachingRoleValue(role.Choice?.Value);
         bool KeepInactive() => current is not null && !form.Flag("actif");
         string? preferred = current?.StaffMemberId?.ToString();
         var refreshGeneration = 0;
@@ -2125,13 +2134,15 @@ public sealed class UsersPage : PageViewModel
             teacher.Visible = enabled;
             search.Visible = enabled && allChoices.Count >= 6 && !teacher.ChoiceLoading;
             teacher.Required = enabled && !KeepInactive();
-            jury.Visible = enabled && isItm;
+            jury.Visible = role.Choice?.Value == "Enseignant" && isItm;
             role.Hint = role.Choice?.Value switch
             {
                 "Secretariat" => "Administration de l'établissement.",
                 "Comptabilite" => "Encaissements et caisse.",
                 "Promoteur" => "Consultation d'indicateurs agrégés, sans modification.",
                 "Enseignant" => "Encodage des cotes de ses seuls cours, par code anonyme.",
+                "Proviseur" => "Ses cours attribués, organisation pédagogique et suivi des présences.",
+                "Prefet" => "Ses cours attribués, lecture du pilotage et validation des présences.",
                 _ => null,
             };
             if (enabled) _ = RefreshAsync();
@@ -2177,7 +2188,7 @@ public sealed class UsersPage : PageViewModel
         });
         form.Add("identifiant", "Identifiant", required: true);
         form.Add("nom", "Nom complet", required: true);
-        form.AddChoice("role", "Rôle", AccountRoles, "Secretariat", required: true);
+        form.AddChoice("role", "Rôle", AccountRoles(shell), "Secretariat", required: true);
         form.Add("rechercheEnseignant", "Rechercher une fiche", hint: "Nom, fonction ou numéro.").Visible = false;
         form.AddChoice("enseignant", "Fiche enseignant", []);
         form.AddFlag("jury", "Membre du jury (épreuves du jury)", false);
@@ -2215,7 +2226,7 @@ public sealed class UsersPage : PageViewModel
             return true;
         });
         form.Add("nom", "Nom complet", value: u.DisplayName, required: true);
-        form.AddChoice("role", "Rôle", AccountRoles, u.Role, required: true);
+        form.AddChoice("role", "Rôle", AccountRoles(Shell), u.Role, required: true);
         form.Add("rechercheEnseignant", "Rechercher une fiche", hint: "Nom, fonction ou numéro.").Visible = false;
         form.AddChoice("enseignant", "Fiche enseignant", []);
         form.AddFlag("jury", "Membre du jury (épreuves du jury)", u.JuryAccess);

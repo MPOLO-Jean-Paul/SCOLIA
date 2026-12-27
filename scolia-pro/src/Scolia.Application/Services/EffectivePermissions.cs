@@ -13,8 +13,12 @@ public static class EffectivePermissions
         if (!current.HasPermission(permission) || current.Id is not { } id) return false;
         var actor = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id && u.IsActive, ct);
         if (actor is null || current.SecurityStamp is { } stamp && actor.SecurityStamp != stamp) return false;
-        var mode = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc).Select(s => s.ManagementMode).FirstOrDefaultAsync(ct);
-        return Permissions.For(actor, mode).Contains(permission);
+        var school = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc)
+            .Select(s => new { s.ManagementMode, s.InstitutionType }).FirstOrDefaultAsync(ct);
+        if (Permissions.IsLeadershipRole(actor.Role) && (!Permissions.SupportsLeadership(school?.InstitutionType)
+            || actor.StaffMemberId is not { } staff || !await db.Staff.AsNoTracking().AnyAsync(s => s.Id == staff && s.IsActive, ct)))
+            return false;
+        return Permissions.For(actor, school?.ManagementMode ?? Scolia.Domain.School.SchoolManagementMode.Mixte, school?.InstitutionType).Contains(permission);
     }
 
     public static async Task RequireAsync(IAppDbContext db, ICurrentUser current, string permission, CancellationToken ct)

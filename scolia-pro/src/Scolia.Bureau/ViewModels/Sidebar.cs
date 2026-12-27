@@ -145,7 +145,9 @@ public static class Sidebar
                 !Platform.IsMobile && !Preferences.MobileLayout && !shell.TeacherOnly && !(shell.Can(Perm.PilotageRead) && !shell.Can(Perm.ReportsRead))
                     ? Item("Démarrer", MaterialIconKind.ViewDashboard, "ToneBlue", null, typeof(StartPage), () => new StartPage(shell)) : null,
                 // L'enseignant a son propre accueil : ses cours, ses annonces et les règles de l'encodage.
-                shell.TeacherOnly && !itm
+                shell.Session?.Role is "Proviseur" or "Prefet"
+                    ? Item("Direction pédagogique", MaterialIconKind.AccountSchool, "TonePurple", null, typeof(LeadershipHomePage), () => new LeadershipHomePage(shell))
+                : shell.TeacherOnly && !itm
                     ? Item("Mes branches et notes", MaterialIconKind.Pen, "TonePurple", null, typeof(TeacherCurriculumPage), () => new TeacherCurriculumPage(shell))
                 : shell.TeacherOnly
                     ? Item("Mon espace", MaterialIconKind.AccountSchool, "TonePurple", null, typeof(TeacherHomePage), () => new TeacherHomePage(shell))
