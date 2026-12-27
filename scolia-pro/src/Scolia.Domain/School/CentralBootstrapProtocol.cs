@@ -21,7 +21,7 @@ public sealed record BootstrapAcknowledgment(Guid SchoolId, Guid InstallationId,
     Guid OperationId, long Sequence, string Digest, BootstrapResultKind Result);
 
 /// <summary>
-/// Canonical v1 signed payload. A proof of possession is not an authority grant: the receiver must
+/// Canonical v1 packet payload. A proof of possession is not an authority grant: the receiver must
 /// independently bind the public key to the school/installation/generation and validated enrollment.
 /// </summary>
 public static class CentralBootstrapProtocol
@@ -48,16 +48,16 @@ public static class CentralBootstrapProtocol
         return new(operation, Convert.ToBase64String(signature));
     }
 
-    public static bool Verify(SignedBootstrapOperation signed, byte[] approvedPublicKey)
+    public static bool Verify(SignedBootstrapOperation packet, byte[] approvedPublicKey)
     {
         try
         {
-            if (approvedPublicKey.Length is < 80 or > 256 || signed.Signature is not { Length: 88 }) return false;
+            if (approvedPublicKey.Length is < 80 or > 256 || packet.Signature is not { Length: 88 }) return false;
             using var key = ECDsa.Create();
             key.ImportSubjectPublicKeyInfo(approvedPublicKey, out var read);
             if (read != approvedPublicKey.Length || key.KeySize != 256) return false;
-            var signature = Convert.FromBase64String(signed.Signature);
-            return signature.Length == 64 && key.VerifyData(CanonicalBytes(signed.Operation), signature,
+            var signature = Convert.FromBase64String(packet.Signature);
+            return signature.Length == 64 && key.VerifyData(CanonicalBytes(packet.Operation), signature,
                 HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or CryptographicException or InvalidOperationException)

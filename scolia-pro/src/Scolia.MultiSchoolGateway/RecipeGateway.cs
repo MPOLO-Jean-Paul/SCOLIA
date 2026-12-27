@@ -83,8 +83,8 @@ public static class RecipeGateway
         });
         if (stagedBootstrap is not null)
         {
-            app.MapPost("/v1/bootstrap/stage", (SignedBootstrapOperation signed, HttpContext http) =>
-                Results.Ok(stagedBootstrap.Stage(signed, http.Connection.RemoteIpAddress!)));
+            app.MapPost("/v1/bootstrap/stage", (SignedBootstrapOperation packet, HttpContext http) =>
+                Results.Ok(stagedBootstrap.Stage(packet, http.Connection.RemoteIpAddress!)));
         }
         // No tenant enumeration, arbitrary forwarding, active user/school creation, finance, or public protocol.
         return app;

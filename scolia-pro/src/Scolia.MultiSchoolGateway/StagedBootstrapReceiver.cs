@@ -87,10 +87,10 @@ public sealed class StagedBootstrapReceiver : IDisposable
         return db;
     }
 
-    /// <summary>Only signed, bounded, pre-enrolled metadata can be staged. No school/account creation occurs.</summary>
-    public BootstrapAcknowledgment Stage(SignedBootstrapOperation signed, IPAddress actualSource)
+    /// <summary>Only packet, bounded, pre-enrolled metadata can be staged. No school/account creation occurs.</summary>
+    public BootstrapAcknowledgment Stage(SignedBootstrapOperation packet, IPAddress actualSource)
     {
-        var op = signed.Operation;
+        var op = packet.Operation;
         BootstrapAcknowledgment Ack(BootstrapResultKind result, string digest = "") =>
             new(op.SchoolId, op.InstallationId, op.AuthorityGeneration, op.OperationId, op.Sequence, digest, result);
         if (!IPAddress.IsLoopback(actualSource) || !Admit(op.SchoolId)) return Ack(BootstrapResultKind.Unavailable);
@@ -103,7 +103,7 @@ public sealed class StagedBootstrapReceiver : IDisposable
             var digest = Convert.ToHexString(SHA256.HashData(canonical));
             if (!authorities.TryGetValue(op.SchoolId, out var grant) ||
                 grant.InstallationId != op.InstallationId || grant.Generation != op.AuthorityGeneration || grant.ExpiresUtc <= clock.GetUtcNow() ||
-                !CentralBootstrapProtocol.Verify(signed, grant.ApprovedPublicKey)) return Ack(BootstrapResultKind.Rejected, digest);
+                !CentralBootstrapProtocol.Verify(packet, grant.ApprovedPublicKey)) return Ack(BootstrapResultKind.Rejected, digest);
             var school = op.SchoolId.ToString("N");
             var install = op.InstallationId.ToString("N");
             var operation = op.OperationId.ToString("N");

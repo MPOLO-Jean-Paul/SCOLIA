@@ -72,7 +72,7 @@ public sealed class BootstrapJournalTests : IDisposable
             Assert.Equal(1, Count(A));
             Assert.Equal(BootstrapJournalStatus.Pending, journalA.Rows()[0].Status);
         }
-        // Both programs restart with persisted journals. Exactly the same signed operation is replayed.
+        // Both programs restart with persisted journals. Exactly the same packet operation is replayed.
         var restored = new CentralBootstrapJournal(ClientRoot, A, IA, 1);
         Assert.Equal(first, restored.Next());
         using (var receiver = new StagedBootstrapReceiver(ServerRoot, grants))
@@ -116,23 +116,23 @@ public sealed class BootstrapJournalTests : IDisposable
         ], clock);
         var source = IPAddress.Loopback;
         var op = new BootstrapOperation(A, IA, 1, Guid.NewGuid(), 1, DateTimeOffset.UtcNow, BootstrapOperationKind.SchoolCreated, Profile("A"));
-        var signed = CentralBootstrapProtocol.Sign(op, key);
-        Assert.Equal(BootstrapResultKind.Staged, receiver.Stage(signed, source).Result);
+        var packet = CentralBootstrapProtocol.Sign(op, key);
+        Assert.Equal(BootstrapResultKind.Staged, receiver.Stage(packet, source).Result);
         var conflicting = CentralBootstrapProtocol.Sign(op with { Profile = Profile("AUTRE") }, key);
         Assert.Equal(BootstrapResultKind.Conflict, receiver.Stage(conflicting, source).Result);
         var stale = CentralBootstrapProtocol.Sign(op with { AuthorityGeneration = 2 }, key);
         Assert.Equal(BootstrapResultKind.Rejected, receiver.Stage(stale, source).Result);
-        Assert.Equal(BootstrapResultKind.Unavailable, receiver.Stage(signed, IPAddress.Parse("192.0.2.1")).Result);
+        Assert.Equal(BootstrapResultKind.Unavailable, receiver.Stage(packet, IPAddress.Parse("192.0.2.1")).Result);
         var journal = new CentralBootstrapJournal(ClientRoot, B, IB, 1);
         var local = journal.RecordSchoolCreated(Guid.NewGuid(), Profile("B"));
-        Assert.Throws<InvalidOperationException>(() => journal.ApplyAck(receiver.Stage(signed, source)));
+        Assert.Throws<InvalidOperationException>(() => journal.ApplyAck(receiver.Stage(packet, source)));
         Assert.Equal(BootstrapJournalStatus.Pending, journal.Rows()[0].Status);
         journal.ApplyAck(new BootstrapAcknowledgment(B, IB, 1, local.Operation.OperationId, 1,
             CentralBootstrapProtocol.Digest(local.Operation), BootstrapResultKind.Conflict));
         Assert.Equal(BootstrapJournalStatus.Blocked, journal.Rows()[0].Status);
         Assert.Null(journal.Next());
         clock.Current = clock.Current.AddHours(2);
-        Assert.Equal(BootstrapResultKind.Rejected, receiver.Stage(signed, source).Result);
+        Assert.Equal(BootstrapResultKind.Rejected, receiver.Stage(packet, source).Result);
         Assert.Equal(1, Count(A));
     }
 

@@ -5,7 +5,7 @@ using Scolia.Domain.School;
 namespace Scolia.Bureau.Infrastructure;
 
 public enum BootstrapJournalStatus { Pending, Staged, Blocked }
-public sealed record BootstrapJournalRow(SignedBootstrapOperation Signed, BootstrapJournalStatus Status);
+public sealed record BootstrapJournalRow(SignedBootstrapOperation Packet, BootstrapJournalStatus Status);
 internal sealed record BootstrapJournalState(int Version, long AuthorityGeneration, List<BootstrapJournalRow> Rows);
 
 /// <summary>
@@ -73,13 +73,13 @@ public sealed class CentralBootstrapJournal
         db.Update([StateKey, PrivateKey], values =>
         {
             var state = ReadState(values[StateKey]);
-            var old = state.Rows.SingleOrDefault(r => r.Signed.Operation.OperationId == operationId);
+            var old = state.Rows.SingleOrDefault(r => r.Packet.Operation.OperationId == operationId);
             if (old is not null)
             {
-                var same = old.Signed.Operation with { Kind = kind, Profile = profile, Account = account };
-                if (CentralBootstrapProtocol.Digest(same) != CentralBootstrapProtocol.Digest(old.Signed.Operation))
+                var same = old.Packet.Operation with { Kind = kind, Profile = profile, Account = account };
+                if (CentralBootstrapProtocol.Digest(same) != CentralBootstrapProtocol.Digest(old.Packet.Operation))
                     throw new InvalidOperationException("Identifiant local réutilisé pour une opération différente.");
-                result = old.Signed;
+                result = old.Packet;
                 return;
             }
             if (state.Rows.Count >= MaximumRows) throw new InvalidOperationException("Journal plein, rapprocher avant d'ajouter.");
@@ -96,7 +96,7 @@ public sealed class CentralBootstrapJournal
     public SignedBootstrapOperation? Next()
     {
         var first = ReadState(db.Read(StateKey)).Rows.FirstOrDefault(r => r.Status != BootstrapJournalStatus.Staged);
-        return first?.Status == BootstrapJournalStatus.Pending ? first.Signed : null;
+        return first?.Status == BootstrapJournalStatus.Pending ? first.Packet : null;
     }
 
     public IReadOnlyList<BootstrapJournalRow> Rows() => ReadState(db.Read(StateKey)).Rows.AsReadOnly();
@@ -109,7 +109,7 @@ public sealed class CentralBootstrapJournal
             var index = state.Rows.FindIndex(r => r.Status != BootstrapJournalStatus.Staged);
             if (index < 0) throw new InvalidOperationException("Aucune opération en attente.");
             var row = state.Rows[index];
-            var op = row.Signed.Operation;
+            var op = row.Packet.Operation;
             if (row.Status != BootstrapJournalStatus.Pending || ack.SchoolId != school || ack.InstallationId != installation ||
                 ack.AuthorityGeneration != generation || ack.OperationId != op.OperationId || ack.Sequence != op.Sequence ||
                 ack.Digest != CentralBootstrapProtocol.Digest(op))
@@ -128,11 +128,11 @@ public sealed class CentralBootstrapJournal
     {
         var state = string.IsNullOrEmpty(value) ? null : JsonSerializer.Deserialize<BootstrapJournalState>(value, json);
         if (state is null || state.Version != 1 || state.AuthorityGeneration != generation ||
-            state.Rows is null || state.Rows.Count > MaximumRows || state.Rows.Select(r => r.Signed.Operation.OperationId).Distinct().Count() != state.Rows.Count)
+            state.Rows is null || state.Rows.Count > MaximumRows || state.Rows.Select(r => r.Packet.Operation.OperationId).Distinct().Count() != state.Rows.Count)
             throw new InvalidDataException("Journal de bootstrap incohérent ou génération changée. Rapprochement requis.");
         for (var i = 0; i < state.Rows.Count; i++)
         {
-            var op = state.Rows[i].Signed.Operation;
+            var op = state.Rows[i].Packet.Operation;
             if (op.SchoolId != school || op.InstallationId != installation || op.AuthorityGeneration != generation ||
                 op.Sequence != i + 1L || !Enum.IsDefined(state.Rows[i].Status))
                 throw new InvalidDataException("Mélange d'autorité ou de séquence dans le journal.");
