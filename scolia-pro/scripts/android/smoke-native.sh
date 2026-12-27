@@ -24,7 +24,7 @@ PYMANIFEST
 adb install -r "$apk"
 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 adb logcat -c
-trap 'adb logcat -d -s AndroidRuntime:V ActivityManager:I ActivityTaskManager:I DOTNET:V SCOLIA:V > "$output/logcat.txt" || true' EXIT
+trap 'adb logcat -d -s AndroidRuntime:V ActivityManager:I ActivityTaskManager:I DOTNET:V SCOLIA:V SCOLIA-Startup:V > "$output/logcat.txt" || true' EXIT
 component="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tr -d '\r' | tail -1)"
 [[ "$component" == "$package"/* ]]
 # Ne jamais confondre le logo de démarrage avec une page réellement utilisable.
@@ -111,6 +111,7 @@ finish_measured() {
   local elapsed="$(( $(date +%s%3N) - launch_started ))" system_time
   system_time="$(sed -n 's/^TotalTime: *//p' "$output/launch-$launch_label.txt" | tr -d '\r' | tail -1)"
   printf '%s\t%s\t%s\n' "$launch_label" "${system_time:-non-disponible}" "$elapsed" | tee -a "$output/launch-timings.tsv"
+  adb logcat -d -s SCOLIA-Startup:I > "$output/launch-$launch_label-phases.txt"
 }
 start_measured cold-chooser
 adb exec-out screencap -p > "$output/lancement-neutre.png"

@@ -18,6 +18,9 @@ public sealed class EmbeddedServer
     /// <summary>Services propres à l'appareil : sur Android, les documents PDF sont dessinés sans QuestPDF.</summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
 
+    /// <summary>Chronologie facultative du serveur embarqué, sans donnée métier.</summary>
+    public Action<string>? StartupPhase { get; init; }
+
     /// <summary>Port UDP de la découverte des postes ; celui de SCOLIA par défaut.</summary>
     public int? DiscoveryPort { get; init; }
     /// <summary>Les paquets de validation isolés ne déclarent pas d'école de production.</summary>
@@ -44,6 +47,7 @@ public sealed class EmbeddedServer
     public async Task StartAsync(CancellationToken ct = default)
     {
         if (app is not null) return;
+        StartupPhase?.Invoke("embedded-host-enter");
         Directory.CreateDirectory(DataDirectory);
         var created = await ScoliaHost.CreateAsync([], this) ?? throw new InvalidOperationException("Le serveur SCOLIA n'a pas pu être préparé.");
         try { await created.StartAsync(ct); }
@@ -53,6 +57,7 @@ public sealed class EmbeddedServer
             throw;
         }
         app = created;
+        StartupPhase?.Invoke("embedded-api-listening");
     }
 
     public async Task StopAsync()

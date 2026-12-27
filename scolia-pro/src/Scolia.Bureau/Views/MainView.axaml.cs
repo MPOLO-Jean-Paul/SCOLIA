@@ -46,11 +46,13 @@ public partial class MainView : UserControl
         copyHandler = CopyAsync;
         isTypingHandler = IsTypingInView;
         InitializeComponent();
+        Platform.StartupPhase?.Invoke(DesktopArea is null ? "mobile-desktop-tree-omitted" : "desktop-tree-loaded");
         // Le mode tactile est connu avant le shell et le premier rendu, y compris
         // au démarrage et sur tablette. Il ne dépend pas d'une préférence chargée plus tard.
         Scaler.Classes.Set("phone", Platform.IsMobile || PhoneLayout.Active);
         Keyboard = new KeyboardAvoidance(this, RootContent);
-        StickyLayout.Track(DesktopStickyBar, PageHost, new Thickness(20, 8, 20, 16), 92);
+        if (DesktopArea is not null)
+            StickyLayout.Track(DesktopStickyBar, PageHost, new Thickness(20, 8, 20, 16), 92);
         // Onde au toucher sur les boutons et les lignes, comme sur Android ; coupée avec les animations.
         TouchFeedback.Attach(this, () => (Shell?.Prefs.Animations ?? true) && Platform.SystemAnimationsEnabled(),
             () => Platform.Haptic?.Invoke(HapticKind.Tap), allButtons: Platform.IsMobile);
@@ -65,7 +67,7 @@ public partial class MainView : UserControl
         AddHandler(KeyDownEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(TextInputEvent, (_, _) => Shell?.NoteActivity(), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         SizeChanged += (_, _) => QueueResize();
-        DesktopArea.SizeChanged += (_, _) => PlaceCommandMenu();
+        if (DesktopArea is not null) DesktopArea.SizeChanged += (_, _) => PlaceCommandMenu();
         AttachedToVisualTree += (_, _) =>
         {
             ShowThemeIcon();
@@ -83,12 +85,15 @@ public partial class MainView : UserControl
             ReleaseShell();
         };
         ActualThemeVariantChanged += (_, _) => ShowThemeIcon();
-        PageBar.SizeChanged += (_, _) => QueueFitPageActions();
-        HeaderFinderBar.SizeChanged += (_, _) =>
+        if (DesktopArea is not null)
         {
-            if (Shell?.HeaderFinderOpen == true) QueuePlaceHeaderFinder();
-        };
-        PageHost.AddHandler(PointerReleasedEvent, OnPagePointerReleased, Avalonia.Interactivity.RoutingStrategies.Bubble);
+            PageBar.SizeChanged += (_, _) => QueueFitPageActions();
+            HeaderFinderBar.SizeChanged += (_, _) =>
+            {
+                if (Shell?.HeaderFinderOpen == true) QueuePlaceHeaderFinder();
+            };
+            PageHost.AddHandler(PointerReleasedEvent, OnPagePointerReleased, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        }
         DataContextChanged += (_, _) => AttachShell();
     }
 
@@ -187,6 +192,7 @@ public partial class MainView : UserControl
     /// <summary>Place le curseur dans le filtre de la page sans ouvrir la recherche globale.</summary>
     private void OnContextSearchChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
+        if (DesktopArea is null) return;
         // Filtre ouvert ou fermé : la place laissée aux boutons de la page change.
         if (args.PropertyName == nameof(PhoneHeaderSearchVm.IsOpen)) QueueFitPageActions();
         if (args.PropertyName != nameof(PhoneHeaderSearchVm.IsOpen) ||
@@ -227,7 +233,7 @@ public partial class MainView : UserControl
         if (args.PropertyName != nameof(ShellViewModel.Current)) return;
         WatchPage(shell.Current);
         QueueFitPageActions();
-        PageScroll.Offset = default;
+        if (PageScroll is not null) PageScroll.Offset = default;
     }
 
     /// <summary>
@@ -266,6 +272,7 @@ public partial class MainView : UserControl
     /// <summary>Ctrl+K ou « Rechercher » : le curseur dans la barre, la liste ouverte dessous. Aucune autre fenêtre.</summary>
     private void FocusHeaderFinder()
     {
+        if (DesktopArea is null) return;
         if (subscribedShell is not { } shell) return;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
@@ -293,6 +300,7 @@ public partial class MainView : UserControl
     /// <summary>La liste se pose juste sous la barre, au moins aussi large qu'elle, sans sortir de la fenêtre.</summary>
     private void PlaceHeaderFinder()
     {
+        if (DesktopArea is null) return;
         if (HeaderFinderBar.Bounds.Width <= 0 || HeaderFinderBar.TranslatePoint(new Point(0, HeaderFinderBar.Bounds.Height), DesktopArea) is not { } corner) return;
         // La liste se cale sous le champ et se recompose même après redimensionnement.
         var space = Math.Max(0, DesktopArea.Bounds.Width - 24);
@@ -362,7 +370,7 @@ public partial class MainView : UserControl
         else if (next < buttons.Count) buttons[next].Focus();
     }
 
-    private List<Button> FinderButtons() => HeaderFinderDrop.GetVisualDescendants().OfType<Button>()
+    private List<Button> FinderButtons() => HeaderFinderDrop is null ? [] : HeaderFinderDrop.GetVisualDescendants().OfType<Button>()
         .Where(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled && (b.Classes.Contains("searchrow") || b.Classes.Contains("searchtile")))
         .ToList();
 
@@ -494,6 +502,7 @@ public partial class MainView : UserControl
 
     private void ShowThemeIcon()
     {
+        if (DesktopArea is null) return;
         var dark = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
         ThemeIcon.Kind = dark ? MaterialIconKind.WeatherSunny : MaterialIconKind.WeatherNight;
         var action = dark ? "Activer le thème clair" : "Activer le thème sombre";
@@ -503,6 +512,7 @@ public partial class MainView : UserControl
 
     private void UpdateZoomControls(Preferences prefs)
     {
+        if (DesktopArea is null) return;
         DesktopZoomOut.IsEnabled = prefs.Scale > Preferences.MinimumTextScale;
         DesktopZoomIn.IsEnabled = prefs.Scale < Preferences.MaximumTextScale;
     }
@@ -565,7 +575,7 @@ public partial class MainView : UserControl
     /// </summary>
     private void FitPageActions()
     {
-        if (Shell is not { } shell || shell.Phone || shell.Current is not { } page || PageBar.Bounds.Width <= 0) return;
+        if (DesktopArea is null || Shell is not { } shell || shell.Phone || shell.Current is not { } page || PageBar.Bounds.Width <= 0) return;
         var actions = page.HeaderActions;
         if (actions.Count == 0) { page.FitActions(0); return; }
         var font = shell.Prefs.Factor * 13.5;
@@ -620,7 +630,8 @@ public partial class MainView : UserControl
     /// <summary>Fondu entre les pages, désactivé par la préférence « Animations ».</summary>
     private void ApplyPageTransition(Preferences prefs)
     {
-        PageHost.PageTransition = prefs.EffectiveAnimations && prefs.PageTransitions
+        if (PageHost is not null)
+            PageHost.PageTransition = prefs.EffectiveAnimations && prefs.PageTransitions
             ? new SharedAxisTransition(TimeSpan.FromMilliseconds(Math.Clamp(200 * prefs.SpeedFactor, 140, 280)),
                 Platform.IsMobile || Shell?.Phone == true ? 0 : 6, lightweight: true, initialOpacity: 0.76)
             : null;
@@ -702,7 +713,7 @@ public partial class MainView : UserControl
 
     private void PlaceCommandMenu()
     {
-        if (commandMenuPanel is not { } panel || commandMenuAnchor is not { } anchor) return;
+        if (DesktopArea is null || commandMenuPanel is not { } panel || commandMenuAnchor is not { } anchor) return;
         var width = DesktopArea.Bounds.Width;
         var height = DesktopArea.Bounds.Height;
         if (width <= 0 || height <= 0) return;
@@ -729,7 +740,7 @@ public partial class MainView : UserControl
     {
         if (commandMenuOverlay is not { } overlay) return;
         var anchor = commandMenuAnchor;
-        DesktopArea.Children.Remove(overlay);
+        DesktopArea?.Children.Remove(overlay);
         commandMenuOverlay = null;
         commandMenuPanel = null;
         commandMenuAnchor = null;
@@ -739,7 +750,7 @@ public partial class MainView : UserControl
     /// <summary>Commandes autorisées, présentées dans un panneau interne défilant, avec navigation par catégorie.</summary>
     private void OnMenuClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (Shell is not { } shell || sender is not Control anchor) return;
+        if (DesktopArea is null || Shell is not { } shell || sender is not Control anchor) return;
         if (commandMenuOverlay is not null) { CloseCommandMenu(true); return; }
         shell.HeaderFinderOpen = false;
         var overlay = new Grid { ClipToBounds = true, ZIndex = 20 };

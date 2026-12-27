@@ -18,6 +18,9 @@ public static class Platform
     /// <summary>Initialisation du téléphone : l'écran natif garde le logo jusqu'à ce que la première page soit prête.</summary>
     public static Task? StartupTask { get; set; }
 
+    /// <summary>Marqueurs de durée locaux, à libellés fixes, sans données d’établissement.</summary>
+    public static Action<string>? StartupPhase { get; set; }
+
     /// <summary>Relance une initialisation en échec depuis l'écran de démarrage Android.</summary>
     public static Func<Task>? RetryStartup { get; set; }
 

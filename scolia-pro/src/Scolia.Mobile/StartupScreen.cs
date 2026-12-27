@@ -160,8 +160,10 @@ internal sealed class StartupScreen : FrameLayout
         // Le dessin natif lui-même constitue le signal : un PostOnAnimation
         // supplémentaire peut se perdre pendant une reprise ou un changement de thème.
         if (!active || closed || canvas is null) return;
-        firstFrame.TrySetResult();
-        destinationDraw?.TrySetResult();
+        var first = firstFrame.TrySetResult();
+        if (first) StartupTrace.Mark("native-splash-first-draw");
+        var destination = destinationDraw?.TrySetResult();
+        if (destination == true) StartupTrace.Mark("avalonia-native-destination-draw");
         destinationDraw = null;
     }
 
@@ -221,6 +223,7 @@ internal sealed class StartupScreen : FrameLayout
             if (await Task.WhenAny(ready, patience).ConfigureAwait(false) != ready)
                 await OnUiAsync(() => { if (!closed) { status.Text = "La préparation continue. Merci de patienter…"; status.Visibility = ViewStates.Visible; } }).ConfigureAwait(false);
             await ready.ConfigureAwait(false);
+            StartupTrace.Mark("startup-readiness-confirmed");
             // Terminer le fondu avant de révéler la page déjà dessinée.
             var introBudget = TimeSpan.FromMilliseconds(Math.Max(4000, (IntroFade + 1000) * Math.Max(1, animationScale)));
             await introDone.Task.WaitAsync(introBudget, token).ConfigureAwait(false);

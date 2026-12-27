@@ -22,7 +22,6 @@ public static class MobilePlatform
     {
         context = app;
         Security.AndroidSecrets.Initialize();
-        Synchronization.SyncWorker.Schedule(app);
         // Envoi différé durable, déclenché par une nouvelle opération conservée hors ligne.
         Platform.RequestBackgroundSync = () => Synchronization.SyncWorker.SchedulePending(app);
         Platform.IsMobile = true;
@@ -79,6 +78,37 @@ public static class MobilePlatform
         Platform.AllowBackground = () => AndroidBackground.Ask(context ?? app);
         Platform.OpenAppSettings = () => AndroidBackground.OpenSettings(context ?? app);
         Platform.BackgroundHint = AndroidBackground.HintFor(Android.OS.Build.Manufacturer);
+    }
+
+    private static int periodicScheduled;
+
+    // WorkManager et la recherche d'autorisations du journal local peuvent charger
+    // SQLite et des composants Android. Ils n'ont pas besoin de bloquer le dessin.
+    // Le service serveur, le Keystore et la commande d'envoi d'une écriture restent
+    // préparés avant cet appel. Les travaux périodiques déjà inscrits persistent.
+    internal static void ScheduleAfterPresentation(Context context)
+    {
+        var app = context.ApplicationContext ?? context;
+        _ = Task.Run(() =>
+        {
+            if (Interlocked.CompareExchange(ref periodicScheduled, 1, 0) == 0)
+            {
+                try
+                {
+                    Synchronization.SyncWorker.Schedule(app);
+                    AndroidAppUpdates.Schedule(app);
+                    StartupTrace.Mark("periodic-work-registered");
+                }
+                catch (Exception ex)
+                {
+                    Volatile.Write(ref periodicScheduled, 0);
+                    Android.Util.Log.Warn("SCOLIA-Sync", $"Inscription périodique différée : {ex.GetType().Name}");
+                }
+            }
+            try { Synchronization.SyncWorker.ScheduleOnResume(app); }
+            catch (Exception ex)
+            { Android.Util.Log.Warn("SCOLIA-Sync", $"Reprise différée indisponible : {ex.GetType().Name}"); }
+        });
     }
 
     private static WeakReference<Android.App.Activity>? screen;

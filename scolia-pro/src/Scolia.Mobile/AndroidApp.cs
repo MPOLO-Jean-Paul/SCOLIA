@@ -14,6 +14,8 @@ public sealed class AndroidApp : AvaloniaAndroidApplication<Scolia.Bureau.App>
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
+        StartupTrace.Mark("managed-builder-entry");
+        Scolia.Bureau.Infrastructure.Platform.StartupPhase = StartupTrace.Mark;
         // Dates, mois et montants en français, comme sur l'ordinateur.
         var fr = CultureInfo.GetCultureInfo("fr-FR");
         CultureInfo.DefaultThreadCurrentCulture = fr;
@@ -21,8 +23,9 @@ public sealed class AndroidApp : AvaloniaAndroidApplication<Scolia.Bureau.App>
         CultureInfo.CurrentCulture = fr;
         CultureInfo.CurrentUICulture = fr;
         MobilePlatform.Prepare(this);
-        // Contrôle périodique, limité au réseau disponible ; aucun APK téléchargé sans accord.
-        AndroidAppUpdates.Schedule(this);
-        return base.CustomizeAppBuilder(builder);
+        StartupTrace.Mark("platform-prepared");
+        var configured = base.CustomizeAppBuilder(builder);
+        StartupTrace.Mark("managed-builder-configured");
+        return configured;
     }
 }
