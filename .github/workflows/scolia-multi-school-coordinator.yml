@@ -1,7 +1,7 @@
 name: SCOLIA multi-school coordinator (isolated Linux)
 on:
   push:
-    branches: ['feat/native-multi-school-coordinator-20261227', 'feat/native-multi-school-bootstrap-20261227', 'feat/native-multi-school-auth-20261227']
+    branches: ['feat/native-multi-school-coordinator-20261227', 'feat/native-multi-school-bootstrap-20261227', 'feat/native-multi-school-auth-20261227', 'feat/native-multi-school-business-20261227']
   pull_request:
     paths:
       - 'scolia-pro/src/Scolia.MultiSchoolCoordinator/**'

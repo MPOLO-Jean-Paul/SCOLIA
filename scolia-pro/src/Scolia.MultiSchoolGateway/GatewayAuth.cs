@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Scolia.Application.Dtos;
+using Scolia.Domain.Security;
 
 namespace Scolia.MultiSchoolGateway;
 
@@ -14,6 +16,8 @@ public sealed record GatewaySessionResult(string Token, DateTimeOffset ExpiresUt
 public enum GatewayStatus { Ok, Unauthorized, Throttled, Unavailable }
 public sealed record LoginOutcome(GatewayStatus Status, GatewaySessionResult? Session = null);
 public sealed record VerifyOutcome(GatewayStatus Status, GatewayIdentity? Identity = null, DateTimeOffset? ExpiresUtc = null);
+public enum BusinessAction { Promotions, FirstLearners, OwnCourses, RegisterLearner }
+public sealed record BusinessOutcome(int Status, byte[]? Json = null, bool Replayed = false);
 public sealed record GatewayLimits(int GlobalPerMinute = 60, int SourcePerMinute = 20, int IdentityPerMinute = 5,
     int SessionGlobalPerMinute = 300, int SessionSourcePerMinute = 120, int MaxSessions = 128);
 
@@ -153,6 +157,83 @@ public sealed class GatewayAuth : IDisposable
         try { using var response = await session.Client.DeleteAsync("/api/session", ct); }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException) { }
         finally { session.Dispose(); }
+    }
+
+    /// <summary>
+    /// Fixed business allowlist. Never receives an upstream method, path, tenant, host, query or cookie.
+    /// Native authorization is authoritative and is also revalidated before every business operation.
+    /// </summary>
+    public async Task<BusinessOutcome> BusinessAsync(string? token, IPAddress source, BusinessAction action,
+        StudentCreate? registration = null, Guid? operationId = null, CancellationToken ct = default)
+    {
+        if (token is not { Length: 43 }) return new(401);
+        var key = Hash(token);
+        if (!Admit(source, "business", key, 120, 60, 30)) return new(429);
+        var verified = await VerifyAsync(token, source, ct);
+        if (verified.Status != GatewayStatus.Ok || verified.Identity is not { } identity)
+            return new(verified.Status switch { GatewayStatus.Throttled => 429, GatewayStatus.Unavailable => 503, _ => 401 });
+        if (identity.MustChangePassword) return new(403);
+        if (!sessions.TryGetValue(key, out var session) || session.Identity.SchoolId != identity.SchoolId ||
+            session.Identity.AccountId != identity.AccountId) return new(401);
+        var allowed = action switch
+        {
+            BusinessAction.Promotions => identity.Permissions.Contains(Permissions.StudentsRead) || identity.Permissions.Contains(Permissions.AcademicsRead),
+            BusinessAction.FirstLearners => identity.Permissions.Contains(Permissions.StudentsRead),
+            BusinessAction.OwnCourses => identity.Permissions.Contains(Permissions.MarksEncode),
+            BusinessAction.RegisterLearner => identity.Permissions.Contains(Permissions.StudentsRead) && identity.Permissions.Contains(Permissions.StudentsWrite),
+            _ => false
+        };
+        if (!allowed) return new(403);
+        if (action == BusinessAction.RegisterLearner &&
+            (registration is null || registration.Identity is null || registration.PromotionId == Guid.Empty ||
+             operationId is null || operationId == Guid.Empty)) return new(400);
+        if (action != BusinessAction.RegisterLearner && (registration is not null || operationId is not null)) return new(400);
+        var path = action switch
+        {
+            BusinessAction.Promotions => "/api/etablissement/promotions",
+            BusinessAction.FirstLearners => "/api/apprenants?page=1&taille=50",
+            BusinessAction.OwnCourses => "/api/deliberation/mes-cours",
+            BusinessAction.RegisterLearner => "/api/apprenants",
+            _ => throw new InvalidOperationException("Action hors liste.")
+        };
+        using var request = new HttpRequestMessage(action == BusinessAction.RegisterLearner ? HttpMethod.Post : HttpMethod.Get, path);
+        if (action == BusinessAction.RegisterLearner)
+        {
+            request.Content = JsonContent.Create(registration);
+            // Stable key. Native middleware binds it to authenticated account, operation and actual payload.
+            request.Headers.Add("Idempotency-Key", operationId!.Value.ToString("N"));
+        }
+        try
+        {
+            using var response = await session.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!sessions.TryGetValue(key, out var current) || !ReferenceEquals(current, session)) return new(401);
+            var status = (int)response.StatusCode;
+            if (status == 401) { Drop(key); return new(401); }
+            if (status is 400 or 403 or 404 or 409 or 422 or 429) return new(status);
+            if (!response.IsSuccessStatusCode) return new(503);
+            const int maximum = 1024 * 1024;
+            if (response.Content.Headers.ContentLength > maximum) return new(502);
+            if (response.Content.Headers.ContentType?.MediaType != "application/json") return new(502);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var memory = new MemoryStream();
+            var buffer = new byte[8192];
+            for (int read; (read = await stream.ReadAsync(buffer, ct)) != 0;)
+            {
+                if (memory.Length + read > maximum) return new(502);
+                memory.Write(buffer, 0, read);
+            }
+            var bytes = memory.ToArray();
+            using var document = JsonDocument.Parse(bytes);
+            if (document.RootElement.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)) return new(502);
+            var replayed = response.Headers.TryGetValues("Idempotent-Replayed", out var values) &&
+                values.Any(v => string.Equals(v, "true", StringComparison.OrdinalIgnoreCase));
+            return new(status, bytes, replayed);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or TaskCanceledException or ObjectDisposedException)
+        {
+            // A missing response is not proof that a write failed. Retrying the same key is mandatory.
+            return new(sessions.ContainsKey(key) ? 503 : 401);
+        }
     }
 
     private bool Admit(IPAddress source, string category, string? identity, int global, int perSource, int perIdentity)

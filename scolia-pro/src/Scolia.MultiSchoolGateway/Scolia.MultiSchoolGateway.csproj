@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Scolia.Application/Scolia.Application.csproj" />
   </ItemGroup>
 </Project>

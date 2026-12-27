@@ -4,6 +4,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
+using System.Text;
+using System.Text.Json.Serialization;
+using Scolia.Application.Dtos;
 
 namespace Scolia.MultiSchoolGateway;
 
@@ -21,9 +24,10 @@ public static class RecipeGateway
         builder.WebHost.ConfigureKestrel(k =>
         {
             k.Listen(IPAddress.Loopback, 0);
-            k.Limits.MaxRequestBodySize = 4096;
+            k.Limits.MaxRequestBodySize = 32 * 1024;
         });
         builder.Services.AddSingleton(auth);
+        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
         var app = builder.Build();
         app.Use(async (http, next) =>
         {
@@ -61,8 +65,45 @@ public static class RecipeGateway
             await gateway.LogoutAsync(Bearer(http), ct);
             return Results.NoContent();
         });
-        // No tenant enumeration, arbitrary forwarding, business operation, user or school creation, nor public protocol.
+        // The four operations are individually declared; no wildcard/rewrite/proxy route.
+        app.MapGet("/v1/metier/promotions", async (HttpContext http, GatewayAuth gateway, CancellationToken ct) =>
+            BusinessReply(http, await gateway.BusinessAsync(Bearer(http), http.Connection.RemoteIpAddress!, BusinessAction.Promotions, ct: ct)));
+        app.MapGet("/v1/metier/apprenants", async (HttpContext http, GatewayAuth gateway, CancellationToken ct) =>
+            BusinessReply(http, await gateway.BusinessAsync(Bearer(http), http.Connection.RemoteIpAddress!, BusinessAction.FirstLearners, ct: ct)));
+        app.MapGet("/v1/metier/mes-cours", async (HttpContext http, GatewayAuth gateway, CancellationToken ct) =>
+            BusinessReply(http, await gateway.BusinessAsync(Bearer(http), http.Connection.RemoteIpAddress!, BusinessAction.OwnCourses, ct: ct)));
+        app.MapPost("/v1/metier/apprenants", async (StudentCreate input, HttpContext http, GatewayAuth gateway, CancellationToken ct) =>
+        {
+            var header = http.Request.Headers["Idempotency-Key"];
+            if (header.Count != 1 || !Guid.TryParse(header[0], out var operation) || operation == Guid.Empty)
+                return Results.Json(new { message = "Identifiant d'opération stable obligatoire." }, statusCode: 400);
+            return BusinessReply(http, await gateway.BusinessAsync(Bearer(http), http.Connection.RemoteIpAddress!,
+                BusinessAction.RegisterLearner, input, operation, ct));
+        });
+        // No tenant enumeration, arbitrary forwarding, user/school creation, finance, or public protocol.
         return app;
+    }
+
+    private static IResult BusinessReply(HttpContext http, BusinessOutcome outcome)
+    {
+        if (outcome.Json is { } data)
+        {
+            if (outcome.Replayed) http.Response.Headers["Idempotent-Replayed"] = "true";
+            // Only authorized JSON. Never forward native Set-Cookie, locations or arbitrary headers.
+            return Results.Content(Encoding.UTF8.GetString(data), "application/json", Encoding.UTF8, outcome.Status);
+        }
+        return Results.Json(new
+        {
+            message = outcome.Status switch
+            {
+                401 => "Connexion refusée.",
+                403 => "Action non autorisée.",
+                429 => "Trop de demandes.",
+                503 => "Confirmation indisponible; conserver le même identifiant avant toute reprise.",
+                409 => "Conflit d'opération.",
+                _ => "Action refusée."
+            }
+        }, statusCode: outcome.Status);
     }
 
     private static string? Bearer(HttpContext http)
