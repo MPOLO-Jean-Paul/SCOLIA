@@ -92,6 +92,7 @@ public sealed class DedicatedServer : IAsyncDisposable
             "--Scolia:Reseau:ServeurDedie", "true", "--Scolia:Reseau:AccesReseauLocal", "false", "--Scolia:Reseau:Https:Actif", "false",
             "--Scolia:OuvrirNavigateur", "false", "--Scolia:Icone", "false",
             "--Scolia:Licence:AutomaticRegistration", automaticRegistration ? "true" : "false",
+            "--Scolia:Central:CaptureBootstrapOutbox", automaticRegistration ? "false" : "true",
             "--urls", local.AbsoluteUri.TrimEnd('/'),
         ]) ?? throw new InvalidOperationException("Le serveur n'a pas été préparé.");
         var result = new DedicatedServer(app);

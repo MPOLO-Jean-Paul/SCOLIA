@@ -17,6 +17,21 @@ namespace Scolia.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.13");
 
+            modelBuilder.Entity("Scolia.Infrastructure.Persistence.CentralBootstrapMutation", b =>
+                {
+                    b.Property<long>("Sequence").HasColumnType("INTEGER");
+                    b.Property<Guid>("OperationId").HasColumnType("TEXT");
+                    b.Property<Guid>("SchoolId").HasColumnType("TEXT");
+                    b.Property<Guid>("SubjectId").HasColumnType("TEXT");
+                    b.Property<long>("Revision").HasColumnType("INTEGER");
+                    b.Property<int>("Kind").HasColumnType("INTEGER");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("TEXT");
+                    b.HasKey("Sequence");
+                    b.HasIndex("OperationId").IsUnique();
+                    b.HasIndex("SchoolId", "SubjectId", "Revision", "Kind").IsUnique();
+                    b.ToTable("CentralBootstrapOutbox", (string)null);
+                });
+
             modelBuilder.Entity("Scolia.Domain.Academics.Assessment", b =>
                 {
                     b.Property<Guid>("Id")

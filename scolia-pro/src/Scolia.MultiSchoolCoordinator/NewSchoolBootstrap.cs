@@ -31,7 +31,7 @@ public sealed class NewSchoolBootstrap(SchoolRegistry registry)
             "--Scolia:Reseau:Port", "5080", "--Scolia:Reseau:AccesReseauLocal", "false",
             "--Scolia:Reseau:Https:Actif", "false", "--urls", "http://127.0.0.1:5080",
             "--Scolia:Licence:AutomaticRegistration", "false", "--Scolia:Licence:ServiceUrl", "",
-            "--Scolia:Central:Origin", "", "--Scolia:OuvrirNavigateur", "false", "--Scolia:Icone", "false"
+            "--Scolia:Central:Origin", "", "--Scolia:Central:CaptureBootstrapOutbox", "true", "--Scolia:OuvrirNavigateur", "false", "--Scolia:Icone", "false"
         ]) ?? throw new InvalidOperationException("Préparation native refusée."))
         {
             using var scope = host.Services.CreateScope();

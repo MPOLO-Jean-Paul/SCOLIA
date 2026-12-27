@@ -28,6 +28,7 @@ public static class DependencyInjection
                 o.DataDirectory = Path.GetFullPath(Environment.ExpandEnvironmentVariables(o.DataDirectory));
                 Directory.CreateDirectory(o.DataDirectory);
             });
+        services.AddSingleton(new CentralBootstrapCaptureOptions(configuration.GetValue<bool>("Scolia:Central:CaptureBootstrapOutbox")));
         services.AddDbContext<ScoliaDbContext>((sp, options) =>
             options.UseSqlite(sp.GetRequiredService<IOptions<ScoliaStorageOptions>>().Value.ConnectionString));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<ScoliaDbContext>());

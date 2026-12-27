@@ -13,7 +13,7 @@ using Scolia.Domain.Students;
 
 namespace Scolia.Infrastructure.Persistence;
 
-public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, ICurrentUser? currentUser = null, IClock? clock = null, AuditBuffer? auditBuffer = null)
+public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, ICurrentUser? currentUser = null, IClock? clock = null, AuditBuffer? auditBuffer = null, CentralBootstrapCaptureOptions? centralBootstrap = null)
     : DbContext(options), IAppDbContext
 {
     /// <summary>Protège la chaîne d'empreintes du journal d'audit entre requêtes concurrentes.</summary>
@@ -57,6 +57,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<CashClosing> CashClosings => Set<CashClosing>();
     public DbSet<Counter> Counters => Set<Counter>();
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<CentralBootstrapMutation> CentralBootstrapMutations => Set<CentralBootstrapMutation>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseAssignment> CourseAssignments => Set<CourseAssignment>();
@@ -99,6 +100,15 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             b.Entity(type.ClrType).Property(nameof(Entity.Version)).IsConcurrencyToken();
             b.Entity(type.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
         }
+
+        b.Entity<CentralBootstrapMutation>(e =>
+        {
+            e.ToTable("CentralBootstrapOutbox");
+            e.HasKey(x => x.Sequence);
+            e.Property(x => x.Sequence).ValueGeneratedNever();
+            e.HasIndex(x => x.OperationId).IsUnique();
+            e.HasIndex(x => new { x.SchoolId, x.SubjectId, x.Revision, x.Kind }).IsUnique();
+        });
 
         b.Entity<SchoolProfile>(e =>
         {
@@ -569,6 +579,9 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             }
         }
 
+        if (centralBootstrap?.Enabled == true)
+            await CaptureCentralBootstrapMutationsAsync(now, cancellationToken);
+
         var audits = auditBuffer?.Pending.ToList() ?? [];
         // Garde-fou : aucune donnée ne change sans trace. Une écriture non tracée est refusée
         // au lieu d'être enregistrée silencieusement.
@@ -600,6 +613,60 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         {
             AuditChainLock.Release();
         }
+    }
+
+    private async Task CaptureCentralBootstrapMutationsAsync(DateTime now, CancellationToken ct)
+    {
+        if (ChangeTracker.Entries<CentralBootstrapMutation>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Journal bootstrap immuable; le rapprochement utilise des reçus séparés.");
+        var profiles = ChangeTracker.Entries<SchoolProfile>()
+            .Where(e => e.State == EntityState.Added || e.State == EntityState.Modified && e.Properties.Any(p =>
+                p.IsModified && p.Metadata.Name is nameof(SchoolProfile.Name) or nameof(SchoolProfile.ShortName) or
+                    nameof(SchoolProfile.InstitutionType) or nameof(SchoolProfile.Governance) or nameof(SchoolProfile.CurrencyCode) or nameof(SchoolProfile.CurrencySymbol)))
+            .ToList();
+        var years = ChangeTracker.Entries<AcademicYear>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToList();
+        var accounts = ChangeTracker.Entries<AppUser>()
+            .Where(e => e.State is EntityState.Added or EntityState.Deleted || e.State == EntityState.Modified && e.Properties.Any(p =>
+                p.IsModified && p.Metadata.Name is nameof(AppUser.UserName) or nameof(AppUser.DisplayName) or nameof(AppUser.PasswordHash) or
+                    nameof(AppUser.Role) or nameof(AppUser.IsActive) or nameof(AppUser.MustChangePassword) or nameof(AppUser.StaffMemberId) or
+                    nameof(AppUser.JuryAccess) or nameof(AppUser.StudentId) or nameof(AppUser.SecurityStamp)))
+            .ToList();
+        if (profiles.Count == 0 && accounts.Count == 0 && years.Count == 0) return;
+        var existing = await Schools.AsNoTracking().Select(x => x.Id).Take(2).ToListAsync(ct);
+        var schoolIds = existing.Concat(profiles.Where(e => e.State == EntityState.Added).Select(e => e.Entity.Id)).Distinct().ToArray();
+        if (schoolIds.Length != 1 || schoolIds[0] == Guid.Empty)
+            throw new InvalidOperationException("Capture bootstrap : une seule école autoritative locale requise.");
+        var schoolId = schoolIds[0];
+        var last = await CentralBootstrapMutations.Select(x => (long?)x.Sequence).MaxAsync(ct) ?? 0;
+        // Le WriteGate scolaire sérialise les mutations. Une collision hors WriteGate échoue au lieu de masquer une mutation.
+        // On garde les références de mutation, pas des copies de données nominatives ou du vérificateur.
+        foreach (var profile in profiles)
+            CentralBootstrapMutations.Add(new CentralBootstrapMutation
+            {
+                Sequence = ++last, SchoolId = schoolId, SubjectId = profile.Entity.Id, Revision = profile.Entity.Version + 1,
+                Kind = profile.State == EntityState.Added ? CentralBootstrapMutationKind.SchoolCreated :
+                    CentralBootstrapMutationKind.SchoolConfigurationChanged, CreatedUtc = now
+            });
+        foreach (var year in years)
+            CentralBootstrapMutations.Add(new CentralBootstrapMutation
+            {
+                Sequence = ++last, SchoolId = schoolId, SubjectId = year.Entity.Id,
+                Revision = year.Entity.Version + (year.State == EntityState.Deleted ? 2 : 1),
+                Kind = CentralBootstrapMutationKind.AcademicYearChanged, CreatedUtc = now
+            });
+        foreach (var account in accounts)
+            CentralBootstrapMutations.Add(new CentralBootstrapMutation
+            {
+                Sequence = ++last, SchoolId = schoolId, SubjectId = account.Entity.Id,
+                Revision = account.Entity.Version + (account.State == EntityState.Deleted ? 2 : 1),
+                Kind = account.State switch
+                {
+                    EntityState.Added => CentralBootstrapMutationKind.AccountCreated,
+                    EntityState.Deleted => CentralBootstrapMutationKind.AccountRemoved,
+                    _ => CentralBootstrapMutationKind.AccountChanged
+                }, CreatedUtc = now
+            });
     }
 }
 
