@@ -67,7 +67,7 @@ public sealed class NativeChromeLayoutTests
         Assert.Same(toggle.Parent, network.Parent);
         Assert.Equal("Horizontal", Attr(toggle.Parent!, "Orientation"));
         Assert.Equal("2", Attr(toggle.Parent!, "Grid.Column"));
-        Assert.True(toggle.ElementsAfterSelf().Contains(network));
+        Assert.Contains(network, toggle.ElementsAfterSelf());
         var icon = Assert.Single(toggle.Elements());
         Assert.Equal("24", Attr(icon, "Width"));
         Assert.Equal("24", Attr(icon, "Height"));
