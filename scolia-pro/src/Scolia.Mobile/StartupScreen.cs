@@ -215,7 +215,8 @@ internal sealed class StartupScreen : FrameLayout
             // Une préparation de serveur peut durer : aucun texte supplémentaire ne surcharge le logo.
             // Ce délai ne relance pas un second serveur pendant que le premier démarre.
             // La durée se compte après le premier dessin natif, pas pendant la préparation du moteur.
-            var ready = StartupReadiness.WaitAsync(startup, minimum, WaitForPageFrameAsync, token, firstFrame.Task);
+            var ready = StartupReadiness.WaitWithFrameRecoveryAsync(startup, minimum, WaitForPageFrameAsync,
+                RecoverFrameAsync, token, firstFrame.Task);
             var patience = Task.Delay(TimeSpan.FromSeconds(12), token);
             if (await Task.WhenAny(ready, patience).ConfigureAwait(false) != ready)
                 await OnUiAsync(() => { if (!closed) { status.Text = "La préparation continue. Merci de patienter…"; status.Visibility = ViewStates.Visible; } }).ConfigureAwait(false);
@@ -261,6 +262,20 @@ internal sealed class StartupScreen : FrameLayout
             }).ConfigureAwait(false);
         }
     }
+
+    private Task RecoverFrameAsync(CancellationToken token) => OnUiAsync(() =>
+    {
+        if (closed || token.IsCancellationRequested) return;
+        Android.Util.Log.Warn("SCOLIA", "Première composition différée : nouvelle demande de dessin natif et Avalonia.");
+        // Ne pas réduire l'opacité ni révéler une page non dessinée. Réinscrire la
+        // composition de la fenêtre ET de l'écran d'attente, sans recréer l'activité.
+        destinationDraw = null;
+        activity.Window?.DecorView?.RequestLayout();
+        activity.Window?.DecorView?.PostInvalidateOnAnimation();
+        RequestLayout();
+        Invalidate();
+        PostInvalidateOnAnimation();
+    });
 
     /// <summary>Attend la mise en page et une image Avalonia avant d'enlever le fond natif.</summary>
     private Task WaitForPageFrameAsync(CancellationToken token)

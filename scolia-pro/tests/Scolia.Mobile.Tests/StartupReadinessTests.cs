@@ -139,4 +139,65 @@ public sealed class StartupReadinessTests
                 TimeSpan.FromMilliseconds(10), timeout.Token));
         Assert.False(frame.Task.IsCompleted);
     }
+    [Fact]
+    public async Task RecoveringALostCompositionWaitsForARealNewFrameWithoutRestartingInitialization()
+    {
+        var requests = 0;
+        var recoveries = 0;
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newFrame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startup = Task.CompletedTask;
+        var opening = StartupReadiness.WaitWithFrameRecoveryAsync(startup, TimeSpan.Zero,
+            _ => ++requests == 1 ? lost.Task : newFrame.Task,
+            _ => { ++recoveries; recovered.SetResult(); return Task.CompletedTask; },
+            CancellationToken.None, initialTimeout: TimeSpan.FromMilliseconds(50));
+        await recovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(opening.IsCompleted);
+        Assert.True(startup.IsCompletedSuccessfully);
+        newFrame.SetResult();
+        await opening.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, requests);
+        Assert.Equal(1, recoveries);
+        Assert.False(lost.Task.IsCompleted);
+    }
+
+    [Fact]
+    public async Task RecoveryIsBoundedAndDoesNotDeclareUnrenderedPageReady()
+    {
+        var recoveries = 0;
+        var requests = 0;
+        var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Assert.ThrowsAsync<TimeoutException>(() => StartupReadiness.WaitWithFrameRecoveryAsync(
+            Task.CompletedTask, TimeSpan.Zero, _ => { ++requests; return never.Task; },
+            _ => { ++recoveries; return Task.CompletedTask; }, CancellationToken.None,
+            initialTimeout: TimeSpan.FromMilliseconds(50), retryTimeout: TimeSpan.FromMilliseconds(50)));
+        Assert.Equal(2, requests);
+        Assert.Equal(1, recoveries);
+        Assert.False(never.Task.IsCompleted);
+    }
+
+    [Fact]
+    public async Task RecoveryDoesNotRetryFailedBusinessInitializationOrACancelledActivity()
+    {
+        var recoveries = 0;
+        var failed = Task.FromException(new TimeoutException("Initialisation"));
+        Task Recover(CancellationToken _) { ++recoveries; return Task.CompletedTask; }
+        await Assert.ThrowsAsync<TimeoutException>(() => StartupReadiness.WaitWithFrameRecoveryAsync(
+            failed, TimeSpan.Zero, _ => Task.CompletedTask, Recover, CancellationToken.None));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => StartupReadiness.WaitWithFrameRecoveryAsync(
+            Task.CompletedTask, TimeSpan.Zero, _ => Task.CompletedTask, Recover, cancelled.Token));
+        Assert.Equal(0, recoveries);
+    }
+    [Fact]
+    public async Task ABlockedNativeRecoveryCannotKeepTheLoadingScreenIndefinitely()
+    {
+        var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Assert.ThrowsAsync<TimeoutException>(() => StartupReadiness.WaitWithFrameRecoveryAsync(
+            Task.CompletedTask, TimeSpan.Zero, _ => never.Task, _ => never.Task, CancellationToken.None,
+            initialTimeout: TimeSpan.FromMilliseconds(50), recoveryTimeout: TimeSpan.FromMilliseconds(50)));
+        Assert.False(never.Task.IsCompleted);
+    }
 }

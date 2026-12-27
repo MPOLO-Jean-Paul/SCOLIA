@@ -35,6 +35,28 @@ internal static class StartupReadiness
         }
     }
 
+    // Une composition Android peut rester bloquée après un redémarrage ou un changement
+    // de thème. Relancer une seule fois la présentation (jamais l'initialisation métier),
+    // et toujours exiger les deux signaux de dessin avant d'ouvrir la page.
+    internal static async Task WaitWithFrameRecoveryAsync(Task startup, TimeSpan minimum,
+        Func<CancellationToken, Task> firstFrame, Func<CancellationToken, Task> recover,
+        CancellationToken cancellationToken, Task? presentationFrame = null,
+        TimeSpan? initialTimeout = null, TimeSpan? retryTimeout = null, TimeSpan? recoveryTimeout = null)
+    {
+        try
+        {
+            await WaitAsync(startup, minimum, firstFrame, cancellationToken, presentationFrame,
+                initialTimeout ?? TimeSpan.FromSeconds(6)).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (startup.IsCompletedSuccessfully && !cancellationToken.IsCancellationRequested)
+        {
+            await recover(cancellationToken).WaitAsync(recoveryTimeout ?? TimeSpan.FromSeconds(3),
+                cancellationToken).ConfigureAwait(false);
+            await WaitAsync(startup, TimeSpan.Zero, firstFrame, cancellationToken, presentationFrame,
+                retryTimeout ?? FrameTimeout).ConfigureAwait(false);
+        }
+    }
+
     // Android peut perdre une demande d'image pendant la reprise ou le changement du thème.
     // Réinscrire la demande sans déclarer la page prête tant qu'aucun callback réel n'a répondu.
     internal static async Task RequestFrameUntilReadyAsync(Task frame, Action requestFrame,
