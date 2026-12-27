@@ -66,6 +66,9 @@ public sealed class CentralBootstrapJournal
     public SignedBootstrapOperation RecordAccountCreated(Guid operationId, BootstrapAccount account) =>
         Enqueue(operationId, BootstrapOperationKind.AccountCreated, null, account);
 
+    public SignedBootstrapOperation RecordAccountChanged(Guid operationId, BootstrapAccount account) =>
+        Enqueue(operationId, BootstrapOperationKind.AccountChanged, null, account);
+
     private SignedBootstrapOperation Enqueue(Guid operationId, BootstrapOperationKind kind, BootstrapSchoolProfile? profile, BootstrapAccount? account)
     {
         if (operationId == Guid.Empty) throw new ArgumentException("Identifiant d'opération stable obligatoire.", nameof(operationId));

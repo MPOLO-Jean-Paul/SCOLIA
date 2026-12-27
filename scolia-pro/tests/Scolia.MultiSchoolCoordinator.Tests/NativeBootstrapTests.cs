@@ -12,6 +12,14 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Scolia.Application.Dtos;
+using Scolia.Application.Abstractions;
+using Scolia.Api;
+using Scolia.Domain.Common;
+using Scolia.Domain.School;
+using Scolia.Domain.Security;
+using Scolia.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
 using Scolia.MultiSchoolCoordinator;
 using DedicatedServer = dedicated::Scolia.DedicatedHost.DedicatedServer;
 using RemoteLink = dedicated::Scolia.Transport.RemoteLink;
@@ -250,6 +258,136 @@ public sealed class NativeBootstrapTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => bootstrap.PrepareAsync(setup with { LoadDemoData = true }, "Africa/Lubumbashi"));
         Assert.Equal(0, registry.Health().Schools);
         Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "tenants")));
+    }
+
+    [Fact]
+    public async Task Authorized_recipe_account_import_is_atomic_and_native_login_is_revoked_after_rotation()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var registry = Registry();
+        var bootstrap = new NewSchoolBootstrap(registry);
+        var a = await bootstrap.PrepareAsync(School("TRANSFER-A", "Recette_A2026!"), "Africa/Lubumbashi");
+        var b = await bootstrap.PrepareAsync(School("TRANSFER-B", "Recette_B2026!"), "Africa/Lubumbashi");
+        a = registry.Accept(a.SchoolId, registry.IssueInvitation(a.SchoolId));
+        b = registry.Accept(b.SchoolId, registry.IssueInvitation(b.SchoolId));
+        using var sourceA = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var sourceB = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var destinationA = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        using var destinationB = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        var installationA = Guid.NewGuid();
+        var installationB = Guid.NewGuid();
+        var accountA = Guid.NewGuid();
+        var accountB = Guid.NewGuid();
+        var verifierA = new PasswordService().Hash("Recette_CompteA2026!");
+        var verifierB = new PasswordService().Hash("Recette_CompteB2026!");
+        var firstA = MakeTransfer(a.SchoolId, installationA, accountA, 1, true, verifierA, sourceA, destinationA);
+        var firstB = MakeTransfer(b.SchoolId, installationB, accountB, 1, true, verifierB, sourceB, destinationB);
+        // Real central account transaction includes receipt. A forced receipt failure rolls both back.
+        await using (var host = await OpenImportRecipe(a))
+        {
+            using (var s = host.Services.CreateScope())
+                await s.ServiceProvider.GetRequiredService<ScoliaDbContext>().Database.ExecuteSqlRawAsync("""
+                    CREATE TRIGGER fail_applied_account BEFORE INSERT ON CentralAppliedAccounts
+                    BEGIN SELECT RAISE(ABORT,'panne synthétique'); END;
+                    """);
+            await Assert.ThrowsAsync<DbUpdateException>(() => Apply(host.Services, firstA, destinationA));
+            using (var s = host.Services.CreateScope())
+            {
+                var db = s.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+                Assert.False(await db.Users.AnyAsync(x => x.Id == accountA));
+                Assert.Empty(await db.CentralAppliedAccounts.ToListAsync());
+                await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_applied_account");
+            }
+            Assert.Equal(CentralAccountApplyResult.Applied, await Apply(host.Services, firstA, destinationA));
+            Assert.Equal(CentralAccountApplyResult.Duplicate, await Apply(host.Services, firstA, destinationA));
+        }
+        await using (var host = await OpenImportRecipe(b))
+        {
+            await Assert.ThrowsAsync<ForbiddenException>(() => Apply(host.Services, firstA, destinationA));
+            Assert.Equal(CentralAccountApplyResult.Applied, await Apply(host.Services, firstB, destinationB));
+        }
+        // No source account server is started. Both synthetic central instances are still prohibited by the
+        // production registry writer gate; the explicitly loopback-only DedicatedServer test mode is used.
+        await using var relayServer = RelayApplication.Build(["--urls", "http://127.0.0.1:0"]);
+        await relayServer.StartAsync();
+        var relayAddress = relayServer.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        var relayUri = new UriBuilder(relayAddress) { Scheme = "ws" }.Uri.ToString();
+        MakeTestLink(a, relayUri);
+        MakeTestLink(b, relayUri);
+        await using var serverA = await DedicatedServer.StartAsync(a.DataDirectory, a.LoopbackPort, a.SchoolId, a.PrivateLinkPath, automaticRegistration: false);
+        DedicatedServer? serverB = await DedicatedServer.StartAsync(b.DataDirectory, b.LoopbackPort, b.SchoolId, b.PrivateLinkPath, automaticRegistration: false);
+        try
+        {
+            using var auth = new GatewayAuth([
+                new(a.LoginCode!, a.SchoolId, new Uri($"http://127.0.0.1:{a.LoopbackPort}/")),
+                new(b.LoginCode!, b.SchoolId, new Uri($"http://127.0.0.1:{b.LoopbackPort}/"))
+            ]);
+            await using var gateway = RecipeGateway.Build(auth);
+            await gateway.StartAsync();
+            var origin = new Uri(gateway.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single() + "/");
+            await using var nativeA = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+            await using var nativeB = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+            Assert.Equal(CentralSchoolConnectionState.LoginRequired,
+                await nativeA.SignInAsync(a.LoginCode!, "caisse.recette", "Recette_CompteB2026!"));
+            Assert.Equal(CentralSchoolConnectionState.Connected,
+                await nativeA.SignInAsync(a.LoginCode!, "caisse.recette", "Recette_CompteA2026!"));
+            Assert.Equal(CentralSchoolConnectionState.Connected,
+                await nativeB.SignInAsync(b.LoginCode!, "caisse.recette", "Recette_CompteB2026!"));
+            Assert.Equal(accountA, nativeA.Identity!.AccountId);
+            Assert.Equal(accountB, nativeB.Identity!.AccountId);
+            Assert.Equal("Comptabilite", nativeA.Identity.Role);
+            await serverB.DisposeAsync();
+            serverB = null;
+            var revokedB = MakeTransfer(b.SchoolId, installationB, accountB, 2, false, verifierB, sourceB, destinationB);
+            await using (var host = await OpenImportRecipe(b))
+            {
+                Assert.Equal(CentralAccountApplyResult.Applied, await Apply(host.Services, revokedB, destinationB));
+                Assert.Equal(CentralAccountApplyResult.Duplicate, await Apply(host.Services, revokedB, destinationB));
+                var stale = MakeTransfer(b.SchoolId, installationB, accountB, 1, true, verifierB, sourceB, destinationB);
+                await Assert.ThrowsAsync<ConflictException>(() => Apply(host.Services, stale, destinationB));
+            }
+            serverB = await DedicatedServer.StartAsync(b.DataDirectory, b.LoopbackPort, b.SchoolId, b.PrivateLinkPath, automaticRegistration: false);
+            Assert.Equal(CentralSchoolConnectionState.LoginRequired, await nativeB.VerifyAsync());
+            Assert.Equal(CentralSchoolConnectionState.LoginRequired,
+                await nativeB.SignInAsync(b.LoginCode!, "caisse.recette", "Recette_CompteB2026!"));
+            Assert.Equal(CentralSchoolConnectionState.Connected, await nativeA.VerifyAsync());
+            Assert.Equal(0, Registry().Health().ActiveCentralAuthorities);
+        }
+        finally { if (serverB is not null) await serverB.DisposeAsync(); }
+    }
+
+    private sealed record TestTransfer(SignedBootstrapOperation Packet, CredentialTransferEnvelope Envelope, ApprovedAccountTransfer Approval);
+
+    private static TestTransfer MakeTransfer(Guid school, Guid installation, Guid account, long revision, bool active, string verifier,
+        ECDsa source, ECDiffieHellman destination)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var operation = new BootstrapOperation(school, installation, 1, Guid.NewGuid(), revision + 1, now,
+            revision == 1 ? BootstrapOperationKind.AccountCreated : BootstrapOperationKind.AccountChanged, Account:
+            new BootstrapAccount(account, "caisse.recette", "Compte de caisse synthétique", "Comptabilite", active, false, revision));
+        var scope = new CredentialTransferScope(school, installation, 1, account, revision, operation.OperationId,
+            now.AddMinutes(9), CentralCredentialEnvelope.PublicKeyId(destination.ExportSubjectPublicKeyInfo()));
+        return new TestTransfer(CentralBootstrapProtocol.Sign(operation, source),
+            CentralCredentialEnvelope.Seal(scope, verifier, source, destination.ExportSubjectPublicKeyInfo(), now),
+            new ApprovedAccountTransfer(scope, source.ExportSubjectPublicKeyInfo(), Role.Comptabilite, now.AddMinutes(9)));
+    }
+
+    private static async Task<Microsoft.AspNetCore.Builder.WebApplication> OpenImportRecipe(SchoolPlan plan) =>
+        await ScoliaHost.CreateAsync([
+            "--Scolia:Stockage:DataDirectory", plan.DataDirectory, "--Scolia:Reseau:ServeurDedie", "true",
+            "--Scolia:Reseau:Port", "5080", "--Scolia:Reseau:AccesReseauLocal", "false", "--Scolia:Reseau:Https:Actif", "false",
+            "--Scolia:Licence:AutomaticRegistration", "false", "--Scolia:Licence:ServiceUrl", "",
+            "--Scolia:Central:Origin", "", "--Scolia:Central:CaptureBootstrapOutbox", "false",
+            "--Scolia:OuvrirNavigateur", "false", "--Scolia:Icone", "false", "--urls", "http://127.0.0.1:5080"
+        ]) ?? throw new InvalidOperationException("Hôte de recette absent.");
+
+    private static async Task<CentralAccountApplyResult> Apply(IServiceProvider services, TestTransfer transfer, ECDiffieHellman destination)
+    {
+        using var scope = services.CreateScope();
+        var sp = scope.ServiceProvider;
+        var recipe = new CentralAccountApplyRecipe(sp.GetRequiredService<ScoliaDbContext>(), sp.GetRequiredService<IWriteGate>(),
+            sp.GetRequiredService<IAuditLog>(), sp.GetRequiredService<IClock>());
+        return await recipe.ApplyAsync(transfer.Packet, transfer.Envelope, transfer.Approval, destination);
     }
 
     private sealed record Mutation(long Sequence, Guid Operation, Guid School, Guid Subject, long Revision, int Kind);

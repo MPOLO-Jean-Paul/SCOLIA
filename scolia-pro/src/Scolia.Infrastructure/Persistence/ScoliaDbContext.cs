@@ -58,6 +58,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<Counter> Counters => Set<Counter>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<CentralBootstrapMutation> CentralBootstrapMutations => Set<CentralBootstrapMutation>();
+    public DbSet<CentralAppliedAccountReceipt> CentralAppliedAccounts => Set<CentralAppliedAccountReceipt>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseAssignment> CourseAssignments => Set<CourseAssignment>();
@@ -101,6 +102,14 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             b.Entity(type.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
         }
 
+        b.Entity<CentralAppliedAccountReceipt>(e =>
+        {
+            e.ToTable("CentralAppliedAccounts");
+            e.HasKey(x => x.OperationId);
+            e.Property(x => x.OperationId).ValueGeneratedNever();
+            e.HasIndex(x => new { x.SchoolId, x.AccountId, x.Revision }).IsUnique();
+            e.Property(x => x.Digest).HasMaxLength(64);
+        });
         b.Entity<CentralBootstrapMutation>(e =>
         {
             e.ToTable("CentralBootstrapOutbox");
@@ -557,6 +566,8 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        if (ChangeTracker.Entries<CentralAppliedAccountReceipt>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Les reçus d'import central sont immuables.");
         // Seul AuditBuffer peut ajouter des événements chaînés. Interdire toute mutation EF directe.
         if (ChangeTracker.Entries<AuditEntry>().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Journal en lecture seule : utilisez une nouvelle entrée d'audit.");

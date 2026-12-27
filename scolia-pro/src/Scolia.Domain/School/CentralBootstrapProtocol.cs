@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Scolia.Domain.School;
 
-public enum BootstrapOperationKind { SchoolCreated, ConfigurationChanged, AccountCreated }
+public enum BootstrapOperationKind { SchoolCreated, ConfigurationChanged, AccountCreated, AccountChanged }
 public enum BootstrapResultKind { Staged, Duplicate, Conflict, Rejected, Unavailable }
 
 /// <summary>Institutional configuration only. No pupil data, password, verifier, token or secret.</summary>
@@ -12,7 +12,9 @@ public sealed record BootstrapSchoolProfile(string Name, string ShortName, strin
     string CurrencyCode, string CurrencySymbol, string YearLabel, int StartMonth, int MonthCount, int LastOnTimeDay);
 /// <summary>A reference to a locally created account, not an active central login.</summary>
 public sealed record BootstrapAccount(Guid AccountId, string UserName, string DisplayName, string Role, bool Active,
-    bool MustChangePassword, long CredentialRevision);
+    bool MustChangePassword, long CredentialRevision,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StaffMemberId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool JuryAccess = false);
 public sealed record BootstrapOperation(Guid SchoolId, Guid InstallationId, long AuthorityGeneration,
     Guid OperationId, long Sequence, DateTimeOffset CreatedUtc, BootstrapOperationKind Kind,
     BootstrapSchoolProfile? Profile = null, BootstrapAccount? Account = null);
@@ -87,7 +89,7 @@ public static class CentralBootstrapProtocol
         else
         {
             if (value.Account is not { } account || value.Profile is not null || value.Sequence == 1 ||
-                account.AccountId == Guid.Empty || account.CredentialRevision < 1 ||
+                account.AccountId == Guid.Empty || account.CredentialRevision < 1 || account.StaffMemberId == Guid.Empty ||
                 account.UserName is not { Length: >= 3 and <= 40 } ||
                 !account.UserName.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_') ||
                 string.IsNullOrWhiteSpace(account.DisplayName) || account.DisplayName.Length > 160 ||
