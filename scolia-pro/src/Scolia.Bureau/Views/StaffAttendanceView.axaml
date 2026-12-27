@@ -12,7 +12,7 @@
           </WrapPanel>
         </Border>
       </Border>
-      <Button IsVisible="{Binding CanConfigure}" Classes="ghost" Command="{Binding ConfigureZone}" infra:Icons.Lead="ClockCheckOutline" HorizontalAlignment="Stretch" MinHeight="48" Content="Configurer ou modifier la zone GPS" />
+      <Button IsVisible="{Binding CanConfigure}" Classes="ghost" Command="{Binding ConfigureZone}" infra:Icons.Lead="ClockCheckOutline" HorizontalAlignment="Stretch" MinHeight="48" Content="Gérer la zone GPS" />
       <Border Classes="card mobilecard" IsVisible="{Binding !ShowSummary}">
         <StackPanel Spacing="8">
           <TextBlock Text="{Binding DateLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -21,7 +21,7 @@
           <TextBlock IsVisible="{Binding HistoryMode}" Text="{Binding HistoryMessage}" Classes="muted" TextWrapping="Wrap"/>
           <TextBox Text="{Binding Search, Mode=TwoWay}" PlaceholderText="Rechercher un travailleur…" AutomationProperties.Name="Rechercher un travailleur" HorizontalAlignment="Stretch" MinHeight="44"/>
           <TextBlock IsVisible="{Binding Empty}" Text="Aucun travailleur à afficher pour cette recherche ou cette journée." TextWrapping="Wrap" Classes="muted"/>
-          <TextBlock Text="GPS validé = signature contrôlée par le serveur ; Manuel = signature administrative sans GPS." Classes="muted" TextWrapping="Wrap"/>
+          <TextBlock Text="GPS validé : contrôle serveur. Manuel : sans GPS." Classes="muted" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
     </StackPanel>

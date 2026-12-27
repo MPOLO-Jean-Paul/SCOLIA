@@ -44,10 +44,10 @@ public sealed class NativeAttendanceViewModel : Observable
     public bool Administration { get; }
     public bool Personal => !Administration;
     public bool ShowAdministrationShortcut => Personal && Current && shell.CanAdministerAttendance;
-    public string AdministrationShortcut => status?.ZoneVersion is null ? "Configurer la zone de présence" : "Administrer les présences";
+    public string AdministrationShortcut => status?.ZoneVersion is null ? "Configurer la zone GPS" : "Administrer les présences";
     public bool ZoneConfigured => zone?.Version is not null;
     public string SaveLabel => ZoneConfigured ? "Enregistrer la modification" : "Enregistrer la zone";
-    public string CaptureLabel => ZoneConfigured ? "Mesurer un nouveau point GPS" : "Mesurer le point GPS";
+    public string CaptureLabel => ZoneConfigured ? "Mesurer la nouvelle zone" : "Mesurer le point GPS";
     public bool CanReadRegister => Current && shell.Can(Perm.StaffRead);
     public string AccountName => account?.DisplayName ?? string.Empty;
     public string SchoolName => account?.SchoolName ?? string.Empty;
