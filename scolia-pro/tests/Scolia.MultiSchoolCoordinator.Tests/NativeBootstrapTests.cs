@@ -10,6 +10,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Data.Sqlite;
 using Scolia.Application.Dtos;
 using Scolia.MultiSchoolCoordinator;
 using DedicatedServer = dedicated::Scolia.DedicatedHost.DedicatedServer;
@@ -51,6 +52,10 @@ public sealed class NativeBootstrapTests : IDisposable
         Assert.NotEqual(a.SchoolId, b.SchoolId);
         Assert.NotEqual(a.DataDirectory, b.DataDirectory);
         Assert.NotEqual(a.LoopbackPort, b.LoopbackPort);
+        Assert.Equal(new[] { 1, 6, 3 }, ReadMutations(a).Select(x => x.Kind));
+        Assert.Equal(new[] { 1, 6, 3 }, ReadMutations(b).Select(x => x.Kind));
+        Assert.All(ReadMutations(a), row => Assert.Equal(a.SchoolId, row.School));
+        Assert.All(ReadMutations(b), row => Assert.Equal(b.SchoolId, row.School));
         Assert.True(a.DatabasePrepared);
         Assert.True(b.DatabasePrepared);
         Assert.False(a.MayStart);
@@ -109,6 +114,8 @@ public sealed class NativeBootstrapTests : IDisposable
         var teacherA = await MakeTeacher(apiA, a, "Modele_A2026!");
         var teacherB = await MakeTeacher(apiB, b, "Modele_B2026!");
         Assert.Equal(teacherA.Login, teacherB.Login);
+        Assert.Equal(new[] { 3, 4 }, ReadMutations(a).Where(x => x.Subject == teacherA.Id).Select(x => x.Kind));
+        Assert.Equal(new[] { 3, 4 }, ReadMutations(b).Where(x => x.Subject == teacherB.Id).Select(x => x.Kind));
         using var gatewayAuth = new GatewayAuth([
             new(a.LoginCode!, a.SchoolId, new Uri($"http://127.0.0.1:{a.LoopbackPort}/")),
             new(b.LoginCode!, b.SchoolId, new Uri($"http://127.0.0.1:{b.LoopbackPort}/"))
@@ -215,6 +222,8 @@ public sealed class NativeBootstrapTests : IDisposable
         Assert.True((await apiB.PostAsJsonAsync("/api/session", new { userName = "secretariat", password = "Recette_B2026!" })).IsSuccessStatusCode);
         Assert.True((await apiB.PutAsJsonAsync($"/api/comptes-enseignants/{teacherB.Id}", new { isActive = false, juryAccess = false })).IsSuccessStatusCode);
         Assert.Equal(CentralSchoolConnectionState.LoginRequired, await nativeB.VerifyAsync());
+        Assert.Equal(new[] { 3, 4, 4 }, ReadMutations(b).Where(x => x.Subject == teacherB.Id).Select(x => x.Kind));
+        Assert.Equal(new[] { 3, 4 }, ReadMutations(a).Where(x => x.Subject == teacherA.Id).Select(x => x.Kind));
         Assert.False(nativeB.HasSession);
         Assert.Equal(401, (await nativeB.ReadOwnCoursesAsync()).Status);
         Assert.Equal(CentralSchoolConnectionState.LoginRequired,
@@ -241,6 +250,25 @@ public sealed class NativeBootstrapTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => bootstrap.PrepareAsync(setup with { LoadDemoData = true }, "Africa/Lubumbashi"));
         Assert.Equal(0, registry.Health().Schools);
         Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "tenants")));
+    }
+
+    private sealed record Mutation(long Sequence, Guid Operation, Guid School, Guid Subject, long Revision, int Kind);
+
+    private static IReadOnlyList<Mutation> ReadMutations(SchoolPlan plan)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(plan.DataDirectory, "scolia.db"), Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT Sequence,OperationId,SchoolId,SubjectId,Revision,Kind FROM CentralBootstrapOutbox ORDER BY Sequence";
+        using var reader = cmd.ExecuteReader();
+        var result = new List<Mutation>();
+        while (reader.Read())
+            result.Add(new Mutation(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), Guid.Parse(reader.GetString(2)),
+                Guid.Parse(reader.GetString(3)), reader.GetInt64(4), reader.GetInt32(5)));
+        Assert.Equal(result.Count, result.Select(x => x.Operation).Distinct().Count());
+        Assert.Equal(Enumerable.Range(1, result.Count).Select(x => (long)x), result.Select(x => x.Sequence));
+        return result;
     }
 
     private static CentralSchoolStudentRegistration Learner(string lastName, Guid promotion) => new(
