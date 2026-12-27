@@ -15,6 +15,7 @@
       <SolidColorBrush x:Key="LogoSecondaryBrush" Color="#16A34A" />
       <SolidColorBrush x:Key="AccentBrush" Color="#1D4ED8" />
       <SolidColorBrush x:Key="AccentHoverBrush" Color="#1E40AF" />
+      <SolidColorBrush x:Key="AccentPressedBrush" Color="#193785" />
       <SolidColorBrush x:Key="AccentSoftBrush" Color="#E3EDFF" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="OnToneBrush" Color="#FFFFFF" />
@@ -115,6 +116,7 @@
       <SolidColorBrush x:Key="LogoSecondaryBrush" Color="#22C55E" />
       <SolidColorBrush x:Key="AccentBrush" Color="#78B9FF" />
       <SolidColorBrush x:Key="AccentHoverBrush" Color="#99CAFF" />
+      <SolidColorBrush x:Key="AccentPressedBrush" Color="#B5D9FF" />
       <SolidColorBrush x:Key="AccentSoftBrush" Color="#1C3A5E" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="#111111" />
       <!-- Pictogramme des icônes : blanc, comme en clair -->

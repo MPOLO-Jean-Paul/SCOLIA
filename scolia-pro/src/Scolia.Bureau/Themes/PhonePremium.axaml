@@ -461,4 +461,50 @@
   <Style Selector="LayoutTransformControl.phone ItemsControl#WelcomeQuickActions ContentPresenter:nth-child(1) Button.mobileactionrow:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource PhoneQuickLeadSurface}" />
   </Style>
+  <!-- Les champs simples et les sélecteurs utilisent le même contour réel
+       (le thème Fluent dessine ses bordures dans le modèle de contrôle). -->
+  <Style Selector="LayoutTransformControl.phone TextBox:not(.authfield):not(.onbrand):not(.iosauthfield):not(.ioslockfield):not(.searchfield):not(.search):not(.code)">
+    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneOutlineBrush}" />
+    <Setter Property="CornerRadius" Value="14" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone ComboBox /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneOutlineBrush}" />
+    <Setter Property="CornerRadius" Value="14" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone ComboBox:focus-within:not(.invalid) /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone TextBox.w11:not(.onbrand):not(.code):not(.invalid) /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PhoneOutlineBrush}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone TextBox.w11:not(.onbrand):not(.code):focus:not(.invalid) /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+  <!-- Les liens d'une même famille restent regroupés ; la description reste
+       lisible avant l'ouverture et le clavier repère la ligne active. -->
+  <Style Selector="LayoutTransformControl.phone TextBlock.menuheading">
+    <Setter Property="FontSize" Value="{DynamicResource FsBase}" />
+    <Setter Property="LineHeight" Value="{DynamicResource LhPhoneBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource PhoneInkBrush}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone TextBlock.menuhint">
+    <Setter Property="FontSize" Value="{DynamicResource FsSmall}" />
+    <Setter Property="LineHeight" Value="{DynamicResource LhPhoneDetail}" />
+    <Setter Property="Foreground" Value="{DynamicResource PhoneSubtleBrush}" />
+    <Setter Property="FontWeight" Value="Normal" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone Button.phonerow:focus-visible /template/ ContentPresenter#PART_ContentPresenter, LayoutTransformControl.phone Button.phonecategory:focus-visible /template/ ContentPresenter#PART_ContentPresenter, LayoutTransformControl.phone Button.settingsentry:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone Button.outline">
+    <Setter Property="CornerRadius" Value="24" />
+  </Style>
+  <Style Selector="LayoutTransformControl.phone Button.primary:not(.danger)">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
 </Styles>

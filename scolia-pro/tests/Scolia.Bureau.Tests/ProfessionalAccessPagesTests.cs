@@ -481,6 +481,9 @@ public sealed class ProfessionalAccessPagesTests
         Check("PhoneSubtleBrush", "PhoneSurfaceBrush", 4.5);
         Check("PhoneSubtleBrush", "PhoneHeroBrush", 4.5);
         Check("PhoneQuickLeadInk", "PhoneQuickLeadSurface", 4.5);
+        Check("OnAccentBrush", "AccentPressedBrush", 4.5);
+        Check("AccentBrush", "AccentSoftBrush", 4.5);
+        Check("MutedBrush", "NeutralSoftBrush", 4.5);
     }
 
     [Fact]

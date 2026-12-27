@@ -8,7 +8,7 @@ using Material.Icons.Avalonia;
 namespace Scolia.Bureau.Controls;
 
 /// <summary>
-/// Liste vide : une icône grise, une phrase qui dit pourquoi, une autre qui dit quoi faire.
+/// Liste vide : un repère visuel, une phrase qui dit pourquoi, une autre qui dit quoi faire.
 /// Posée sur un tableau, elle s'affiche seulement quand le tableau n'a aucune ligne.
 /// </summary>
 public sealed class EmptyState : StackPanel
@@ -22,25 +22,31 @@ public sealed class EmptyState : StackPanel
     public static readonly StyledProperty<string> HintProperty =
         AvaloniaProperty.Register<EmptyState, string>(nameof(Hint), string.Empty);
 
-    private readonly MaterialIcon icon = new() { Width = 32, Height = 32 };
-    private readonly TextBlock title = new() { FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
+    private readonly MaterialIcon icon = new() { Width = 26, Height = 26 };
+    private readonly TextBlock title = new() { FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock hint = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
 
     public EmptyState()
     {
-        Spacing = 6;
+        Spacing = 8;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
-        Margin = new Thickness(24, 48, 24, 24);
+        Margin = new Thickness(20, 28, 20, 28);
         IsHitTestVisible = false;
 
-        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("MutedBrush"));
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("AccentBrush"));
         icon.HorizontalAlignment = HorizontalAlignment.Center;
-        icon.Margin = new Thickness(0, 0, 0, 4);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var iconWell = new Border
+        {
+            Width = 48, Height = 48, CornerRadius = new CornerRadius(16),
+            HorizontalAlignment = HorizontalAlignment.Center, Child = icon
+        };
+        iconWell.Bind(Border.BackgroundProperty, iconWell.GetResourceObservable("AccentSoftBrush"));
 
         title.Bind(TextBlock.FontSizeProperty, title.GetResourceObservable("FsBase"));
         hint.Classes.Add("muted");
-        Children.Add(icon);
+        Children.Add(iconWell);
         Children.Add(title);
         Children.Add(hint);
         Sync();

@@ -13,8 +13,8 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                       <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Text="{Binding PhoneTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PhoneTitle}" Classes="menuheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Summary}" Classes="muted menuhint" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                       </StackPanel>
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
                       <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
@@ -68,8 +68,8 @@
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
               <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Text="{Binding PhoneTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PhoneTitle}" Classes="menuheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Summary}" Classes="muted menuhint" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
                       </StackPanel>
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronDown" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !IsExpanded}" />
               <mi:MaterialIcon Grid.Column="2" Kind="ChevronUp" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsExpanded}" />
@@ -102,8 +102,8 @@
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border Classes="tecnoicon"><Image Source="{Binding Icon, Converter={x:Static infra:MobileArtwork.MenuConverter}}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" /></Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding DisplayTitle}" Classes="menuheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Summary}" Classes="muted menuhint" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />
             </StackPanel>
             <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource MutedBrush}" />
           </Grid>
