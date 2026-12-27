@@ -116,6 +116,144 @@ public sealed class CardService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         return new CardExportResult(bytes, fileName, cards.Count, pages, skipped);
     }, ct);
 
+    private sealed record IdentityRow(Guid EnrollmentId, Guid StudentId, Guid PromotionId, string LastName, string MiddleName,
+        string FirstName, string Promotion, string PermanentNumber, EnrollmentStatus Effective, bool Duplicate, bool HasPhoto);
+
+    private static string OfficialNumber(string? number) => string.IsNullOrWhiteSpace(number) ? "" : number.Trim();
+
+    /// <summary>Cartes d'identité scolaire : le numéro permanent officiel est la seule référence imprimée.
+    /// Le code anonyme d'examen et l'ancienne référence technique ne sont jamais consultés.</summary>
+    public async Task<IReadOnlyList<IdentityCardCandidateDto>> IdentityCandidatesAsync(Guid? promotionId, string? search, CancellationToken ct = default)
+    {
+        var year = await YearContext.CurrentAsync(db, ct);
+        var rows = await IdentityRowsAsync(year, ct);
+        var term = TextKey.Normalize(search);
+        return rows.Where(r => (promotionId is null || promotionId == r.PromotionId) &&
+                (term.Length == 0 || TextKey.Normalize($"{r.LastName} {r.MiddleName} {r.FirstName} {r.PermanentNumber}").Contains(term, StringComparison.Ordinal)))
+            .OrderBy(r => r.Promotion).ThenBy(r => r.LastName).ThenBy(r => r.FirstName)
+            .Select(r => new IdentityCardCandidateDto(r.EnrollmentId, r.PermanentNumber,
+                StudentCardRules.FullName(r.LastName, r.MiddleName, r.FirstName), r.Promotion, Labels.Of(r.Effective),
+                r.Effective == EnrollmentStatus.Actif, StudentCardRules.IdentityComplete(r.LastName, r.FirstName),
+                r.Duplicate, r.HasPhoto)).ToList();
+    }
+
+    public Task<CardExportResult> ExportIdentityAsync(IdentityCardExportRequest input, CancellationToken ct = default) => gate.RunAsync(async () =>
+    {
+        var copies = StudentCardRules.Copies(input.Copies);
+        var requested = input.EnrollmentIds?.Distinct().ToHashSet() ?? [];
+        if (requested.Count == 0) throw new DomainException("cartes", "Sélectionnez au moins un dossier actif.");
+        if (requested.Count > 1000 || requested.Count * copies > 2000)
+            throw new DomainException("cartes", "Ce lot est trop volumineux. Imprimez-le par promotion.");
+        var year = await YearContext.CurrentAsync(db, ct);
+        var selected = (await IdentityRowsAsync(year, ct)).Where(r => requested.Contains(r.EnrollmentId) &&
+            r.Effective == EnrollmentStatus.Actif && StudentCardRules.IdentityComplete(r.LastName, r.FirstName) && !r.Duplicate)
+            .OrderBy(r => r.Promotion).ThenBy(r => r.LastName).ThenBy(r => r.FirstName).ToList();
+        if (selected.Count == 0) throw new DomainException("cartes", "Aucun dossier actif et complet ne peut être imprimé.");
+        foreach (var r in selected)
+        {
+            StudentCardRules.EnsureFits(r.LastName, "nom");
+            StudentCardRules.EnsureFits(r.MiddleName, "post-nom");
+            StudentCardRules.EnsureFits(r.FirstName, "prénom");
+            StudentCardRules.EnsureFits(r.PermanentNumber, "numéro permanent");
+        }
+        var school = await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc).FirstAsync(ct);
+        if (school.Logo is not { Length: > 0 }) throw new DomainException("cartes",
+            "Ajoutez le logo de votre établissement dans les paramètres avant de créer les cartes d'identité scolaire.");
+        var header = new SchoolCardHeader(
+            school.Country ?? string.Empty, school.CardMinistry, school.CardDirection, school.CardDivision,
+            school.CardZone ?? school.City, CardHeaderDefaults.Or(school.CardInstitute, school.Name),
+            CardHeaderDefaults.Or(school.CardAddress, school.Address ?? school.City ?? string.Empty),
+            school.Logo, school.Phone, school.Email, school.Website, school.Motto);
+        var promotionIds = await db.Promotions.AsNoTracking().Where(p => p.AcademicYearId == year.Id).Select(p => p.Id).ToListAsync(ct);
+        var bands = StudentCardRules.PromotionBandColors(promotionIds.Select(id => id.ToString("D")));
+        var photos = new Dictionary<Guid, byte[]>();
+        // La photo reste facultative. Lire seulement les dossiers sélectionnés, sans jamais retourner
+        // les données binaires dans les candidats ni les écrire dans les journaux.
+        if (input.IncludePhoto)
+        {
+            var photoIds = selected.Where(r => r.HasPhoto).Select(r => r.StudentId).Distinct().ToArray();
+            var photoRows = await db.Students.AsNoTracking().Where(s => photoIds.Contains(s.Id) && s.Photo != null)
+                .Select(s => new { s.Id, s.Photo }).ToListAsync(ct);
+            long budget = 0;
+            foreach (var r in photoRows)
+            {
+                if (r.Photo is not { Length: > 0 and <= 1_500_000 } photo || !IsIdentityPhoto(photo)) continue;
+                budget += photo.Length;
+                if (budget > 60_000_000) throw new DomainException("cartes", "Les photos de ce lot dépassent la capacité d'impression. Sélectionnez une promotion ou désactivez les photos.");
+                photos[r.Id] = photo;
+            }
+        }
+        var kind = InstitutionProfiles.Canonicalize(school.InstitutionType) == InstitutionProfiles.SuperieurLmd
+            ? StudentCardKind.UniversityIdentity : StudentCardKind.PupilIdentity;
+        var cards = new List<CardItem>();
+        foreach (var r in selected)
+            for (var i = 0; i < copies; i++)
+                cards.Add(new CardItem(r.LastName, r.MiddleName, r.FirstName, r.Promotion,
+                    bands.GetValueOrDefault(r.PromotionId.ToString("D"), StudentCardRules.BandPalette[0]),
+                    string.Empty, PermanentNumber: r.PermanentNumber, IdentityPhoto: photos.GetValueOrDefault(r.StudentId)));
+        var document = new CardDocument(header, string.Empty, year.Label, cards, kind);
+        var bytes = documents.StudentCards(document);
+        var pages = StudentCardRules.PagesFor(cards.Count);
+        var fileName = $"cartes-{(kind == StudentCardKind.UniversityIdentity ? "etudiants" : "eleves")}-{year.Label}.pdf";
+        // Un aperçu n'altère ni le dossier ni l'historique des cartes d'examen. L'export est journalisé sans noms.
+        if (!input.Preview)
+        {
+            audit.Record("cartes.identite.export", "CarteIdentite", year.Id.ToString(), $"{cards.Count} carte(s), {pages} page(s).");
+            await db.SaveChangesAsync(ct);
+        }
+        return new CardExportResult(bytes, fileName, cards.Count, pages, requested.Count - selected.Count);
+    }, ct);
+
+    private static bool IsIdentityPhoto(byte[] photo)
+    {
+        // Limiter aussi les dimensions décompressées : un petit fichier peut annoncer
+        // une image énorme. Seuls PNG/JPEG existants et de taille plausible sont imprimés.
+        static bool Fits(uint width, uint height) => width > 0 && height > 0 &&
+            width <= 4096 && height <= 4096 && (ulong)width * height <= 8_000_000;
+        static bool IsFrame(int marker) => marker is 0xc0 or 0xc1 or 0xc2 or 0xc3 or 0xc5 or 0xc6 or 0xc7 or 0xc9 or 0xca or 0xcb or 0xcd or 0xce or 0xcf;
+        if (photo.Length >= 24 && photo.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }) &&
+            photo.AsSpan(12, 4).SequenceEqual("IHDR"u8))
+            return Fits(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(photo.AsSpan(16, 4)),
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(photo.AsSpan(20, 4)));
+        if (photo.Length < 4 || photo[0] != 0xff || photo[1] != 0xd8) return false;
+        var position = 2;
+        while (position + 3 < photo.Length)
+        {
+            if (photo[position++] != 0xff) return false;
+            while (position < photo.Length && photo[position] == 0xff) position++;
+            if (position >= photo.Length) return false;
+            var marker = photo[position++];
+            if (marker is 0xd9 or 0xda || position + 2 > photo.Length) return false;
+            var length = (photo[position] << 8) | photo[position + 1];
+            if (length < 2 || position + length > photo.Length) return false;
+            if (IsFrame(marker))
+                return length >= 7 && Fits((uint)((photo[position + 5] << 8) | photo[position + 6]),
+                    (uint)((photo[position + 3] << 8) | photo[position + 4]));
+            position += length;
+        }
+        return false;
+    }
+
+    private async Task<List<IdentityRow>> IdentityRowsAsync(AcademicYear year, CancellationToken ct)
+    {
+        // La base native est propre à l'établissement. Aucun identifiant hors année active ne peut entrer dans le lot.
+        // Ne joindre ni AnonymousCodes ni la référence technique Student.Matricule.
+        var source = await (from e in db.Enrollments.AsNoTracking()
+                            join s in db.Students.AsNoTracking() on e.StudentId equals s.Id
+                            join p in db.Promotions.AsNoTracking() on e.PromotionId equals p.Id
+                            where e.AcademicYearId == year.Id && p.AcademicYearId == year.Id
+                            select new { e.Id, e.StudentId, e.PromotionId, e.Status, s.LastName, s.MiddleName, s.FirstName,
+                                s.PermanentNumber, Promotion = p.Code, HasPhoto = s.Photo != null && s.Photo.Length > 0 }).ToListAsync(ct);
+        var ids = source.Select(r => r.Id).ToList();
+        var decisions = (await db.DisciplineDecisions.AsNoTracking().Where(d => ids.Contains(d.EnrollmentId) &&
+            d.State == DecisionState.Validee).ToListAsync(ct)).GroupBy(d => d.EnrollmentId).ToDictionary(g => g.Key, g => g.ToList());
+        var repeated = StudentCardRules.DuplicateMatricules(source.Select(r => OfficialNumber(r.PermanentNumber)));
+        return source.Select(r => new IdentityRow(r.Id, r.StudentId, r.PromotionId, r.LastName, r.MiddleName, r.FirstName,
+            r.Promotion, OfficialNumber(r.PermanentNumber),
+            DisciplineRules.EffectiveStatus(r.Status, decisions.TryGetValue(r.Id, out var mine) ? mine : [], clock.Today),
+            repeated.Contains(OfficialNumber(r.PermanentNumber)), r.HasPhoto)).ToList();
+    }
+
     /// <summary>Derniers exports réussis. L'historique ne contient pas la liste nominative.</summary>
     public async Task<IReadOnlyList<CardBatchDto>> BatchesAsync(CancellationToken ct = default) =>
         (await db.CardBatches.AsNoTracking().OrderByDescending(b => b.CreatedAtUtc).Take(50).ToListAsync(ct))

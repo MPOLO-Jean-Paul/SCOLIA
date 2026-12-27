@@ -49,7 +49,7 @@ public static class ScoliaEndpoints
     public static void MapScoliaEndpoints(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api");
-        api.MapGet("/sante", (CancellationToken ct) => Results.Ok(new { statut = "ok", version = typeof(ScoliaEndpoints).Assembly.GetName().Version?.ToString(), cardGenerator = DocumentService.CardGeneratorId, heure = DateTime.Now }));
+        api.MapGet("/sante", (CancellationToken ct) => Results.Ok(new { statut = "ok", version = typeof(ScoliaEndpoints).Assembly.GetName().Version?.ToString(), cardGenerator = DocumentService.CardGeneratorId, identityCardGenerator = CardGeneratorManifest.IdentityId, heure = DateTime.Now }));
 
         // ---------- Installation et session ----------
         api.MapGet("/installation", (SetupService setup, CancellationToken ct) => setup.StatusAsync(ct));
@@ -814,6 +814,19 @@ public static class ScoliaEndpoints
             return Results.File(result.Bytes, word ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf", result.FileName);
         }).RequireAuthorization(Permissions.StudentsWrite);
         g.MapGet("/lots", (CardService s, CancellationToken ct) => s.BatchesAsync(ct));
+        // Identité scolaire distincte des cartes d'accès ; seul le secrétariat autorisé à écrire les dossiers y accède.
+        g.MapGet("/identite/candidats", (Guid? promotionId, string? recherche, CardService s, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store";
+            return s.IdentityCandidatesAsync(promotionId, recherche, ct);
+        }).RequireAuthorization(Permissions.StudentsWrite);
+        g.MapPost("/identite/export", async (IdentityCardExportRequest input, CardService s, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await s.ExportIdentityAsync(input, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            http.Response.Headers["X-Cartes-Ecartees"] = result.Skipped.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Results.File(result.Bytes, "application/pdf", result.FileName);
+        }).RequireAuthorization(Permissions.StudentsWrite);
     }
 
     /// <summary>Délibération (fusion d'ITMCD) : codes anonymes, encodage des cotes, jury, clôture et documents officiels.</summary>

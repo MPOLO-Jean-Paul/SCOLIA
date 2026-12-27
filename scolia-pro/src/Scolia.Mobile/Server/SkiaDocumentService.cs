@@ -473,6 +473,12 @@ public sealed class SkiaDocumentService : IDocumentService
         }
         finally { canvas.Restore(); }
 
+        if (d.Kind != StudentCardKind.ExamAccess)
+        {
+            IdentityBody(f, d, card, x, y, w);
+            return;
+        }
+
         // QR de contrôle, discret dans le coin libre.
         f.Image(DocumentService.QrPng(card.QrText), x + Mm(CardDesign.QrLeftMm), y + Mm(CardDesign.QrMarginMm), Mm(CardDesign.QrMm), Mm(CardDesign.QrMm), sharp: true);
 
@@ -511,6 +517,40 @@ public sealed class SkiaDocumentService : IDocumentService
 
         // Second logo en bas à droite, et bande de couleur de la filière tout en bas.
         f.Image(logo, x + Mm(CardDesign.BottomLogoLeftMm), y + Mm(CardDesign.BottomLogoTopMm), Mm(CardDesign.BottomLogoMm), Mm(CardDesign.BottomLogoMm));
+        f.Fill(x, y + Mm(CardDesign.BandTopMm), w, Mm(CardDesign.BandMm), card.Color.StartsWith('#') ? card.Color : "#" + card.Color);
+    }
+
+    private static void IdentityBody(PdfFlow f, CardDocument d, CardItem card, float x, float y, float w)
+    {
+        var canvas = f.Canvas;
+        void Center(string text, string typeface, float size, float top, float height, string color)
+        {
+            using var font = CardText(typeface, size);
+            var metrics = font.Metrics;
+            var baseline = y + Mm(top) + (Mm(height) - (metrics.Descent - metrics.Ascent)) / 2 - metrics.Ascent;
+            Draw(canvas, text, x + (w - font.MeasureText(text)) / 2, baseline, font, PdfFlow.Color(color), 0);
+        }
+        Center(IdentityCardDesign.Title(d.Kind), "Roboto-Bold.ttf", IdentityCardDesign.TitlePt,
+            IdentityCardDesign.TitleTopMm, IdentityCardDesign.TitleHeightMm, IdentityCardDesign.Ink);
+        Center(IdentityCardDesign.Year(d), "Roboto-Regular.ttf", IdentityCardDesign.YearPt,
+            IdentityCardDesign.YearTopMm, IdentityCardDesign.YearHeightMm, CardDesign.HeaderMuted);
+        var hasPhoto = card.IdentityPhoto is { Length: > 0 };
+        var lines = IdentityCardDesign.Fields(card);
+        var width = Mm(IdentityCardDesign.FieldsWidthMm(hasPhoto));
+        for (var i = 0; i < lines.Count; i++)
+        {
+            using var probe = CardText("Roboto-Regular.ttf", IdentityCardDesign.FieldPt);
+            var size = Math.Min(IdentityCardDesign.FieldPt, IdentityCardDesign.FieldPt * width / Math.Max(1f, probe.MeasureText(lines[i])));
+            using var font = CardText("Roboto-Regular.ttf", size);
+            var metrics = font.Metrics;
+            var baseline = y + Mm(IdentityCardDesign.FieldsTopMm + i * IdentityCardDesign.FieldStepMm)
+                + (Mm(IdentityCardDesign.FieldHeightMm) - (metrics.Descent - metrics.Ascent)) / 2 - metrics.Ascent;
+            Draw(canvas, lines[i], x + Mm(IdentityCardDesign.FieldsLeftMm), baseline, font,
+                PdfFlow.Color(IdentityCardDesign.BodyInk), 0);
+        }
+        if (card.IdentityPhoto is { Length: > 0 } photo)
+            f.Image(photo, x + Mm(IdentityCardDesign.PhotoLeftMm), y + Mm(IdentityCardDesign.PhotoTopMm),
+                Mm(IdentityCardDesign.PhotoWidthMm), Mm(IdentityCardDesign.PhotoHeightMm));
         f.Fill(x, y + Mm(CardDesign.BandTopMm), w, Mm(CardDesign.BandMm), card.Color.StartsWith('#') ? card.Color : "#" + card.Color);
     }
 

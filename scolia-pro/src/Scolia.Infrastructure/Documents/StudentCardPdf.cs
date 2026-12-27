@@ -92,6 +92,12 @@ internal static class StudentCardPdf
                 row.RelativeItem().AlignMiddle().ScaleToFit().Column(text => HeaderText(text, plan));
             });
 
+            if (d.Kind != StudentCardKind.ExamAccess)
+            {
+                IdentityBody(layers, d, card);
+                return;
+            }
+
             // QR de contrôle, discret dans le coin libre.
             At(layers, CardDesign.QrLeftMm, CardDesign.QrMarginMm, CardDesign.QrMm, CardDesign.QrMm)
                 .Image(DocumentService.QrPng(card.QrText)).FitArea();
@@ -123,6 +129,34 @@ internal static class StudentCardPdf
                 .Image(schoolLogo).FitArea();
             At(layers, 0, CardDesign.BandTopMm, CardWidth, CardDesign.BandMm).Background(Band(card.Color));
         });
+    }
+
+    private static void IdentityBody(LayersDescriptor layers, CardDocument d, CardItem card)
+    {
+        At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
+            .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Title(d.Kind))
+            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor(IdentityCardDesign.Ink);
+        At(layers, 0, IdentityCardDesign.YearTopMm, CardWidth, IdentityCardDesign.YearHeightMm)
+            .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Year(d))
+            .FontFamily("Roboto").FontSize(IdentityCardDesign.YearPt).FontColor(CardDesign.HeaderMuted);
+        var hasPhoto = card.IdentityPhoto is { Length: > 0 };
+        var lines = IdentityCardDesign.Fields(card);
+        for (var i = 0; i < lines.Count; i++)
+            At(layers, IdentityCardDesign.FieldsLeftMm, IdentityCardDesign.FieldsTopMm + i * IdentityCardDesign.FieldStepMm,
+                IdentityCardDesign.FieldsWidthMm(hasPhoto), IdentityCardDesign.FieldHeightMm)
+                .AlignMiddle().ScaleToFit().Text(lines[i])
+                .FontFamily("Roboto").FontSize(IdentityCardDesign.FieldPt).FontColor(IdentityCardDesign.BodyInk);
+        if (card.IdentityPhoto is { Length: > 0 } photo)
+        {
+            // La carte reste imprimable si une ancienne photo est endommagée.
+            try
+            {
+                At(layers, IdentityCardDesign.PhotoLeftMm, IdentityCardDesign.PhotoTopMm,
+                    IdentityCardDesign.PhotoWidthMm, IdentityCardDesign.PhotoHeightMm).Image(photo).FitArea();
+            }
+            catch (Exception) { /* Aucune image de remplacement ni PII dans les journaux. */ }
+        }
+        At(layers, 0, CardDesign.BandTopMm, CardWidth, CardDesign.BandMm).Background(Band(card.Color));
     }
 
     private static string Band(string color) => color.StartsWith('#') ? color : "#" + color;

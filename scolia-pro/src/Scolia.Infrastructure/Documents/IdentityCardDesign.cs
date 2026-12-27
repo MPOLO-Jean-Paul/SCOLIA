@@ -1,0 +1,39 @@
+using Scolia.Application.Abstractions;
+using Scolia.Domain.Students;
+
+namespace Scolia.Infrastructure.Documents;
+
+/// <summary>Carte d'identité scolaire distincte de l'examen. Même grille ID-1 et même en-tête,
+/// mais aucun QR, aucune référence technique ni code anonyme.</summary>
+public static class IdentityCardDesign
+{
+    public const string Ink = "#243B64";
+    public const string BodyInk = "#263445";
+    public const float TitleTopMm = 16.8f;
+    public const float TitleHeightMm = 5.2f;
+    public const float TitlePt = 11.4f;
+    public const float YearTopMm = 22.2f;
+    public const float YearHeightMm = 3.7f;
+    public const float YearPt = 7.8f;
+    public const float FieldsLeftMm = 5.5f;
+    public const float FieldsTopMm = 27f;
+    public const float FieldHeightMm = 4.15f;
+    public const float FieldStepMm = 4.5f;
+    public const float FieldPt = 8f;
+    public const float PhotoWidthMm = 16f;
+    public const float PhotoHeightMm = 20.6f;
+    public const float PhotoTopMm = 27f;
+    public static float PhotoLeftMm => StudentCardRules.CardWidthMm - PhotoWidthMm - 4.1f;
+    public static float FieldsWidthMm(bool photo) => (photo ? PhotoLeftMm - 2f : StudentCardRules.CardWidthMm - 4f) - FieldsLeftMm;
+    public static string Title(StudentCardKind kind) => kind == StudentCardKind.UniversityIdentity ? "CARTE D'ÉTUDIANT" : "CARTE D'ÉLÈVE";
+    public static string Year(CardDocument document) =>
+        (document.Kind == StudentCardKind.UniversityIdentity ? "Année académique " : "Année scolaire ") + document.AcademicYear;
+    public static IReadOnlyList<string> Fields(CardItem card) =>
+    [
+        "Nom : " + card.LastName,
+        "Post-nom : " + (string.IsNullOrWhiteSpace(card.MiddleName) ? "—" : card.MiddleName),
+        "Prénom : " + card.FirstName,
+        "Promotion : " + card.Classe,
+        "N° permanent : " + (string.IsNullOrWhiteSpace(card.PermanentNumber) ? "Non renseigné" : card.PermanentNumber)
+    ];
+}

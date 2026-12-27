@@ -19,6 +19,7 @@ public static partial class FeatureVisuals
             [typeof(StudentAccountsPage)] = MaterialIconKind.AccountKeyOutline,
             [typeof(ReEnrollmentPage)] = MaterialIconKind.CalendarSync,
             [typeof(CardsPage)] = MaterialIconKind.CardAccountDetails,
+            [typeof(IdentityCardsPage)] = MaterialIconKind.CardAccountDetailsOutline,
             [typeof(CashierPage)] = MaterialIconKind.HandCoin,
             [typeof(BatchPaymentPage)] = MaterialIconKind.FormatListChecks,
             [typeof(ReceiptsPage)] = MaterialIconKind.ReceiptText,

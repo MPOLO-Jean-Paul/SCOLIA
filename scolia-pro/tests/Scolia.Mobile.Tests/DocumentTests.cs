@@ -139,6 +139,46 @@ public sealed class DocumentTests
     }
 
     [Fact]
+    public void Cartes_identite_deux_moteurs_neuf_cartes_sans_code_examen()
+    {
+        static byte[] Graphic(bool photo)
+        {
+            using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(photo ? 112 : 100, photo ? 144 : 100));
+            var canvas = surface.Canvas;
+            canvas.Clear(photo ? SkiaSharp.SKColors.LightBlue : SkiaSharp.SKColors.White);
+            using var ink = new SkiaSharp.SKPaint { Color = photo ? SkiaSharp.SKColors.SlateGray : SkiaSharp.SKColors.Navy, IsAntialias = true };
+            canvas.DrawCircle(photo ? 56 : 50, photo ? 48 : 50, 28, ink);
+            if (photo) canvas.DrawOval(new SkiaSharp.SKRect(15, 78, 97, 142), ink);
+            else { ink.Color = SkiaSharp.SKColors.White; canvas.DrawRect(35, 35, 30, 30, ink); }
+            using var image = surface.Snapshot();
+            using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            return data.ToArray();
+        }
+        var header = new SchoolCardHeader("République démocratique du Congo", "Ministère de l'Enseignement", "Direction des études", "",
+            "Lubumbashi", "Établissement fictif Les Horizons", "Adresse de démonstration", Graphic(false),
+            "+243 810 000 000", "secretariat@example.test", null, null);
+        var cards = Enumerable.Range(1, 9).Select(i => new CardItem(i == 1 ? "KALOMBO WA NKONGOLO" : "NOM-MODELE-" + i,
+            "MUTOMBO", i == 1 ? "Jean-Pierre Emmanuel" : "Grace", i < 5 ? "INF1" : "G2 MSI", i < 5 ? "#1D4ED8" : "#059669",
+            "NE-PAS-IMPRIMER-QR", "ANON-EXAM-SECRET", i % 2 == 0 ? "" : $"2026000000{i:0000}", i % 2 == 1 ? Graphic(true) : null)).ToList();
+        foreach (var (kind, file) in new[] { (StudentCardKind.PupilIdentity, "cartes-identite-eleves"),
+            (StudentCardKind.UniversityIdentity, "cartes-identite-etudiants") })
+        {
+            var doc = new CardDocument(header, "", "2026-2027", cards, kind);
+            Assert.Equal(8, StudentCardRules.CardsPerPage);
+            Assert.Equal(85.6f, StudentCardRules.CardWidthMm);
+            Assert.Equal(53.98f, StudentCardRules.CardHeightMm);
+            Assert.True(IdentityCardDesign.FieldsTopMm + 4 * IdentityCardDesign.FieldStepMm + IdentityCardDesign.FieldHeightMm < CardDesign.BandTopMm);
+            Assert.True(IdentityCardDesign.PhotoTopMm + IdentityCardDesign.PhotoHeightMm < CardDesign.BandTopMm);
+            Assert.All(IdentityCardDesign.Fields(cards[0]), field => Assert.DoesNotContain("ANON-EXAM-SECRET", field));
+            var mobile = phone.StudentCards(doc);
+            AssertPdf(mobile, 2);
+            var desktop = new DocumentService().StudentCards(doc);
+            Assert.StartsWith("%PDF", Encoding.ASCII.GetString(desktop, 0, 4));
+            Keep(file, mobile, () => desktop);
+        }
+    }
+
+    [Fact]
     public void Dix_cartes_donnent_deux_pages_de_huit_cartes()
     {
         var header = new SchoolCardHeader("République démocratique du Congo", "Ministère de l'Enseignement", "Direction des études", "Administration du budget",

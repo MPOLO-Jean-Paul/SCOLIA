@@ -1,4 +1,7 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Scolia.Infrastructure.Persistence;
 using Scolia.Domain.Common;
 using Scolia.Domain.Students;
 
@@ -355,6 +358,60 @@ public sealed class StudentCardsApiTests : IDisposable
         var batch = (await admin.GetAsync("/api/cartes/lots").Ok()).EnumerateArray().Single();
         Assert.Equal("Word", batch.GetProperty("format").GetString());
         Assert.Equal(3, batch.GetProperty("cardCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task Cartes_identite_separent_numero_permanent_code_anonyme_et_historique()
+    {
+        var admin = await app.InstalledAdmin();
+        await ConfigureSchoolLogoAsync(admin);
+        var promotion = await PromotionAsync(admin);
+        var student = await admin.Post("/api/apprenants", new
+        {
+            identity = new { lastName = "MODELE", middleName = "FICTIF", firstName = "Grace",
+                birthDate = new DateOnly(2007, 3, 14), gender = "F", guardianPhone = "0812345678",
+                permanentNumber = "00000000001234" },
+            promotionId = promotion, confirmDuplicate = false,
+        }).Ok();
+        var enrollmentId = student.GetProperty("enrollments")[0].GetProperty("id").GetString()!;
+        await admin.Put($"/api/deliberation/codes/{enrollmentId}", new { code = "EXAM-SECRET-26", reason = "Recette fictive" }).Ok();
+        var left = await LeaveAsync(admin, await StudentAsync(admin, promotion, "SORTI"));
+        var candidates = await admin.GetAsync($"/api/cartes/identite/candidats?promotionId={promotion}").Ok();
+        var identity = candidates.EnumerateArray().Single(c => c.GetProperty("enrollmentId").GetString() == enrollmentId);
+        Assert.Equal("00000000001234", identity.GetProperty("permanentNumber").GetString());
+        Assert.DoesNotContain("EXAM-SECRET-26", candidates.GetRawText());
+        Assert.DoesNotContain("hasAnonymousCode", candidates.GetRawText());
+        Assert.False(candidates.EnumerateArray().Single(c => c.GetProperty("enrollmentId").GetString() == left).GetProperty("eligible").GetBoolean());
+        using var preview = await admin.Post("/api/cartes/identite/export", new { enrollmentIds = new[] { enrollmentId }, copies = 1, preview = true });
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync());
+        Assert.Equal("application/pdf", preview.Content.Headers.ContentType?.MediaType);
+        using var export = await admin.Post("/api/cartes/identite/export",
+            new { enrollmentIds = new[] { enrollmentId, left, Guid.NewGuid().ToString() }, copies = 1, includePhoto = false });
+        Assert.True(export.IsSuccessStatusCode, await export.Content.ReadAsStringAsync());
+        Assert.Equal("2", export.Headers.GetValues("X-Cartes-Ecartees").Single());
+        Assert.Equal("application/pdf", export.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString((await export.Content.ReadAsByteArrayAsync()).Take(4).ToArray()));
+        Assert.Empty((await admin.GetAsync("/api/cartes/lots").Ok()).EnumerateArray());
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ScoliaDbContext>();
+            var audit = await db.AuditEntries.Where(e => e.Action == "cartes.identite.export").ToListAsync();
+            Assert.Single(audit); // l'aperçu n'écrit pas de lot, seul l'export est journalisé.
+            Assert.DoesNotContain("MODELE", audit[0].Summary + audit[0].Data);
+            Assert.DoesNotContain("EXAM-SECRET-26", audit[0].Summary + audit[0].Data);
+        }
+        var anonymous = app.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/cartes/identite/candidats")).StatusCode);
+        await admin.Post("/api/utilisateurs", new { userName = "testcomptablecartes", displayName = "Comptable fictif",
+            role = "Comptabilite", password = "Provisoire1" }).Ok();
+        var accountant = await app.FirstLogin("testcomptablecartes", "Provisoire1", "Compta2026!");
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.GetAsync("/api/cartes/identite/candidats")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await accountant.Post("/api/cartes/identite/export",
+            new { enrollmentIds = new[] { enrollmentId }, copies = 1 })).StatusCode);
+        // Le document d'examen reste inchangé et affiche son propre code.
+        var examCandidates = await admin.GetAsync("/api/cartes/candidats").Ok();
+        Assert.Equal("EXAM-SECRET-26", examCandidates.EnumerateArray().Single(c => c.GetProperty("enrollmentId").GetString() == enrollmentId)
+            .GetProperty("matricule").GetString());
     }
 
     [Fact]

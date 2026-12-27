@@ -35,7 +35,7 @@ public sealed class CardRowVm(CardCandidateDto source, string diagnostic, Action
 }
 
 /// <summary>Cartes d'accès aux examens (V79 : Scolarité > Cartes) : choix des apprenants, session, exemplaires et export PDF.</summary>
-public sealed class CardsPage : PageViewModel
+public class CardsPage : PageViewModel
 {
     private static readonly IReadOnlyList<ChoiceItem> MonthChoices =
     [
@@ -47,6 +47,11 @@ public sealed class CardsPage : PageViewModel
 
     private static readonly IReadOnlyList<ChoiceItem> FormatChoices = [new("pdf", "PDF, prêt à imprimer"), new("docx", "Word, modifiable")];
 
+    private readonly bool identityCards;
+    private bool includePhoto;
+    public bool IncludePhoto { get => includePhoto; set => Set(ref includePhoto, value); }
+    public AsyncCommand PreviewIdentityCommand { get; }
+    public AsyncCommand PrintIdentityCommand { get; }
     private ChoiceItem? promotion;
     private ChoiceItem? format;
     private ChoiceItem? month;
@@ -75,6 +80,13 @@ public sealed class CardsPage : PageViewModel
         try
         {
             var health = await Shell.Api.GetAsync<ServerHealthDto>("api/sante");
+            if (identityCards)
+            {
+                GeneratorStatus = health.IdentityCardGenerator == Scolia.Domain.Students.CardGeneratorManifest.IdentityId
+                    ? "Générateur de cartes d'identité scolaire vérifié."
+                    : "Le serveur doit être mis à jour avant de générer ces cartes.";
+                return health;
+            }
             GeneratorStatus = CardServerCompatibility.SupportsCurrentGenerator(health.CardGenerator)
                 ? $"Moteur PDF et Word vérifié · {health.CardGenerator} · serveur {health.Version}"
                 : $"Générateur ancien sur le serveur {health.Version ?? "inconnu"} : mise à jour du poste serveur nécessaire.";
@@ -87,8 +99,11 @@ public sealed class CardsPage : PageViewModel
         }
     }
 
-    public CardsPage(ShellViewModel shell) : base(shell)
+    public CardsPage(ShellViewModel shell, bool identity = false) : base(shell)
     {
+        identityCards = identity;
+        PreviewIdentityCommand = new AsyncCommand(() => Shell.Run(() => ExportIdentityAsync(preview: true)));
+        PrintIdentityCommand = new AsyncCommand(() => Shell.Run(() => ExportIdentityAsync(print: true)));
         SelectAllCards = new RelayCommand(() => SetAll(true));
         ClearSelectedCards = new RelayCommand(() => SetAll(false));
         var today = DateTime.Today;
@@ -98,22 +113,27 @@ public sealed class CardsPage : PageViewModel
         format = FormatChoices[0];
         if (Shell.Can(Perm.StudentsWrite))
         {
-            Action("Exporter les cartes", MaterialIconKind.FilePdfBox, ExportAsync, primary: true);
+            if (identityCards)
+                Action("Télécharger le PDF", MaterialIconKind.FilePdfBox, () => ExportIdentityAsync(), primary: true);
+            else
+                Action("Exporter les cartes", MaterialIconKind.FilePdfBox, ExportAsync, primary: true);
         }
         Action("Tout cocher", MaterialIconKind.CheckboxMultipleMarked, () => { SetAll(true); return Task.CompletedTask; });
         Action("Tout décocher", MaterialIconKind.CheckboxMultipleBlank, () => { SetAll(false); return Task.CompletedTask; });
-        Action("Session actuelle", MaterialIconKind.CalendarToday, () =>
+        if (!identityCards) Action("Session actuelle", MaterialIconKind.CalendarToday, () =>
         {
             Month = MonthChoices[DateTime.Today.Month - 1];
             Year = YearChoices()[1];
             Shell.Notify($"Session choisie pour les cartes : {Month.Label.ToLowerInvariant()} {Year.Label}.");
             return Task.CompletedTask;
         });
-        Action("Historique des lots", MaterialIconKind.History, ShowBatchesAsync);
+        if (!identityCards) Action("Historique des lots", MaterialIconKind.History, ShowBatchesAsync);
         ActionRefresh();
     }
 
-    public override string Title => "Cartes d'accès";
+    public override string Title => identityCards
+        ? Shell.Session?.InstitutionType == Scolia.Domain.School.InstitutionProfiles.SuperieurLmd ? "Cartes d'étudiants" : "Cartes d'élèves"
+        : "Cartes d'accès";
     public override string Subtitle => subtitle;
     public override MaterialIconKind Glyph => MaterialIconKind.CardAccountDetailsOutline;
 
@@ -164,23 +184,37 @@ public sealed class CardsPage : PageViewModel
         if (!generatorChecked)
         {
             generatorChecked = true;
-            await CheckGeneratorAsync();
+            var health = await CheckGeneratorAsync();
+            if (identityCards && health?.IdentityCardGenerator != Scolia.Domain.Students.CardGeneratorManifest.IdentityId)
+            {
+                generatorChecked = false;
+                Rows.Clear();
+                return;
+            }
         }
         var query = ScoliaClient.Query(
             ("promotionId", Promotion?.Value is { Length: > 0 } v ? Guid.Parse(v) : (Guid?)null),
             ("recherche", string.IsNullOrWhiteSpace(Search) ? null : Search.Trim()),
             ("sortis", IncludeLeft ? "true" : null));
-        var candidates = await Shell.Api.GetAsync<List<CardCandidateDto>>("api/cartes/candidats" + query);
+        List<CardCandidateDto> candidates;
+        if (identityCards)
+        {
+            var identity = await Shell.Api.GetAsync<List<IdentityCardCandidateDto>>("api/cartes/identite/candidats" + query);
+            // Adaptateur de présentation uniquement : aucune lecture de code anonyme ni de référence technique.
+            candidates = identity.Select(c => new CardCandidateDto(c.EnrollmentId, c.PermanentNumber, c.FullName, c.PromotionCode,
+                c.Status, c.Eligible, c.IdentityComplete, c.DuplicateNumber, !string.IsNullOrWhiteSpace(c.PermanentNumber))).ToList();
+        }
+        else candidates = await Shell.Api.GetAsync<List<CardCandidateDto>>("api/cartes/candidats" + query);
         // Ignorer toute ancienne réponse arrivée après un filtre plus récent.
         if (request != refreshVersion) return;
         Rows.Clear();
         foreach (var c in candidates)
         {
             var diagnostic = !c.IdentityComplete ? "Identité incomplète" :
-                c.DuplicateMatricule ? "Code anonyme répété" :
+                c.DuplicateMatricule ? identityCards ? "Numéro permanent répété" : "Code anonyme répété" :
                 !c.Eligible ? $"Exclu : {c.Status}" :
                 // Imprimable : la rubrique MATRICULE reste vide jusqu'à la génération des codes.
-                !c.HasAnonymousCode ? "Sans code (rubrique vide)" : string.Empty;
+                !c.HasAnonymousCode ? identityCards ? "N° permanent non renseigné" : "Sans code (rubrique vide)" : string.Empty;
             var row = new CardRowVm(c, diagnostic, SelectionChanged)
             {
                 Selected = c.Eligible && c.IdentityComplete && !c.DuplicateMatricule && selectedCardIds.Contains(c.EnrollmentId),
@@ -191,7 +225,9 @@ public sealed class CardsPage : PageViewModel
         var printable = Rows.Count(r => r.Selectable);
         // Sous-titre sur deux lignes courtes pour les téléphones étroits (320-360 px).
         // Sur Windows, conserver la formulation détaillée.
-        subtitle = Phone
+        subtitle = identityCards
+            ? $"{printable}/{Rows.Count} cartes imprimables · année active"
+            : Phone
             ? $"{printable}/{Rows.Count} cartes{Environment.NewLine}{Month?.Label} {Year?.Value}"
             : (printable == Rows.Count
                 ? Format.Count(printable, "carte à imprimer", "cartes à imprimer")
@@ -261,6 +297,30 @@ public sealed class CardsPage : PageViewModel
         await RefreshAsync();
     }
 
+    private async Task ExportIdentityAsync(bool preview = false, bool print = false)
+    {
+        if (!identityCards || !Shell.Can(Perm.StudentsWrite)) return;
+        var ids = selectedCardIds.ToList();
+        if (ids.Count == 0) { Shell.Notify("Cochez au moins un dossier actif à imprimer."); return; }
+        var health = await CheckGeneratorAsync();
+        if (health?.IdentityCardGenerator != Scolia.Domain.Students.CardGeneratorManifest.IdentityId)
+        {
+            Shell.Notify("Mettez à jour le serveur scolaire avant de générer les cartes d'identité.");
+            return;
+        }
+        var copies = int.Parse(Copy?.Value ?? "1", System.Globalization.CultureInfo.InvariantCulture);
+        var (bytes, skipped) = await Shell.Api.PostDocumentAsync("api/cartes/identite/export",
+            new { enrollmentIds = ids, copies, includePhoto = IncludePhoto, preview });
+        var category = Shell.Session?.InstitutionType == Scolia.Domain.School.InstitutionProfiles.SuperieurLmd ? "etudiants" : "eleves";
+        var file = Files.Save(bytes, $"{(preview ? "apercu-" : "")}cartes-{category}.pdf");
+        // Le fichier est ouvert dans le lecteur PDF natif du poste, avec sa commande d'impression.
+        Files.Open(file);
+        Shell.Notify((preview ? "Aperçu PDF ouvert." : print ? "PDF ouvert. Imprimez à 100 % (taille réelle)." :
+            "PDF enregistré et ouvert dans le lecteur du poste.") + (skipped > 0 ? $" {skipped} dossier(s) écarté(s)." : ""));
+    }
+
+    public override Task PrintAsync() => identityCards ? ExportIdentityAsync(print: true) : base.PrintAsync();
+
     private async Task ShowBatchesAsync()
     {
         var batches = await Shell.Api.GetAsync<List<CardBatchDto>>("api/cartes/lots");
@@ -274,3 +334,6 @@ public sealed class CardsPage : PageViewModel
         await Shell.Ask(form);
     }
 }
+
+/// <summary>Cartes d'identité des élèves/étudiants, distinctes des cartes d'accès aux examens.</summary>
+public sealed class IdentityCardsPage(ShellViewModel shell) : CardsPage(shell, identity: true) { }
