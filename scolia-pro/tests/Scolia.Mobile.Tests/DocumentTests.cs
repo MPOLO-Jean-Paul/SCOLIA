@@ -165,7 +165,8 @@ public sealed class DocumentTests
         {
             foreach (var style in new[] { StudentIdentityStyle.Institutional, StudentIdentityStyle.Minimal })
             {
-            var doc = new CardDocument(header, "", "2026-2027", cards, kind, style);
+            var applicableCards = kind == StudentCardKind.UniversityIdentity ? cards.Select(c => c with { Classe = "G2 MSI" }).ToList() : cards;
+            var doc = new CardDocument(header, "", "2026-2027", applicableCards, kind, style);
             Assert.Equal(8, StudentCardRules.CardsPerPage);
             Assert.Equal(85.6f, StudentCardRules.CardWidthMm);
             Assert.Equal(53.98f, StudentCardRules.CardHeightMm);
@@ -176,7 +177,7 @@ public sealed class DocumentTests
             AssertPdf(mobile, 4);
             foreach (var count in new[] { 1, 8 })
             {
-                AssertPdf(phone.StudentCards(doc with { Cards = cards.Take(count).ToList() }), 2);
+                AssertPdf(phone.StudentCards(doc with { Cards = applicableCards.Take(count).ToList() }), 2);
                 Assert.StartsWith("%PDF", Encoding.ASCII.GetString(new DocumentService().StudentCards(doc with { Cards = cards.Take(count).ToList() }), 0, 4));
             }
             var desktop = new DocumentService().StudentCards(doc);

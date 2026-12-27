@@ -141,8 +141,8 @@ internal static class StudentCardPdf
         else
             At(layers, 4.1f, 17.5f, 1.2f, 4.2f).Background(Band(card.Color));
         At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
-            .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Title(d.Kind))
-            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor(institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
+            .AlignCenter().AlignMiddle().ScaleToFit().Text(IdentityCardDesign.Title(d.Kind))
+            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).LineHeight(1f).FontColor(institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
         At(layers, 0, IdentityCardDesign.YearTopMm, CardWidth, IdentityCardDesign.YearHeightMm)
             .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Year(d))
             .FontFamily("Roboto").FontSize(IdentityCardDesign.YearPt).FontColor(CardDesign.HeaderMuted);
@@ -184,7 +184,7 @@ internal static class StudentCardPdf
         else
             At(layers, 4.1f, 17.5f, 1.2f, 4.2f).Background(Band(card.Color));
         At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
-            .AlignCenter().AlignMiddle().Text("INFORMATIONS")
+            .AlignCenter().AlignMiddle().ScaleToFit().Text("INFORMATIONS")
             .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor(institutional ? "#FFFFFF" : IdentityCardDesign.Ink);
         At(layers, 4.5f, 23.1f, CardWidth - 9f, 7.5f).AlignCenter().AlignMiddle()
             .Text("En cas de perte, veuillez restituer cette carte au secrétariat de l’établissement.").FontFamily("Roboto")
