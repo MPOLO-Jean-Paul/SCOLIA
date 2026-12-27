@@ -697,17 +697,18 @@
       </Border>
 
       <!-- Contenu de la page -->
-      <Grid Grid.Row="2" Grid.Column="1" IsVisible="{Binding HasPage}">
+      <Grid Grid.Row="2" Grid.Column="1" IsVisible="{Binding HasPage}" RowDefinitions="Auto,*">
+        <views:GuidePanelView DataContext="{Binding Current.Guidance}" Margin="20,0,20,0" />
         <!-- Sur téléphone, la page entière défile ; sur l'ordinateur, chaque page garde sa hauteur et ses tableaux défilent -->
-        <ScrollViewer x:Name="PageScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="{Binding PageScroll}">
+        <ScrollViewer x:Name="PageScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="{Binding PageScroll}">
           <TransitioningContentControl x:Name="PageHost" Content="{Binding DesktopPage}" IsTransitionReversed="{Binding NavigatingBack}"
                                        Classes.withsticky="{Binding Current.Sticky.IsVisible, FallbackValue=False}" />
         </ScrollViewer>
         <!-- Premier chargement un peu long : silhouettes à la place d'une page vide -->
-        <views:SkeletonView Classes.anim="{Binding Prefs.EffectiveAnimations}" Background="{DynamicResource BgBrush}" Margin="8,0" MaxWidth="900" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+        <views:SkeletonView Grid.Row="1" Classes.anim="{Binding Prefs.EffectiveAnimations}" Background="{DynamicResource BgBrush}" Margin="8,0" MaxWidth="900" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                             IsVisible="{Binding Current.ShowSkeleton, FallbackValue=False}" />
         <!-- Barre d'action fixe de la page : le total et le bouton qui valide, toujours visibles en bas -->
-        <Border x:Name="DesktopStickyBar" Classes="stickybar" VerticalAlignment="Bottom" IsVisible="{Binding Current.Sticky.IsVisible, FallbackValue=False}">
+        <Border x:Name="DesktopStickyBar" Grid.Row="1" Classes="stickybar" VerticalAlignment="Bottom" IsVisible="{Binding Current.Sticky.IsVisible, FallbackValue=False}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <StackPanel VerticalAlignment="Center" Spacing="{DynamicResource ContentGap1}">
               <TextBlock Text="{Binding Current.Sticky.Title}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap" />

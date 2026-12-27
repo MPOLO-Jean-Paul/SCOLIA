@@ -94,6 +94,9 @@ public abstract class PageViewModel : Observable
     }
 
     protected ShellViewModel Shell { get; }
+    private GuidePanelVm? guidance;
+    public GuidePanelVm Guidance => guidance ??= new GuidePanelVm(Shell, GetType());
+    internal void RefreshGuidance() => guidance?.Refresh();
 
     public abstract string Title { get; }
     /// <summary>Titre affiché en tête de page : le titre de l'écran, sauf l'accueil qui salue l'utilisateur.</summary>

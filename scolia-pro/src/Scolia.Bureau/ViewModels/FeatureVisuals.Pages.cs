@@ -10,6 +10,7 @@ public static partial class FeatureVisuals
         new ReadOnlyDictionary<Type, MaterialIconKind>(new Dictionary<Type, MaterialIconKind>
         {
             [typeof(HomePage)] = MaterialIconKind.Home,
+            [typeof(GuidedUsePage)] = MaterialIconKind.HelpCircleOutline,
             [typeof(StartPage)] = MaterialIconKind.ViewGrid,
             [typeof(PromoterDashboardPage)] = MaterialIconKind.ViewDashboardOutline,
             [typeof(DashboardPage)] = MaterialIconKind.ChartBox,
