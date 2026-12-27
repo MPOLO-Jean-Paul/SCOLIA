@@ -25,6 +25,12 @@ Scolia.Bureau.Program.BuildAvaloniaApp()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .SetupWithoutStarting();
 
+if (args.Length > 3 && args[3] == "icones-windows")
+{
+    WindowsIconsCapture.Run(output);
+    return;
+}
+
 if (args.Length > 3 && args[3] == "icones-scolia")
 {
     FluentIconCapture.Run(output);
@@ -214,6 +220,17 @@ void Overflow(Window window, string name)
         if (visual.GetVisualAncestors().Any(a => a is TextBox)) continue;
         if (visual.TransformToVisual(window) is not { } m) continue;
         var rect = new Rect(visual.Bounds.Size).TransformToAABB(m);
+        // Les deux segments indéterminés Fluent se déplacent volontairement hors de
+        // leur piste. Mesurer l'encre réellement visible dans le clip de leur template
+        // (Avalonia 12.1.4 ProgressBarRoot), sans exclure la piste, un texte ou une carte.
+        if (visual is Border { Name: "IndeterminateProgressBarIndicator" or "IndeterminateProgressBarIndicator2" }
+            && visual.GetVisualAncestors().OfType<ProgressBar>().Any(p => p.IsIndeterminate)
+            && visual.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Name == "ProgressBarRoot" && b.ClipToBounds) is { } track
+            && track.TransformToVisual(window) is { } trackTransform)
+        {
+            rect = rect.Intersect(new Rect(track.Bounds.Size).TransformToAABB(trackTransform));
+            if (rect.Width <= 0 || rect.Height <= 0) continue;
+        }
         var outside = rect.Right > width + 1 || rect.X < -1;
         var parentOutside = visual.GetVisualParent() is Control parent && parent.TransformToVisual(window) is { } pm
             && new Rect(parent.Bounds.Size).TransformToAABB(pm) is var pr && (pr.Right > width + 1 || pr.X < -1);
@@ -3787,6 +3804,18 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         }
         void Swipe(double dx, double dy, int expected, int expectedChanges, string label)
         {
+            // Ce scénario vérifie les gestes sur la racine interactive d'un onglet. La
+            // sélection immédiate reste vérifiée après chaque geste ; la requête suivante
+            // peut encore afficher un SkeletonView superposé au ScrollViewer. Ne pas
+            // cliquer artificiellement à travers cette couche : attendre son retrait réel,
+            // borné, puis garder les mêmes assertions de destination et de nombre de clics.
+            if (!shell.PhoneMenuOpen && shell.Current is { } activePage)
+            {
+                var readyDeadline = DateTime.UtcNow.AddSeconds(12);
+                while (activePage.ShowSkeleton && ReferenceEquals(shell.Current, activePage) && DateTime.UtcNow < readyDeadline)
+                    Wait(Task.Delay(25));
+                CheckRole("Glissement : racine interactive chargée avant le geste", !activePage.ShowSkeleton && ReferenceEquals(shell.Current, activePage));
+            }
             var region = window.GetVisualDescendants().OfType<ScrollViewer>().Single(v =>
                 v.Name == (shell.PhoneMenuOpen ? "MenuScroll" : "PhoneScroll") && v.IsEffectivelyVisible);
             var start = region.TranslatePoint(new Point(region.Bounds.Width / 2, 5), window)!.Value;
