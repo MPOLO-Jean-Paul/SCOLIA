@@ -1750,9 +1750,12 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         return Open(() => new NativePointagePage(this));
     }
 
+    internal bool CanAdministerAttendance => session is { MustChangePassword: false, Role: "Secretariat" or "Administrateur" or "Direction" }
+        && !IsLocked && Can(Perm.SettingsWrite) && Can(Perm.StaffManage);
+
     internal Task OpenAttendanceAdministrationAsync()
     {
-        if (session is not { MustChangePassword: false } || !Can(Perm.SettingsWrite) || !Can(Perm.StaffManage) || IsLocked)
+        if (!CanAdministerAttendance)
         {
             Notify("L’administration des présences est réservée au secrétariat autorisé.");
             return Task.CompletedTask;

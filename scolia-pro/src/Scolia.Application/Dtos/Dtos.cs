@@ -303,7 +303,8 @@ public sealed record StaffCancelRequest(string Reason);
 public sealed record StaffJustificationDto(Guid Id, DateOnly Date, string Reason, string RecordedBy, string? CancelReason);
 
 /// <summary>Une journée du pointage : statut, heures signées, et si elle sert de conversion de retards.</summary>
-public sealed record StaffDayDto(DateOnly Date, string Status, string? Entry, string? Exit, bool Late, bool Justified, bool Conversion, bool ConversionJustified);
+public sealed record StaffDayDto(DateOnly Date, string Status, string? Entry, string? Exit, bool Late, bool Justified, bool Conversion, bool ConversionJustified,
+    string? EntrySource = null, string? ExitSource = null);
 
 /// <summary>Journée d'un membre actif : tout le personnel en une seule réponse pour l'écran Pointage.</summary>
 public sealed record StaffTodayDto(Guid StaffId, StaffDayDto? Day);
@@ -312,6 +313,7 @@ public sealed record StaffTodayDto(Guid StaffId, StaffDayDto? Day);
 public sealed record StaffBilanDto(Guid StaffMemberId, string Name, int Present, int Late, int Absent, int Justified, int Conversions, int Deductible);
 
 public sealed record StaffRegisterMemberDto(Guid Id, string Name, string Function, StaffDayDto Day);
+public sealed record StaffHistoryDto(Guid SchoolId, DateOnly Date, DateTime CapturedAtUtc, IReadOnlyList<StaffRegisterMemberDto> Members);
 public sealed record StaffRegisterDto(DateOnly Date, DateTime CapturedAtUtc, IReadOnlyList<StaffRegisterMemberDto> Members,
     IReadOnlyList<StaffBilanDto> CurrentMonth, IReadOnlyList<StaffBilanDto> PreviousMonth);
 

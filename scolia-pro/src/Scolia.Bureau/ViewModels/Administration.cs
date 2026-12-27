@@ -406,7 +406,7 @@ public sealed class SettingsPage : PageViewModel
                 new BackstageItemVm("frais", "Catégories de frais", MaterialIconKind.TagMultipleOutline, "ToneGreen"),
             ]
             : [];
-        if (Shell.Can(Perm.SettingsWrite) && Shell.Can(Perm.StaffManage))
+        if (Shell.CanAdministerAttendance)
             SchoolSections = [.. SchoolSections, new BackstageItemVm("presences", "Localisation et présences", MaterialIconKind.ClockCheckOutline, "ToneTeal")];
         OpenAttendanceAdministration = new AsyncCommand(Shell.OpenAttendanceAdministrationAsync);
         AttendanceConfiguration = new NativeAttendanceViewModel(Shell, administration: true, () =>

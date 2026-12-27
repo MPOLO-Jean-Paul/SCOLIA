@@ -1039,6 +1039,14 @@ public static class ScoliaEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return result;
         });
+        g.MapGet("/pointage/historique", async (DateOnly date, StaffAttendanceService attendance, ScoliaDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            await using var snapshot = await db.Database.BeginTransactionAsync(ct);
+            var result = await attendance.HistoryAsync(date, ct);
+            await snapshot.CommitAsync(ct);
+            http.Response.Headers.CacheControl = "no-store";
+            return result;
+        }).RequireAuthorization(Permissions.StaffManage);
         g.MapGet("/pointage/jour", (DateOnly date, StaffAttendanceService s, CancellationToken ct) => s.DayOfAllAsync(date, ct));
         g.MapGet("", (StaffService s, CancellationToken ct) => s.ListAsync(ct));
         g.MapPost("", (StaffUpsert input, StaffService s, CancellationToken ct) => s.UpsertAsync(null, input, ct)).RequireAuthorization(Permissions.StaffManage);

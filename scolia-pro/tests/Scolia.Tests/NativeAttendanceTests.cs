@@ -109,4 +109,47 @@ public sealed class NativeAttendanceTests : IDisposable
         Assert.Equal("TEST-COMPTABLE Recette", (await relogged.GetAsync("/api/localisation/moi").Ok()).GetProperty("staffName").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await relogged.GetAsync("/api/localisation/zone")).StatusCode);
     }
+    [Fact]
+    public async Task Secretary_can_replace_zone_and_read_confirmed_traces_without_employee_coordinates()
+    {
+        using var admin = await app.InstalledAdmin();
+        var staff = await CreateStaffAsync(admin, "TEST-GPS");
+        var manual = await CreateStaffAsync(admin, "TEST-MANUEL");
+        await admin.Post("/api/utilisateurs", new { userName = "geo.trace", displayName = "Prof Trace", role = "Enseignant",
+            password = "Provisoire1", staffMemberId = staff }).Ok();
+        using var teacher = await app.FirstLogin("geo.trace", "Provisoire1", "MonCode2026!");
+        var school = (await admin.GetAsync("/api/localisation/zone").Ok()).GetProperty("schoolId").GetGuid();
+        var original = await admin.Put("/api/localisation/zone", new { schoolId = school, expectedVersion = (Guid?)null,
+            radiusMeters = 30, fix = Fix(), currentPassword = "Scolia2026!" }).Ok();
+        var first = original.GetProperty("version").GetGuid();
+        var changed = await admin.Put("/api/localisation/zone", new { schoolId = school, expectedVersion = first,
+            radiusMeters = 50, fix = Fix(latitude: -11.42001), currentPassword = "Scolia2026!" }).Ok();
+        var second = changed.GetProperty("version").GetGuid();
+        Assert.NotEqual(first, second);
+        Assert.Equal(50, changed.GetProperty("radiusMeters").GetInt32());
+        Assert.Equal(second, (await admin.GetAsync("/api/localisation/zone").Ok()).GetProperty("version").GetGuid());
+        var stale = new { schoolId = school, zoneVersion = first, fix = Fix() };
+        Assert.Equal(HttpStatusCode.Conflict, (await teacher.Post("/api/localisation/moi/signature/Entree", stale)).StatusCode);
+        await teacher.Post("/api/localisation/moi/signature/Entree", new { schoolId = school, zoneVersion = second, fix = Fix() }).Ok();
+        await admin.Post($"/api/personnel/{manual}/signature/Entree", new { }).Ok();
+        var today = (await teacher.GetAsync("/api/localisation/moi").Ok()).GetProperty("today").GetProperty("date").GetString();
+        var path = $"/api/personnel/pointage/historique?date={today}";
+        using var anonymous = app.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.GetAsync(path)).StatusCode);
+        var history = await admin.GetAsync(path).Ok();
+        Assert.Equal(school, history.GetProperty("schoolId").GetGuid());
+        Assert.Equal(today, history.GetProperty("date").GetString());
+        var rows = history.GetProperty("members").EnumerateArray().ToArray();
+        Assert.Equal("GPS", rows.Single(r => r.GetProperty("id").GetGuid() == staff).GetProperty("day").GetProperty("entrySource").GetString());
+        Assert.Equal("Manuel", rows.Single(r => r.GetProperty("id").GetGuid() == manual).GetProperty("day").GetProperty("entrySource").GetString());
+        Assert.Contains(rows, row => row.GetProperty("day").GetProperty("entry").ValueKind == System.Text.Json.JsonValueKind.String);
+        Assert.DoesNotContain("latitude", history.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("longitude", history.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("locationMeasuredAt", history.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("baseSalary", history.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var own = await teacher.GetAsync("/api/localisation/moi").Ok();
+        Assert.DoesNotContain("TEST-MANUEL", own.GetRawText(), StringComparison.Ordinal);
+    }
+
 }

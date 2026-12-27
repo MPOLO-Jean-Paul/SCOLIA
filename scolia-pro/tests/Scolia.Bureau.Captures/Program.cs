@@ -3031,7 +3031,13 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
         };
         try
         {
-            Wait(shell.Open(() => new SettingsPage(shell, "presences")));
+            Wait(shell.OpenPointageAsync());
+            if (shell.Current is not NativePointagePage initialPointage) throw new InvalidOperationException("Mon pointage est introuvable.");
+            Wait(initialPointage.Panel.Refresh.ExecuteAsync());
+            if (!initialPointage.Panel.ShowAdministrationShortcut)
+                throw new InvalidOperationException("Le secrétariat ne voit pas l’accès direct à l’administration.");
+            Save(window, $"pointage-raccourci-secretariat-{suffix}.png");
+            Wait(initialPointage.Panel.Administer.ExecuteAsync());
             if (shell.Current is not SettingsPage { IsAttendanceAdministration: true } settingsPage)
                 throw new InvalidOperationException("La rubrique de présence est introuvable.");
             var panel = settingsPage.AttendanceConfiguration;
@@ -3044,7 +3050,7 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             Save(window, $"pointage-admin-zone-{suffix}.png");
             var saving = panel.Save.ExecuteAsync();
             for (var i = 0; i < 150 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(20));
-            if (shell.Dialog is not FormViewModel confirmation || confirmation.Title != "Enregistrer la zone de présence")
+            if (shell.Dialog is not FormViewModel confirmation || confirmation.Title is not ("Enregistrer la zone de présence" or "Modifier la zone de présence"))
                 throw new InvalidOperationException("La confirmation du compte scolaire courant est absente.");
             Save(window, $"pointage-admin-validation-{suffix}.png");
             confirmation.Find("code").Text = password;
@@ -3056,6 +3062,41 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             if (!panel.Message.Contains("Position autorisée", StringComparison.Ordinal))
                 throw new InvalidOperationException("Le serveur scolaire n'a pas vérifié la zone : " + panel.Message);
             Save(window, $"pointage-admin-configuration-enregistree-{suffix}.png");
+            // Modifier l'ancienne zone sans nouvelle connexion ni changement de compte.
+            panel.Radius = panel.Radius == "40" ? "45" : "40";
+            Wait(panel.Capture.ExecuteAsync());
+            if (!panel.CanSave || !panel.ZoneConfigured || panel.SaveLabel != "Enregistrer la modification")
+                throw new InvalidOperationException("Modification de la zone non disponible.");
+            var modifying = panel.Save.ExecuteAsync();
+            for (var i = 0; i < 150 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(20));
+            if (shell.Dialog is not FormViewModel edit || edit.Title != "Modifier la zone de présence")
+                throw new InvalidOperationException("Confirmation de modification absente.");
+            edit.Find("code").Text = password;
+            Wait(edit.Submit.ExecuteAsync());
+            if (shell.Dialog is not null) throw new InvalidOperationException("La zone modifiée n'a pas été enregistrée : " + edit.Error);
+            Wait(modifying);
+            Wait(panel.Check.ExecuteAsync());
+            if (!panel.Message.Contains("Position autorisée", StringComparison.Ordinal))
+                throw new InvalidOperationException("La nouvelle zone n'est pas vérifiée.");
+            Save(window, $"pointage-admin-zone-modifiee-{suffix}.png");
+            Wait(panel.Register.ExecuteAsync());
+            if (shell.Current is not StaffAttendancePage register || !register.CanReadHistory)
+                throw new InvalidOperationException("Registre du secrétariat inaccessible.");
+            var choosing = register.ChooseDate.ExecuteAsync();
+            for (var i = 0; i < 150 && shell.Dialog is not FormViewModel; i++) Wait(Task.Delay(20));
+            if (shell.Dialog is not FormViewModel dateForm || dateForm.Title != "Consulter une journée")
+                throw new InvalidOperationException("Le filtre de date est introuvable.");
+            Save(window, $"pointage-registre-filtre-date-{suffix}.png");
+            Wait(dateForm.Submit.ExecuteAsync()); Wait(choosing);
+            if (!register.HistoryMode || !register.HistoryMessage.Contains("Registre confirmé", StringComparison.Ordinal))
+                throw new InvalidOperationException("Le registre historique n'a pas été confirmé.");
+            Save(window, $"pointage-registre-historique-{suffix}.png");
+            register.Search = "zzz sans correspondance";
+            if (!register.Empty) throw new InvalidOperationException("Le filtre de travailleurs n’a pas été appliqué.");
+            register.Search = string.Empty;
+            Wait(register.ReturnToday.ExecuteAsync());
+            if (register.HistoryMode) throw new InvalidOperationException("Le retour au registre actuel a échoué.");
+            visited.Add("NativeAttendanceHistory");
             Wait(shell.OpenPointageAsync());
             if (shell.HasSharedSchool || shell.Current is not NativePointagePage pointage)
                 throw new InvalidOperationException("Le pointage ouvre encore une autre authentification.");
