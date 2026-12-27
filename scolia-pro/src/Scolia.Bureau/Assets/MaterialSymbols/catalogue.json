@@ -21,7 +21,8 @@
     "ContentSaveOutline",
     "BackupRestore",
     "Whatsapp",
-    "MicrosoftExcel"
+    "MicrosoftExcel",
+    "FileImportOutline"
   ],
   "symbols": {
     "Home": "home",
@@ -103,6 +104,8 @@
     "VolumeHigh": "volume_up",
     "Brightness6": "brightness_6",
     "Lan": "lan",
-    "BackupRestore": "settings_backup_restore"
+    "BackupRestore": "settings_backup_restore",
+    "OfficeBuilding": "apartment",
+    "FileImportOutline": "download"
   }
 }
