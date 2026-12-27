@@ -3750,6 +3750,7 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         prefs.Scale = originalScale;
     }
     RenderRole("ouverture");
+    Scolia.Bureau.Captures.SchoolCarouselCapture.Verify(window, shell, CheckRole, RenderRole, Wait);
     if (Preferences.MobileLayout && shell.PhoneBottomTabs && shell.PhoneTabs.Count > 0)
     {
         var initialTab = shell.PhoneSwipeTabIndex;

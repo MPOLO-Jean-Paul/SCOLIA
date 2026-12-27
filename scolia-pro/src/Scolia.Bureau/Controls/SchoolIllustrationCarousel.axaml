@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             x:Class="Scolia.Bureau.Controls.SchoolIllustrationCarousel"
+             Classes="swipeexcluded">
+  <Border Background="{DynamicResource PhoneSurfaceBrush}" BorderBrush="{DynamicResource PhoneDividerBrush}"
+          BorderThickness="1" CornerRadius="24" Padding="12" ClipToBounds="True">
+    <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Text="La vie scolaire" Classes="mobilesection" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button x:Name="PlayButton" Grid.Column="1" Classes="phoneicon noripple" Width="48" Height="48"
+                Click="OnTogglePlayback" AutomationProperties.Name="Mettre le carrousel en pause" ToolTip.Tip="Mettre le carrousel en pause">
+          <mi:MaterialIcon x:Name="PlayIcon" Kind="Pause" Width="20" Height="20" />
+        </Button>
+      </Grid>
+      <Border x:Name="ImageArea" Background="{DynamicResource PhoneBgBrush}" CornerRadius="16" ClipToBounds="True" Height="168">
+        <!-- Les illustrations locales sont décodées au besoin et libérées hors écran. -->
+        <TransitioningContentControl x:Name="SlideHost" IsHitTestVisible="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+      </Border>
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="4">
+        <Button x:Name="PreviousButton" Classes="phoneicon" Width="48" Height="48" Click="OnPrevious"
+                AutomationProperties.Name="Illustration précédente" ToolTip.Tip="Illustration précédente">
+          <mi:MaterialIcon Kind="ChevronLeft" Width="20" Height="20" />
+        </Button>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="3">
+          <TextBlock x:Name="SlideCaption" Classes="mobilebody" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+          <TextBlock x:Name="SlidePosition" Classes="mobiledetail" TextAlignment="Center" />
+        </StackPanel>
+        <Button x:Name="NextButton" Grid.Column="2" Classes="phoneicon" Width="48" Height="48" Click="OnNext"
+                AutomationProperties.Name="Illustration suivante" ToolTip.Tip="Illustration suivante">
+          <mi:MaterialIcon Kind="ChevronRight" Width="20" Height="20" />
+        </Button>
+      </Grid>
+    </StackPanel>
+  </Border>
+</UserControl>

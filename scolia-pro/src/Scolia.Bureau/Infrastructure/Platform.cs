@@ -116,6 +116,10 @@ public static class Platform
     public static event Action? AppResumed;
     public static void NotifyAppResumed() => AppResumed?.Invoke();
 
+    /// <summary>Visibilité effective de l'application pour les présentations facultatives (pas de synchronisation).</summary>
+    public static event Action<bool>? PresentationChanged;
+    public static void NotifyPresentationChanged(bool foreground) => PresentationChanged?.Invoke(foreground);
+
 
     /// <summary>Dossier où les documents sont enregistrés sur le téléphone.</summary>
     public static string? DocumentsFolder { get; set; }

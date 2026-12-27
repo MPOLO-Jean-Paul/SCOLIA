@@ -98,6 +98,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         StartupTrace.Mark("activity-resume-enter");
         base.OnResume();
         AndroidAlerts.SetForeground(true);
+        ScoliaPlatform.NotifyPresentationChanged(true);
 #if SCOLIA_FLUTTER_UI
         flutterHost ??= new FlutterActivityHost(this);
 #endif
@@ -141,6 +142,7 @@ public sealed class MainActivity : AvaloniaMainActivity
 #endif
         AndroidAppUpdates.OnPause(this);
         AndroidAlerts.SetForeground(false);
+        ScoliaPlatform.NotifyPresentationChanged(false);
         startup?.SetActive(false);
         MobilePlatform.HoldMulticast(false);
         // Vérifier la connexion depuis le service, deux secondes APRÈS la disparition

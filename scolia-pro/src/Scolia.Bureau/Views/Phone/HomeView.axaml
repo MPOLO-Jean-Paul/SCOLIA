@@ -4,8 +4,8 @@
              xmlns:mi="using:Material.Icons.Avalonia"
              xmlns:c="using:Scolia.Bureau.Controls"
              x:Class="Scolia.Bureau.Views.Phone.HomeView">
-  <!-- Accueil Fluent : une surface de travail et non un menu de grandes illustrations.
-       Le conteneur PhoneFrame garde l'unique défilement vertical. -->
+  <!-- L'espace de travail reste prioritaire; les illustrations facultatives ne remplacent que
+       la présentation des encaissements récents. Le PhoneFrame garde l'unique défilement vertical. -->
   <UserControl.Styles>
     <Style Selector="Border.workpanel">
       <Setter Property="Background" Value="{DynamicResource PhoneSurfaceBrush}" />
@@ -194,7 +194,34 @@
         </StackPanel>
       </Border>
     </StackPanel>
-    <StackPanel Spacing="{DynamicResource ContentGap8}" IsVisible="{Binding OverviewAvailable}">
+    <c:SchoolIllustrationCarousel x:Name="SchoolCarousel" />
+    <Border x:Name="RecentReceiptsLink" Classes="workpanel" Padding="4">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="CanReadRecentReceipts" />
+          <Binding ElementName="SchoolCarousel" Path="HasSlides" />
+        </MultiBinding>
+      </Border.IsVisible>
+      <Button Classes="workrow" Command="{Binding OpenRecentReceipts}"
+              AutomationProperties.Name="Consulter les encaissements récents">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <mi:MaterialIcon Kind="ReceiptTextOutline" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}" />
+          <StackPanel Grid.Column="1" Spacing="3">
+            <TextBlock Text="Encaissements récents" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Consulter le journal des reçus" Classes="mobiledetail" />
+          </StackPanel>
+          <PathIcon Grid.Column="2" Data="{x:Static infra:HomeGlyphs.Chevron}" Width="18" Height="18"
+                    Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+        </Grid>
+      </Button>
+    </Border>
+    <StackPanel x:Name="RecentReceiptsFallback" Spacing="{DynamicResource ContentGap8}">
+      <StackPanel.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="OverviewAvailable" />
+          <Binding ElementName="SchoolCarousel" Path="!HasSlides" />
+        </MultiBinding>
+      </StackPanel.IsVisible>
       <TextBlock Text="Encaissements récents" Classes="worksection" />
       <TextBlock Text="{Binding TodayLine}" IsVisible="{Binding HasTodayLine}" Classes="muted" TextWrapping="Wrap" />
       <Border Classes="workpanel" Padding="4">
