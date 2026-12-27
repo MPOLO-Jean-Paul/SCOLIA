@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 
 namespace Scolia.MultiSchoolCoordinator;
 
@@ -12,12 +13,12 @@ public enum AuthorityStatus { Unassigned, ExternalPhone }
 
 public sealed record SchoolEntry(Guid SchoolId, SchoolOrigin Origin, AuthorityStatus Authority,
     EnrollmentStatus Enrollment, int Port, string TimeZone, DateTimeOffset CreatedAtUtc,
-    string? InvitationDigest = null, DateTimeOffset? InvitationExpiresUtc = null);
+    string? InvitationDigest = null, DateTimeOffset? InvitationExpiresUtc = null, bool DatabasePrepared = false);
 public sealed record SchoolPlan(Guid SchoolId, SchoolOrigin Origin, AuthorityStatus Authority, EnrollmentStatus Enrollment,
     int LoopbackPort, string UnixAccount, string DataDirectory, string PrivateLinkPath, string UnitName, string TimeZone,
-    bool MayStart, string Gate);
+    bool MayStart, string Gate, bool DatabasePrepared = false);
 public sealed record CoordinatorHealth(string Status, int Schools, int Enrolled, int ExternalAuthorities, int PendingCentralAuthorities,
-    int ActiveCentralAuthorities);
+    int ActiveCentralAuthorities, int PreparedDatabases = 0);
 internal sealed record RegistryFile(int Version, List<SchoolEntry> Schools);
 
 /// <summary>
@@ -101,6 +102,73 @@ public sealed class SchoolRegistry
         }
     }
 
+    /// <summary>Reserved private workspace for a single local bootstrap, never an existing school's storage.</summary>
+    internal string CreateBootstrapStage()
+    {
+        using var lease = Acquire();
+        _ = Read();
+        var path = Path.Combine(tenantsRoot, ".bootstrap-" + Guid.NewGuid().ToString("N"));
+        if (PathExists(path)) throw new IOException("Collision de préparation.");
+        EnsurePrivateDirectory(path, create: true);
+        EnsurePrivateDirectory(Path.Combine(path, "data"), create: true);
+        return path;
+    }
+
+    /// <summary>
+    /// Adopts only a workspace created by the local bootstrapper. The GUID is read from the
+    /// database created by the real SetupService, never supplied by a remote caller.
+    /// Data is already stopped/closed before this atomic move. The central writer gate stays closed.
+    /// </summary>
+    internal SchoolPlan AdoptBootstrapStage(string stage, Guid schoolId, string timeZone)
+    {
+        NeedSchoolId(schoolId);
+        ValidateTimeZone(timeZone);
+        using var lease = Acquire();
+        var state = Read();
+        if (Path.GetDirectoryName(stage) != tenantsRoot ||
+            Path.GetFileName(stage) is not { } name || !name.StartsWith(".bootstrap-", StringComparison.Ordinal) ||
+            !Guid.TryParseExact(name[".bootstrap-".Length..], "N", out _))
+            throw new ArgumentException("Dossier de préparation non issu du coordinateur.");
+        EnsurePrivateDirectory(stage, create: false);
+        var data = Path.Combine(stage, "data");
+        EnsurePrivateDirectory(data, create: false);
+        if (PathExists(Path.Combine(data, "autorite-retiree.json")))
+            throw new InvalidOperationException("Une autorité retirée ne peut pas être un nouvel établissement.");
+        var database = Path.Combine(data, "scolia.db");
+        RejectLink(database);
+        if (!File.Exists(database)) throw new InvalidDataException("Base native préparée absente.");
+        // Do not trust the bootstrap result alone: check the identity in the closed database.
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = database, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA quick_check";
+            if (command.ExecuteScalar() as string != "ok") throw new InvalidDataException("Intégrité de la base non confirmée.");
+            command.CommandText = "SELECT Id FROM Etablissement LIMIT 2";
+            using var reader = command.ExecuteReader();
+            if (!reader.Read() || !Guid.TryParse(reader.GetString(0), out var actual) || actual != schoolId || reader.Read())
+                throw new InvalidDataException("Identité native d'établissement inattendue.");
+        }
+        if (state.Schools.Any(s => s.SchoolId == schoolId || UnixAccount(s.SchoolId) == UnixAccount(schoolId)))
+            throw new InvalidOperationException("Identité ou compte Unix déjà réservé.");
+        var used = state.Schools.Select(s => s.Port).ToHashSet();
+        var port = Enumerable.Range(FirstPort, LastPort - FirstPort + 1).FirstOrDefault(p => !used.Contains(p));
+        if (port == 0) throw new InvalidOperationException("Capacité du coordinateur atteinte.");
+        var destination = TenantDirectory(schoolId);
+        if (PathExists(destination)) throw new InvalidOperationException("Dossier scolaire déjà présent.");
+        var entry = new SchoolEntry(schoolId, SchoolOrigin.NewSchool, AuthorityStatus.Unassigned,
+            EnrollmentStatus.Prepared, port, timeZone, clock.GetUtcNow(), DatabasePrepared: true);
+        // Same filesystem, unique destination. If the manifest write fails, leave an orphan for
+        // supervised recovery, never silently delete the school or use it as an active authority.
+        Directory.Move(stage, destination);
+        state.Schools.Add(entry);
+        Write(state);
+        return PlanOf(entry);
+    }
+
     /// <summary>Local administrator issues a one-time proof; only its digest is persisted.</summary>
     public string IssueInvitation(Guid schoolId)
     {
@@ -152,7 +220,7 @@ public sealed class SchoolRegistry
         var schools = Read().Schools;
         return new("ok", schools.Count, schools.Count(s => s.Enrollment == EnrollmentStatus.Enrolled),
             schools.Count(s => s.Authority == AuthorityStatus.ExternalPhone),
-            schools.Count(s => s.Authority == AuthorityStatus.Unassigned), 0);
+            schools.Count(s => s.Authority == AuthorityStatus.Unassigned), 0, schools.Count(s => s.DatabasePrepared));
     }
 
     /// <summary>Fail closed: phase one cannot activate any central school writer, including an enrolled one.</summary>
@@ -172,7 +240,7 @@ public sealed class SchoolRegistry
             "scolia-school-" + entry.SchoolId.ToString("N") + ".service", entry.TimeZone, false,
             entry.Authority == AuthorityStatus.ExternalPhone
                 ? "Le téléphone reste seul serveur écrivain. Transfert d'autorité approuvé requis ; aucune activation."
-                : "Initialisation centrale, licence, sauvegarde et test du processus par école requis ; aucune activation.");
+                : "Licence, sauvegarde et validation d’activation requises ; aucune autorité centrale active.", entry.DatabasePrepared);
     }
 
     private FileStream Acquire()
@@ -210,11 +278,19 @@ public sealed class SchoolRegistry
             ValidateTimeZone(s.TimeZone);
             if (s.Port is < FirstPort or > LastPort || !Enum.IsDefined(s.Origin) || !Enum.IsDefined(s.Enrollment) ||
                 s.Authority != (s.Origin == SchoolOrigin.ExistingPhone ? AuthorityStatus.ExternalPhone : AuthorityStatus.Unassigned) ||
+                (s.DatabasePrepared && s.Origin != SchoolOrigin.NewSchool) ||
                 (s.Enrollment == EnrollmentStatus.InvitationIssued) != (s.InvitationDigest is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit) && s.InvitationExpiresUtc.HasValue) ||
                 (s.Enrollment != EnrollmentStatus.InvitationIssued && (s.InvitationDigest is not null || s.InvitationExpiresUtc is not null)))
                 throw new InvalidDataException("État d'école incohérent.");
             EnsurePrivateDirectory(TenantDirectory(s.SchoolId), create: false);
-            EnsurePrivateDirectory(Path.Combine(TenantDirectory(s.SchoolId), "data"), create: false);
+            var schoolData = Path.Combine(TenantDirectory(s.SchoolId), "data");
+            EnsurePrivateDirectory(schoolData, create: false);
+            if (s.DatabasePrepared)
+            {
+                var db = Path.Combine(schoolData, "scolia.db");
+                RejectLink(db);
+                if (!File.Exists(db)) throw new InvalidDataException("Base scolaire préparée absente.");
+            }
         }
         return value;
     }
@@ -255,7 +331,7 @@ public sealed class SchoolRegistry
         if (id == Guid.Empty) throw new ArgumentException("GUID scolaire obligatoire.");
     }
 
-    private static void ValidateTimeZone(string zone)
+    internal static void ValidateTimeZone(string zone)
     {
         if (string.IsNullOrWhiteSpace(zone) || zone.Length > 80 || zone.Contains("..", StringComparison.Ordinal) ||
             !zone.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '_' or '-' or '+'))

@@ -9,6 +9,9 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <Using Include="Xunit" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/Scolia.MultiSchoolCoordinator/Scolia.MultiSchoolCoordinator.csproj" />
+    <ProjectReference Include="../../src/Scolia.DedicatedHost/Scolia.DedicatedHost.csproj" Aliases="dedicated" />
+    <ProjectReference Include="../../src/Scolia.Relay/Scolia.Relay.csproj" Aliases="relay" />
   </ItemGroup>
 </Project>
