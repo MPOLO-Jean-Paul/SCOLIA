@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Scolia.Bureau.Views.LeadershipListView">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="0,0,4,8" Spacing="12">
+      <Border Classes="desktopgroup" Padding="12" IsVisible="{Binding HasHint}">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="muted" Text="{Binding Hint}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Classes="muted" Text="Aucune donnée pour la sélection actuelle." IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Margin="8"/>
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="desktopgroup" Margin="0,0,0,8" Padding="14">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Status}" Classes="muted" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

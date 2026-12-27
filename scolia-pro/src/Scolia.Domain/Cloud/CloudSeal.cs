@@ -191,6 +191,9 @@ public static class CloudOperationRules
         if (method == "POST" && parts.Length == 5 && parts[0] == "api" && parts[1] == "enseignant"
             && parts[2] == "cours" && Guid.TryParseExact(parts[3], "D", out _) && parts[4] == "cahier")
             return true;
+        // Appel quotidien : uniquement la mutation du registre d'une promotion, date et révision dans le corps.
+        if (method == "PUT" && parts.Length == 4 && parts[0] == "api" && parts[1] == "enseignant"
+            && parts[2] == "presences" && Guid.TryParseExact(parts[3], "D", out _)) return true;
         return Daily.Any(prefix => path.StartsWith(prefix, StringComparison.Ordinal)
             && (path.Length == prefix.Length || path[prefix.Length] is '/' or '?'));
     }

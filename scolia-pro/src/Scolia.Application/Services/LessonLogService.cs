@@ -47,8 +47,8 @@ public sealed class LessonLogService(IAppDbContext db, IWriteGate gate, IAuditLo
 
     private async Task<(AcademicYear Year, Course Course, CourseAssignment? Assignment)> AccessAsync(Guid id, bool write, CancellationToken ct)
     {
-        var adminRead = !write && user.HasPermission(Permissions.AcademicsRead);
-        if (!adminRead && !user.HasPermission(Permissions.MarksEncode)) throw new ForbiddenException("Accès au cahier refusé.");
+        var adminRead = !write && (await EffectivePermissions.AllowsAsync(db,user,Permissions.AcademicsRead,ct) || await EffectivePermissions.AllowsAsync(db,user,Permissions.CourseProgressRead,ct));
+        if (!adminRead && !await EffectivePermissions.AllowsAsync(db,user,Permissions.MarksEncode,ct)) throw new ForbiddenException("Accès au cahier refusé.");
         var year = await YearContext.CurrentAsync(db, ct);
         var course = await db.Courses.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.AcademicYearId == year.Id, ct)
             ?? throw new NotFoundException("Cours introuvable dans l'année courante.");

@@ -28,7 +28,9 @@ jobs:
     env:
       Scolia__Licence__AutomaticRegistration: 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Les recettes natives complètes peuvent excéder 40 minutes sur un runner standard.
+    # Conserver toutes les vérifications, sans modifier le type de runner.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5

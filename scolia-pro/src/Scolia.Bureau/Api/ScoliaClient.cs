@@ -450,7 +450,7 @@ public sealed partial class ScoliaClient : IDisposable
             var result = await Task.Run(() =>
             {
                 var saved = canCache ? sourceStore?.ReadSnapshotFor(sourceUser, path, sourceGeneration)?.Json : null;
-                var local = sourceStore is null ? null : Infrastructure.OfflineReplica.Project(path, saved, sourceStore);
+                var local = sourceStore is null ? null : Infrastructure.OfflineReplica.Project(path, saved, sourceStore, allowNewAttendanceDate: true);
                 if (local is null) throw new OfflineException(message);
                 return JsonSerializer.Deserialize<T>(local, Json.Options)!;
             }, ct);
@@ -677,7 +677,10 @@ public sealed partial class ScoliaClient : IDisposable
                 throw new ApiException("Pointage non confirmé. Actualisez l'état auprès du serveur.", 202);
             }
             if (durable is not null && sourceStore is not null)
+            {
+                await ConfirmDailyAttendanceCacheAsync(sourceStore, sourceUser, durable, response, ct);
                 await Task.Run(() => sourceStore.SentFor(sourceUser, durable.Id), ct);
+            }
             return response;
         }
         catch (Exception ex) when (IsDisconnected(ex, ct))
@@ -772,6 +775,7 @@ public sealed partial class ScoliaClient : IDisposable
                     break; // Reçu mais pas encore confirmé par le moteur métier.
                 if (response.IsSuccessStatusCode)
                 {
+                    await ConfirmDailyAttendanceCacheAsync(flushingStore, flushingUser, item, response, ct);
                     flushingStore.SentFor(flushingUser, item.Id);
                     sent++;
                     continue;
@@ -799,6 +803,29 @@ public sealed partial class ScoliaClient : IDisposable
         return (sent, refused);
         }
         finally { flushGate.Release(); }
+    }
+
+    private static async Task ConfirmDailyAttendanceCacheAsync(Infrastructure.OfflineStore store, string account,
+        Infrastructure.OutboxItem item, HttpResponseMessage response, CancellationToken ct)
+    {
+        if (!Infrastructure.OfflineReplica.IsDailyAttendancePath(item.Path) || item.Method != "PUT" ||
+            !string.Equals(store.User, account, StringComparison.Ordinal)) return;
+        var generation = store.ReadGeneration;
+        try
+        {
+            var input = JsonSerializer.Deserialize<DailyAttendanceInputDto>(item.Body, Json.Options);
+            var receipt = JsonSerializer.Deserialize<DailyAttendanceReceiptDto>(await response.Content.ReadAsByteArrayAsync(ct), Json.Options);
+            if (store.ReadGeneration != generation || store.User != account) return;
+            var snapshot = store.ReadSnapshotFor(account,item.Path,generation)?.Json;
+            var confirmed = input is not null && receipt is not null
+                ? Infrastructure.OfflineReplica.ConfirmDailyAttendance(snapshot,input,receipt) : null;
+            if (confirmed is null) store.RemovePageFor(account,item.Path);
+            else store.SaveReadSnapshotFor(account,item.Path,confirmed,false,generation);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException or NotSupportedException)
+        {
+            if (store.ReadGeneration == generation && store.User == account) store.RemovePageFor(account,item.Path);
+        }
     }
 
     /// <summary>Réponses HTTP non définitives qui exigent une reprise sans perte.</summary>
@@ -853,6 +880,7 @@ public sealed partial class ScoliaClient : IDisposable
         _ when path == "api/deliberation/cotes-par-code" => "Encodage d'une note anonyme",
         _ when method == HttpMethod.Post && path.StartsWith("api/enseignant/cours/", StringComparison.Ordinal)
             && path.EndsWith("/cahier", StringComparison.Ordinal) => "Séance du cahier de matières",
+        _ when Infrastructure.OfflineReplica.IsDailyAttendancePath(path) => "Appel quotidien des apprenants",
         _ when path.StartsWith("api/scolarite/presences", StringComparison.Ordinal) => "Appel des présences",
         _ when path.StartsWith("api/scolarite/discipline", StringComparison.Ordinal) => "Discipline",
         _ when path.StartsWith("api/scolarite/evaluations", StringComparison.Ordinal) => "Notes",

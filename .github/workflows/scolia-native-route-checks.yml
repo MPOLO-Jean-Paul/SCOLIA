@@ -45,7 +45,7 @@ jobs:
         env:
           XDG_CONFIG_HOME: ${{ runner.temp }}/scolia-routes-offline
         run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/routes-actions/hors-ligne http://127.0.0.1:1/ inutilise routes-actions
-      - name: Quatre métiers, gestion mixte et séparée, base de données de recette
+      - name: Six métiers (huit comptes), gestion mixte et séparée, base de recette
         shell: bash
         run: |
           set -euo pipefail
@@ -59,7 +59,10 @@ jobs:
               dotnet src/Scolia.Api/bin/Release/net10.0/SCOLIA-Serveur.dll > "$folder/server.log" 2>&1 &
             server=$!
             trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
-            node scripts/audit/preparer-roles.mjs "http://127.0.0.1:$port/" "$mode"
+            node scripts/audit/preparer-roles.mjs "http://127.0.0.1:$port/" "$mode" --leadership
+            # La recette crée huit sessions puis ouvre huit comptes. Respecter le
+            # vrai seuil de connexion (10 tentatives/minute par IP), sans le désactiver.
+            sleep 65
             XDG_CONFIG_HOME="$folder/client-config" dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- \
               "artifacts/routes-actions/$mode" "http://127.0.0.1:$port/" 'Scolia2026!' routes-actions
             kill "$server" 2>/dev/null || true

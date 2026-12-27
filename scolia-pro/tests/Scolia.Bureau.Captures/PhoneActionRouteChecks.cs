@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.IO.Compression;
+using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -9,6 +11,8 @@ using Scolia.Bureau.Infrastructure;
 using Scolia.Bureau.Ribbon;
 using Scolia.Bureau.ViewModels;
 using Scolia.Bureau.Views;
+using Scolia.Domain.Security;
+using Scolia.Domain.School;
 
 internal static class PhoneActionRouteChecks
 {
@@ -58,16 +62,21 @@ internal static class PhoneActionRouteChecks
             clickMethod.Invoke(button, null);
             Pump();
         }
-        Type[] homes = [typeof(HomePage), typeof(HomePage), typeof(TeacherHomePage), typeof(PromoterDashboardPage)];
-        string[] accounts = ["admin", "comptable", "enseignant", "promoteur"];
-        string[] roles = ["Secretariat", "Comptabilite", "Enseignant", "Promoteur"];
+        Type[] homes = [typeof(HomePage), typeof(HomePage), typeof(TeacherHomePage), typeof(PromoterDashboardPage),
+            typeof(LeadershipHomePage), typeof(LeadershipHomePage), typeof(LeadershipHomePage), typeof(LeadershipHomePage)];
+        string[] accounts = ["admin", "comptable", "enseignant", "promoteur", "proviseur", "prefet", "proviseur-vide", "prefet-vide"];
+        string[] roles = ["Secretariat", "Comptabilite", "Enseignant", "Promoteur", "Proviseur", "Prefet", "Proviseur", "Prefet"];
         string[][] perms = [
             [Perm.StudentsRead, Perm.StudentsWrite, Perm.AcademicsRead, Perm.AcademicsWrite, Perm.PaymentsRead,
                 Perm.PaymentsCreate, Perm.PaymentsCancel, Perm.ReportsRead, Perm.ExpensesWrite, Perm.CashClose,
                 Perm.StaffManage, Perm.StaffRead, Perm.DeliberationManage, Perm.SettingsWrite, Perm.UsersManage,
-                Perm.BackupManage, Perm.AuditRead],
+                Perm.BackupManage, Perm.AuditRead, Permissions.TimetableGridManage],
             [Perm.StudentsRead, Perm.StudentFinanceRead, Perm.PaymentsRead, Perm.PaymentsCreate, Perm.PaymentsCancel, Perm.ReportsRead, Perm.ExpensesWrite, Perm.CashClose, Perm.AuditRead, Perm.StaffRead, Perm.PayrollManage],
-            [Perm.MarksEncode, Perm.JuryEncode], [Perm.PilotageRead]
+            [Perm.MarksEncode, Perm.JuryEncode], [Perm.PilotageRead],
+            Permissions.For(Role.Proviseur, institutionType: InstitutionProfiles.ItmIm).ToArray(),
+            Permissions.For(Role.Prefet, institutionType: InstitutionProfiles.ItmIm).ToArray(),
+            Permissions.For(Role.Proviseur, institutionType: InstitutionProfiles.ItmIm).ToArray(),
+            Permissions.For(Role.Prefet, institutionType: InstitutionProfiles.ItmIm).ToArray()
         ];
         for (var index = 0; index < accounts.Length; index++)
         {
@@ -80,7 +89,7 @@ internal static class PhoneActionRouteChecks
                     "École fictive", "Recette", "2026-2027", "FC", "+243", PermissionPolicyVersion: 2);
                 typeof(ShellViewModel).GetField("session", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(shell, session);
                 shell.RebuildRibbon();
-                Wait(shell.Open(() => index switch { 2 => new TeacherHomePage(shell), 3 => new PromoterDashboardPage(shell), _ => new HomePage(shell) }));
+                Wait(shell.Open(() => index switch { 2 => new TeacherHomePage(shell), 3 => new PromoterDashboardPage(shell), 4 or 5 or 6 or 7 => new LeadershipHomePage(shell), _ => new HomePage(shell) }));
             }
             else
             {
@@ -180,9 +189,124 @@ internal static class PhoneActionRouteChecks
                     Check(account + " : raccourci Encoder mes cotes → MarksPage", shell.Current is MarksPage);
                 }
             }
+            // La direction conserve deux parcours distincts pour la présence : le registre
+            // de supervision en lecture et son propre appel enseignant. Le vrai clic doit
+            // sélectionner le mode exact, et pas simplement une instance du même type.
+            if (shell.Current is LeadershipHomePage leadership)
+            {
+                var isProviseur = roles[index] == "Proviseur";
+                var expectedCards = new Dictionary<string, (Type Page, string? Title)>(StringComparer.Ordinal)
+                {
+                    ["Mes cours"] = (typeof(TeacherHomePage), null),
+                    ["Horaire de cours"] = (typeof(LeadershipWeekPage), "Horaire hebdomadaire"),
+                    ["État d'avancement"] = (typeof(LeadershipProgressPage), "État d'avancement"),
+                    ["Délégations"] = (typeof(LeadershipReviewPage), "Délégations"),
+                    ["Prestations"] = (typeof(LeadershipReviewPage), "Prestations"),
+                    ["Présences des enseignants"] = (typeof(FormViewModel), "Présences des enseignants"),
+                    ["Présences des apprenants"] = (typeof(TeacherAttendancePage), "Registre des présences")
+                };
+                if (!isProviseur)
+                {
+                    expectedCards["Pilotage financier"] = (typeof(PromoterDashboardPage), null);
+                    expectedCards["Contrats des enseignants"] = (typeof(LeadershipReviewPage), "Contrats des enseignants");
+                    expectedCards["Rémunérations"] = (typeof(LeadershipReviewPage), "Rémunérations");
+                }
+                Check(account + " : ensemble exact des cartes du rôle", leadership.Cards.Select(c => c.Title).Order().SequenceEqual(expectedCards.Keys.Order()));
+                foreach (var (label, destination) in expectedCards)
+                {
+                    Wait(shell.Open(() => new LeadershipHomePage(shell))); Pump();
+                    var card = ((LeadershipHomePage)shell.Current!).Cards.SingleOrDefault(c => c.Title == label);
+                    var button = frame.GetVisualDescendants().OfType<Button>().SingleOrDefault(b =>
+                        ReferenceEquals(b.DataContext, card) && card is not null && ReferenceEquals(b.Command, card.Command) && b.IsEffectivelyVisible);
+                    if (button is null) { Check(account + " : carte " + label + " accessible", false); continue; }
+                    Click(button);
+                    if (destination.Page == typeof(FormViewModel))
+                    {
+                        // La liste nominative est fraîche : elle doit rester indisponible hors ligne,
+                        // et s'ouvrir réellement sur les deux bases de recette connectées.
+                        if (server.Port == 1)
+                        {
+                            Until(() => !shell.Working && shell.Notice is not null, 4);
+                            Check(account + " : carte " + label + " exige le serveur frais, sans action hors ligne",
+                                shell.Current is LeadershipHomePage && shell.Dialog is null && shell.Notice is not null);
+                        }
+                        else
+                        {
+                            Until(() => shell.Dialog is FormViewModel, 8);
+                            Check(account + " : carte " + label + " → sélecteur natif", shell.Dialog is FormViewModel selector && selector.Title == destination.Title);
+                            if (shell.Dialog is FormViewModel openedSelector) openedSelector.Close(false);
+                        }
+                        shell.CloseDialog(); continue;
+                    }
+                    Until(() => shell.Current?.GetType() == destination.Page, 4);
+                    Check(account + " : carte " + label + " → " + destination.Page.Name,
+                        shell.Current?.GetType() == destination.Page && (destination.Title is null || shell.Current.Title == destination.Title));
+                    if (server.Port != 1 && shell.Current is TeacherHomePage ownCourses)
+                    {
+                        var expectedCount = index >= 6 ? 0 : 1;
+                        Until(() => !ownCourses.Busy && ownCourses.Courses.Count == expectedCount, 8);
+                        Check(account + " : uniquement les cours attribués au compte composite (" + expectedCount + ")",
+                            !ownCourses.IsBlocked && ownCourses.Courses.Count == expectedCount && ownCourses.NoCourses == (expectedCount == 0));
+                    }
+                    if (shell.Current is LeadershipWeekPage week)
+                        Check(account + " : planifier et annuler l'horaire réservés au proviseur", week.Actions.Any(a => a.Label == "Planifier un cours") == isProviseur
+                            && week.Actions.Any(a => a.Label == "Annuler une séance") == isProviseur);
+                    if (shell.Current is LeadershipReviewPage review)
+                    {
+                        var canDecide = label == "Délégations" ? isProviseur : !isProviseur;
+                        Check(account + " : validation indépendante « " + label + " »", review.Actions.Any(a => a.Label == "Examiner une demande") == canDecide);
+                        Check(account + " : aucune écriture de paie", review.Actions.All(a => a.Label is not ("Proposer un contrat" or "Préparer un brouillon" or "Importer dans la paie")));
+                    }
+                    if (shell.Current is TeacherAttendancePage attendance)
+                    {
+                        Check(account + " : registre de supervision strictement en lecture", attendance.IsSupervisor && !attendance.CanEdit);
+                        if (server.Port != 1)
+                        {
+                            Until(() => !attendance.Busy && attendance.Promotions.Count > 1, 8);
+                            Check(account + " : supervision de toutes les promotions, même sans cours attribué", attendance.Promotions.Count > 1 && !attendance.CanEdit);
+                        }
+                        var own = shell.PhoneMenuBlocks.SelectMany(b => b.NavigationGroups.SelectMany(g => g.Items.Select(item => (b,g,item))))
+                            .Single(x => x.item.Label == "Présences des apprenants");
+                        if (!EnterBlock(own.b)) { Check(account + " : ouvrir l'appel enseignant après supervision", false); continue; }
+                        if (!own.g.IsExpanded && Find(own.g,"phonecategory") is { } fold) Click(fold);
+                        var target = Find(own.item,"phonerow");
+                        if (target is not null) Click(target);
+                        Until(() => shell.Current is TeacherAttendancePage { IsSupervisor: false } && !shell.PhoneMenuOpen, 4);
+                        Check(account + " : supervision → appel enseignant distinct par vrai clic natif", target is not null
+                            && shell.Current is TeacherAttendancePage { IsSupervisor: false } && !shell.PhoneMenuOpen);
+                        if (server.Port != 1 && shell.Current is TeacherAttendancePage ownAttendance)
+                        {
+                            var expectedCount = index >= 6 ? 0 : 1;
+                            Until(() => !ownAttendance.Busy && ownAttendance.Promotions.Count == expectedCount, 8);
+                            Check(account + " : appel limité aux promotions attribuées (" + expectedCount + ")", !ownAttendance.IsSupervisor
+                                && ownAttendance.Promotions.Count == expectedCount && (expectedCount != 0 || !ownAttendance.CanEdit));
+                        }
+                        // Sens inverse : retour par la véritable entrée de direction, puis
+                        // carte du registre. La lecture ne doit jamais hériter des droits d'appel.
+                        var direction = shell.PhoneMenuBlocks.SelectMany(b => b.NavigationGroups.SelectMany(g => g.Items.Select(item => (b,g,item))))
+                            .Single(x => x.item.Label == "Direction pédagogique");
+                        if (!EnterBlock(direction.b)) { Check(account + " : retour à la direction", false); continue; }
+                        if (!direction.g.IsExpanded && Find(direction.g,"phonecategory") is { } directionFold) Click(directionFold);
+                        var directionButton = Find(direction.item,"phonerow");
+                        if (directionButton is not null) Click(directionButton);
+                        Until(() => shell.Current is LeadershipHomePage && !shell.PhoneMenuOpen, 4);
+                        var supervisorCard = (shell.Current as LeadershipHomePage)?.Cards.SingleOrDefault(c => c.Title == "Présences des apprenants");
+                        var supervisorButton = frame.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => supervisorCard is not null
+                            && ReferenceEquals(b.DataContext, supervisorCard) && ReferenceEquals(b.Command, supervisorCard.Command) && b.IsEffectivelyVisible);
+                        if (supervisorButton is not null) Click(supervisorButton);
+                        Until(() => shell.Current is TeacherAttendancePage { IsSupervisor: true }, 4);
+                        Check(account + " : appel enseignant → direction → supervision en lecture seule", directionButton is not null && supervisorButton is not null
+                            && shell.Current is TeacherAttendancePage { IsSupervisor: true, CanEdit: false });
+                    }
+                }
+            }
             Type ExpectedPage(string label) => label switch
             {
                 "Accueil" => homes[index], "Mon espace" => typeof(TeacherHomePage),
+                "Direction pédagogique" => typeof(LeadershipHomePage),
+                "Horaire hebdomadaire" => typeof(LeadershipWeekPage), "Grille des horaires" => typeof(LeadershipGridPage),
+                "Présences des apprenants" => typeof(TeacherAttendancePage),
+                "Cartes d’élèves" or "Cartes d'élèves" or "Cartes d'étudiants" => typeof(IdentityCardsPage),
                 "Mes cours et cotes" or "Encodage des cotes" => typeof(MarksPage),
                 "Tableau de bord" => typeof(DashboardPage), "Rapports et exports" => typeof(ReportsPage),
                 "Configuration de l’établissement" => typeof(SchoolSettingsPage),
@@ -220,6 +344,10 @@ internal static class PhoneActionRouteChecks
             Check(account + " : Mon pointage ouvre seulement la vue native", shell.Current is NativePointagePage && !shell.PhoneMenuOpen);
             var nav = shell.PhoneMenuBlocks.SelectMany(block => block.NavigationGroups
                 .SelectMany(group => group.Items.Select(item => (block, group, item)))).ToArray();
+            if (index >= 4)
+                Check(account + " : aucun accès au secrétariat, à la paie nominative ni aux données globales", nav.All(x => x.item.PageType != typeof(UsersPage)
+                    && x.item.PageType != typeof(StudentsPage) && x.item.PageType != typeof(ReceiptsPage) && x.item.PageType != typeof(StaffPage)
+                    && x.item.PageType != typeof(DataPage) && x.item.PageType != typeof(DeliberationPage) && x.item.PageType != typeof(LeadershipGridPage)));
             foreach (var (block, group, item) in nav)
             {
                 if (!EnterBlock(block)) { Check(account + " : ouvrir " + block.Title, false); continue; }
@@ -229,7 +357,8 @@ internal static class PhoneActionRouteChecks
                 var expected = ExpectedPage(item.Label);
                 Click(button);
                 Until(() => shell.Current?.GetType() == expected && !shell.PhoneMenuOpen, 1);
-                var ok = item.PageType == expected && shell.Current?.GetType() == expected && !shell.PhoneMenuOpen;
+                var ok = item.PageType == expected && shell.Current?.GetType() == expected && !shell.PhoneMenuOpen
+                    && (item.Label != "Présences des apprenants" || shell.Current is TeacherAttendancePage { IsSupervisor: false });
                 Check(account + " : " + item.Label + " → " + expected.Name + " (réel : " + shell.Current?.GetType().Name + ")", ok);
                 if (!ok && failureCount < 5) Capture(account + "-echec-" + failureCount);
                 if (ok && item.Label is "Rapports et exports" or "Paiements" or "Mes cours et cotes" or "Configuration de l’établissement")
@@ -263,6 +392,21 @@ internal static class PhoneActionRouteChecks
                 ["Modèle d'import"] = "modele-import-scolia.xlsx"
             };
             var openedDocuments = new List<string>();
+            static HashSet<string> WorkbookSheets(string path)
+            {
+                try
+                {
+                    using var zip = ZipFile.OpenRead(path);
+                    var workbook = zip.GetEntry("xl/workbook.xml");
+                    if (workbook is null || zip.GetEntry("[Content_Types].xml") is null ||
+                        !zip.Entries.Any(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal))) return [];
+                    using var stream = workbook.Open();
+                    var xml = XDocument.Load(stream);
+                    return xml.Descendants().Where(e => e.Name.LocalName == "sheet")
+                        .Select(e => (string?)e.Attribute("name")).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or System.Xml.XmlException) { return []; }
+            }
             var documents = Path.Combine(output, account, "documents");
             Platform.DocumentsFolder = documents;
             Platform.OpenFile = path => openedDocuments.Add(path);
@@ -275,10 +419,21 @@ internal static class PhoneActionRouteChecks
             int selectedFiles = 0;
             shell.PickFileHandler = _ => { selectedFiles++; return Task.FromResult<PickedFile?>(null); };
             var offlineActions = new HashSet<string>(["À propos", "Info sur l'application", "Aide et gestes", "Préférences",
-                "Effacer des paiements", "Effacer des dossiers", "Personnel et paie", "Pointage", "Importation du classeur"], StringComparer.Ordinal);
+                "Effacer des paiements", "Effacer des dossiers", "Personnel et paie", "Pointage", "Importation du classeur", "Mon espace"], StringComparer.Ordinal);
             foreach (var (block, group, command) in actions)
             {
                 if (server.Port == 1 && !offlineActions.Contains(command.Label)) continue;
+                // Le banc désactive la synchronisation périodique pour ne pas
+                // modifier le rendu durant le clic. Si une vraie lecture a expiré
+                // sur le runner, vérifier la reprise par la sonde publique du client,
+                // jamais en forçant IsOnline et jamais en répétant une écriture.
+                if (server.Port != 1 && !api.IsOnline)
+                {
+                    var probe = api.IsRunningAsync(); Wait(probe);
+                    var recoveryTrace = $"{account} : sonde après perte de connexion avant {command.Label}, serveur={probe.Result}, online={api.IsOnline}";
+                    report.Add(recoveryTrace); Console.WriteLine(recoveryTrace);
+                    if (!probe.Result || !api.IsOnline) throw new InvalidOperationException("Le serveur synthétique n'est pas joignable avant " + command.Label);
+                }
                 if (!EnterBlock(block)) { Check(account + " : catégorie action " + command.Label, false); continue; }
                 if (Find(group, "phonecategory") is { } fold)
                 {
@@ -294,26 +449,59 @@ internal static class PhoneActionRouteChecks
                 {
                     var load = api.GetAsync<List<BackupDto>>("api/sauvegardes"); Wait(load); backupsBefore = load.Result;
                 }
-                Click(button);
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var doubleExport = command.Label is "Exporter le classeur" or "Modèle d'import";
+                var runningOnSecondClick = false;
+                if (doubleExport)
+                {
+                    // Deux véritables clics immédiatement consécutifs, avant un pompage
+                    // de la boucle UI. Le second ne doit pas lancer un autre export en vol.
+                    clickMethod.Invoke(button, null);
+                    runningOnSecondClick = command.Command is AsyncCommand && !command.Command.CanExecute(null);
+                    if (runningOnSecondClick) clickMethod.Invoke(button, null);
+                    Pump();
+                }
+                else Click(button);
+                void AwaitExportCompletion()
+                {
+                    // Une exportation peut prendre plus que le rendu d'un écran :
+                    // attendre sa commande réelle, pas le premier fichier d'une autre
+                    // action. Même garde de 20 s que Wait() ; ne jamais poursuivre un
+                    // autre export tant que le premier est en cours.
+                    Until(() => command.Command.CanExecute(null), 20);
+                    var trace = $"{account} : fin réelle de {command.Label}, {timer.ElapsedMilliseconds} ms, {openedDocuments.Count - countBefore} document(s)";
+                    report.Add(trace); Console.WriteLine(trace);
+                    if (!command.Command.CanExecute(null)) throw new TimeoutException("Export asynchrone non terminé : " + command.Label);
+                }
                 bool valid;
                 string expected;
                 if (exportFiles.TryGetValue(command.Label, out var file))
                 {
-                    Until(() => openedDocuments.Count > countBefore);
+                    AwaitExportCompletion();
                     expected = file;
                     valid = openedDocuments.Count == countBefore + 1 && Path.GetFileName(openedDocuments[^1]) == file
                         && (file.EndsWith(".pdf", StringComparison.Ordinal) ? File.ReadAllBytes(openedDocuments[^1]).AsSpan(0,4).SequenceEqual("%PDF"u8)
-                            : File.ReadAllBytes(openedDocuments[^1]).AsSpan(0,2).SequenceEqual("PK"u8));
+                            : File.ReadAllBytes(openedDocuments[^1]).AsSpan(0,2).SequenceEqual("PK"u8) && WorkbookSheets(openedDocuments[^1]).Count > 0);
+                    if (valid && command.Label == "Modèle d'import")
+                        valid = WorkbookSheets(openedDocuments[^1]).SetEquals(new[] { "NOTICE", "PROMOTIONS", "APPRENANTS", "PAIEMENTS" });
                 }
                 else if (command.Label == "Exporter le classeur")
                 {
-                    Until(() => openedDocuments.Count > countBefore || shell.Dialog is FormViewModel);
+                    Until(() => command.Command.CanExecute(null) || shell.Dialog is FormViewModel, 20);
                     // En gestion séparée, confirmer seulement l'export sans paiements (aucune écriture).
                     if (shell.Dialog is FormViewModel { Title: "Classeur sans paiements" } exportForm) exportForm.Submit.Execute(null);
-                    Until(() => openedDocuments.Count > countBefore);
-                    expected = "classeur Excel réimportable";
-                    valid = openedDocuments.Count == countBefore + 1 && Path.GetExtension(openedDocuments[^1]) == ".xlsx"
+                    AwaitExportCompletion();
+                    var includePayments = shell.Can(Perm.PaymentsRead);
+                    var fileName = includePayments ? "registre-apprenants-scolia.xlsx" : "registre-apprenants-sans-paiements.xlsx";
+                    expected = "classeur Excel réimportable (" + fileName + ")";
+                    valid = openedDocuments.Count == countBefore + 1 && Path.GetFileName(openedDocuments[^1]) == fileName
                         && File.ReadAllBytes(openedDocuments[^1]).AsSpan(0,2).SequenceEqual("PK"u8);
+                    if (valid)
+                    {
+                        var sheets = WorkbookSheets(openedDocuments[^1]);
+                        valid = sheets.Contains("NOTICE") && sheets.Contains("PROMOTIONS") && sheets.Contains("APPRENANTS")
+                            && sheets.Contains("PAIEMENTS") == includePayments;
+                    }
                 }
                 else if (command.Label == "Importation du classeur")
                 {
@@ -324,9 +512,11 @@ internal static class PhoneActionRouteChecks
                 else if (command.Label == "Sauvegarder")
                 {
                     expected = "une sauvegarde manuelle vérifiée";
-                    Until(() => shell.Notice?.Contains("Sauvegarde créée et vérifiée.", StringComparison.Ordinal) == true);
+                    Until(() => command.Command.CanExecute(null), 20);
+                    if (!command.Command.CanExecute(null)) throw new TimeoutException("Sauvegarde asynchrone non terminée.");
                     var reload = api.GetAsync<List<BackupDto>>("api/sauvegardes"); Wait(reload);
-                    valid = reload.Result.Count(b => b.Name.Contains("-manuelle", StringComparison.Ordinal))
+                    valid = shell.Notice?.Contains("Sauvegarde créée et vérifiée.", StringComparison.Ordinal) == true
+                        && reload.Result.Count(b => b.Name.Contains("-manuelle", StringComparison.Ordinal))
                         == backupsBefore!.Count(b => b.Name.Contains("-manuelle", StringComparison.Ordinal)) + 1;
                 }
                 else if (command.Label is "Effacer des paiements" or "Effacer des dossiers")
@@ -335,6 +525,12 @@ internal static class PhoneActionRouteChecks
                     Until(() => shell.Current is EraseDataPage, 1);
                     valid = shell.Current is EraseDataPage erase && erase.ErasePayments == (command.Label == "Effacer des paiements");
                     // Ne jamais exécuter ni confirmer l'effacement.
+                }
+                else if (command.Label == "Mon espace")
+                {
+                    expected = typeof(TeacherHomePage).Name;
+                    Until(() => shell.Current is TeacherHomePage, 4);
+                    valid = shell.Current is TeacherHomePage;
                 }
                 else if (command.Label is "Personnel et paie" or "Pointage")
                 {
@@ -345,7 +541,8 @@ internal static class PhoneActionRouteChecks
                 }
                 else
                 {
-                    Until(() => shell.Dialog is not null || (command.Label == "Préférences" && shell.Current is SettingsPage));
+                    Until(() => shell.Dialog is not null || (command.Label == "Préférences" && shell.Current is SettingsPage)
+                        || command.Command.CanExecute(null), 20);
                     var actual = shell.Dialog is FormViewModel form ? form.Title : shell.Dialog?.GetType().Name ?? (shell.Current as SettingsPage)?.SectionTitle ?? shell.Current?.Title;
                     expected = command.Label switch
                     {
@@ -362,7 +559,14 @@ internal static class PhoneActionRouteChecks
                     valid = actual == expected;
                     if (!valid) report.Add("Destination réelle : " + actual);
                 }
+                if (!valid || shell.PhoneMenuOpen)
+                {
+                    var diagnostic = $"{account} : diagnostic de {command.Label}, online={api.IsOnline}, notice={shell.Notice}, dialog={shell.Dialog?.GetType().Name}, running={!command.Command.CanExecute(null)}";
+                    report.Add(diagnostic); Console.WriteLine(diagnostic);
+                }
                 Check(account + " : action " + command.Label + " → " + expected, valid && !shell.PhoneMenuOpen);
+                if (doubleExport)
+                    Check(account + " : double clic « " + command.Label + " » ne crée qu'un document intact", runningOnSecondClick && valid);
                 if (shell.Dialog is FormViewModel opened) opened.Close(false);
                 else shell.CloseDialog();
                 shell.PhoneMenuOpen = false; Pump();
@@ -373,7 +577,8 @@ internal static class PhoneActionRouteChecks
             if (server.Port != 1) Wait(shell.LogoutAsync());
         }
         File.WriteAllLines(Path.Combine(output, "routes.txt"), report);
-        Console.WriteLine($"Routes : {report.Count} vérifications, {failureCount} échec(s).");
+        var checks = report.Count(line => line.StartsWith("OK ", StringComparison.Ordinal) || line.StartsWith("ÉCHEC ", StringComparison.Ordinal));
+        Console.WriteLine($"Routes : {checks} vérifications, {failureCount} échec(s).");
         if (failureCount > 0) throw new InvalidOperationException("Routes non conformes.");
     }
 }

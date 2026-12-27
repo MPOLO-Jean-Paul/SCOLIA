@@ -29,7 +29,8 @@ public sealed class TeacherPhoneAndOfflineUxTests
         var doc = View("TeacherHomeView.axaml");
         var actions = doc.Descendants().Where(x =>
             x.Name.LocalName == "Button" && Attr(x, "Classes", "heroaction")).ToArray();
-        Assert.Equal(4, actions.Length);
+        Assert.Equal(5, actions.Length);
+        Assert.Equal(5, actions.Select(x => x.Attribute("Command")?.Value).Distinct().Count());
         Assert.Contains(actions, x => Attr(x, "Content", "Exporter mes cotes") &&
             Attr(x, "Command", "{Binding ExportAllMarks}"));
         Assert.Contains(actions, x => Attr(x, "Content", "Encoder mes cotes") &&
@@ -38,6 +39,8 @@ public sealed class TeacherPhoneAndOfflineUxTests
             Attr(x, "Command", "{Binding ChooseCode}"));
         Assert.Contains(actions, x => Attr(x, "Content", "Mon emploi du temps") &&
             Attr(x, "Command", "{Binding OpenTimetable}"));
+        Assert.Contains(actions, x => Attr(x, "Content", "Présences des apprenants") &&
+            Attr(x, "Command", "{Binding OpenStudentAttendance}"));
         Assert.All(actions, x => Assert.DoesNotContain(x.Elements(), child =>
             child.Name.LocalName == "TextBlock"));
     }
