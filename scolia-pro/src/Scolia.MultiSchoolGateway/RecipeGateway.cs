@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using System.Text;
 using System.Text.Json.Serialization;
 using Scolia.Application.Dtos;
+using Scolia.Domain.School;
 
 namespace Scolia.MultiSchoolGateway;
 
@@ -16,7 +17,7 @@ namespace Scolia.MultiSchoolGateway;
 /// </summary>
 public static class RecipeGateway
 {
-    public static WebApplication Build(GatewayAuth auth)
+    public static WebApplication Build(GatewayAuth auth, StagedBootstrapReceiver? stagedBootstrap = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Testing" });
         if (builder.Configuration.GetSection("Kestrel:Endpoints").Exists())
@@ -80,7 +81,12 @@ public static class RecipeGateway
             return BusinessReply(http, await gateway.BusinessAsync(Bearer(http), http.Connection.RemoteIpAddress!,
                 BusinessAction.RegisterLearner, input, operation, ct));
         });
-        // No tenant enumeration, arbitrary forwarding, user/school creation, finance, or public protocol.
+        if (stagedBootstrap is not null)
+        {
+            app.MapPost("/v1/bootstrap/stage", (SignedBootstrapOperation packet, HttpContext http) =>
+                Results.Ok(stagedBootstrap.Stage(packet, http.Connection.RemoteIpAddress!)));
+        }
+        // No tenant enumeration, arbitrary forwarding, active user/school creation, finance, or public protocol.
         return app;
     }
 
