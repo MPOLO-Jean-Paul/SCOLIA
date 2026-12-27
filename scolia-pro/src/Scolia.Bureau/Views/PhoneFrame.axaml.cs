@@ -84,6 +84,11 @@ public partial class PhoneFrame : UserControl
         var surface = shell.PhoneMenuOpen ? MenuScroll : PhoneScroll;
         foreach (var item in source.GetSelfAndVisualAncestors())
         {
+            // Pendant la première lecture, les silhouettes occupent la zone de contenu.
+            // Elles reçoivent les touches pour ne pas actionner un champ masqué ; seuls les
+            // glissements reconnus par la même navigation des onglets y sont autorisés.
+            if (!shell.PhoneMenuOpen && ReferenceEquals(item, PhoneLoadingSkeleton)
+                && PhoneLoadingSkeleton.IsEffectivelyVisible && shell.Current?.ShowSkeleton == true) return true;
             if (ReferenceEquals(item, surface)) return true;
             if (item is Control control && control.Classes.Contains("swipeexcluded")) return false;
             if (item is TextBox or SelectableTextBlock or ComboBox or DatePicker or CalendarDatePicker

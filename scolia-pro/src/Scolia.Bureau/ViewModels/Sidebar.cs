@@ -25,8 +25,11 @@ public sealed class NavItemVm : Observable
         OpenTab = new RelayCommand(() => _ = shell.OpenPhoneTabAsync(this, create));
         Open = new AsyncCommand(() =>
         {
+            // Le registre de supervision et l'appel de ses propres apprenants ont le
+            // même type de vue, mais deux permissions et deux destinations distinctes.
             if (shell.Current?.GetType() != page
-                || shell.Current is SettingsPage settings && !settings.MatchesMenuRoot(page))
+                || shell.Current is SettingsPage settings && !settings.MatchesMenuRoot(page)
+                || page == typeof(TeacherAttendancePage) && shell.Current is TeacherAttendancePage { IsSupervisor: true })
                 return shell.Run(() => shell.Open(create));
             shell.PhoneMenuOpen = false;
             return Task.CompletedTask;

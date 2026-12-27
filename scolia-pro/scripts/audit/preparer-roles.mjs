@@ -76,6 +76,29 @@ const sheet = await prof("GET", `api/deliberation/feuille?coursId=${assigned[0]}
 const rows = sheet.rows.slice(0, Math.ceil(sheet.rows.length / 2)).map((r, i) => ({ enrollmentId: r.enrollmentId, value: 8 + (i % 12) }));
 await prof("PUT", `api/deliberation/feuille?coursId=${assigned[0]}&nature=S1`, rows);
 
+// Les tests de destinations demandent quatre comptes composites supplémentaires, deux sans cours.
+// Les audits historiques à quatre rôles gardent exactement leur population.
+const leadershipAccounts = [];
+if (process.argv.includes("--leadership")) {
+  const spareCourses = [];
+  for (const promotion of promotions) {
+    const courses = await admin("GET", `api/scolarite/cours?promotionId=${promotion.id}`);
+    spareCourses.push(...courses.filter(course => !assigned.includes(course.id)));
+  }
+  if (spareCourses.length < 2) throw new Error("Deux cours synthétiques distincts sont nécessaires à la recette des rôles composites.");
+  for (const [userName, role, hasCourse] of [["proviseur", "Proviseur", true], ["prefet", "Prefet", true],
+    ["proviseur-vide", "Proviseur", false], ["prefet-vide", "Prefet", false]]) {
+    const member = await admin("POST", "api/comptes-enseignants/nouvel-enseignant", {
+      lastName: "RECETTE", firstName: userName, gender: "M", createAccount: false,
+    });
+    await admin("POST", "api/utilisateurs", { userName, displayName: `${role} synthétique`, role,
+      password: "Provisoire1", staffMemberId: member.staffMemberId });
+    if (hasCourse) await admin("PUT", `api/scolarite/cours/${spareCourses.shift().id}/attribution`, { teacherId: member.staffMemberId, confirmReplace: true });
+    await firstLogin(userName, "Provisoire1");
+    leadershipAccounts.push(userName);
+  }
+}
+
 if (managementMode === "Separee")
   await admin("PUT", "api/organisation/gestion", { mode: managementMode, currentPassword: PASSWORD });
-console.log(JSON.stringify({ gestion: managementMode, comptes: ["admin", "comptable", "promoteur", "enseignant"], coursAttribues: assigned.length, cotes: rows.length }));
+console.log(JSON.stringify({ gestion: managementMode, comptes: ["admin", "comptable", "promoteur", "enseignant", ...leadershipAccounts], coursAttribues: assigned.length, cotes: rows.length }));
