@@ -182,6 +182,19 @@ test("Reprise sur un nouveau serveur : ancien serveur révoqué, copies récupé
   assert.equal(upload.status, 409);
 });
 
+test("Une installation de reprise refuse une invitation neuve sans la consommer", async t => {
+  const app = setup();
+  t.after(() => app.sqlite.close());
+  const invitation = await app.owner("/api/v1/owner/invitations", "POST", { school_name: "ITM Cœur de Dieu" });
+  const body = {
+    consent: true, consent_version: CONSENT_VERSION, school_name: "ITM Cœur de Dieu",
+    server_device_name: "PC SECRETARIAT", installation_id: "server_2026_reprise_00001234", invite_code: invitation.body.invite_code,
+  };
+  assert.equal((await app.call("/api/v1/register", "POST", { ...body, recover_only: true })).status, 409);
+  assert.equal(app.sqlite.prepare("SELECT count(*) AS n FROM schools").get().n, 0);
+  assert.equal((await app.call("/api/v1/register", "POST", body)).status, 201);
+});
+
 test("Rétention : 24 copies récentes, une par jour sur 30 jours, une par mois sur 12 mois, plafond par école", () => {
   const now = Date.UTC(2026, 10, 8, 12);
   const rows = [];

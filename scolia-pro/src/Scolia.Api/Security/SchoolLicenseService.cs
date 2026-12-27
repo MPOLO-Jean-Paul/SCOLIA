@@ -33,7 +33,7 @@ public sealed partial class SchoolLicenseService : BackgroundService
         string? Platform = null, string DeviceRole = "server");
     private sealed record StoredLicense(string InstallationId, Registration? Registration,
         LicensePolicy? Policy, DateTimeOffset? LastSuccessAt, List<ReportEvent> Outbox,
-        PendingAutomaticRegistration? PendingRegistration = null, bool RecoveryMode = false);
+        PendingAutomaticRegistration? PendingRegistration = null, bool RecoveryMode = false, bool AwaitingRecoveryLicense = false);
     private sealed record RegistrationResponse(
         [property: JsonPropertyName("school_id")] string SchoolId,
         [property: JsonPropertyName("school_token")] string SchoolToken,
@@ -58,6 +58,7 @@ public sealed partial class SchoolLicenseService : BackgroundService
         public bool AutomaticRegistration { get; init; }
         public string? SchoolId { get; init; }
         public bool RecoveryPending { get; init; }
+        public bool AwaitingRecoveryLicense { get; init; }
     }
 
     public SchoolLicenseService(IOptions<ScoliaStorageOptions> options,
@@ -124,7 +125,8 @@ public sealed partial class SchoolLicenseService : BackgroundService
                 return new Status(false, configuredOwnerUrl is not null, false, "non_activee",
                     null, null, "facturation_inactive", false, null)
                 { RegistrationPending = state.PendingRegistration is not null,
-                    AutomaticRegistration = automaticRegistration };
+                    AutomaticRegistration = automaticRegistration && !state.AwaitingRecoveryLicense,
+                    AwaitingRecoveryLicense = state.AwaitingRecoveryLicense };
             var policy = state.Policy;
             if (policy is null)
                 return new Status(true, true, false, "verification_en_attente",
@@ -171,8 +173,10 @@ public sealed partial class SchoolLicenseService : BackgroundService
             if (state.Registration is not null || corrupted)
                 throw new InvalidOperationException("Un serveur déjà inscrit ne peut pas changer de mode de reprise.");
             if (state.RecoveryMode == enabled) return;
-            state = state with { RecoveryMode = enabled, PendingRegistration = null };
-            Save();
+            var prior = state;
+            state = state with { RecoveryMode = enabled, PendingRegistration = null, AwaitingRecoveryLicense = false };
+            try { Save(); }
+            catch { state = prior; throw; }
         }
         finally { gate.Release(); }
     }
@@ -185,7 +189,7 @@ public sealed partial class SchoolLicenseService : BackgroundService
         {
             if (!state.RecoveryMode) return;
             var prior = state;
-            state = state with { RecoveryMode = false };
+            state = state with { RecoveryMode = false, AwaitingRecoveryLicense = state.Registration is null };
             try { Save(); }
             catch { state = prior; throw; }
             WakeRegistration();
@@ -254,19 +258,20 @@ public sealed partial class SchoolLicenseService : BackgroundService
             {
                 consent = true, consent_version = ConsentVersion,
                 school_name = schoolName.Trim(), server_device_name = deviceName,
-                installation_id = state.InstallationId, invite_code = invitation.Trim(), recover_only = state.RecoveryMode
+                installation_id = state.InstallationId, invite_code = invitation.Trim(), recover_only = state.RecoveryMode || state.AwaitingRecoveryLicense
             };
             using var response = await client.PostAsJsonAsync("api/v1/register", payload, ct);
             response.EnsureSuccessStatusCode();
             var body = await response.Content.ReadFromJsonAsync<RegistrationResponse>(JsonOptions, ct);
             if (body is null || !Guid.TryParse(body.SchoolId, out _) || body.SchoolToken.Length < 32)
                 throw new InvalidDataException("Réponse d'inscription du propriétaire invalide.");
-            if (state.RecoveryMode && !body.Recovered)
+            if ((state.RecoveryMode || state.AwaitingRecoveryLicense) && !body.Recovered)
                 throw new InvalidOperationException("Une invitation de reprise de cet établissement est requise.");
             state = state with { Registration = new Registration(configuredOwnerUrl,
                 body.SchoolId, body.SchoolToken, schoolName.Trim(),
                 deviceName, DateTimeOffset.UtcNow), PendingRegistration = null,
-                RecoveryMode = state.RecoveryMode || body.Recovered };
+                RecoveryMode = state.RecoveryMode || (body.Recovered && !state.AwaitingRecoveryLicense),
+                AwaitingRecoveryLicense = false };
             Save(); // Le token reste chiffré sur le serveur scolaire ; jamais côté client.
         }
         finally { gate.Release(); }

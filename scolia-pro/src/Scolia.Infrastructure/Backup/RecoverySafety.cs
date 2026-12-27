@@ -105,7 +105,8 @@ internal static class RecoverySafety
             if (!candidateTables.TryGetValue(table, out var found) || !columns.IsSubsetOf(found))
                 throw new DomainException("sauvegardes", "Schéma SCOLIA incomplet : la copie active n'a pas été modifiée.");
         }
-        if (!liveMigrations.SequenceEqual(await MigrationsAsync(prepared, ct), StringComparer.Ordinal))
+        var preparedMigrations = await MigrationsAsync(prepared, ct);
+        if (!liveMigrations.SequenceEqual(preparedMigrations, StringComparer.Ordinal))
             throw new DomainException("sauvegardes", "La migration de la copie n'a pas produit la version attendue.");
         await using (var foreign = prepared.CreateCommand())
         {

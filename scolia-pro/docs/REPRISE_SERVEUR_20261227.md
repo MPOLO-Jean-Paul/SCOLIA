@@ -11,7 +11,7 @@ aucune configuration publique. Il ne contourne ni l'authentification ni la limit
   le stockage distant R2 ne reçoit pas de données scolaires en clair.
 - Le code de secours (14 groupes de quatre caractères) doit être conservé dans deux lieux sûrs,
   indépendants du téléphone et du compte Cloudflare. Ce code est indispensable à la récupération.
-  Une copie portable exportée chiffrée, avec une phrase secrète indépendante, est un second secours.
+  Une copie portable exportée chiffrée, avec une phrase secrète indépendante, est un second secours. Les paramètres et clés propres au poste (jumelage, comptes API externes, cartes de secours) ne sont pas inclus.
 - L'horodatage affiché mesure la dernière copie effectivement acceptée par le stockage,
   pas l'état actuel de toutes les saisies. Le délai par défaut est d'une heure en cas de changement,
   au moins une fois par jour. Une coupure repousse la copie. Plus de 26 h est signalé comme en retard.
@@ -49,3 +49,9 @@ Le jeton d'un serveur volé est refusé au prochain contrôle central qui échou
 cela ne peut pas bloquer immédiatement sa base déconnectée. La connexion permanente nécessite
 un serveur distinct réellement en fonctionnement. Aucun hébergement payant ou changement DNS
 n'est réalisé dans ce lot.
+
+Après import d’une archive portable sans invitation, la restauration locale reste possible, mais
+l’enregistrement automatique d’une nouvelle école reste suspendu. Seule l’invitation de reprise
+permet de rattacher le nouveau serveur à l’école existante. Une restauration crée une nouvelle
+génération persistante : les opérations en attente de l’ancien cache sont déplacées vers la liste
+de rapprochement (pas de renvoi automatique), leur contenu est conservé jusqu’à décision.

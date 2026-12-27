@@ -703,7 +703,8 @@ public sealed class OfflineStore
             // Le premier compte provisoire ne possède aucune opération métier. Ses pages ne doivent
             // pas se mélanger à l'école restaurée, même si son identifiant de connexion est identique.
             InvalidateReadSnapshotsFor(temporary.UserName);
-            ForgetKnownAccount(temporary.UserName);
+            if (!ForgetKnownAccount(temporary.UserName))
+                throw new ApiException("Des opérations provisoires doivent encore être rapprochées : aucune réassociation automatique.", 409);
             database.Delete(SchoolIdentityKey);
         }
         var priorSession = SavedSessionFor(session.UserName);

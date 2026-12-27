@@ -41,7 +41,8 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             EnsureBackupDirectory();
             var safeReason = new string(reason.Where(char.IsAsciiLetterOrDigit).ToArray());
             var automatic = string.Equals(safeReason, "automatique", StringComparison.OrdinalIgnoreCase);
-            var name = $"scolia-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{(safeReason.Length == 0 ? "manuelle" : safeReason)}-{Guid.NewGuid():N}.db" + (automatic ? LocalBackupProtection.Extension : string.Empty);
+            var protect = automatic || string.Equals(safeReason, "avantrestauration", StringComparison.OrdinalIgnoreCase);
+            var name = $"scolia-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{(safeReason.Length == 0 ? "manuelle" : safeReason)}-{Guid.NewGuid():N}.db" + (protect ? LocalBackupProtection.Extension : string.Empty);
             var target = Path.Combine(settings.BackupDirectory, name);
             var temporary = WorkPath();
             var sealedFile = WorkPath();
@@ -49,7 +50,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             {
                 using (LocalBackupProtection.CreatePrivate(temporary)) { }
                 await CopyLiveDatabaseAsync(temporary, ct);
-                if (automatic)
+                if (protect)
                 {
                     var key = LocalBackupProtection.ReadKey(settings.DataDirectory, !List().Any(x => LocalBackupProtection.IsEncrypted(x.Name)));
                     try
@@ -89,7 +90,7 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             }
             var info = new FileInfo(target);
             logger.LogInformation("Sauvegarde créée : {Name} ({Size} octets)", name, info.Length);
-            return new BackupInfo(name, info.LastWriteTimeUtc, info.Length, hash, automatic ? true : null);
+            return new BackupInfo(name, info.LastWriteTimeUtc, info.Length, hash, protect ? true : null);
         }
         finally
         {
@@ -127,6 +128,8 @@ public sealed class BackupService(IOptions<ScoliaStorageOptions> options, ILogge
             Directory.CreateDirectory(folder);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            foreach (var stale in Directory.EnumerateFiles(folder, "*.db").Where(file => File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-1)))
+                try { File.Delete(stale); } catch (IOException) { }
             var target = Path.Combine(folder, $"instantane-{Guid.NewGuid():N}.db");
             try
             {
