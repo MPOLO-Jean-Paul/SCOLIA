@@ -3652,9 +3652,10 @@ if (args.Length > 3 && args[3] == "finitions-roles")
                 .SingleOrDefault(c => c.IsEffectivelyVisible);
             CheckRole("La notification distante reste accessible sans recouvrir le guide",
                 notice is not null && panel is not null &&
-                notice.TranslatePoint(default, window) is { } noticeStart &&
+                // Les deux points sont exprimés dans le même repère de fenêtre, y compris en zoom bureau.
+                notice.TranslatePoint(new Point(0, notice.Bounds.Height), window) is { } noticeBottom &&
                 panel.TranslatePoint(default, window) is { } panelStart &&
-                noticeStart.Y + notice.Bounds.Height <= panelStart.Y + 1);
+                noticeBottom.Y <= panelStart.Y + 1);
         }
         finally { noticeProperty.SetValue(shell, previousNotice); }
 

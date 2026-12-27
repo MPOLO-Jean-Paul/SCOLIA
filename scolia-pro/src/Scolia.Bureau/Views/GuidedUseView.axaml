@@ -8,7 +8,10 @@
         <TextBlock Text="Les prochaines étapes" FontWeight="SemiBold" FontSize="{DynamicResource FsHeading}" TextWrapping="Wrap" />
         <TextBlock Text="Choisissez une étape pour ouvrir l’écran correspondant. Rien n’est enregistré automatiquement. Ce parcours s’adapte à vos droits ; il ne certifie pas qu’une étape est terminée." TextWrapping="Wrap" />
         <TextBlock Text="Le guide est disponible hors ligne. Les écrans peuvent demander une connexion pour vérifier des données ou confirmer un enregistrement." Classes="muted" TextWrapping="Wrap" />
-        <Button Content="{Binding ToggleLabel}" Command="{Binding ToggleSuggestions}" HorizontalAlignment="Stretch" MinHeight="44" />
+        <Button Command="{Binding ToggleSuggestions}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                MinHeight="44" Padding="12,8" AutomationProperties.Name="{Binding ToggleLabel}">
+          <TextBlock Text="{Binding ToggleLabel}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" />
+        </Button>
       </StackPanel>
     </Border>
     <ItemsControl ItemsSource="{Binding Steps}">
@@ -21,8 +24,11 @@
             <StackPanel Spacing="{DynamicResource ContentGap5}">
               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" />
-              <Button Content="{Binding Destination}" Command="{Binding Open}" HorizontalAlignment="Stretch" MinHeight="44"
-                      AutomationProperties.Name="{Binding Destination}" />
+              <!-- Les libellés complets restent lisibles sur écran étroit et en texte agrandi. -->
+              <Button Command="{Binding Open}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                      MinHeight="44" Padding="12,8" AutomationProperties.Name="{Binding Destination}">
+                <TextBlock Text="{Binding Destination}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" />
+              </Button>
             </StackPanel>
           </Border>
         </DataTemplate>
