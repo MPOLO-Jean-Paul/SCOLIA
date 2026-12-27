@@ -13,10 +13,10 @@ public enum AuthorityStatus { Unassigned, ExternalPhone }
 
 public sealed record SchoolEntry(Guid SchoolId, SchoolOrigin Origin, AuthorityStatus Authority,
     EnrollmentStatus Enrollment, int Port, string TimeZone, DateTimeOffset CreatedAtUtc,
-    string? InvitationDigest = null, DateTimeOffset? InvitationExpiresUtc = null, bool DatabasePrepared = false);
+    string? InvitationDigest = null, DateTimeOffset? InvitationExpiresUtc = null, bool DatabasePrepared = false, string? LoginCode = null);
 public sealed record SchoolPlan(Guid SchoolId, SchoolOrigin Origin, AuthorityStatus Authority, EnrollmentStatus Enrollment,
     int LoopbackPort, string UnixAccount, string DataDirectory, string PrivateLinkPath, string UnitName, string TimeZone,
-    bool MayStart, string Gate, bool DatabasePrepared = false);
+    bool MayStart, string Gate, bool DatabasePrepared = false, string? LoginCode = null);
 public sealed record CoordinatorHealth(string Status, int Schools, int Enrolled, int ExternalAuthorities, int PendingCentralAuthorities,
     int ActiveCentralAuthorities, int PreparedDatabases = 0);
 internal sealed record RegistryFile(int Version, List<SchoolEntry> Schools);
@@ -202,7 +202,10 @@ public sealed class SchoolRegistry
             invitation is not { Length: 43 } || !invitation.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
             !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected), Convert.FromHexString(Digest(invitation))))
             throw new InvalidOperationException("Invitation invalide, expirée ou déjà consommée.");
-        var enrolled = entry with { Enrollment = EnrollmentStatus.Enrolled, InvitationDigest = null, InvitationExpiresUtc = null };
+        string loginCode;
+        do { loginCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(10)); }
+        while (state.Schools.Any(s => s.LoginCode == loginCode));
+        var enrolled = entry with { Enrollment = EnrollmentStatus.Enrolled, InvitationDigest = null, InvitationExpiresUtc = null, LoginCode = loginCode };
         Replace(state, enrolled);
         Write(state);
         return PlanOf(enrolled);
@@ -240,7 +243,7 @@ public sealed class SchoolRegistry
             "scolia-school-" + entry.SchoolId.ToString("N") + ".service", entry.TimeZone, false,
             entry.Authority == AuthorityStatus.ExternalPhone
                 ? "Le téléphone reste seul serveur écrivain. Transfert d'autorité approuvé requis ; aucune activation."
-                : "Licence, sauvegarde et validation d’activation requises ; aucune autorité centrale active.", entry.DatabasePrepared);
+                : "Licence, sauvegarde et validation d’activation requises ; aucune autorité centrale active.", entry.DatabasePrepared, entry.LoginCode);
     }
 
     private FileStream Acquire()
@@ -270,7 +273,8 @@ public sealed class SchoolRegistry
         if (value.Version != FormatVersion || value.Schools is null ||
             value.Schools.Select(s => s.SchoolId).Distinct().Count() != value.Schools.Count ||
             value.Schools.Select(s => s.Port).Distinct().Count() != value.Schools.Count ||
-            value.Schools.Select(s => UnixAccount(s.SchoolId)).Distinct().Count() != value.Schools.Count)
+            value.Schools.Select(s => UnixAccount(s.SchoolId)).Distinct().Count() != value.Schools.Count ||
+            value.Schools.Where(s => s.LoginCode is not null).GroupBy(s => s.LoginCode, StringComparer.Ordinal).Any(g => g.Count() > 1))
             throw new InvalidDataException("Registre incohérent.");
         foreach (var s in value.Schools)
         {
@@ -279,6 +283,7 @@ public sealed class SchoolRegistry
             if (s.Port is < FirstPort or > LastPort || !Enum.IsDefined(s.Origin) || !Enum.IsDefined(s.Enrollment) ||
                 s.Authority != (s.Origin == SchoolOrigin.ExistingPhone ? AuthorityStatus.ExternalPhone : AuthorityStatus.Unassigned) ||
                 (s.DatabasePrepared && s.Origin != SchoolOrigin.NewSchool) ||
+                (s.Enrollment == EnrollmentStatus.Enrolled) != (s.LoginCode is { Length: 20 } code && code.All(char.IsAsciiHexDigit) && code == code.ToUpperInvariant()) ||
                 (s.Enrollment == EnrollmentStatus.InvitationIssued) != (s.InvitationDigest is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit) && s.InvitationExpiresUtc.HasValue) ||
                 (s.Enrollment != EnrollmentStatus.InvitationIssued && (s.InvitationDigest is not null || s.InvitationExpiresUtc is not null)))
                 throw new InvalidDataException("État d'école incohérent.");

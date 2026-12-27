@@ -13,5 +13,7 @@
     <ProjectReference Include="../../src/Scolia.MultiSchoolCoordinator/Scolia.MultiSchoolCoordinator.csproj" />
     <ProjectReference Include="../../src/Scolia.DedicatedHost/Scolia.DedicatedHost.csproj" Aliases="dedicated" />
     <ProjectReference Include="../../src/Scolia.Relay/Scolia.Relay.csproj" Aliases="relay" />
+    <ProjectReference Include="../../src/Scolia.MultiSchoolGateway/Scolia.MultiSchoolGateway.csproj" />
+    <ProjectReference Include="../../src/Scolia.Bureau/Scolia.Bureau.csproj" Aliases="bureau" />
   </ItemGroup>
 </Project>
