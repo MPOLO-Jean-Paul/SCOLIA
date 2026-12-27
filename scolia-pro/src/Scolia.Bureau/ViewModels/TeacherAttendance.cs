@@ -78,7 +78,7 @@ public sealed class TeacherAttendancePage : PageViewModel
     }
     public override string Title => supervisor ? "Registre des présences" : "Appel de sortie";
     public override string Subtitle => "Présences des apprenants · un appel par jour";
-    public override MaterialIconKind Glyph => MaterialIconKind.ClipboardCheckOutline;
+    public override MaterialIconKind Glyph => MaterialIconKind.AccountCheck;
     private string Endpoint => supervisor ? "api/presences-apprenants" : "api/enseignant/presences";
     public ObservableCollection<TeacherAttendanceRowVm> Rows { get; } = [];
     public IReadOnlyList<ChoiceItem> Promotions { get; private set; } = [];

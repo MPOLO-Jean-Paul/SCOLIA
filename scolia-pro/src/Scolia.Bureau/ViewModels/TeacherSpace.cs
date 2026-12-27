@@ -285,7 +285,7 @@ public sealed class TeacherHomePage : PageViewModel
         ExportAllMarks = Actions[^1].Command;
         Action("Pointage", MaterialIconKind.ClockCheckOutline, Shell.OpenPointageAsync);
         Pointage = Actions[^1].Command;
-        Action("Présences des apprenants", MaterialIconKind.ClipboardCheckOutline, () => Shell.Open(() => new TeacherAttendancePage(Shell)));
+        Action("Présences des apprenants", MaterialIconKind.AccountCheck, () => Shell.Open(() => new TeacherAttendancePage(Shell)));
         OpenStudentAttendance = Actions[^1].Command;
         Action("Mon emploi du temps", MaterialIconKind.CalendarRange, () => WeeklyTimetableDialog.OpenAsync(Shell));
         OpenTimetable = Actions[^1].Command;

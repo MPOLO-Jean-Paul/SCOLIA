@@ -37,7 +37,7 @@ public static partial class FeatureVisuals
             [typeof(LmdResultsPage)] = MaterialIconKind.ScaleBalance,
             [typeof(LmdDebtsPage)] = MaterialIconKind.BookAlertOutline,
             [typeof(AttendancePage)] = MaterialIconKind.ClipboardCheck,
-            [typeof(TeacherAttendancePage)] = MaterialIconKind.ClipboardCheckOutline,
+            [typeof(TeacherAttendancePage)] = MaterialIconKind.AccountCheck,
             [typeof(DisciplinePage)] = MaterialIconKind.AlertOctagon,
             [typeof(SchoolCyclesPage)] = MaterialIconKind.SchoolOutline,
             [typeof(LmdPlanningPage)] = MaterialIconKind.School,

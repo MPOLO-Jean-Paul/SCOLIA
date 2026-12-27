@@ -58,7 +58,7 @@
     <Border Classes="mobilecard" IsVisible="{Binding !IsBlocked}">
       <Button Classes="mobileactionrow" Command="{Binding OpenStudentAttendance}" AutomationProperties.Name="Présences des apprenants">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-          <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="ClipboardCheckOutline" /></Border>
+          <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="AccountCheck" /></Border>
           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
             <TextBlock Text="Présences des apprenants" Classes="mobilebody" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="Appel de sortie : un registre par promotion et par jour." Classes="mobiledetail" TextWrapping="Wrap" />
