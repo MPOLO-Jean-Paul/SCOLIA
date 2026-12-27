@@ -4,4 +4,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>SCOLIA-Coordinateur</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Scolia.Api/Scolia.Api.csproj" />
+  </ItemGroup>
 </Project>
