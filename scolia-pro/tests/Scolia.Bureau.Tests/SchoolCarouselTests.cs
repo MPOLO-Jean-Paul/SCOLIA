@@ -55,20 +55,19 @@ public sealed class SchoolCarouselTests
             "src", "Scolia.Bureau");
         var carousel = XDocument.Load(Path.Combine(source, "Controls", "SchoolIllustrationCarousel.axaml"));
         Assert.Equal("swipeexcluded", Attr(carousel.Root!, "Classes"));
-        foreach (var name in new[] { "PlayButton", "PreviousButton", "NextButton" })
-        {
-            var button = Assert.Single(carousel.Descendants(), e => Attr(e, "Name") == name);
-            Assert.Equal("48", Attr(button, "Width"));
-            Assert.Equal("48", Attr(button, "Height"));
-            Assert.NotNull(Attr(button, "AutomationProperties.Name"));
-        }
+        var play = Assert.Single(carousel.Descendants(), e => Attr(e, "Name") == "PlayButton");
+        Assert.Equal("48", Attr(play, "Width"));
+        Assert.Equal("48", Attr(play, "Height"));
+        Assert.NotNull(Attr(play, "AutomationProperties.Name"));
+        Assert.Single(carousel.Descendants(), e => Attr(e, "Name") == "SlideButtons");
+        Assert.DoesNotContain(carousel.Descendants(), e => Attr(e, "Name") is "PreviousButton" or "NextButton");
         var home = XDocument.Load(Path.Combine(source, "Views", "Phone", "HomeView.axaml"));
-        var link = Assert.Single(home.Descendants(), e => Attr(e, "Name") == "RecentReceiptsLink");
-        var fallback = Assert.Single(home.Descendants(), e => Attr(e, "Name") == "RecentReceiptsFallback");
-        Assert.Contains(link.Descendants(), e => Attr(e, "Path") == "CanReadRecentReceipts");
-        Assert.Contains(link.Descendants(), e => Attr(e, "Command") == "{Binding OpenRecentReceipts}");
-        Assert.Contains(fallback.Descendants(), e => Attr(e, "ItemsSource") == "{Binding Receipts}");
-        Assert.Contains(fallback.Descendants(), e => Attr(e, "Path") == "!HasSlides");
+        Assert.Single(home.Descendants(), e => e.Name.LocalName == "SchoolIllustrationCarousel");
+        Assert.DoesNotContain(home.Descendants(), e => Attr(e, "Name") is "RecentReceiptsLink" or "RecentReceiptsFallback"
+            || Attr(e, "ItemsSource") == "{Binding Receipts}" || Attr(e, "Command") == "{Binding OpenRecentReceipts}");
+        // Le journal n'est pas supprimé : l'itinéraire Paiement et sa permission restent inchangés.
+        var sidebar = File.ReadAllText(Path.Combine(source, "ViewModels", "Sidebar.cs"));
+        Assert.Contains("Perm.PaymentsRead, typeof(ReceiptsPage), () => new ReceiptsPage(shell)", sidebar, StringComparison.Ordinal);
         Assert.Contains(home.Descendants(), e => Attr(e, "ItemsSource") == "{Binding Kpis}");
     }
 
