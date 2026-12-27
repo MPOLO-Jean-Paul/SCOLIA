@@ -252,6 +252,8 @@ internal static class PhoneActionRouteChecks
             var actions = shell.PhoneMenuBlocks.SelectMany(b => b.NavigationGroups.SelectMany(g => g.SupplementalCommands
                     .Select(c => (Block:b, Group:(object)g, Command:c)))
                 .Concat(b.ToolGroups.SelectMany(g => g.Commands.Select(c => (Block:b, Group:(object)g, Command:c))))).ToArray();
+            Check(account + " : vérification du journal uniquement avec les deux droits exigés par le serveur",
+                actions.Any(a => a.Command.Label == "Vérifier le journal") == (shell.Can(Perm.AuditRead) && shell.Can(Perm.UsersManage)));
             var exportFiles = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["Situation (PDF)"] = "situation-par-promotion.pdf", ["Apprenants (Excel)"] = "liste-generale-apprenants.xlsx",
