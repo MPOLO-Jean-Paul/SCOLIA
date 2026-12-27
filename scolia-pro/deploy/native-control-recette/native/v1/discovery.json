@@ -1,0 +1,1 @@
+{"schema":"scolia.native.control/v1","channel":"recette","authority":"external-linux","transport":"scolia-wss-v1","relays":["wss://relay.jp-services.org/","wss://scolia-pro-relay.onrender.com/"],"status":"directory-only"}
