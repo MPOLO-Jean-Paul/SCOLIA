@@ -78,6 +78,7 @@ case "$version" in
   1.3.47) minimum=3671316 ;;
   1.3.48) minimum=3673749 ;; # 1.3.47 officiellement publiée avec versionCode 3673748.
   1.3.49) minimum=3674686 ;; # 1.3.48 officiellement publiée avec versionCode 3674685.
+  1.3.50) minimum=3675276 ;; # 1.3.49 officiellement publiée avec versionCode 3675275.
   1.3.37) minimum=3668048 ;;
 esac
 if (( minimum > 0 )); then
