@@ -1956,6 +1956,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         private set
         {
             if (!Set(ref locked, value)) return;
+            current?.RefreshGuidance();
             Raise(nameof(ShowLockScreen));
             Raise(nameof(Working));
         }

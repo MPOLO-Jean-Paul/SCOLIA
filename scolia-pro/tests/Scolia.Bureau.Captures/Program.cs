@@ -3479,6 +3479,29 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         }
     }
 
+    if (shell.Current is { } initialPage)
+    {
+        // Cette recette est limitée aux comptes fictifs de la matrice des quatre métiers.
+        prefs.Tips = true;
+        var guideAccess = shell.Navigation.SelectMany(group => group.Items)
+            .Single(item => item.PageType == typeof(GuidedUsePage));
+        if (!initialPage.Guidance.Visible)
+        {
+            var temporaryGuide = new GuidedUsePage(shell);
+            temporaryGuide.ToggleSuggestions.Execute(null);
+            initialPage.Guidance.Refresh();
+        }
+        CheckRole("Conseil de premier démarrage visible", initialPage.Guidance.Visible);
+        RenderRole("guide-premiers-pas");
+        Wait(guideAccess.Open.ExecuteAsync());
+        CheckRole("Guide adapté aux destinations du compte", shell.Current is GuidedUsePage guided && guided.Steps.Count > 0);
+        RenderRole("guide-par-role");
+        prefs.Tips = false; // La suite des tests de navigation mesure les interfaces sans aide temporaire.
+        shell.BackCommand.Execute(null);
+        Wait(Task.Delay(200));
+        CheckRole("Le guide revient à l’écran initial", ReferenceEquals(shell.Current, initialPage));
+    }
+
     if (!Preferences.MobileLayout)
     {
         var originalScale = prefs.Scale;

@@ -136,7 +136,7 @@ public sealed class GuidePanelVm : Observable
         scope = GuidanceState.Scope(account, shell.Api.Server);
         Open = new AsyncCommand(async () =>
         {
-            if (!Valid || shell.Current?.GetType().Name != this.page) return;
+            if (!Valid || shell.HasDialog || shell.Current?.GetType().Name != this.page) return;
             // Recalcul des destinations au clic, jamais une ancienne permission ou un ancien compte.
             if (Next is { } item) await item.Route.Open.ExecuteAsync();
             else await shell.Run(() => shell.Open(() => new GuidedUsePage(shell)));
@@ -153,7 +153,7 @@ public sealed class GuidePanelVm : Observable
                           !shell.StudentOnly && scope is not null;
     private (GuideDestination Advice, NavItemVm Route)? Next => !Valid ? null :
         GuidancePlan.Next(page, shell.Navigation.SelectMany(group => group.Items), shell.Can);
-    public string Title => Next is { } item ? $"Conseil · {item.Route.Label}" : "Guide de démarrage";
+    public string Title => Next is { } item ? $"Étape conseillée : {item.Route.Label}" : "Guide de démarrage";
     public string Hint => page == "SettingsPage" && !shell.Can(Perm.SettingsWrite)
         ? "Personnalisez l’affichage de cet appareil ; les réglages de l’école restent réservés aux comptes autorisés."
         : GuidancePlan.Hint(page);
