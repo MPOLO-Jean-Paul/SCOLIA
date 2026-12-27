@@ -74,6 +74,12 @@ if (args.Length > 3 && args[3] == "latence-recherche")
     return;
 }
 
+if (args.Length > 3 && args[3] == "routes-actions")
+{
+    PhoneActionRouteChecks.Run(output, server, password);
+    return;
+}
+
 if (args.Length > 3 && args[3] == "fonctionnement")
 {
     FunctionalClientChecks.Run(output);

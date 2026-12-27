@@ -21,18 +21,11 @@ public partial class PhoneFrame : UserControl
         ActualThemeVariantChanged += (_, _) => UpdateHomeThemeIcon();
         UpdateHomeThemeIcon();
         Infrastructure.StickyLayout.Track(PhoneStickyBar, PhoneHost, new Avalonia.Thickness(16, 14, 16, 24), 120);
-        // Choisir un outil, depuis le menu ou un onglet, referme le menu, même si l'outil est déjà à l'écran.
-        MenuPanel.AddHandler(Button.ClickEvent, (_, e) =>
-        {
-            if (e.Source is Button button && button.Command is not null
-                && !button.Classes.Contains("phonecategory")
-                && !button.Classes.Contains("phonecategorycard")
-                && !button.Classes.Contains("settingssearchcontrol")
-                && !button.Classes.Contains("settingssearchresult"))
-                CloseMenu();
-        }, RoutingStrategies.Bubble);
-        Tabs.AddHandler(Button.ClickEvent, (_, _) => CloseMenu(), RoutingStrategies.Bubble);
-        RailPanel.AddHandler(Button.ClickEvent, (_, e) => { if (e.Source is Button button && button.Command is not null && !button.Classes.Contains("phonecategory")) CloseMenu(); }, RoutingStrategies.Bubble);
+        // Une navigation ferme son menu dans Shell.Current / NavItemVm.Open.
+        // Avalonia lève Click AVANT de lire Button.Command : refermer ici pour
+        // une ligne de navigation détruirait le sous-menu et son binding.
+        MenuPanel.AddHandler(Button.ClickEvent, OnMenuActionClick, RoutingStrategies.Bubble);
+        RailPanel.AddHandler(Button.ClickEvent, OnMenuActionClick, RoutingStrategies.Bubble);
         // Une actualisation asynchrone ne doit pas ramener le lecteur vers une position ancienne après un nouveau geste.
         PhoneScroll.AddHandler(InputElement.PointerPressedEvent, (_, _) => scrollInteractionRevision++, RoutingStrategies.Tunnel, handledEventsToo: true);
         PhoneScroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => scrollInteractionRevision++, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -312,9 +305,24 @@ public partial class PhoneFrame : UserControl
 
     private ShellViewModel? Shell => DataContext as ShellViewModel;
 
-    private void CloseMenu()
+    private void OnMenuActionClick(object? sender, RoutedEventArgs e)
     {
-        if (Shell is { } shell) shell.PhoneMenuOpen = false;
+        // Les pages, onglets, accordéons et résultats de recherche exécutent
+        // leur propre commande native. Seules les actions du ruban peuvent
+        // ouvrir un formulaire/choix/export sans changer Shell.Current.
+        if (e.Handled || e.Source is not Button { DataContext: RibbonCommandVm } button
+            || Shell is not { IsLoggedIn: true, IsLocked: false } shell
+            || button.Command is not { } command) return;
+        var parameter = button.CommandParameter;
+        if (!command.CanExecute(parameter)) return;
+
+        // Capturer et exécuter la commande exacte avant la disparition des
+        // visuels. Marquer l'événement pour que Button.OnClick ne l'exécute
+        // pas de nouveau. Il ne faut jamais remplacer une action par une page.
+        e.Handled = true;
+        command.Execute(parameter);
+        if (ReferenceEquals(Shell, shell) && shell.PhoneMenuOpen)
+            shell.PhoneMenuOpen = false;
     }
 
     private void OnMenuClick(object? sender, RoutedEventArgs e) => Shell?.TogglePhoneMenu();

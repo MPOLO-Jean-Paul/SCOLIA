@@ -85,8 +85,8 @@ public sealed class CashierPage : PageViewModel
         OpenReceipt = new AsyncCommand(() => Shell.Run(() =>
             Shell.Open(() => new ReceiptDetailPage(Shell, receipt?.Id ?? localReceiptId
                 ?? throw new InvalidOperationException("Aucun versement choisi.")))));
-        ConfigureCalendar = new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new SettingsPage(Shell, "annees"))));
-        ConfigurePromotion = new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new SettingsPage(Shell, "promotions"))));
+        ConfigureCalendar = new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new SchoolSettingsPage(Shell, "annees"))));
+        ConfigurePromotion = new AsyncCommand(() => Shell.Run(() => Shell.Open(() => new SchoolSettingsPage(Shell, "promotions"))));
         Action("Journal des reçus", MaterialIconKind.ReceiptText, () => Shell.Open(() => new ReceiptsPage(Shell)));
         // Le total et le bouton Encaisser restent en bas de l'écran dès qu'un apprenant est choisi :
         // pas besoin de faire défiler tout le formulaire pour valider.

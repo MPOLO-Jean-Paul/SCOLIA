@@ -1,0 +1,75 @@
+name: SCOLIA Natif - destinations et actions Android
+on:
+  pull_request:
+    paths:
+      - 'scolia-pro/src/Scolia.Bureau/**'
+      - 'scolia-pro/tests/Scolia.Bureau.Captures/PhoneActionRouteChecks.cs'
+      - 'scolia-pro/tests/Scolia.Bureau.Captures/Program.cs'
+      - '.github/workflows/scolia-native-route-checks.yml'
+  push:
+    branches: ['fix/native-button-routes-20261227']
+    paths:
+      - 'scolia-pro/src/Scolia.Bureau/**'
+      - 'scolia-pro/tests/Scolia.Bureau.Captures/**'
+      - '.github/workflows/scolia-native-route-checks.yml'
+permissions:
+  contents: read
+concurrency:
+  group: scolia-native-route-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  routes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: scolia-pro
+    env:
+      Scolia__Licence__AutomaticRegistration: 'false'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: scolia-pro/global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Compiler le vrai serveur et le client Avalonia de recette
+        run: |
+          dotnet build src/Scolia.Api/Scolia.Api.csproj -c Release -f net10.0
+          dotnet build tests/Scolia.Bureau.Captures -c Release
+      - name: Exécuter le vrai clic natif, sans réseau ni données réelles
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/scolia-routes-offline
+        run: dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- artifacts/routes-actions/hors-ligne http://127.0.0.1:1/ inutilise routes-actions
+      - name: Quatre métiers, gestion mixte et séparée, base de données de recette
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in Mixte Separee; do
+            folder="$(mktemp -d "$RUNNER_TEMP/scolia-routes-$mode-XXXXXX")"
+            mkdir -p "artifacts/routes-actions/$mode"
+            port=5293
+            Scolia__Stockage__DataDirectory="$folder/data" Scolia__Reseau__Port="$port" \
+              Scolia__Reseau__AccesReseauLocal=false Scolia__OuvrirNavigateur=false \
+              XDG_CONFIG_HOME="$folder/server-config" ASPNETCORE_ENVIRONMENT=Production \
+              dotnet src/Scolia.Api/bin/Release/net10.0/SCOLIA-Serveur.dll > "$folder/server.log" 2>&1 &
+            server=$!
+            trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+            node scripts/audit/preparer-roles.mjs "http://127.0.0.1:$port/" "$mode"
+            XDG_CONFIG_HOME="$folder/client-config" dotnet run --no-build --project tests/Scolia.Bureau.Captures -c Release -- \
+              "artifacts/routes-actions/$mode" "http://127.0.0.1:$port/" 'Scolia2026!' routes-actions
+            kill "$server" 2>/dev/null || true
+            wait "$server" 2>/dev/null || true
+            trap - EXIT
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SCOLIA_Natif_Routes_Actions
+          path: scolia-pro/artifacts/routes-actions/
+          retention-days: 14
+          if-no-files-found: error

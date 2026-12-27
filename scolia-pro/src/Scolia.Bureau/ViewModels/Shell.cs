@@ -1852,7 +1852,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             return Task.CompletedTask;
         }
         PhoneMenuOpen = false;
-        return Open(() => new SettingsPage(this, "presences"));
+        return Open(() => new SchoolSettingsPage(this, "presences"));
     }
 
     internal async Task OpenSchoolPortalAsync()
