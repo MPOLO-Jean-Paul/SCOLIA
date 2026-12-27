@@ -425,7 +425,7 @@ public sealed class ProfessionalAccessPagesTests
             .SelectMany(e => e.Elements().Where(child => child.Name.LocalName == "Image")).ToList();
         var settingsIcons = Elements("Views/SettingsView.axaml").Where(e => Attr(e, "Classes") == "tecnoicon")
             .SelectMany(e => e.Elements().Where(child => child.Name.LocalName == "Image")).ToList();
-        Assert.Equal(8, menuIcons.Count);
+        Assert.Equal(9, menuIcons.Count);
         Assert.Equal(2, settingsIcons.Count);
         Assert.All(menuIcons.Concat(settingsIcons), e =>
         {
@@ -439,7 +439,11 @@ public sealed class ProfessionalAccessPagesTests
             Attr(e, "Command") == "{Binding SettingsSearch.Toggle}");
         Assert.Contains(view, e => Attr(e, "Click") == "OnAccountClick");
         Assert.Contains(view, e => Attr(e, "Click") == "OnLogoutClick");
-        Assert.Contains(view, e => Attr(e, "ItemsSource") == "{Binding PhoneMenuBlocks}");
+        Assert.Contains(view, e => Attr(e, "ItemsSource") == "{Binding PhoneMenuBlocks}" &&
+            Attr(e, "ItemTemplate") == "{StaticResource PhoneMenuCategoryCard}");
+        Assert.Contains(view, e => Attr(e, "Classes") == "phonerow phonecategorycard" && Attr(e, "Command") == "{Binding Open}");
+        Assert.Contains(view, e => Attr(e, "Text") == "{Binding Summary}" && Attr(e, "TextWrapping") == "Wrap");
+        Assert.Contains(view, e => Attr(e, "Click") == "OnMenuCategoryBackClick");
         Assert.Contains(view, e => Attr(e, "Classes") == "tecnoicon");
     }
 

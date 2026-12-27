@@ -83,11 +83,14 @@ public sealed class NavGroupVm : Observable
 
     /// <summary>Actions d'affichage et autres réglages rassemblés dans le seul accordéon Paramètres.</summary>
     public IReadOnlyList<RibbonCommandVm> SupplementalCommands { get; private set; } = [];
+    public string PhoneTitle => PhoneMenuCopy.GroupTitle(Title);
+    public string Summary => PhoneMenuCopy.Describe(Items.Select(PhoneMenuCopy.LabelFor).Concat(SupplementalCommands.Select(c => c.Label)));
 
     public void SetSupplementalCommands(IReadOnlyList<RibbonCommandVm> commands)
     {
         SupplementalCommands = commands;
         Raise(nameof(SupplementalCommands));
+        Raise(nameof(Summary));
     }
 
     public bool IsExpanded { get => isExpanded; set => Set(ref isExpanded, value); }

@@ -1432,6 +1432,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
 
     public bool TryGoBackOnPhone()
     {
+        if (TryBackPhoneMenu()) return true;
         if (HeaderSearch.IsOpen)
         {
             HeaderSearch.Close.Execute(null);
@@ -2561,10 +2562,53 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         }
         PhoneTools = groups;
         PhoneToolBlocks = PhoneToolBlockVm.Organize(groups);
-        PhoneMenuBlocks = PhoneMenuBlockVm.Build(Navigation, PhoneTools);
+        PhoneMenuBlocks = PhoneMenuBlockVm.Build(Navigation, PhoneTools, OpenPhoneMenuBlock);
+        // Recomposition des droits : aucun ancien sous-menu ni ancienne commande ne survit.
+        ReturnToPhoneMenuRoot();
         Raise(nameof(PhoneTools));
         Raise(nameof(PhoneToolBlocks));
         Raise(nameof(PhoneMenuBlocks));
+    }
+
+    private PhoneMenuBlockVm? activePhoneMenuBlock;
+    public PhoneMenuBlockVm? ActivePhoneMenuBlock
+    {
+        get => activePhoneMenuBlock;
+        private set
+        {
+            if (Set(ref activePhoneMenuBlock, value)) Raise(nameof(PhoneMenuAtRoot));
+        }
+    }
+    public bool PhoneMenuAtRoot => ActivePhoneMenuBlock is null;
+
+    public void OpenPhoneMenuBlock(string title)
+    {
+        if (!PhoneMenuOpen || IsLocked || PhoneMenuBlocks.FirstOrDefault(b => b.Title == title) is not { } block) return;
+        SettingsSearch.Reset();
+        CollapseGroups();
+        ActivePhoneMenuBlock = block;
+        // Une catégorie n'ayant qu'une rubrique montre d'emblée ses outils.
+        if (block.NavigationGroups.Count + block.ToolGroups.Count == 1)
+        {
+            if (block.NavigationGroups.Count == 1) block.NavigationGroups[0].IsExpanded = true;
+            if (block.ToolGroups.Count == 1) block.ToolGroups[0].IsExpanded = true;
+        }
+    }
+
+    public bool ReturnToPhoneMenuRoot()
+    {
+        if (PhoneMenuAtRoot) return false;
+        CollapseGroups();
+        ActivePhoneMenuBlock = null;
+        return true;
+    }
+
+    public bool TryBackPhoneMenu()
+    {
+        if (!PhoneMenuOpen) return false;
+        if (SettingsSearch.IsOpen) SettingsSearch.Reset();
+        else if (!ReturnToPhoneMenuRoot()) PhoneMenuOpen = false;
+        return true;
     }
 
     private bool phoneMenuOpen;
@@ -2578,6 +2622,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
             if (!Set(ref phoneMenuOpen, value)) return;
             if (!value)
             {
+                ReturnToPhoneMenuRoot();
                 CollapseGroups();
                 SettingsSearch.Reset();
             }
@@ -2592,6 +2637,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     public void TogglePhoneMenu()
     {
         Sheet = null;
+        if (PhoneMenuOpen && ReturnToPhoneMenuRoot()) return;
         PhoneMenuOpen = !PhoneMenuOpen;
     }
 

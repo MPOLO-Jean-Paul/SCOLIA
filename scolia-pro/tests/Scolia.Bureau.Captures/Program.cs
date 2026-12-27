@@ -2309,6 +2309,43 @@ if (args.Length > 3 && args[3] == "android16-design")
             throw new InvalidOperationException("Une cible tactile du menu est inférieure à 48 dp.");
         Console.WriteLine($"OK Menu + Configuration {width}x{height} {theme}: pictogrammes 24 dp et cibles >= 48 dp.");
         Save(window, $"android16-menu-compact-{width}-{theme}.png");
+        Button Card(string title) => window.GetVisualDescendants().OfType<Button>().Single(b =>
+            b.IsEffectivelyVisible && b.Classes.Contains("phonecategorycard") &&
+            b.DataContext is PhoneMenuBlockVm model && model.Title == title);
+        var cards = window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible &&
+            b.Classes.Contains("phonecategorycard")).ToArray();
+        if (cards.Length != shell.PhoneMenuBlocks.Count || cards.Any(c => c.Bounds.Height < 56 ||
+            c.DataContext is not PhoneMenuBlockVm model || string.IsNullOrWhiteSpace(model.Summary) ||
+            string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(c))))
+            throw new InvalidOperationException("Une carte métier est absente, non décrite ou trop petite.");
+        var schoolCard = Card("ÉTABLISSEMENT");
+        schoolCard.Command!.Execute(schoolCard.CommandParameter);
+        Layout();
+        if (shell.ActivePhoneMenuBlock?.Title != "ÉTABLISSEMENT" || !shell.PhoneMenuOpen ||
+            !window.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "MenuCategoryBack" &&
+                b.IsEffectivelyVisible && b.Bounds.Height >= 48))
+            throw new InvalidOperationException("Le sous-menu Établissement ne s'ouvre pas nativement.");
+        if (window.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Classes.Contains("phonecategorycard")))
+            throw new InvalidOperationException("Les autres catégories restent affichées dans le détail.");
+        Save(window, $"android16-menu-etablissement-{width}-{theme}.png");
+        if (!shell.TryBackPhoneMenu() || !shell.PhoneMenuOpen || !shell.PhoneMenuAtRoot)
+            throw new InvalidOperationException("Le retour ferme le menu au lieu de restaurer ses catégories.");
+        Layout();
+        // Vérification supplémentaire avec la taille de texte majorée, sans réduire les cibles tactiles.
+        var oldScale = prefs.Scale;
+        try
+        {
+            prefs.Scale = 1.2;
+            Layout();
+            Save(window, $"android16-menu-texte-{width}-{theme}.png");
+            var scaled = Card("ÉTABLISSEMENT");
+            scaled.Command!.Execute(scaled.CommandParameter);
+            Layout();
+            Save(window, $"android16-menu-etablissement-texte-{width}-{theme}.png");
+            if (!shell.TryBackPhoneMenu() || !shell.PhoneMenuAtRoot)
+                throw new InvalidOperationException("Le retour de catégorie ne fonctionne pas en texte agrandi.");
+        }
+        finally { prefs.Scale = oldScale; }
         shell.PhoneMenuOpen = false;
         Layout();
         var appearance = categories.Single(c => ((BackstageItemVm)c.CommandParameter!).Value == "apparence");
@@ -3031,7 +3068,34 @@ if (args.Length > 3 && args[3] is "visite" or "visite-fluent")
             if (legacy is null)
                 legacy = Result(api.SendAsync<PromotionDto>(HttpMethod.Post, "api/etablissement/promotions",
                     new { code = "A0C1", name = "Promotion de recette", level = 1, monthlyFee = 1000, isActive = true, oneTimeFees = Array.Empty<object>() }));
-            Wait(shell.Open(() => new ItmCatalogImportPage(shell)));
+            if (Preferences.MobileLayout)
+            {
+                shell.PhoneMenuOpen = true;
+                Wait(Task.Delay(120));
+                var card = window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible &&
+                    b.Classes.Contains("phonecategorycard") && b.DataContext is PhoneMenuBlockVm block &&
+                    block.Title == "ÉTABLISSEMENT");
+                Save(window, $"menu-metiers-{suffix}.png");
+                card.Command!.Execute(card.CommandParameter);
+                Wait(Task.Delay(120));
+                var group = shell.ActivePhoneMenuBlock?.NavigationGroups.Single(g => g.Title == "Établissement")
+                    ?? throw new InvalidOperationException("La carte Établissement ne révèle pas ses sous-groupes.");
+                if (!group.IsExpanded)
+                {
+                    var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible &&
+                        b.Classes.Contains("phonecategory") && ReferenceEquals(b.DataContext, group));
+                    button.Command!.Execute(button.CommandParameter);
+                }
+                Wait(Task.Delay(120));
+                Save(window, $"menu-etablissement-import-{suffix}.png");
+                var importButton = window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible &&
+                    b.DataContext is NavItemVm nav && nav.PageType == typeof(ItmCatalogImportPage));
+                if (importButton.Command is not AsyncCommand command)
+                    throw new InvalidOperationException("Commande native de l'import absente.");
+                Wait(command.ExecuteAsync());
+                if (shell.PhoneMenuOpen) throw new InvalidOperationException("Le menu ne se ferme pas sur la destination.");
+            }
+            else Wait(shell.Open(() => new ItmCatalogImportPage(shell)));
             var importer = shell.Current as ItmCatalogImportPage ?? throw new InvalidOperationException("Assistant d'import absent.");
             var draft = importer.Drafts.Single(d => d.Promotion.Id == legacy.Id);
             draft.Included = true;
@@ -3574,6 +3638,26 @@ if (args.Length > 3 && args[3] == "finitions-roles")
         }
         CheckRole("Conseil de premier démarrage visible", initialPage.Guidance.Visible);
         RenderRole("guide-premiers-pas");
+        // Signal distant synthétique : le nouvel en-tête ne doit masquer aucun conseil.
+        var noticeProperty = shell.GetType().GetProperty(nameof(shell.RemoteWaiting))!;
+        var previousNotice = shell.RemoteWaiting;
+        try
+        {
+            noticeProperty.SetValue(shell, true);
+            Wait(Task.Delay(80));
+            RenderRole("guide-avec-notice");
+            var notice = window.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(c => c.Name == (Preferences.MobileLayout ? "PhoneRemoteNotice" : "DesktopRemoteNotice") && c.IsEffectivelyVisible);
+            var panel = window.GetVisualDescendants().OfType<GuidePanelView>()
+                .SingleOrDefault(c => c.IsEffectivelyVisible);
+            CheckRole("La notification distante reste accessible sans recouvrir le guide",
+                notice is not null && panel is not null &&
+                notice.TranslatePoint(default, window) is { } noticeStart &&
+                panel.TranslatePoint(default, window) is { } panelStart &&
+                noticeStart.Y + notice.Bounds.Height <= panelStart.Y + 1);
+        }
+        finally { noticeProperty.SetValue(shell, previousNotice); }
+
         Wait(guideAccess.Open.ExecuteAsync());
         CheckRole("Guide adapté aux destinations du compte", shell.Current is GuidedUsePage guided && guided.Steps.Count > 0);
         RenderRole("guide-par-role");

@@ -64,6 +64,7 @@ public sealed class PhoneSettingsSearchVm : Observable
         Activate = new RelayCommand(() =>
         {
             shell.PhoneMenuOpen = true;
+            shell.ReturnToPhoneMenuRoot();
             IsOpen = true;
         });
         Toggle = new RelayCommand(() =>
@@ -329,6 +330,8 @@ public sealed class PhoneToolGroupVm : Observable
     public MaterialIconKind Icon { get; }
     public IBrush Brush { get; }
     public IReadOnlyList<RibbonCommandVm> Commands { get; }
+    public string PhoneTitle => PhoneMenuCopy.GroupTitle(Title);
+    public string Summary => PhoneMenuCopy.Describe(Commands.Select(c => c.Label));
     public bool IsExpanded { get => isExpanded; set => Set(ref isExpanded, value); }
     public RelayCommand Toggle { get; }
 }
@@ -339,10 +342,47 @@ public sealed class PhoneToolGroupVm : Observable
 /// mêmes fonctionnalités dans un deuxième bloc plus bas.
 /// </summary>
 public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> NavigationGroups,
-    IReadOnlyList<PhoneToolGroupVm> ToolGroups)
+    IReadOnlyList<PhoneToolGroupVm> ToolGroups, Action<string>? OpenCategory = null)
 {
+    public string DisplayTitle => Title switch
+    {
+        "VUE D’ENSEMBLE" => "Vue d’ensemble",
+        "ÉTABLISSEMENT" => "Établissement",
+        "ESPACE ENSEIGNANT" => "Espace enseignant",
+        "GESTION SCOLAIRE" => "Gestion scolaire",
+        "GESTION FINANCIÈRE" => "Gestion financière",
+        "GESTION DES DÉLIBÉRATIONS" => "Gestion des délibérations",
+        "PERSONNEL ET RESSOURCES" => "Personnel et ressources",
+        "CONNECTIVITÉ" => "Connectivité",
+        "RÉGLAGES ET DONNÉES" => "Réglages et données",
+        "AIDE" => "Aide",
+        "AUTRES OUTILS" => "Autres outils",
+        _ => Title
+    };
+    public MaterialIconKind Icon => NavigationGroups.FirstOrDefault(g => g.HasTitle)?.Icon
+        ?? NavigationGroups.SelectMany(g => g.Items).FirstOrDefault()?.Icon
+        ?? (ToolGroups.Count > 0 ? ToolGroups[0].Icon : MaterialIconKind.Cog);
+    // Ne citer que les destinations réellement accordées au compte, y compris lorsqu'une
+    // institution ne dispose que d'une partie de ses modules ou de son catalogue.
+    public string Summary
+    {
+        get
+        {
+            var count = NavigationGroups.Count + ToolGroups.Count;
+            return PhoneMenuCopy.Describe(NavigationGroups.SelectMany(g => count == 1 || !g.HasTitle ||
+                    string.Equals(g.Title, DisplayTitle, StringComparison.OrdinalIgnoreCase)
+                ? g.Items.Select(PhoneMenuCopy.LabelFor).Concat(g.SupplementalCommands.Select(c => c.Label))
+                : new[] { g.Title })
+                .Concat(ToolGroups.SelectMany(g => count == 1 ||
+                    string.Equals(g.Title, DisplayTitle, StringComparison.OrdinalIgnoreCase)
+                    ? g.Commands.Select(c => c.Label) : new[] { g.Title })));
+        }
+    }
+    public string AccessibleName => DisplayTitle + (Summary.Length > 0 ? ". " + Summary : string.Empty);
+    public RelayCommand Open { get; } = new(() => OpenCategory?.Invoke(Title));
+
     public static IReadOnlyList<PhoneMenuBlockVm> Build(IReadOnlyList<NavGroupVm> navigation,
-        IReadOnlyList<PhoneToolGroupVm> tools)
+        IReadOnlyList<PhoneToolGroupVm> tools, Action<string>? openCategory = null)
     {
         var usedNav = new HashSet<NavGroupVm>();
         var usedTools = new HashSet<PhoneToolGroupVm>();
@@ -373,7 +413,7 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
             var actions = tools.Where(g => toolTitles.Contains(g.Title, StringComparer.Ordinal)
                 && usedTools.Add(g)).ToArray();
             if (nav.Length > 0 || actions.Length > 0)
-                result.Add(new PhoneMenuBlockVm(title, nav, actions));
+                result.Add(new PhoneMenuBlockVm(title, nav, actions, openCategory));
         }
 
         // Mêmes blocs que le volet de l'ordinateur, dans le même ordre.
@@ -391,8 +431,35 @@ public sealed record PhoneMenuBlockVm(string Title, IReadOnlyList<NavGroupVm> Na
         var remainingNav = navigation.Where(g => usedNav.Add(g)).ToArray();
         var remainingTools = tools.Where(g => usedTools.Add(g)).ToArray();
         if (remainingNav.Length > 0 || remainingTools.Length > 0)
-            result.Add(new PhoneMenuBlockVm("AUTRES OUTILS", remainingNav, remainingTools));
+            result.Add(new PhoneMenuBlockVm("AUTRES OUTILS", remainingNav, remainingTools, openCategory));
         return result;
+    }
+}
+
+/// <summary>Des libellés issus du menu autorisé, courts et sans promesse de fonctions absentes.</summary>
+internal static class PhoneMenuCopy
+{
+    public static string GroupTitle(string title) => title switch
+    {
+        "Établissement" => "Configuration scolaire",
+        "Connectivité" => "Réseau et accès",
+        "Aide" => "Guide et assistance",
+        _ => title
+    };
+
+    public static string LabelFor(NavItemVm item) => item.PageType == typeof(HomePage)
+        ? "Accueil de l’application"
+        : item.PageType == typeof(ConnectivityPage) ? "Connexion et fonctionnement du serveur"
+        : item.PageType == typeof(SchoolSettingsPage) ? "Configuration scolaire"
+        : item.PageType == typeof(SettingsPage) ? "Configuration de l’appareil"
+        : item.Label;
+
+
+    public static string Describe(IEnumerable<string> labels)
+    {
+        var names = labels.Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => l.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToArray();
+        return string.Join(" · ", names.Take(3)) + (names.Length > 3 ? "…" : "");
     }
 }
 

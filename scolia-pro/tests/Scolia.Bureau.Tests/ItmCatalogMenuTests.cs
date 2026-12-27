@@ -45,6 +45,57 @@ public sealed class ItmCatalogMenuTests
     }
 
     [Fact]
+    public void Les_cartes_de_menu_ouvrent_uniquement_les_rubriques_autorisees_et_reviennent_sans_fermer_le_menu()
+    {
+        using var api = new ScoliaClient(new Uri("http://127.0.0.1:1/"));
+        var shell = new ShellViewModel(api, new Preferences()) { Phone = true };
+        Role(shell, "Secretariat", InstitutionProfiles.ItmIm, Perm.SettingsWrite, Perm.AcademicsWrite,
+            Perm.UsersManage, Perm.StudentsRead, Perm.StudentsWrite);
+        shell.PhoneMenuOpen = true;
+        var school = Assert.Single(shell.PhoneMenuBlocks, b => b.DisplayTitle == "Établissement");
+        Assert.True(shell.PhoneMenuAtRoot);
+        Assert.Contains("Importer automatiquement les cours", school.Summary);
+        school.Open.Execute(null);
+        Assert.Same(school, shell.ActivePhoneMenuBlock);
+        Assert.False(shell.PhoneMenuAtRoot);
+        Assert.True(shell.PhoneMenuOpen);
+        Assert.Equal(new[] { "Établissement", "Comptes et droits" }, school.NavigationGroups.Select(g => g.Title));
+        var schoolGroup = school.NavigationGroups[0];
+        schoolGroup.Toggle.Execute(null);
+        Assert.True(schoolGroup.IsExpanded);
+        Assert.Contains(schoolGroup.Items, i => i.PageType == typeof(ItmCatalogImportPage));
+        Assert.True(shell.TryBackPhoneMenu());
+        Assert.True(shell.PhoneMenuAtRoot);
+        Assert.True(shell.PhoneMenuOpen);
+        Assert.False(schoolGroup.IsExpanded);
+        var aid = Assert.Single(shell.PhoneMenuBlocks, b => b.DisplayTitle == "Aide");
+        aid.Open.Execute(null);
+        Assert.Same(aid, shell.ActivePhoneMenuBlock);
+        shell.SettingsSearch.Activate.Execute(null);
+        Assert.True(shell.PhoneMenuAtRoot);
+        Assert.True(shell.SettingsSearch.IsOpen);
+        shell.SettingsSearch.Query = "programme officiel";
+        Assert.Single(shell.SettingsSearch.Results, r => r.Title == "Importer automatiquement les cours");
+        Assert.True(shell.TryBackPhoneMenu());
+        Assert.False(shell.SettingsSearch.IsOpen);
+        Assert.True(shell.TryBackPhoneMenu());
+        Assert.False(shell.PhoneMenuOpen);
+        Role(shell, "Comptabilite", InstitutionProfiles.ItmIm, Perm.PaymentsRead);
+        shell.PhoneMenuOpen = true;
+        Assert.DoesNotContain(shell.PhoneMenuBlocks, b => b.DisplayTitle == "Établissement");
+        Assert.DoesNotContain(shell.PhoneMenuBlocks, b => b.Summary.Contains("Importer automatiquement les cours", StringComparison.Ordinal));
+        school.Open.Execute(null); // ancienne carte : aucun sous-menu désormais interdit
+        Assert.True(shell.PhoneMenuAtRoot);
+        foreach (var block in shell.PhoneMenuBlocks)
+        {
+            Assert.NotEmpty(block.Summary);
+            block.Open.Execute(null);
+            Assert.Same(block, shell.ActivePhoneMenuBlock);
+            Assert.True(shell.ReturnToPhoneMenuRoot());
+        }
+    }
+
+    [Fact]
     public void Les_choix_anciens_ne_sont_pas_devines_et_la_classification_connue_reste_fixe()
     {
         var p = new PromotionDto(Guid.NewGuid(), Guid.NewGuid(), "OLD1", "Classe", Guid.NewGuid(), "Ancienne option", 1, null,
