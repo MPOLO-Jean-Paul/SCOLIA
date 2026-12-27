@@ -1,7 +1,11 @@
 extern alias dedicated;
 extern alias relay;
+extern alias bureau;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
+using Scolia.MultiSchoolGateway;
+using bureau::Scolia.Bureau.Api;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -55,6 +59,11 @@ public sealed class NativeBootstrapTests : IDisposable
         Assert.Equal(0, Registry().Health().ActiveCentralAuthorities);
         Assert.Throws<InvalidOperationException>(() => registry.RequireWriterAuthorization(a.SchoolId));
         Assert.Throws<InvalidOperationException>(() => registry.RequireWriterAuthorization(b.SchoolId));
+        a = registry.Accept(a.SchoolId, registry.IssueInvitation(a.SchoolId));
+        b = registry.Accept(b.SchoolId, registry.IssueInvitation(b.SchoolId));
+        Assert.NotNull(a.LoginCode);
+        Assert.NotNull(b.LoginCode);
+        Assert.NotEqual(a.LoginCode, b.LoginCode);
         // Test only: the existing DedicatedServer explicitly restricts automaticRegistration=false
         // to local loopback relay URLs. This test creates no license, no internet relay,
         // no real account and does not alter the coordinator authorization state.
@@ -72,8 +81,10 @@ public sealed class NativeBootstrapTests : IDisposable
         });
         await using var serverA = await DedicatedServer.StartAsync(a.DataDirectory, a.LoopbackPort, a.SchoolId,
             a.PrivateLinkPath, automaticRegistration: false);
-        await using var serverB = await DedicatedServer.StartAsync(b.DataDirectory, b.LoopbackPort, b.SchoolId,
+        DedicatedServer? serverB = await DedicatedServer.StartAsync(b.DataDirectory, b.LoopbackPort, b.SchoolId,
             b.PrivateLinkPath, automaticRegistration: false);
+        try
+        {
         for (var i = 0; i < 50 && (!serverA.Connected || !serverB.Connected); i++) await Task.Delay(100);
         Assert.True(serverA.Connected);
         Assert.True(serverB.Connected);
@@ -92,6 +103,79 @@ public sealed class NativeBootstrapTests : IDisposable
         Assert.Equal(a.SchoolId, sessionA.RootElement.GetProperty("schoolId").GetGuid());
         Assert.Equal(b.SchoolId, sessionB.RootElement.GetProperty("schoolId").GetGuid());
         Assert.Equal(0, Registry().Health().ActiveCentralAuthorities);
+
+        var teacherA = await MakeTeacher(apiA, a, "Modele_A2026!");
+        var teacherB = await MakeTeacher(apiB, b, "Modele_B2026!");
+        Assert.Equal(teacherA.Login, teacherB.Login);
+        using var gatewayAuth = new GatewayAuth([
+            new(a.LoginCode!, a.SchoolId, new Uri($"http://127.0.0.1:{a.LoopbackPort}/")),
+            new(b.LoginCode!, b.SchoolId, new Uri($"http://127.0.0.1:{b.LoopbackPort}/"))
+        ]);
+        await using var gateway = RecipeGateway.Build(gatewayAuth);
+        await gateway.StartAsync();
+        var origin = new Uri(gateway.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single() + "/");
+        await using var nativeA = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+        await using var nativeB = NativeMultiSchoolSignInClient.CreateRecipe(origin);
+        Assert.Equal(CentralSchoolConnectionState.LoginRequired,
+            await nativeA.SignInAsync(a.LoginCode!, teacherA.Login, "Modele_B2026!"));
+        Assert.Equal(CentralSchoolConnectionState.Connected,
+            await nativeA.SignInAsync(a.LoginCode!, teacherA.Login, "Modele_A2026!"));
+        Assert.Equal(CentralSchoolConnectionState.Connected,
+            await nativeB.SignInAsync(b.LoginCode!, teacherB.Login, "Modele_B2026!"));
+        Assert.Equal(a.SchoolId, nativeA.Identity!.SchoolId);
+        Assert.Equal(b.SchoolId, nativeB.Identity!.SchoolId);
+        Assert.Equal("Enseignant", nativeA.Identity!.Role);
+        Assert.Equal(teacherA.Id, nativeA.Identity!.AccountId);
+        Assert.Equal(teacherB.Id, nativeB.Identity!.AccountId);
+        Assert.False(nativeA.Identity!.MustChangePassword);
+
+        // Reconnection revalidates the same tenant/account; unavailable never yields a positive auth.
+        await serverB.DisposeAsync();
+        serverB = null;
+        Assert.Equal(CentralSchoolConnectionState.Unavailable, await nativeB.VerifyAsync());
+        Assert.Equal(CentralSchoolConnectionState.Connected, await nativeA.VerifyAsync());
+        serverB = await DedicatedServer.StartAsync(b.DataDirectory, b.LoopbackPort, b.SchoolId,
+            b.PrivateLinkPath, automaticRegistration: false);
+        Assert.Equal(CentralSchoolConnectionState.Connected, await nativeB.VerifyAsync());
+        Assert.Equal(b.SchoolId, nativeB.Identity!.SchoolId);
+
+        using var gatewayHttp = new HttpClient { BaseAddress = origin };
+        using var invalid = await gatewayHttp.PostAsJsonAsync("/v1/session/login", new
+        { schoolCode = "00000000000000000000", userName = teacherA.Login, password = "Modele_A2026!" });
+        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
+        using var wrong = await gatewayHttp.PostAsJsonAsync("/v1/session/login", new
+        { schoolCode = a.LoginCode, userName = teacherA.Login, password = "Modele_B2026!" });
+        Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        Assert.Equal(await invalid.Content.ReadAsStringAsync(), await wrong.Content.ReadAsStringAsync());
+        using var rawLogin = await gatewayHttp.PostAsJsonAsync("/v1/session/login", new
+        { schoolCode = a.LoginCode, userName = teacherA.Login, password = "Modele_A2026!" });
+        Assert.True(rawLogin.IsSuccessStatusCode);
+        using var raw = JsonDocument.Parse(await rawLogin.Content.ReadAsStringAsync());
+        var token = raw.RootElement.GetProperty("token").GetString()!;
+        gatewayHttp.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        Assert.Equal(HttpStatusCode.NotFound, (await gatewayHttp.GetAsync("/api/apprenants")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await gatewayHttp.GetAsync("/v1/session?schoolCode=" + b.LoginCode)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await gatewayHttp.PostAsync("/v1/session/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await gatewayHttp.GetAsync("/v1/session")).StatusCode);
+
+        await nativeA.SignOutAsync();
+        Assert.False(nativeA.HasSession);
+        Assert.Equal(CentralSchoolConnectionState.LoginRequired, await nativeA.VerifyAsync());
+        Assert.True((await apiB.PostAsJsonAsync("/api/session", new { userName = "secretariat", password = "Recette_B2026!" })).IsSuccessStatusCode);
+        Assert.True((await apiB.PutAsJsonAsync($"/api/comptes-enseignants/{teacherB.Id}", new { isActive = false, juryAccess = false })).IsSuccessStatusCode);
+        Assert.Equal(CentralSchoolConnectionState.LoginRequired, await nativeB.VerifyAsync());
+        Assert.False(nativeB.HasSession);
+        Assert.Equal(CentralSchoolConnectionState.LoginRequired,
+            await nativeB.SignInAsync(b.LoginCode!, teacherB.Login, "Modele_B2026!"));
+        Assert.Equal(CentralSchoolConnectionState.Connected,
+            await nativeA.SignInAsync(a.LoginCode!, teacherA.Login, "Modele_A2026!"));
+        Assert.Equal(a.SchoolId, nativeA.Identity!.SchoolId);
+        }
+        finally
+        {
+            if (serverB is not null) await serverB.DisposeAsync();
+        }
+
     }
 
     [Fact]
@@ -105,6 +189,25 @@ public sealed class NativeBootstrapTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => bootstrap.PrepareAsync(setup with { LoadDemoData = true }, "Africa/Lubumbashi"));
         Assert.Equal(0, registry.Health().Schools);
         Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "tenants")));
+    }
+
+    private static async Task<(string Login, Guid Id)> MakeTeacher(HttpClient administrator, SchoolPlan plan, string newPassword)
+    {
+        using var response = await administrator.PostAsJsonAsync("/api/comptes-enseignants/nouvel-enseignant", new
+        {
+            lastName = "SYNTHESE", middleName = "TEST", firstName = "MODELE", gender = "M", phone = "0810000000",
+            email = (string?)null, createAccount = true, juryAccess = false
+        });
+        Assert.True(response.IsSuccessStatusCode);
+        using var data = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var account = data.RootElement.GetProperty("account");
+        var login = account.GetProperty("userName").GetString()!;
+        var provisional = account.GetProperty("provisionalCode").GetString()!;
+        var id = account.GetProperty("userId").GetGuid();
+        using var teacher = Client(plan);
+        Assert.True((await teacher.PostAsJsonAsync("/api/session", new { userName = login, password = provisional })).IsSuccessStatusCode);
+        Assert.True((await teacher.PostAsJsonAsync("/api/session/mot-de-passe", new { currentPassword = provisional, newPassword })).IsSuccessStatusCode);
+        return (login, id);
     }
 
     private static void MakeTestLink(SchoolPlan plan, string relay)
