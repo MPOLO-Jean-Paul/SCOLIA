@@ -123,6 +123,8 @@ public sealed class SchoolRegistryTests : IDisposable
         var a = store.Prepare(A, SchoolOrigin.NewSchool, Zone);
         Assert.Throws<KeyNotFoundException>(() => store.Plan(C));
         Assert.Throws<ArgumentException>(() => store.Prepare(Guid.Empty, SchoolOrigin.NewSchool, Zone));
+        var collidingAccount = Guid.Parse("00000001-aaaa-4aaa-aaaa-000000000099");
+        Assert.Throws<InvalidOperationException>(() => store.Prepare(collidingAccount, SchoolOrigin.NewSchool, Zone));
         Assert.Throws<ArgumentException>(() => store.Prepare(B, SchoolOrigin.NewSchool, "../../secret"));
         var orphan = Path.Combine(Tenants, B.ToString("N"));
         Directory.CreateSymbolicLink(orphan, Path.GetDirectoryName(a.DataDirectory)!);

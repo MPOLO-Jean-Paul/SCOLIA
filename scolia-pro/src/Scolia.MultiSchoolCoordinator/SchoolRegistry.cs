@@ -32,8 +32,6 @@ public sealed class SchoolRegistry
     private const int LastPort = 5999;
     private const UnixFileMode PrivateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-    private const UnixFileMode OtherAccess = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-        UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
     private readonly string registryRoot;
     private readonly string tenantsRoot;
     private readonly TimeProvider clock;
@@ -297,15 +295,15 @@ public sealed class SchoolRegistry
             if (!create || PathExists(path)) throw new InvalidOperationException("Dossier privé absent ou invalide.");
             Directory.CreateDirectory(path, PrivateDirectory);
         }
-        if ((File.GetUnixFileMode(path) & OtherAccess) != 0)
-            throw new InvalidOperationException("Dossier accessible à un autre compte : mode 0700 requis.");
+        if (File.GetUnixFileMode(path) != PrivateDirectory || !LocalOperator.OwnedByEffectiveUser(path))
+            throw new InvalidOperationException("Dossier non détenu par le responsable local ou mode différent de 0700.");
     }
 
     private static void EnsurePrivateFile(string path)
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
         RejectLink(path);
-        if (!File.Exists(path) || (File.GetUnixFileMode(path) & OtherAccess) != 0)
-            throw new InvalidDataException("Fichier de registre absent ou accessible à un autre compte.");
+        if (!File.Exists(path) || File.GetUnixFileMode(path) != PrivateFile || !LocalOperator.OwnedByEffectiveUser(path))
+            throw new InvalidDataException("Fichier de registre absent, mode différent de 0600 ou propriétaire invalide.");
     }
 }

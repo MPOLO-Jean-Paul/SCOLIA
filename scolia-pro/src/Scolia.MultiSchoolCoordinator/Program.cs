@@ -78,4 +78,25 @@ internal static partial class LocalOperator
 {
     [LibraryImport("libc", EntryPoint = "geteuid")]
     internal static partial uint EffectiveUid();
+
+    // Linux statx has a stable 256-byte kernel ABI; read only the owner fields, without following symlinks.
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    private struct LinuxStatx
+    {
+        [FieldOffset(0)] public uint Mask;
+        [FieldOffset(20)] public uint OwnerUid;
+    }
+
+    [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int Statx(int directory, string path, int flags, uint mask, out LinuxStatx information);
+
+    internal static bool OwnedByEffectiveUser(string path)
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+        const int atFdcwd = -100;
+        const int atSymlinkNoFollow = 0x100;
+        const uint statxUid = 0x0008;
+        return Statx(atFdcwd, path, atSymlinkNoFollow, statxUid, out var information) == 0 &&
+            (information.Mask & statxUid) != 0 && information.OwnerUid == EffectiveUid();
+    }
 }
