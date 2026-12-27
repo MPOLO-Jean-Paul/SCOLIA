@@ -31,6 +31,7 @@ public sealed class MainActivity : AvaloniaMainActivity
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        StartupTrace.Mark("activity-enter");
         MobilePlatform.Attach(this);
         AndroidSpeech.Attach(this);
         AndroidCamera.Attach(this);
@@ -38,6 +39,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         AndroidAttendanceLocation.Attach(this);
         // Le fond du thème couvre aussi la préparation d'Avalonia dans base.OnCreate.
         base.OnCreate(savedInstanceState);
+        StartupTrace.Mark("activity-base-complete");
 #if SCOLIA_FLUTTER_MIGRATION_TEST
         FlutterMigrationProbe.Check(this);
 #endif
@@ -48,6 +50,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         catch (Exception ex) when (ex is Java.Lang.RuntimeException or
             Java.Lang.SecurityException or InvalidOperationException or IOException)
         { Android.Util.Log.Warn("SCOLIA-Serveur", $"Démarrage anticipé refusé : {ex.GetType().Name}"); }
+        StartupTrace.Mark("host-early-requested");
         // Android 13+ : permission des notifications (encaissements et sauvegardes des autres postes).
         AndroidAlerts.AskPermission(this);
         // Une reprise d'activité déjà prête ne rejoue pas le lancement. Une rotation pendant la préparation le garde.
@@ -59,6 +62,8 @@ public sealed class MainActivity : AvaloniaMainActivity
             {
                 // Une activité détruite pendant l'attente n'a pas encore présenté l'application.
                 launchPresented = true;
+                StartupTrace.Mark("usable-first-presentation");
+                MobilePlatform.ScheduleAfterPresentation(this);
                 AndroidAppUpdates.ShowValidationBar(this, Intent?.GetStringExtra("scolia-validation-update"));
             };
 #if SCOLIA_FLUTTER_UI
@@ -67,6 +72,7 @@ public sealed class MainActivity : AvaloniaMainActivity
             AddContentView(startup, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
             // App.OnFrameworkInitializationCompleted est exécuté par AndroidApp.OnCreate avant l'activité.
             // Si cet invariant est rompu, afficher une erreur plutôt que retirer le logo prématurément.
+            StartupTrace.Mark("native-splash-attached");
             startup.Begin(ScoliaPlatform.StartupTask ?? Task.FromException(new InvalidOperationException("L'initialisation SCOLIA n'est pas disponible.")), minimum);
         }
         else
@@ -89,6 +95,7 @@ public sealed class MainActivity : AvaloniaMainActivity
 
     protected override void OnResume()
     {
+        StartupTrace.Mark("activity-resume-enter");
         base.OnResume();
         AndroidAlerts.SetForeground(true);
 #if SCOLIA_FLUTTER_UI
@@ -108,6 +115,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         catch (Exception ex) when (ex is Java.Lang.SecurityException or InvalidOperationException
             or System.IO.IOException or UnauthorizedAccessException)
         { Android.Util.Log.Warn("SCOLIA", $"Reprise du serveur différée : {ex.Message}"); }
+        StartupTrace.Mark("host-resume-requested");
         // Après la reprise, réactualiser les indicateurs de disponibilité affichés
         // sur la page Réseau : ne pas montrer un état capturé avant la réparation.
         ScoliaPlatform.NotifyAppResumed();
@@ -117,9 +125,10 @@ public sealed class MainActivity : AvaloniaMainActivity
         try { AndroidBackground.AskOnceIfServer(this); }
         catch (Exception ex) { Android.Util.Log.Warn("SCOLIA", $"Demande batterie impossible : {ex.GetType().Name}"); }
         // Une erreur de WorkManager ne doit pas empêcher de revenir sur l'écran SCOLIA.
-        try { Synchronization.SyncWorker.ScheduleOnResume(this); }
-        catch (Exception ex)
-        { Android.Util.Log.Warn("SCOLIA-Sync", $"Reprise différée indisponible : {ex.GetType().Name}"); }
+        // Au premier lancement, Ready le fait après le vrai dessin. Une reprise
+        // d'écran déjà présenté programme le travail hors du thread d'interface.
+        if (!IsStartupOverlayVisible) MobilePlatform.ScheduleAfterPresentation(this);
+        StartupTrace.Mark("activity-resume-return");
 #if SCOLIA_FLUTTER_UI
         flutterHost?.Resume();
 #endif

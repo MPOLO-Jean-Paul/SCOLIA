@@ -34,6 +34,7 @@ public static class ScoliaHost
     /// </summary>
     public static async Task<WebApplication?> CreateAsync(string[] args, EmbeddedServer? embedded = null)
     {
+        embedded?.StartupPhase?.Invoke("embedded-builder-enter");
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = args,
@@ -195,13 +196,17 @@ public static class ScoliaHost
         builder.Services.Configure<ForwardedHeadersOptions>(o => o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
 
         var app = builder.Build();
+        embedded?.StartupPhase?.Invoke("embedded-services-built");
         try
         {
             // Avant la première migration SQLite ou écriture : ne jamais ouvrir deux
             // serveurs sur le même répertoire (y compris avec un autre port).
             _ = app.Services.GetRequiredService<DataDirectoryLease>();
+            embedded?.StartupPhase?.Invoke("embedded-storage-enter");
             await app.Services.InitializeDatabaseAsync();
+            embedded?.StartupPhase?.Invoke("embedded-storage-ready");
             app.Services.GetRequiredService<RecoveryKeyStore>().EnsureCreated();
+            embedded?.StartupPhase?.Invoke("embedded-recovery-key-ready");
         }
         catch
         {

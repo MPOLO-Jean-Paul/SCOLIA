@@ -737,6 +737,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
     internal Task PresentMobileChooser(Func<Task<IReadOnlyList<DiscoveredServer>>>? discover = null)
     {
         ShowChooser([], "Recherche des établissements à proximité… Vous pouvez déjà scanner un QR ou saisir une adresse.");
+        Platform.StartupPhase?.Invoke("entry-chooser-prepared");
         return Connection.DiscoverAtStartupAsync(discover);
     }
 
@@ -747,6 +748,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         var address = api.Server;
         var cacheAddress = ConnectionStore.CacheAddress(address);
         OfflineStore? store;
+        Platform.StartupPhase?.Invoke("known-entry-cache-enter");
         try
         {
             store = await Task.Run(() =>
@@ -757,6 +759,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException) { return false; }
+        Platform.StartupPhase?.Invoke("known-entry-cache-loaded");
         if (store is null || api.Server != address) return false;
         api.Offline = store;
         Login.SchoolName = school;
@@ -765,6 +768,7 @@ public sealed class ShellViewModel : Observable, IAsyncDisposable
         IsSetupRequired = false;
         ChoosingServer = false;
         MarkEntryChecked();
+        Platform.StartupPhase?.Invoke("known-entry-form-prepared");
         _ = ProbeKnownMobileEntryAsync(address, store);
         return true;
     }
