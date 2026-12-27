@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia" x:Class="Scolia.Bureau.Views.LeadershipHomeView">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="12" Margin="0,0,4,8">
+      <Border Classes="desktopwelcome" Padding="18" Background="{DynamicResource WelcomeBrush}">
+        <StackPanel Spacing="8">
+          <mi:MaterialIcon Kind="AccountSchool" Width="28" Height="28" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}"/>
+          <TextBlock Text="Votre espace pédagogique" Classes="heading" TextWrapping="Wrap"/>
+          <TextBlock Text="Retrouvez vos cours attribués et vos outils de direction. Les responsabilités sont séparées." TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+      <ItemsControl ItemsSource="{Binding Cards}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Command="{Binding Command}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="64" Margin="0,0,0,8" Padding="14">
+              <Grid ColumnDefinitions="28,*,24" ColumnSpacing="12">
+                <mi:MaterialIcon Kind="{Binding Icon}" Width="24" Height="24" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="{DynamicResource FsSmall}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <mi:MaterialIcon Grid.Column="2" Kind="ChevronRight" Width="20" Height="20" VerticalAlignment="Center"/>
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

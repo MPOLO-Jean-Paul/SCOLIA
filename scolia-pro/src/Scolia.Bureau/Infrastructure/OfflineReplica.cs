@@ -20,8 +20,24 @@ public static class OfflineReplica
     ];
 
     /// <summary>Retourne la dernière vue de travail à partir d'un cliché et de l'outbox.</summary>
-    public static string? Project(string path, string? snapshot, OfflineStore store)
+    public static string? Project(string path, string? snapshot, OfflineStore store, bool allowNewAttendanceDate = false)
     {
+        if (IsDailyAttendancePath(path) && snapshot is not null)
+        {
+            var dailySheet = JsonSerializer.Deserialize<DailyAttendanceSheetDto>(snapshot, Json.Options);
+            if (dailySheet is null) return snapshot;
+            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(2));
+            if (allowNewAttendanceDate && dailySheet.Date < today) dailySheet = NewAttendanceDay(dailySheet, today);
+            foreach (var pendingItem in store.Outbox().Where(o => o.Method == "PUT" && o.Path == path))
+            {
+                var input = JsonSerializer.Deserialize<DailyAttendanceInputDto>(pendingItem.Body, Json.Options);
+                if (input is null || input.Date != dailySheet.Date) continue;
+                dailySheet = Matches(dailySheet, input) ? ApplyChanges(dailySheet,input) with { Pending = true, CanWrite = false }
+                    : dailySheet with { Pending = true, CanWrite = false };
+            }
+            return JsonSerializer.Serialize(dailySheet, Json.Options);
+        }
+
         // Un compte reste utilisable pendant la coupure : déduire de son
         // cliché les échéances déjà encaissées localement, y compris partiellement.
         if (path.StartsWith("api/inscriptions/", StringComparison.Ordinal) &&
@@ -104,6 +120,45 @@ public static class OfflineReplica
             }
         }
         return sheet.ToJsonString(Json.Options);
+    }
+
+    public static bool IsDailyAttendancePath(string path)
+    {
+        const string prefix = "api/enseignant/presences/";
+        return path.StartsWith(prefix,StringComparison.Ordinal) && Guid.TryParseExact(path[prefix.Length..],"D",out _);
+    }
+
+    internal static DailyAttendanceSheetDto NewAttendanceDay(DailyAttendanceSheetDto cached, DateOnly date) =>
+        cached with { Date = date, DayId = null, Revision = 0, Finalized = false, CanWrite = cached.YearOpen,
+            Pending = false, OfflineTemplate = true, SourceDate = cached.SourceDate ?? cached.Date,
+            Rows = cached.Rows.Select(row => row with { Status = null }).ToArray() };
+
+    private static bool Matches(DailyAttendanceSheetDto sheet, DailyAttendanceInputDto input) =>
+        sheet.SchoolId == input.SchoolId && sheet.AcademicYearId == input.AcademicYearId && sheet.Date == input.Date &&
+        sheet.DayId == input.ExpectedDayId && sheet.Revision == input.ExpectedRevision &&
+        sheet.RosterFingerprint == input.RosterFingerprint && !sheet.Finalized;
+
+    private static DailyAttendanceSheetDto ApplyChanges(DailyAttendanceSheetDto sheet, DailyAttendanceInputDto input)
+    {
+        var changes = input.Changes.ToDictionary(c => c.RowToken, c => c.Status, StringComparer.OrdinalIgnoreCase);
+        return sheet with { Rows = sheet.Rows.Select(r => changes.TryGetValue(r.RowToken, out var status)
+            ? r with { Status = status } : r).ToArray() };
+    }
+
+    /// <summary>Le reçu du serveur confirme la projection locale ; jamais un simple HTTP 202.</summary>
+    internal static string? ConfirmDailyAttendance(string? snapshot, DailyAttendanceInputDto input, DailyAttendanceReceiptDto receipt)
+    {
+        if (snapshot is null || receipt.OperationId != input.OperationId || receipt.Date != input.Date ||
+            receipt.Revision != input.ExpectedRevision + 1 || receipt.DayId == Guid.Empty || receipt.Finalized != input.Finalize) return null;
+        var sheet = JsonSerializer.Deserialize<DailyAttendanceSheetDto>(snapshot, Json.Options);
+        if (sheet is null || sheet.SchoolId != input.SchoolId || sheet.AcademicYearId != input.AcademicYearId) return null;
+        if (sheet.Date > input.Date) return snapshot;
+        if (sheet.Date < input.Date) sheet = NewAttendanceDay(sheet,input.Date);
+        if (sheet.Revision == receipt.Revision && sheet.DayId == receipt.DayId && sheet.Finalized == receipt.Finalized) return snapshot;
+        if (!Matches(sheet,input)) return null;
+        sheet = ApplyChanges(sheet,input) with { DayId = receipt.DayId, Revision = receipt.Revision, Finalized = receipt.Finalized,
+            CanWrite = sheet.YearOpen && !receipt.Finalized, Pending = false, OfflineTemplate = false, SourceDate = null };
+        return JsonSerializer.Serialize(sheet,Json.Options);
     }
 
     private static string ProjectAnonymousMarks(string path, string snapshot, IReadOnlyList<OutboxItem> pending)

@@ -55,7 +55,18 @@ public interface IAppDbContext
     DbSet<CourseAssignment> CourseAssignments { get; }
     DbSet<LessonLog> LessonLogs { get; }
     DbSet<WeeklySlot> WeeklySlots { get; }
+    DbSet<TimetableGridPeriod> TimetableGridPeriods { get; }
+    DbSet<TeacherDelegation> TeacherDelegations { get; }
+    DbSet<TeacherDelegationDecision> TeacherDelegationDecisions { get; }
+    DbSet<TeachingDelivery> TeachingDeliveries { get; }
+    DbSet<TeachingDeliveryDecision> TeachingDeliveryDecisions { get; }
+    DbSet<TeacherDailyValidation> TeacherDailyValidations { get; }
+    DbSet<TeacherContractVersion> TeacherContractVersions { get; }
+    DbSet<TeacherContractDecision> TeacherContractDecisions { get; }
+    DbSet<TeacherPayrollDraft> TeacherPayrollDrafts { get; }
+    DbSet<TeacherPayrollDraftDecision> TeacherPayrollDraftDecisions { get; }
     DbSet<CourseDay> CourseDays { get; }
+    DbSet<StudentAttendanceOperation> StudentAttendanceOperations { get; }
     DbSet<CardBatch> CardBatches { get; }
     DbSet<Assessment> Assessments { get; }
     DbSet<Grade> Grades { get; }
@@ -169,9 +180,12 @@ public sealed record SchoolCardHeader(
     string? Phone = null, string? Email = null, string? Website = null, string? Motto = null);
 
 /// <summary>Une carte à imprimer. La couleur est celle de la promotion ; le QR contient l'identité, la classe, l'établissement, la session et l'année.</summary>
-public sealed record CardItem(string LastName, string MiddleName, string FirstName, string Classe, string Color, string QrText, string Matricule = "");
+public enum StudentCardKind { ExamAccess, PupilIdentity, UniversityIdentity }
+public sealed record CardItem(string LastName, string MiddleName, string FirstName, string Classe, string Color, string QrText,
+    string Matricule = "", string PermanentNumber = "", byte[]? IdentityPhoto = null);
 
-public sealed record CardDocument(SchoolCardHeader Header, string Session, string AcademicYear, IReadOnlyList<CardItem> Cards);
+public sealed record CardDocument(SchoolCardHeader Header, string Session, string AcademicYear, IReadOnlyList<CardItem> Cards,
+    StudentCardKind Kind = StudentCardKind.ExamAccess);
 
 /// <summary>Partie d'un rapport : un titre, un tableau, et un texte quand il n'y a rien à montrer.</summary>
 public sealed record ReportSection(string Title, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows,
@@ -197,7 +211,8 @@ public sealed record BulletinIdentification(string? Ministry, string? Division, 
             promotion, academicYear, period, provisional, section);
 }
 
-public sealed record TableDocument(SchoolHeader School, string Title, string? Subtitle, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<string>? Totals = null, bool Landscape = false);
+public enum TableLayout { Standard = 0, WeeklyTimetable = 1 }
+public sealed record TableDocument(SchoolHeader School, string Title, string? Subtitle, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<string>? Totals = null, bool Landscape = false, TableLayout Layout = TableLayout.Standard);
 
 public sealed record ReportCardDocument(SchoolHeader School, string StudentName, string Matricule, string Promotion, string AcademicYear,
     IReadOnlyList<(string Course, decimal Coefficient, decimal? Average, decimal Max)> Lines, decimal? Average, int? Rank, int ClassSize, string Decision, BulletinIdentification? Bulletin = null);

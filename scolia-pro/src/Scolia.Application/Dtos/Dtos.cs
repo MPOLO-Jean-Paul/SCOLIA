@@ -333,7 +333,7 @@ public sealed record ResultRow(Guid EnrollmentId, string Matricule, string FullN
 
 public sealed record ResultsDto(string Promotion, int? Term, IReadOnlyList<string> Courses, IReadOnlyList<decimal> Coefficients, IReadOnlyList<ResultRow> Rows, decimal? ClassAverage, int Passed);
 
-public sealed record AttendanceSheetDto(Guid PromotionId, DateOnly Date, IReadOnlyList<AttendanceRow> Rows, bool CourseDay);
+public sealed record AttendanceSheetDto(Guid PromotionId, DateOnly Date, IReadOnlyList<AttendanceRow> Rows, bool CourseDay, bool TeacherRegister = false, bool Finalized = false, Guid? DayId = null, long Revision = 0);
 
 /// <summary>Apprenant proposé pour les cartes. Les identités incomplètes et les matricules répétés sont signalés et écartés.</summary>
 public sealed record CardCandidateDto(Guid EnrollmentId, string Matricule, string FullName, string PromotionCode, string Status, bool Eligible,
@@ -344,6 +344,10 @@ public sealed record BackupCleanup(int Garder, int PlusAnciennesQue);
 
 /// <summary>Export des cartes : format « pdf » (par défaut) ou « docx ».</summary>
 public sealed record CardExportRequest(IReadOnlyList<Guid> EnrollmentIds, int Month, int Year, int Copies, bool IncludeLeft, string? Format = null);
+/// <summary>Identité scolaire : référence officielle seulement, sans code anonyme, adresse, téléphone ni photo binaire.</summary>
+public sealed record IdentityCardCandidateDto(Guid EnrollmentId, string PermanentNumber, string FullName, string PromotionCode,
+    string Status, bool Eligible, bool IdentityComplete, bool DuplicateNumber, bool HasPhoto);
+public sealed record IdentityCardExportRequest(IReadOnlyList<Guid> EnrollmentIds, int Copies = 1, bool IncludePhoto = false, bool Preview = false);
 
 public sealed record CardBatchDto(Guid Id, DateTime CreatedAtUtc, string Session, string PromotionLabel, int StudentCount, int CardCount, int PageCount,
     string Format, string FileName, string CreatedBy);

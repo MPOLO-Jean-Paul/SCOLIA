@@ -43,6 +43,7 @@ internal static class StudentCardPdf
         return Document.Create(doc =>
         {
             foreach (var cards in pages)
+            foreach (var back in d.Kind == StudentCardKind.ExamAccess ? new[] { false } : new[] { false, true })
             {
                 doc.Page(page =>
                 {
@@ -50,7 +51,7 @@ internal static class StudentCardPdf
                     // Pas de marge native : la grille est placée à la main, les repères peuvent ainsi sortir de la zone utile.
                     page.Margin(0);
                     page.DefaultTextStyle(s => s.FontFamily("Roboto").FontSize(7).FontColor(CardDesign.HeaderInk));
-                    page.Content().PaddingLeft(Mm(PageMargin)).PaddingTop(Mm(PageMargin)).Column(column =>
+                    page.Content().PaddingLeft(Mm(IdentityCardDesign.LeftMarginMm(back))).PaddingTop(Mm(PageMargin)).Column(column =>
                     {
                         for (var row = 0; row < 4; row++)
                         {
@@ -60,9 +61,9 @@ internal static class StudentCardPdf
                                 for (var col = 0; col < 2; col++)
                                 {
                                     if (col > 0) line.ConstantItem(Mm(ColumnGap)).Column(gutter => CutLineDown(gutter));
-                                    var index = row * 2 + col;
+                                    var index = row * 2 + (back ? 1 - col : col);
                                     var cell = line.ConstantItem(Mm(CardWidth)).Height(Mm(CardHeight));
-                                    if (index < cards.Count) cell.Element(c => Card(c, d, cards[index], schoolLogo, plan));
+                                    if (index < cards.Count) cell.Element(c => Card(c, d, cards[index], schoolLogo, plan, back));
                                 }
                             });
                         }
@@ -76,7 +77,7 @@ internal static class StudentCardPdf
     private static IContainer At(LayersDescriptor layers, float xMm, float yMm, float widthMm, float heightMm) =>
         layers.Layer().PaddingLeft(Mm(xMm)).PaddingTop(Mm(yMm)).AlignLeft().AlignTop().Width(Mm(widthMm)).Height(Mm(heightMm));
 
-    private static void Card(IContainer container, CardDocument d, CardItem card, byte[] schoolLogo, CardDesign.HeaderPlan plan)
+    private static void Card(IContainer container, CardDocument d, CardItem card, byte[] schoolLogo, CardDesign.HeaderPlan plan, bool back)
     {
         container.Layers(layers =>
         {
@@ -91,6 +92,13 @@ internal static class StudentCardPdf
                 row.ConstantItem(Mm(CardDesign.HeaderGapMm));
                 row.RelativeItem().AlignMiddle().ScaleToFit().Column(text => HeaderText(text, plan));
             });
+
+            if (d.Kind != StudentCardKind.ExamAccess)
+            {
+                if (back) IdentityBack(layers, d, card);
+                else IdentityBody(layers, d, card);
+                return;
+            }
 
             // QR de contrôle, discret dans le coin libre.
             At(layers, CardDesign.QrLeftMm, CardDesign.QrMarginMm, CardDesign.QrMm, CardDesign.QrMm)
@@ -123,6 +131,73 @@ internal static class StudentCardPdf
                 .Image(schoolLogo).FitArea();
             At(layers, 0, CardDesign.BandTopMm, CardWidth, CardDesign.BandMm).Background(Band(card.Color));
         });
+    }
+
+    private static void IdentityBody(LayersDescriptor layers, CardDocument d, CardItem card)
+    {
+        At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm).Background(IdentityCardDesign.Ink);
+        At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
+            .AlignCenter().AlignMiddle().ScaleToFit().Text(IdentityCardDesign.Title(d.Kind))
+            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).LineHeight(1f).FontColor("#FFFFFF");
+        At(layers, 0, IdentityCardDesign.YearTopMm, CardWidth, IdentityCardDesign.YearHeightMm)
+            .AlignCenter().AlignMiddle().Text(IdentityCardDesign.Year(d))
+            .FontFamily("Roboto").FontSize(IdentityCardDesign.YearPt).FontColor(CardDesign.HeaderMuted);
+        var hasPhoto = card.IdentityPhoto is { Length: > 0 };
+        var lines = IdentityCardDesign.Fields(card);
+        for (var i = 0; i < lines.Count; i++)
+            At(layers, IdentityCardDesign.FieldsLeftMm, IdentityCardDesign.FieldsTopMm + i * IdentityCardDesign.FieldStepMm,
+                IdentityCardDesign.FieldsWidthMm(true), IdentityCardDesign.FieldHeightMm)
+                .AlignMiddle().ScaleToFit().Text(text =>
+                {
+                    var span = text.Span(lines[i]).FontFamily("Roboto").FontSize(IdentityCardDesign.FieldPt).FontColor(IdentityCardDesign.BodyInk);
+                    if (IdentityCardDesign.Emphasized(i)) span.Bold();
+                });
+        At(layers, IdentityCardDesign.PhotoLeftMm, IdentityCardDesign.PhotoTopMm,
+            IdentityCardDesign.PhotoWidthMm, IdentityCardDesign.PhotoHeightMm)
+            .Border(0.5f).BorderColor(IdentityCardDesign.PhotoBorder).Background(IdentityCardDesign.PhotoFill);
+        if (!hasPhoto)
+            At(layers, IdentityCardDesign.PhotoLeftMm, IdentityCardDesign.PhotoTopMm,
+                IdentityCardDesign.PhotoWidthMm, IdentityCardDesign.PhotoHeightMm).AlignCenter().AlignMiddle()
+                .Text("Sans photo").FontFamily("Roboto").FontSize(6).FontColor(CardDesign.HeaderMuted);
+        if (card.IdentityPhoto is { Length: > 0 } photo)
+        {
+            // La carte reste imprimable si une ancienne photo est endommagée.
+            try
+            {
+                At(layers, IdentityCardDesign.PhotoLeftMm, IdentityCardDesign.PhotoTopMm,
+                    IdentityCardDesign.PhotoWidthMm, IdentityCardDesign.PhotoHeightMm).Image(photo).FitArea();
+            }
+            catch (Exception) { /* Aucune image de remplacement ni PII dans les journaux. */ }
+        }
+        At(layers, 0, CardDesign.BandTopMm, CardWidth, CardDesign.BandMm).Background(Band(card.Color));
+    }
+
+    private static void IdentityBack(LayersDescriptor layers, CardDocument d, CardItem card)
+    {
+        At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm).Background(IdentityCardDesign.Ink);
+        At(layers, 0, IdentityCardDesign.TitleTopMm, CardWidth, IdentityCardDesign.TitleHeightMm)
+            .AlignCenter().AlignMiddle().ScaleToFit().Text("INFORMATIONS")
+            .FontFamily("Roboto").Bold().FontSize(IdentityCardDesign.TitlePt).FontColor("#FFFFFF");
+        void Center(string value, float top, float height, float size, bool bold = false)
+        {
+            At(layers, 4.5f, top, CardWidth - 9f, height).AlignCenter().AlignMiddle().ScaleToFit().Text(text =>
+            {
+                var span = text.Span(value).FontFamily("Roboto").FontSize(size).LineHeight(1f).FontColor(IdentityCardDesign.BodyInk);
+                if (bold) span.Bold();
+            });
+        }
+        for (var i = 0; i < IdentityCardDesign.AssistanceLines.Count; i++)
+            Center(IdentityCardDesign.AssistanceLines[i], IdentityCardDesign.AssistanceTopMm + i * IdentityCardDesign.AssistanceStepMm,
+                IdentityCardDesign.AssistanceStepMm, IdentityCardDesign.AssistancePt);
+        for (var i = 0; i < IdentityCardDesign.RestitutionLines.Count; i++)
+            Center(IdentityCardDesign.RestitutionLines[i], IdentityCardDesign.RestitutionTopMm + i * IdentityCardDesign.RestitutionStepMm,
+                IdentityCardDesign.RestitutionStepMm, IdentityCardDesign.RestitutionPt);
+        Center(IdentityCardDesign.Year(d), IdentityCardDesign.BackYearTopMm, IdentityCardDesign.BackYearHeightMm, 7.2f, true);
+        At(layers, 5.5f, IdentityCardDesign.SealTopMm, CardWidth - 11f, IdentityCardDesign.SealHeightMm)
+            .Border(0.5f).BorderColor(IdentityCardDesign.PhotoBorder)
+            .Padding(2).AlignTop().AlignCenter().Text("Signature / cachet de l’établissement")
+            .FontFamily("Roboto").FontSize(6.4f).LineHeight(1f).FontColor(CardDesign.HeaderMuted);
+        At(layers, 0, CardDesign.BandTopMm, CardWidth, CardDesign.BandMm).Background(Band(card.Color));
     }
 
     private static string Band(string color) => color.StartsWith('#') ? color : "#" + color;

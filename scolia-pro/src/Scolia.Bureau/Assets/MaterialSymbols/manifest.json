@@ -15,6 +15,13 @@
       "sha256": "8f47dcdc1937ad3c1292750c6cf00dec1bb326176c73b9a2f5259321d3cf72e8"
     },
     {
+      "alias": "AccountCheck",
+      "name": "person_check",
+      "fill": 1,
+      "path": "symbols/web/person_check/materialsymbolsrounded/person_check_fill1_24px.svg",
+      "sha256": "04a85ba16ef51dad3b3c784cc2e28a0aae428998370474124b34826df33c947b"
+    },
+    {
       "alias": "AccountCircleOutline",
       "name": "account_circle",
       "fill": 1,

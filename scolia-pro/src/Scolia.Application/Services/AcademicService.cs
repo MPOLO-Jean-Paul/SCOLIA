@@ -167,24 +167,25 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         var students = (await StudentsWithCodesAsync(promotionId, ct)).Where(s => s.EnrolledOn <= date).ToList();
         var ids = students.Select(s => s.EnrollmentId).ToList();
         var records = await db.Attendance.AsNoTracking().Where(a => a.Date == date && ids.Contains(a.EnrollmentId)).ToDictionaryAsync(a => a.EnrollmentId, ct);
-        var confirmed = await db.CourseDays.AsNoTracking().AnyAsync(c => c.PromotionId == promotionId && c.Date == date, ct);
+        var day = await db.CourseDays.AsNoTracking().SingleOrDefaultAsync(c => c.PromotionId == promotionId && c.Date == date, ct);
+        var confirmed = day != null && (!day.TeacherRegister || day.FinalizedAtUtc != null);
         var decisions = await DecisionsByEnrollmentAsync(ids, ct);
-        var today = clock.Today;
+        var today = DateOnly.FromDateTime(clock.UtcNow.AddHours(2));
         var rows = students.Select(s =>
         {
             var record = records.GetValueOrDefault(s.EnrollmentId);
             var excluded = AttendanceRules.IsExcluded(DecisionsOf(decisions, s.EnrollmentId), date);
-            var unsigned = AttendanceRules.IsUnsignedAbsence(date, today, confirmed, s.EnrolledOn, excluded, record is not null);
+            var unsigned = day?.TeacherRegister != true && AttendanceRules.IsUnsignedAbsence(date, today, confirmed, s.EnrolledOn, excluded, record is not null);
             var status = record is not null ? Labels.Of(record.Status) : excluded ? "Exclu (discipline)" : unsigned ? "Absence non signée" : null;
             return new AttendanceRow(s.EnrollmentId, s.Matricule, s.FullName, status, record?.Note);
         }).ToList();
-        return new AttendanceSheetDto(promotionId, date, rows, confirmed);
+        return new AttendanceSheetDto(promotionId, date, rows, confirmed, day?.TeacherRegister ?? false, day?.FinalizedAtUtc != null, day?.Id, day?.AttendanceRevision ?? 0);
     }
 
     /// <summary>Enregistre l'appel d'un jour. Le jour devient un jour de cours confirmé ; une exclusion disciplinaire bloque la présence.</summary>
-    public Task<int> SaveAttendanceAsync(Guid promotionId, DateOnly date, IReadOnlyList<AttendanceInput> input, CancellationToken ct = default) => gate.RunAsync(async () =>
+    public Task<int> SaveAttendanceAsync(Guid promotionId, DateOnly date, IReadOnlyList<AttendanceInput> input, Guid? dayId = null, long? revision = null, CancellationToken ct = default) => gate.RunAsync(async () =>
     {
-        if (date > clock.Today) throw new DomainException("date", "Impossible de saisir l'appel d'une date future.");
+        if (date > DateOnly.FromDateTime(clock.UtcNow.AddHours(2))) throw new DomainException("date", "Impossible de saisir l'appel d'une date future.");
         var year = await AttendanceYearAsync(promotionId, ct);
         if (date < year.StartDate || date > year.EndDate)
             throw new DomainException("date", "La date doit appartenir à l’année scolaire de cette promotion.");
@@ -202,15 +203,26 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         var ids = input.Select(i => i.EnrollmentId).ToList();
         var existing = await db.Attendance.Where(a => a.Date == date && ids.Contains(a.EnrollmentId)).ToDictionaryAsync(a => a.EnrollmentId, ct);
         var decisions = await DecisionsByEnrollmentAsync(ids, ct);
-        if (!await db.CourseDays.AnyAsync(c => c.PromotionId == promotionId && c.Date == date, ct))
-            db.CourseDays.Add(new CourseDay { PromotionId = promotionId, AcademicYearId = year.Id, Date = date });
+        var day = await db.CourseDays.SingleOrDefaultAsync(c => c.PromotionId == promotionId && c.Date == date, ct);
+        if (day?.TeacherRegister == true && (day.Id != dayId || day.AttendanceRevision != revision))
+            throw new ConflictException("Appel enseignant modifié sur un autre poste. Actualisez avant de corriger.");
+        if (day is null)
+        {
+            day = new CourseDay { PromotionId = promotionId, AcademicYearId = year.Id, Date = date };
+            db.CourseDays.Add(day);
+        }
+        day.AttendanceRevision++;
         foreach (var i in input)
         {
             var status = EnumText.Parse(i.Status, "attendance", AttendanceLabels);
             var excluded = AttendanceRules.IsExcluded(DecisionsOf(decisions, i.EnrollmentId), date);
             if (status is AttendanceStatus.Present or AttendanceStatus.Retard) AttendanceRules.EnsureCanBePresent(excluded, date);
             var note = status == AttendanceStatus.AbsenceJustifiee ? AttendanceRules.Justification(i.Note) : i.Note;
-            if (existing.TryGetValue(i.EnrollmentId, out var record)) { record.Status = status; record.Note = note; }
+            var prior = existing.GetValueOrDefault(i.EnrollmentId);
+            if (day.TeacherRegister)
+                audit.Record("presences.apprenants.correction", "Presence", day.Id.ToString(), "Correction administrative de l'appel.",
+                    new { EnrollmentId = i.EnrollmentId, Ancien = prior?.Status.ToString() ?? "NonPointe", Nouveau = status.ToString(), day.AttendanceRevision });
+            if (prior != null) { prior.Status = status; prior.Note = note; }
             else db.Attendance.Add(new AttendanceRecord { EnrollmentId = i.EnrollmentId, Date = date, Status = status, Note = note });
         }
         audit.Record("presences.saisies", "Presence", promotionId.ToString(), $"Appel du {date:dd/MM/yyyy} : {input.Count} apprenant(s).");
@@ -228,7 +240,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
 
     /// <summary>Jours de cours confirmés d'une promotion sur une période.</summary>
     public async Task<IReadOnlyList<DateOnly>> CourseDaysAsync(Guid promotionId, DateOnly from, DateOnly to, CancellationToken ct = default) =>
-        await db.CourseDays.AsNoTracking().Where(c => c.PromotionId == promotionId && c.Date >= from && c.Date <= to).OrderBy(c => c.Date).Select(c => c.Date).ToListAsync(ct);
+        await db.CourseDays.AsNoTracking().Where(c => c.PromotionId == promotionId && c.Date >= from && c.Date <= to && (!c.TeacherRegister || c.FinalizedAtUtc != null)).OrderBy(c => c.Date).Select(c => c.Date).ToListAsync(ct);
 
     /// <summary>Confirme des jours de cours. Seul un jour confirmé et passé, sans appel, produit une absence non signée.</summary>
     public Task<int> ConfirmCourseDaysAsync(Guid promotionId, IReadOnlyList<DateOnly> dates, CancellationToken ct = default) => gate.RunAsync(async () =>
@@ -237,8 +249,22 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         var wanted = dates.Distinct().ToList();
         if (wanted.Any(date => date < year.StartDate || date > year.EndDate))
             throw new DomainException("date", "Les jours de cours doivent appartenir à l’année scolaire de cette promotion.");
-        var already = await db.CourseDays.Where(c => c.PromotionId == promotionId && wanted.Contains(c.Date)).Select(c => c.Date).ToListAsync(ct);
+        var existingDays = await db.CourseDays.Where(c => c.PromotionId == promotionId && wanted.Contains(c.Date)).ToListAsync(ct);
+        var already = existingDays.Select(c => c.Date).ToList();
         var added = 0;
+        foreach (var day in existingDays.Where(c => c.TeacherRegister && c.FinalizedAtUtc == null))
+        {
+            var ids = await db.Enrollments.AsNoTracking().Where(e => e.PromotionId == promotionId && e.AcademicYearId == year.Id &&
+                e.EnrolledOn <= day.Date && (e.Status == EnrollmentStatus.Actif || e.Status == EnrollmentStatus.Suspendu ||
+                    (e.ExitDate != null && e.ExitDate > day.Date))).Select(e => e.Id).ToListAsync(ct);
+            var decisions = await DecisionsByEnrollmentAsync(ids, ct);
+            var marked = (await db.Attendance.AsNoTracking().Where(r => r.Date == day.Date && ids.Contains(r.EnrollmentId)).Select(r => r.EnrollmentId).ToListAsync(ct)).ToHashSet();
+            if (ids.Count == 0 || ids.Any(id => !marked.Contains(id) && !AttendanceRules.IsExcluded(DecisionsOf(decisions, id), day.Date)))
+                throw new DomainException("presence", "Il reste des apprenants non pointés dans le registre enseignant. Complétez l'appel.");
+            day.FinalizedAtUtc = clock.UtcNow; day.FinalizedByUserId = user.Id; day.AttendanceRevision++;
+            audit.Record("presences.apprenants.valide", "Presence", day.Id.ToString(), "Appel quotidien validé par le secrétariat.");
+            added++;
+        }
         foreach (var date in wanted.Where(d => !already.Contains(d)))
         {
             db.CourseDays.Add(new CourseDay { PromotionId = promotionId, AcademicYearId = year.Id, Date = date });
@@ -255,6 +281,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
         await AttendanceYearAsync(promotionId, ct);
         var wanted = dates.Distinct().ToList();
         var days = await db.CourseDays.Where(c => c.PromotionId == promotionId && wanted.Contains(c.Date)).ToListAsync(ct);
+        if (days.Any(d => d.TeacherRegister)) throw new ConflictException("Un registre enseignant existe : la journée ne peut pas être retirée.");
         var dayDates = days.Select(d => d.Date).ToList();
         var enrollmentIds = db.Enrollments.AsNoTracking().Where(e => e.PromotionId == promotionId).Select(e => e.Id);
         if (await db.Attendance.AnyAsync(a => dayDates.Contains(a.Date) && enrollmentIds.Contains(a.EnrollmentId), ct))
@@ -287,7 +314,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
     {
         var students = await StudentsWithCodesAsync(promotionId, ct);
         var timeline = await TimelineAsync(promotionId, students, from, to, ct);
-        var today = clock.Today;
+        var today = DateOnly.FromDateTime(clock.UtcNow.AddHours(2));
         var alerts = new List<AttendanceAlertDto>();
         foreach (var s in students)
         {
@@ -310,9 +337,12 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
     {
         var ids = students.Select(s => s.EnrollmentId).ToList();
         var records = await db.Attendance.AsNoTracking().Where(a => ids.Contains(a.EnrollmentId) && a.Date >= from && a.Date <= to).ToListAsync(ct);
-        var courseDays = await db.CourseDays.AsNoTracking().Where(c => c.PromotionId == promotionId && c.Date >= from && c.Date <= to).Select(c => c.Date).ToListAsync(ct);
+        var dayRows = await db.CourseDays.AsNoTracking().Where(c => c.PromotionId == promotionId && c.Date >= from && c.Date <= to).ToListAsync(ct);
+        var courseDays = dayRows.Select(d => d.Date).ToList();
+        var explicitOnly = dayRows.Where(d => d.TeacherRegister).Select(d => d.Date).ToHashSet();
+        var unfinalized = dayRows.Where(d => d.TeacherRegister && d.FinalizedAtUtc == null).Select(d => d.Date).ToHashSet();
         var decisions = await DecisionsByEnrollmentAsync(ids, ct);
-        var today = clock.Today;
+        var today = DateOnly.FromDateTime(clock.UtcNow.AddHours(2));
         var result = new Dictionary<Guid, List<DayKind>>();
         foreach (var s in students)
         {
@@ -321,6 +351,8 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
             var list = new List<DayKind>();
             foreach (var day in courseDays.Concat(mine.Keys).Distinct())
             {
+                // Les brouillons restent visibles à l'appel, mais ne sont pas des statistiques officielles.
+                if (unfinalized.Contains(day)) continue;
                 if (mine.TryGetValue(day, out var record))
                 {
                     list.Add(new DayKind(day, record.Status switch
@@ -332,7 +364,7 @@ public sealed class AcademicService(IAppDbContext db, IWriteGate gate, IAuditLog
                     }));
                 }
                 else if (AttendanceRules.IsExcluded(rules, day)) list.Add(new DayKind(day, "Exclu"));
-                else if (AttendanceRules.IsUnsignedAbsence(day, today, true, s.EnrolledOn, false, false)) list.Add(new DayKind(day, "NonSigne"));
+                else if (!explicitOnly.Contains(day) && AttendanceRules.IsUnsignedAbsence(day, today, true, s.EnrolledOn, false, false)) list.Add(new DayKind(day, "NonSigne"));
             }
             result[s.EnrollmentId] = list;
         }

@@ -139,6 +139,20 @@ public static class OfflinePreparation
 
         if (includeTeacherSheets)
         {
+            // Liste nominative minimale du registre, uniquement pour les promotions attribuées.
+            // Elle n'embarque ni matricule, ni identifiant d'inscription, ni code anonyme.
+            try
+            {
+                var roll = await client.GetFreshAsync<DailyAttendancePromotionsDto>("api/enseignant/presences", ct);
+                Guard();
+                foreach (var promotion in roll?.Promotions ?? [])
+                {
+                    Guard();
+                    try { await client.GetFreshAsync<DailyAttendanceSheetDto>($"api/enseignant/presences/{promotion.Id:D}", ct); }
+                    catch (ApiException ex) when (ex.Status is 403 or 404 or 400) { }
+                }
+            }
+            catch (ApiException ex) when (ex.Status is 403 or 404 or 400) { }
             // Les enseignants n'ont pas le droit d'aspirer les fiches nominatives
             // ni les comptes financiers. Ils reçoivent seulement leurs cours et
             // leurs feuilles en mode anonyme, cloisonnés par compte/établissement.

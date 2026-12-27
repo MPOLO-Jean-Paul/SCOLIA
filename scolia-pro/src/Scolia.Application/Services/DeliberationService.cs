@@ -571,11 +571,14 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
             throw new DomainException("transfert", "Le transfert doit contenir de 1 à 30 000 cotes.");
         if (input.Rows.Any(r => r is null))
             throw new DomainException("transfert", "Une ligne du transfert est absente.");
-        var teacher = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == input.TeacherId && u.IsActive && u.Role == Role.Enseignant, ct);
+        var teacher = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == input.TeacherId && u.IsActive && (u.Role == Role.Enseignant || u.Role == Role.Proviseur || u.Role == Role.Prefet), ct);
         if (teacher is null || teacher.MustChangePassword || teacher.StaffMemberId is not { } staffId ||
             !await db.Staff.AsNoTracking().AnyAsync(s => s.Id == staffId && s.IsActive, ct))
             throw new DomainException("enseignant", "Le compte enseignant du classeur n'est pas actif, confirmé et relié à une fiche du personnel active.");
-        var teacherRights = Permissions.For(teacher);
+        var teacherSchool = await YearContext.SchoolAsync(db, ct);
+        var teacherRights = Permissions.For(teacher, teacherSchool.ManagementMode, teacherSchool.InstitutionType);
+        if (!teacherRights.Contains(Permissions.MarksEncode))
+            throw new ForbiddenException("Ce compte ne possède pas de droit d'encodage dans l'établissement actuel.");
 
         // Chargements groupés : une requête par collection, jamais par ligne. Les libellés du fichier
         // ne déterminent aucune identité ; seule la correspondance des identifiants et du code actif fait foi.
@@ -922,12 +925,18 @@ public sealed class DeliberationService(IAppDbContext db, IWriteGate gate, IAudi
     private async Task<Guid> MyStaffIdAsync(CancellationToken ct)
     {
         var id = user.Id ?? throw new DomainException("session", "Session expirée : reconnectez-vous.");
-        var account = await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.StaffMemberId, u.MustChangePassword }).FirstOrDefaultAsync(ct);
+        var account = await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.StaffMemberId, u.MustChangePassword, u.IsActive, u.Role, u.SecurityStamp }).FirstOrDefaultAsync(ct);
         // Le code provisoire est connu du secrétariat : tant qu'il n'est pas remplacé, personne ne peut encoder au nom de l'enseignant.
         if (account is { MustChangePassword: true })
             throw new ForbiddenException("Votre code d'accès est provisoire : choisissez votre propre code PIN ou mot de passe (Compte › Sécurité du compte) avant d'ouvrir vos cours.");
-        return account?.StaffMemberId
-            ?? throw new ForbiddenException("Ce compte enseignant n'est relié à aucune fiche du personnel : demandez au secrétariat de le compléter.");
+        if (account is null || !account.IsActive || !Permissions.IsTeachingRole(account.Role)
+            || user.SecurityStamp is { } stamp && account.SecurityStamp != stamp || account.StaffMemberId is not { } staff
+            || !await db.Staff.AsNoTracking().AnyAsync(s => s.Id == staff && s.IsActive, ct))
+            throw new ForbiddenException("Compte enseignant ou fiche du personnel inactive : contactez le secrétariat.");
+        if (Permissions.IsLeadershipRole(account.Role) &&
+            !Permissions.SupportsLeadership((await YearContext.SchoolAsync(db, ct)).InstitutionType))
+            throw new ForbiddenException("Ce rôle n'est pas autorisé pour cet établissement.");
+        return staff;
     }
 
     /// <summary>

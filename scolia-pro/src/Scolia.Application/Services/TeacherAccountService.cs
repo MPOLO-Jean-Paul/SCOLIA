@@ -50,7 +50,7 @@ public sealed class TeacherAccountService(IAppDbContext db, IWriteGate gate, IAu
     public async Task<IReadOnlyList<TeacherAccountDto>> ListAsync(CancellationToken ct = default)
     {
         var year = await YearContext.CurrentAsync(db, ct);
-        var accounts = await db.Users.AsNoTracking().Where(u => u.Role == Role.Enseignant && u.StaffMemberId != null).ToListAsync(ct);
+        var accounts = await db.Users.AsNoTracking().Where(u => (u.Role == Role.Enseignant || u.Role == Role.Proviseur || u.Role == Role.Prefet) && u.StaffMemberId != null).ToListAsync(ct);
         var linked = accounts.Select(a => a.StaffMemberId!.Value).ToHashSet();
         var courses = await (from a in db.CourseAssignments.AsNoTracking()
                              join c in db.Courses.AsNoTracking() on a.CourseId equals c.Id
@@ -78,7 +78,7 @@ public sealed class TeacherAccountService(IAppDbContext db, IWriteGate gate, IAu
                 return new TeacherAccountDto(m.Id, m.Number, m.FullName, m.Function, m.Phone, m.IsActive, courseCount,
                     account?.Id, account?.UserName, account is not null, account?.IsActive ?? false, account?.MustChangePassword ?? false,
                     account?.LastLoginUtc, account?.LockoutEndUtc is { } end && end > now, account?.JuryAccess ?? false,
-                    courseCount > 0 || account is not null || TeachingFunction(m.Function));
+                    courseCount > 0 || account is not null || TeachingFunction(m.Function), account?.Role.ToString());
             }).ToList();
     }
 
@@ -98,8 +98,10 @@ public sealed class TeacherAccountService(IAppDbContext db, IWriteGate gate, IAu
     {
         var member = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.Id == input.StaffMemberId, ct)
             ?? throw new NotFoundException("Fiche de l'enseignant introuvable.");
-        var existing = await db.Users.AsNoTracking().Where(u => u.StaffMemberId == member.Id && u.Role == Role.Enseignant)
+        var existing = await db.Users.AsNoTracking().Where(u => u.StaffMemberId == member.Id && (u.Role == Role.Enseignant || u.Role == Role.Proviseur || u.Role == Role.Prefet))
             .OrderByDescending(u => u.IsActive).ThenByDescending(u => u.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        if (existing is not null && Permissions.IsLeadershipRole(existing.Role))
+            throw new ConflictException("Cette fiche possède déjà un compte de direction pédagogique. Gérez-le dans Utilisateurs, sans créer un second compte.");
         if (existing is { IsActive: true })
             throw new ConflictException($"{member.FullName} a déjà le compte « {existing.UserName} ». Utilisez « Nouveau code provisoire » s'il a oublié son code.");
         var code = NewProvisionalCode();

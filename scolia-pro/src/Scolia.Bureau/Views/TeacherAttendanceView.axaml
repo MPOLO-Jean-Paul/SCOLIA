@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             xmlns:vm="using:Scolia.Bureau.ViewModels"
+             x:Class="Scolia.Bureau.Views.TeacherAttendanceView"
+             x:DataType="vm:TeacherAttendancePage">
+  <UserControl.Styles>
+    <Style Selector="Button.attendancestatus">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="5,9" />
+      <Setter Property="FontSize" Value="{DynamicResource FsSmall}" />
+    </Style>
+    <Style Selector="Button.attendancestatus.chosen">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- Deep semantic hues retain white-text contrast in both themes. Text and ✓ distinguish selection too. -->
+    <Style Selector="Button.attendancestatus.present.chosen">
+      <Setter Property="Background" Value="#186446" />
+    </Style>
+    <Style Selector="Button.attendancestatus.absent.chosen">
+      <Setter Property="Background" Value="#A42635" />
+    </Style>
+    <Style Selector="Button.attendancestatus.late.chosen">
+      <Setter Property="Background" Value="#865000" />
+    </Style>
+  </UserControl.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="12" Margin="0,0,0,12">
+      <Border Classes="mobilecard">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Promotion" Classes="fieldlabel" TextWrapping="Wrap" />
+          <ComboBox ItemsSource="{Binding Promotions}" SelectedItem="{Binding Promotion}"
+                    AutomationProperties.Name="Promotion à pointer" IsEnabled="{Binding CanSelect}"
+                    MinHeight="48" HorizontalAlignment="Stretch" />
+          <CalendarDatePicker SelectedDate="{Binding SelectedDay}" IsVisible="{Binding IsSupervisor}" MinHeight="44"
+                              PlaceholderText="Date du registre" AutomationProperties.Name="Date du registre" />
+          <TextBlock Text="{Binding DateLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Message}" Classes="muted" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3">
+            <TextBlock Text="{Binding UnmarkedCount, StringFormat='Non pointés : {0}'}" FontWeight="Medium" TextWrapping="Wrap" />
+            <TextBlock Grid.Column="1" Text="{Binding PresentCount, StringFormat='Présents : {0}'}" FontWeight="Medium" TextWrapping="Wrap" />
+            <TextBlock Grid.Row="1" Text="{Binding AbsentCount, StringFormat='Absents : {0}'}" FontWeight="Medium" TextWrapping="Wrap" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LateCount, StringFormat='Retards : {0}'}" FontWeight="Medium" TextWrapping="Wrap" />
+          </Grid>
+          <Grid ColumnDefinitions="3*,2*" ColumnSpacing="8" IsVisible="{Binding !IsSupervisor}">
+            <Button Command="{Binding MarkAllCommand}" IsEnabled="{Binding CanEdit}" MinHeight="48"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    AutomationProperties.Name="Marquer les non-pointés présents">
+              <TextBlock Text="Marquer les non-pointés présents" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+            <Button Grid.Column="1" Command="{Binding DraftCommand}" IsEnabled="{Binding CanEdit}" MinHeight="48"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Brouillon"
+                    AutomationProperties.Name="Enregistrer le brouillon" />
+          </Grid>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="La liste apparaîtra après le choix de la promotion." Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsEmpty}" />
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:TeacherAttendanceRowVm">
+            <Border Classes="mobilecard" Margin="0,0,0,8">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Classes="appicon medium" Background="{DynamicResource SurfaceBrush}"><mi:MaterialIcon Kind="AccountSchoolOutline" /></Border>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StatusLabel}" Classes="muted" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6" IsVisible="{Binding CanChange}">
+                  <Button Grid.Column="0" Content="{Binding PresentButtonLabel}" Classes="attendancestatus present" Classes.chosen="{Binding PresentSelected}" Command="{Binding Present}" AutomationProperties.Name="Marquer présent" />
+                  <Button Grid.Column="1" Content="{Binding AbsentButtonLabel}" Classes="attendancestatus absent" Classes.chosen="{Binding AbsentSelected}" Command="{Binding Absent}" AutomationProperties.Name="Marquer absent" />
+                  <Button Grid.Column="2" Content="{Binding LateButtonLabel}" Classes="attendancestatus late" Classes.chosen="{Binding LateSelected}" Command="{Binding Late}" AutomationProperties.Name="Marquer en retard" />
+                </Grid>
+                <Button Content="Annuler mon choix" Command="{Binding Reset}" IsVisible="{Binding CanUndo}"
+                        MinHeight="44" HorizontalAlignment="Stretch" AutomationProperties.Name="Annuler le choix de présence" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

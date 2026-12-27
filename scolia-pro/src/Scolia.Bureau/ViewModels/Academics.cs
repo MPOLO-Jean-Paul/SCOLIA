@@ -390,7 +390,7 @@ public sealed class ResultsPage : PageViewModel
 }
 
 /// <summary>Ligne de présence : statut modifiable et remarque.</summary>
-public sealed class AttendanceEditRowVm(Guid enrollmentId, string matricule, string fullName, ChoiceItem initialStatus, string? note, bool isExcluded = false) : Observable
+public sealed class AttendanceEditRowVm(Guid enrollmentId, string matricule, string fullName, ChoiceItem initialStatus, string? note, bool isExcluded = false, bool explicitOnly = false) : Observable
 {
     private ChoiceItem statusChoice = initialStatus;
     private string noteText = note ?? string.Empty;
@@ -407,7 +407,8 @@ public sealed class AttendanceEditRowVm(Guid enrollmentId, string matricule, str
     public string Matricule { get; } = matricule;
     public string FullName { get; } = fullName;
     public bool IsExcluded => isExcluded;
-    public IReadOnlyList<ChoiceItem> Choices => IsExcluded ? Labels.Attendance.Where(choice => choice.Value != Labels.Attendance[0].Value && choice.Value != "Retard").ToList() : Labels.Attendance;
+    public IReadOnlyList<ChoiceItem> Choices => IsExcluded ? Labels.Attendance.Where(choice => choice.Value != Labels.Attendance[0].Value && choice.Value != "Retard").ToList() :
+        explicitOnly && originalStatus == "Non pointé" ? [new ChoiceItem("Non pointé", "Non pointé"), .. Labels.Attendance] : Labels.Attendance;
     public ChoiceItem Status { get => statusChoice; set => Set(ref statusChoice, value); }
     public string Note { get => noteText; set => Set(ref noteText, value); }
 }
@@ -425,6 +426,9 @@ public sealed class AttendancePage : PageViewModel
     private string subtitle = string.Empty;
     private (string PromotionId, DateOnly Date)? loadedCall;
     private SessionDto? loadedSession;
+    private Guid? registerDayId;
+    private long registerRevision;
+    private bool teacherRegister;
     private readonly Dictionary<(string PromotionId, DateOnly Date), Dictionary<Guid, (string Status, string Note)>> drafts = [];
 
     public AttendancePage(ShellViewModel shell) : base(shell)
@@ -528,16 +532,20 @@ public sealed class AttendancePage : PageViewModel
             var key = (selectedPromotion.Value, date);
             drafts.TryGetValue(key, out var draft);
             Rows.Clear();
+            teacherRegister = sheet.TeacherRegister;
+            registerDayId = sheet.DayId;
+            registerRevision = sheet.Revision;
+            Raise(nameof(TeacherRegister));
             foreach (var r in sheet.Rows)
             {
                 // Une absence non signée ou une exclusion se saisit comme absence : l'enregistrement fixe le statut.
                 var status = r.Status switch
                 {
                     "Absence non signée" or "Exclu (discipline)" => Statuses.First(s => s.Value == "Absent"),
-                    _ => Statuses.FirstOrDefault(s => s.Value == r.Status) ?? Statuses[0],
+                    _ => Statuses.FirstOrDefault(s => s.Value == r.Status) ?? (teacherRegister ? new ChoiceItem("Non pointé", "Non pointé") : Statuses[0]),
                 };
                 var note = r.Status == "Exclu (discipline)" ? "Exclu par une décision disciplinaire" : r.Note;
-                var row = new AttendanceEditRowVm(r.EnrollmentId, r.Matricule, r.FullName, status, note, r.Status == "Exclu (discipline)");
+                var row = new AttendanceEditRowVm(r.EnrollmentId, r.Matricule, r.FullName, status, note, r.Status == "Exclu (discipline)", teacherRegister);
                 if (draft?.TryGetValue(r.EnrollmentId, out var edited) == true)
                 {
                     row.Status = row.Choices.FirstOrDefault(choice => choice.Value == edited.Status) ?? status;
@@ -564,6 +572,7 @@ public sealed class AttendancePage : PageViewModel
     }
 
     /// <summary>L'appel du jour n'est pas encore enregistré : la page dit comment le faire.</summary>
+    public bool TeacherRegister => teacherRegister;
     public bool CallPending { get => callPending; private set => Set(ref callPending, value); }
     private bool callPending;
 
@@ -624,7 +633,9 @@ public sealed class AttendancePage : PageViewModel
         if (!CanEditCall || loadedCall is not { } key || Rows.Count == 0)
             throw new InvalidOperationException("Attendez le chargement de la feuille d’appel de la promotion et de la date sélectionnées.");
         var session = Shell.Session;
-        var rows = Rows.Select(r => new { enrollmentId = r.EnrollmentId, status = r.Status.Value, note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim() }).ToList();
+        var rows = Rows.Where(r => !teacherRegister || (r.HasChanges && r.Status.Value != "Non pointé"))
+            .Select(r => new { enrollmentId = r.EnrollmentId, status = r.Status.Value, note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim() }).ToList();
+        if (rows.Count == 0) { Shell.Notify("Aucun statut explicite modifié."); return "Aucun statut modifié."; }
         void AcceptSaved()
         {
             if (!ReferenceEquals(session, Shell.Session)) return;
@@ -639,9 +650,13 @@ public sealed class AttendancePage : PageViewModel
         }
         try
         {
-            await Shell.Api.SendAsync(HttpMethod.Put, "api/scolarite/presences" + ScoliaClient.Query(("promotionId", Guid.Parse(key.PromotionId)), ("date", key.Date)), rows);
+            var path = "api/scolarite/presences" + ScoliaClient.Query(("promotionId", Guid.Parse(key.PromotionId)), ("date", key.Date));
+            if (teacherRegister && registerDayId is { } id)
+                path += $"&dayId={id:D}&revision={registerRevision}";
+            await Shell.Api.SendAsync(HttpMethod.Put, path, rows);
             AcceptSaved();
             Shell.Notify("Appel enregistré.");
+            if (teacherRegister && Shell.Api.IsOnline) await RefreshAsync();
             return "Appel enregistré.";
         }
         catch (OfflineQueuedException)

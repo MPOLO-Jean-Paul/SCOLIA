@@ -52,7 +52,7 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     };
 
     private static readonly (Role, string)[] RoleLabels =
-        [(Role.Secretariat, "Secrétariat"), (Role.Comptabilite, "Comptabilité"), (Role.Promoteur, "Promoteur / Responsable"), (Role.Enseignant, "Enseignant")];
+        [(Role.Secretariat, "Secrétariat"), (Role.Comptabilite, "Comptabilité"), (Role.Promoteur, "Promoteur / Responsable"), (Role.Enseignant, "Enseignant"), (Role.Proviseur, "Proviseur"), (Role.Prefet, "Préfet")];
 
     public static UserDto ToDto(AppUser u, DateTime now) => new(u.Id, u.UserName, u.DisplayName, u.Role.ToString(), Permissions.Label(u), u.IsActive,
         u.MustChangePassword, u.LastLoginUtc, u.LockoutEndUtc is not null && u.LockoutEndUtc > now, u.StaffMemberId, u.JuryAccess);
@@ -63,7 +63,7 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
     /// </summary>
     private async Task<Guid?> TeacherLinkAsync(Role role, Guid? staffMemberId, Guid? userId, CancellationToken ct)
     {
-        if (role != Role.Enseignant) return null;
+        if (!Permissions.IsTeachingRole(role)) return null;
         if (staffMemberId is not { } id) throw new DomainException("staffMemberId", "Choisissez la fiche du personnel de l'enseignant : il n'encodera que les cours qui lui sont attribués.");
         var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw new NotFoundException("Fiche du personnel introuvable.");
         if (!staff.IsActive) throw new DomainException("staffMemberId", $"{staff.FullName} n'est plus en fonction : réactivez sa fiche avant de lui ouvrir un compte.");
@@ -83,7 +83,7 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         {
             var normalized = TextKey.Normalize(userName);
             var found = await db.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalized, ct);
-            if (found is null || !found.IsActive)
+            if (found is null || !found.IsActive || Permissions.IsLeadershipRole(found.Role) && !await LeadershipAccountAllowedAsync(found, ct))
             {
                 _ = passwords.Hash(password ?? string.Empty); // Même durée qu'une vérification : pas d'énumération des comptes.
                 if (unknownLogins.LockedUntil(normalized, now) is { } blocked) return (null, null, blocked);
@@ -122,10 +122,18 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         return user;
     }
 
-    private static Role AssignableRole(string? value)
+    private async Task<string?> InstitutionTypeAsync(CancellationToken ct) =>
+        await db.Schools.AsNoTracking().OrderBy(s => s.CreatedAtUtc).Select(s => s.InstitutionType).FirstOrDefaultAsync(ct);
+
+    private async Task<bool> LeadershipAccountAllowedAsync(AppUser user, CancellationToken ct) =>
+        Permissions.SupportsLeadership(await InstitutionTypeAsync(ct)) && user.StaffMemberId is { } staff
+        && await db.Staff.AsNoTracking().AnyAsync(s => s.Id == staff && s.IsActive, ct);
+
+    private async Task<Role> AssignableRoleAsync(string? value, CancellationToken ct)
     {
         var role = EnumText.Parse(value, "role", RoleLabels);
-        return Permissions.Assignable.Contains(role) ? role : throw new DomainException("role", "Rôle : secrétariat, comptabilité, promoteur ou enseignant uniquement.");
+        return Permissions.IsAssignable(role, await InstitutionTypeAsync(ct)) ? role : throw new DomainException("role",
+            "Ce rôle n'est pas autorisé pour le type d'établissement actuel. Les comptes proviseur et préfet sont réservés aux ITM/IEM.");
     }
 
     public async Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken ct = default) =>
@@ -142,7 +150,8 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
             .Require(!string.IsNullOrWhiteSpace(input.DisplayName) && input.DisplayName.Length <= 120, "displayName", "Nom affiché obligatoire.")
             .ThrowIfInvalid();
         PasswordPolicy.Validate(input.Password);
-        var role = AssignableRole(input.Role);
+        var role = await AssignableRoleAsync(input.Role, ct);
+        if (Permissions.IsLeadershipRole(role)) await EffectivePermissions.RequireAsync(db, current, Permissions.UsersManage, ct);
         var normalized = TextKey.Normalize(name);
         if (await db.Users.AnyAsync(u => u.NormalizedUserName == normalized, ct)) throw new ConflictException("Cet identifiant existe déjà.");
         var staffMemberId = await TeacherLinkAsync(role, input.StaffMemberId, null, ct);
@@ -163,7 +172,9 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct) ?? throw new NotFoundException("Utilisateur introuvable.");
         if (user.Role is Role.Etudiant or Role.Parent)
             throw new DomainException("role", "Un accès étudiant se gère dans Secrétariat › Comptes étudiants : il ne devient jamais un compte du personnel.");
-        var role = AssignableRole(input.Role);
+        var role = await AssignableRoleAsync(input.Role, ct);
+        if (Permissions.IsLeadershipRole(role) || Permissions.IsLeadershipRole(user.Role))
+            await EffectivePermissions.RequireAsync(db, current, Permissions.UsersManage, ct);
         if (string.IsNullOrWhiteSpace(input.DisplayName)) throw new DomainException("displayName", "Nom affiché obligatoire.");
         // Le secrétariat administre SCOLIA : il en reste toujours au moins un actif.
         if (user.Role == Role.Secretariat && user.IsActive && (role != Role.Secretariat || !input.IsActive))
@@ -172,9 +183,9 @@ public sealed class UserService(IAppDbContext db, IWriteGate gate, IAuditLog aud
             if (others == 0) throw new DomainException("role", "Au moins un compte secrétariat actif doit être conservé : c'est lui qui administre SCOLIA.");
         }
         if (id == current.Id && !input.IsActive) throw new DomainException("isActive", "Vous ne pouvez pas désactiver votre propre compte.");
-        var staffMemberId = role != Role.Enseignant && role == user.Role
+        var staffMemberId = !Permissions.IsTeachingRole(role) && role == user.Role
             ? user.StaffMemberId // Le lien du pointage non-enseignant se règle dans Localisation.
-            : input.IsActive || role != Role.Enseignant
+            : input.IsActive || !Permissions.IsTeachingRole(role)
                 ? await TeacherLinkAsync(role, input.StaffMemberId, id, ct) : input.StaffMemberId ?? user.StaffMemberId;
         if (input.IsActive && staffMemberId is { } linkedStaff && await db.Users.AnyAsync(u =>
                 u.IsActive && u.Id != id && u.StaffMemberId == linkedStaff, ct))

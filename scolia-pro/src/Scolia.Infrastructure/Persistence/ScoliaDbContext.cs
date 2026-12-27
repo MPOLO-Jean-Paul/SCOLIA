@@ -62,7 +62,18 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
     public DbSet<CourseAssignment> CourseAssignments => Set<CourseAssignment>();
     public DbSet<LessonLog> LessonLogs => Set<LessonLog>();
     public DbSet<WeeklySlot> WeeklySlots => Set<WeeklySlot>();
+    public DbSet<TimetableGridPeriod> TimetableGridPeriods => Set<TimetableGridPeriod>();
+    public DbSet<TeacherDelegation> TeacherDelegations => Set<TeacherDelegation>();
+    public DbSet<TeacherDelegationDecision> TeacherDelegationDecisions => Set<TeacherDelegationDecision>();
+    public DbSet<TeachingDelivery> TeachingDeliveries => Set<TeachingDelivery>();
+    public DbSet<TeachingDeliveryDecision> TeachingDeliveryDecisions => Set<TeachingDeliveryDecision>();
+    public DbSet<TeacherDailyValidation> TeacherDailyValidations => Set<TeacherDailyValidation>();
+    public DbSet<TeacherContractVersion> TeacherContractVersions => Set<TeacherContractVersion>();
+    public DbSet<TeacherContractDecision> TeacherContractDecisions => Set<TeacherContractDecision>();
+    public DbSet<TeacherPayrollDraft> TeacherPayrollDrafts => Set<TeacherPayrollDraft>();
+    public DbSet<TeacherPayrollDraftDecision> TeacherPayrollDraftDecisions => Set<TeacherPayrollDraftDecision>();
     public DbSet<CourseDay> CourseDays => Set<CourseDay>();
+    public DbSet<StudentAttendanceOperation> StudentAttendanceOperations => Set<StudentAttendanceOperation>();
     public DbSet<CardBatch> CardBatches => Set<CardBatch>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
     public DbSet<Grade> Grades => Set<Grade>();
@@ -352,6 +363,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         b.Entity<Enrollment>(e =>
         {
             e.ToTable("Inscriptions");
+            e.HasIndex(x => x.AttendanceRosterKey).IsUnique();
             e.HasIndex(x => new { x.StudentId, x.AcademicYearId }).IsUnique();
             e.HasIndex(x => new { x.AcademicYearId, x.PromotionId });
             e.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId).OnDelete(DeleteBehavior.Restrict);
@@ -423,9 +435,78 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
             e.HasIndex(x => new { x.PromotionId, x.Date }).IsUnique();
             e.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId).OnDelete(DeleteBehavior.Restrict);
         });
+        b.Entity<StudentAttendanceOperation>(e =>
+        {
+            e.ToTable("OperationsPresenceApprenants");
+            e.Property(x => x.Digest).HasMaxLength(64);
+            e.HasIndex(x => new { x.PromotionId, x.Date });
+        });
         b.Entity<CardBatch>(e => e.ToTable("LotsCartes"));
         b.Entity<LessonLog>(e => { e.ToTable("CahierMatieres"); e.HasIndex(x => new { x.CourseId, x.Date }); });
-        b.Entity<WeeklySlot>(e => { e.ToTable("CreneauxHebdomadaires"); e.HasIndex(x => x.AssignmentId); });
+        b.Entity<WeeklySlot>(e =>
+        {
+            e.ToTable("CreneauxHebdomadaires");
+            e.HasIndex(x => x.AssignmentId);
+            e.HasIndex(x => new { x.WeekStart, x.Day });
+            e.HasIndex(x => x.JointSessionId);
+            e.Property(x => x.Room).HasMaxLength(80);
+        });
+        b.Entity<TeacherDelegation>(e =>
+        {
+            e.ToTable("DelegationsEnseignants");
+            e.HasIndex(x => x.SessionId);
+        });
+        b.Entity<TeacherDelegationDecision>(e =>
+        {
+            e.ToTable("DecisionsDelegations");
+            e.HasIndex(x => x.DelegationId).IsUnique();
+            e.HasOne<TeacherDelegation>().WithMany().HasForeignKey(x => x.DelegationId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<TeachingDelivery>(e =>
+        {
+            e.ToTable("PrestationsEnseignants");
+            e.HasIndex(x => x.SessionId);
+            e.HasIndex(x => new { x.TeacherId, x.Date });
+        });
+        b.Entity<TeachingDeliveryDecision>(e =>
+        {
+            e.ToTable("DecisionsPrestations");
+            e.HasIndex(x => x.DeliveryId).IsUnique();
+            e.HasOne<TeachingDelivery>().WithMany().HasForeignKey(x => x.DeliveryId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<TeacherDailyValidation>(e =>
+        {
+            e.ToTable("ValidationsJournalieresEnseignants");
+            e.HasIndex(x => new { x.AcademicYearId, x.TeacherId, x.Date }).IsUnique();
+        });
+        b.Entity<TeacherContractVersion>(e =>
+        {
+            e.ToTable("VersionsContratsEnseignants");
+            e.HasIndex(x => new { x.TeacherId, x.Revision }).IsUnique();
+        });
+        b.Entity<TeacherContractDecision>(e =>
+        {
+            e.ToTable("DecisionsContratsEnseignants");
+            e.HasIndex(x => x.ContractId).IsUnique();
+            e.HasOne<TeacherContractVersion>().WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<TeacherPayrollDraft>(e =>
+        {
+            e.ToTable("BrouillonsPaieEnseignants");
+            e.HasIndex(x => new { x.TeacherId, x.Month });
+        });
+        b.Entity<TeacherPayrollDraftDecision>(e =>
+        {
+            e.ToTable("DecisionsBrouillonsPaie");
+            e.HasIndex(x => x.DraftId).IsUnique();
+            e.HasOne<TeacherPayrollDraft>().WithMany().HasForeignKey(x => x.DraftId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<TimetableGridPeriod>(e =>
+        {
+            e.ToTable("GrillesHoraires");
+            e.HasIndex(x => new { x.SchoolId, x.Day, x.StartMinute }).IsUnique();
+            e.HasOne<SchoolProfile>().WithMany().HasForeignKey(x => x.SchoolId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<CourseAssignment>(e =>
         {
             e.ToTable("AffectationsCours");
@@ -483,6 +564,7 @@ public sealed class ScoliaDbContext(DbContextOptions<ScoliaDbContext> options, I
         {
             e.ToTable("Paie");
             e.HasIndex(x => new { x.StaffMemberId, x.Period }).IsUnique();
+            e.HasIndex(x => x.TeachingDraftId).IsUnique();
             e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Restrict);
         });
         // Délibération (fusion d'ITMCD) : codes anonymes, cotes par semestre, sessions du jury et résultats figés.

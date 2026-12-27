@@ -84,6 +84,7 @@
     "CellphoneLink": "devices",
     "Account": "person",
     "AccountOutline": "person",
+    "AccountCheck": "person_check",
     "AccountCircleOutline": "account_circle",
     "Email": "mail",
     "EmailOutline": "mail",

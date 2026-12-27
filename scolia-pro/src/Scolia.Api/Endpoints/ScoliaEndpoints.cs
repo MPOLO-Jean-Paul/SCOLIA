@@ -9,6 +9,7 @@ using Scolia.Application.Abstractions;
 using Scolia.Application.Dtos;
 using Scolia.Application.Services;
 using Scolia.Domain.Common;
+using Scolia.Domain.Deliberation;
 using Scolia.Domain.Security;
 using Scolia.Domain.School;
 using Scolia.Domain.Students;
@@ -49,7 +50,7 @@ public static class ScoliaEndpoints
     public static void MapScoliaEndpoints(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api");
-        api.MapGet("/sante", (CancellationToken ct) => Results.Ok(new { statut = "ok", version = typeof(ScoliaEndpoints).Assembly.GetName().Version?.ToString(), cardGenerator = DocumentService.CardGeneratorId, heure = DateTime.Now }));
+        api.MapGet("/sante", (CancellationToken ct) => Results.Ok(new { statut = "ok", version = typeof(ScoliaEndpoints).Assembly.GetName().Version?.ToString(), cardGenerator = DocumentService.CardGeneratorId, identityCardGenerator = CardGeneratorManifest.IdentityId, heure = DateTime.Now }));
 
         // ---------- Installation et session ----------
         api.MapGet("/installation", (SetupService setup, CancellationToken ct) => setup.StatusAsync(ct));
@@ -814,6 +815,19 @@ public static class ScoliaEndpoints
             return Results.File(result.Bytes, word ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf", result.FileName);
         }).RequireAuthorization(Permissions.StudentsWrite);
         g.MapGet("/lots", (CardService s, CancellationToken ct) => s.BatchesAsync(ct));
+        // Identité scolaire distincte des cartes d'accès ; seul le secrétariat autorisé à écrire les dossiers y accède.
+        g.MapGet("/identite/candidats", (Guid? promotionId, string? recherche, CardService s, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store";
+            return s.IdentityCandidatesAsync(promotionId, recherche, ct);
+        }).RequireAuthorization(Permissions.StudentsWrite);
+        g.MapPost("/identite/export", async (IdentityCardExportRequest input, CardService s, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await s.ExportIdentityAsync(input, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            http.Response.Headers["X-Cartes-Ecartees"] = result.Skipped.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Results.File(result.Bytes, "application/pdf", result.FileName);
+        }).RequireAuthorization(Permissions.StudentsWrite);
     }
 
     /// <summary>Délibération (fusion d'ITMCD) : codes anonymes, encodage des cotes, jury, clôture et documents officiels.</summary>
@@ -902,7 +916,69 @@ public static class ScoliaEndpoints
 
         // Enseignants des écoles et universités : seulement les branches et EC qui leur sont attribués.
         var teacher = api.MapGroup("/enseignant").RequireAuthorization();
+        teacher.MapGet("/presences", (StudentAttendanceService s, CancellationToken ct) => s.PromotionsAsync(false, ct));
+        teacher.MapGet("/presences/{promotionId:guid}", (Guid promotionId, DateOnly? date, StudentAttendanceService s, CancellationToken ct) =>
+            s.ReadAsync(promotionId, date, false, ct));
+        teacher.MapPut("/presences/{promotionId:guid}", (Guid promotionId, DailyAttendanceInput input, StudentAttendanceService s, CancellationToken ct) =>
+            s.SaveAsync(promotionId, input, ct));
+        // Consultation indépendante : les rôles de supervision n'obtiennent pas l'accès aux cotes ou dossiers.
+        var presence = api.MapGroup("/presences-apprenants").RequireAuthorization();
+        presence.MapGet("/promotions", (StudentAttendanceService s, CancellationToken ct) => s.PromotionsAsync(true, ct));
+        presence.MapGet("/{promotionId:guid}", (Guid promotionId, DateOnly? date, StudentAttendanceService s, CancellationToken ct) =>
+            s.ReadAsync(promotionId, date, true, ct));
         teacher.MapGet("/horaire", (Guid? courseId, WeeklySlotService s, CancellationToken ct) => s.ReadAsync(courseId, ct));
+        // Horaire daté : la lecture et la modification sont vérifiées par permission effective dans le service,
+        // notamment quand une affectation change pendant l'attente de son verrou.
+        teacher.MapGet("/horaire/catalogue", (WeeklySlotService s,CancellationToken ct)=>s.CatalogueAsync(ct));
+        teacher.MapGet("/horaire/semaine", (DateOnly semaine, WeeklySlotService s, CancellationToken ct) => s.ReadWeekAsync(semaine,ct));
+        teacher.MapGet("/horaire/semaine/export", async (DateOnly semaine, [FromQuery] Guid[] promotionIds, string? format, WeeklySlotService s, ReportService reports,CancellationToken ct)
+            => Table(await s.PrintWeekAsync(semaine,promotionIds,ct),format,"horaire-semaine",reports));
+        teacher.MapPost("/horaire/semaine", (WeeklyPlanInput input, WeeklySlotService s, CancellationToken ct) => s.PlanWeekAsync(input,ct));
+        teacher.MapPost("/horaire/semaine/{id:guid}/annulation", (Guid id, WeeklySlotCancel input, WeeklySlotService s, CancellationToken ct) => s.CancelWeekAsync(id,input,ct));
+        teacher.MapGet("/horaire/grille",(WeeklySlotService s,CancellationToken ct)=>s.ReadGridAsync(ct))
+            .RequireAuthorization(Permissions.TimetableGridManage);
+        teacher.MapPut("/horaire/grille", (TimetableGridInput input, WeeklySlotService s, CancellationToken ct) => s.ReplaceGridAsync(input,ct))
+            .RequireAuthorization(Permissions.TimetableGridManage);
+        // Espace direction médicale, sans toucher aux registres journaliers ni à la comptabilité existante.
+        var leadership = api.MapGroup("/direction-pedagogique").RequireAuthorization();
+        leadership.MapGet("/personnel", (LeadershipTeachingService s,CancellationToken ct)=>s.StaffOptionsAsync(ct));
+        leadership.MapGet("/presences/personnel/{id:guid}", async (Guid id,DateOnly du,DateOnly au,IAppDbContext db,ICurrentUser current,
+            StaffAttendanceService s,LeadershipTeachingService teaching,CancellationToken ct)=>
+        {
+            await EffectivePermissions.RequireAsync(db,current,Permissions.StaffAttendanceRead,ct);
+            if (!(await teaching.StaffOptionsAsync(ct)).Any(t=>t.Id==id)) throw new ForbiddenException("Personnel enseignant non autorisé.");
+            return await s.DaysAsync(id,du,au,ct);
+        }).RequireAuthorization(Permissions.StaffAttendanceRead);
+        leadership.MapGet("/contrats", (LeadershipTeachingService s,CancellationToken ct)=>s.ContractsAsync(ct));
+        leadership.MapGet("/remunerations", (LeadershipTeachingService s,CancellationToken ct)=>s.PayrollDraftsAsync(ct));
+        leadership.MapGet("/delegations", (LeadershipTeachingService s, CancellationToken ct)=>s.DelegationsAsync(ct));
+        leadership.MapPost("/delegations", (DelegationInput input, LeadershipTeachingService s, CancellationToken ct)=>s.RequestDelegationAsync(input,ct))
+            .RequireAuthorization(Permissions.MarksEncode);
+        leadership.MapPost("/delegations/{id:guid}/decision", (Guid id, LeadershipDecisionInput input, LeadershipTeachingService s,CancellationToken ct)=>s.DecideDelegationAsync(id,input,ct))
+            .RequireAuthorization(Permissions.TeacherDelegationApprove);
+        leadership.MapGet("/prestations", (LeadershipTeachingService s, CancellationToken ct)=>s.DeliveriesAsync(ct));
+        leadership.MapPost("/prestations", (DeliveryInput input, LeadershipTeachingService s,CancellationToken ct)=>s.DeclareDeliveryAsync(input,ct))
+            .RequireAuthorization(Permissions.MarksEncode);
+        leadership.MapPost("/prestations/{id:guid}/decision", (Guid id,LeadershipDecisionInput input,LeadershipTeachingService s,CancellationToken ct)=>s.DecideDeliveryAsync(id,input,ct))
+            .RequireAuthorization(Permissions.TeacherAttendanceValidate);
+        leadership.MapPost("/presences/validation", (DailyTeacherValidationInput input,LeadershipTeachingService s,CancellationToken ct)=>s.ValidateDayAsync(input,ct))
+            .RequireAuthorization(Permissions.TeacherAttendanceValidate);
+        leadership.MapGet("/avancement", (Guid? promotionId,string? section,string? approach,CourseSemester? semester,LeadershipTeachingService s,CancellationToken ct)
+            =>s.ProgressAsync(promotionId,section,approach,semester,ct));
+        leadership.MapGet("/avancement/export", async (Guid? promotionId,string? section,string? approach,CourseSemester? semester,string? format,LeadershipTeachingService s,ReportService reports,CancellationToken ct)
+            =>Table(await s.ExportProgressAsync(promotionId,section,approach,semester,ct),format,"avancement-cours",reports));
+        leadership.MapPost("/contrats", (TeacherContractInput input,LeadershipTeachingService s,CancellationToken ct)=>s.ProposeContractAsync(input,ct))
+            .RequireAuthorization(Permissions.PayrollManage);
+        leadership.MapPost("/contrats/{id:guid}/decision", (Guid id,LeadershipDecisionInput input,LeadershipTeachingService s,CancellationToken ct)=>s.DecideContractAsync(id,input,ct))
+            .RequireAuthorization(Permissions.TeacherAttendanceValidate);
+        leadership.MapGet("/remunerations/brouillon", (Guid teacherId,DateOnly mois,LeadershipTeachingService s,CancellationToken ct)
+            =>s.PayrollPreviewAsync(teacherId,mois,ct));
+        leadership.MapPost("/remunerations/brouillon", (TeacherPayrollDraftInput input,LeadershipTeachingService s,CancellationToken ct)=>s.CreatePayrollDraftAsync(input,ct))
+            .RequireAuthorization(Permissions.PayrollManage);
+        leadership.MapPost("/remunerations/brouillon/{id:guid}/importer", (Guid id,StaffService s,CancellationToken ct)=>s.ImportTeachingDraftAsync(id,ct))
+            .RequireAuthorization(Permissions.PayrollManage);
+        leadership.MapPost("/remunerations/brouillon/{id:guid}/decision", (Guid id,LeadershipDecisionInput input,LeadershipTeachingService s,CancellationToken ct)=>s.DecidePayrollDraftAsync(id,input,ct))
+            .RequireAuthorization(Permissions.TeacherAttendanceValidate);
         teacher.MapPost("/horaire", (WeeklySlotInput input, WeeklySlotService s, CancellationToken ct) => s.AddAsync(input, ct))
             .RequireAuthorization(Permissions.AcademicsWrite);
         teacher.MapPost("/horaire/{id:guid}/annulation", (Guid id, WeeklySlotCancel input, WeeklySlotService s, CancellationToken ct) => s.CancelAsync(id, input, ct))
@@ -994,8 +1070,8 @@ public static class ScoliaEndpoints
         g.MapGet("/bulletin.pdf", async (Guid promotionId, Guid inscriptionId, int? periode, AcademicService s, CancellationToken ct) =>
             new InlineFileResult(await s.ReportCardPdfAsync(promotionId, inscriptionId, periode, ct), Pdf, "bulletin.pdf"));
         g.MapGet("/presences", (Guid promotionId, DateOnly date, AcademicService s, CancellationToken ct) => s.AttendanceSheetAsync(promotionId, date, ct));
-        g.MapPut("/presences", async (Guid promotionId, DateOnly date, List<AttendanceInput> input, AcademicService s, CancellationToken ct) =>
-            Results.Ok(new { enregistrees = await s.SaveAttendanceAsync(promotionId, date, input, ct) })).RequireAuthorization(Permissions.AcademicsWrite);
+        g.MapPut("/presences", async (Guid promotionId, DateOnly date, List<AttendanceInput> input, Guid? dayId, long? revision, AcademicService s, CancellationToken ct) =>
+            Results.Ok(new { enregistrees = await s.SaveAttendanceAsync(promotionId, date, input, dayId, revision, ct) })).RequireAuthorization(Permissions.AcademicsWrite);
         g.MapGet("/presences/bilan", (Guid promotionId, DateOnly du, DateOnly au, AcademicService s, CancellationToken ct) => s.AttendanceSummaryAsync(promotionId, du, au, ct));
         // Jours de cours confirmés : seul un jour confirmé et passé, sans appel, devient une absence non signée.
         g.MapGet("/jours-de-cours", (Guid promotionId, DateOnly du, DateOnly au, AcademicService s, CancellationToken ct) => s.CourseDaysAsync(promotionId, du, au, ct));

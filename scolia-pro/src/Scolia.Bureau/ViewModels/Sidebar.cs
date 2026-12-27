@@ -147,7 +147,9 @@ public static class Sidebar
                 !Platform.IsMobile && !Preferences.MobileLayout && !shell.TeacherOnly && !(shell.Can(Perm.PilotageRead) && !shell.Can(Perm.ReportsRead))
                     ? Item("Démarrer", MaterialIconKind.ViewDashboard, "ToneBlue", null, typeof(StartPage), () => new StartPage(shell)) : null,
                 // L'enseignant a son propre accueil : ses cours, ses annonces et les règles de l'encodage.
-                shell.TeacherOnly && !itm
+                shell.Session?.Role is "Proviseur" or "Prefet"
+                    ? Item("Direction pédagogique", MaterialIconKind.AccountSchool, "TonePurple", null, typeof(LeadershipHomePage), () => new LeadershipHomePage(shell))
+                : shell.TeacherOnly && !itm
                     ? Item("Mes branches et notes", MaterialIconKind.Pen, "TonePurple", null, typeof(TeacherCurriculumPage), () => new TeacherCurriculumPage(shell))
                 : shell.TeacherOnly
                     ? Item("Mon espace", MaterialIconKind.AccountSchool, "TonePurple", null, typeof(TeacherHomePage), () => new TeacherHomePage(shell))
@@ -158,8 +160,10 @@ public static class Sidebar
             // Espace enseignant : seulement ce qui relève de son métier (encodage anonyme de ses cours).
             shell.TeacherOnly && itm
                 ? Group("Espace enseignant",
-                    Item("Mes cours et cotes", MaterialIconKind.Pen, "TonePurple", null, typeof(MarksPage), () => new MarksPage(shell)))
-                : Group("Espace enseignant"),
+                    Item("Mes cours et cotes", MaterialIconKind.Pen, "TonePurple", null, typeof(MarksPage), () => new MarksPage(shell)),
+                    Item("Présences des apprenants", MaterialIconKind.AccountCheck, "ToneTeal", Perm.MarksEncode, typeof(TeacherAttendancePage), () => new TeacherAttendancePage(shell)))
+                : Group("Espace enseignant",
+                    Item("Présences des apprenants", MaterialIconKind.AccountCheck, "ToneTeal", Perm.MarksEncode, typeof(TeacherAttendancePage), () => new TeacherAttendancePage(shell))),
             // Pilotage : regarder et exporter les chiffres.
             Group("Pilotage",
                 Item("Tableau de bord", MaterialIconKind.ViewDashboard, "ToneBlue", Perm.ReportsRead, typeof(DashboardPage), () => new DashboardPage(shell)),
@@ -170,7 +174,9 @@ public static class Sidebar
                 university ? Item("Accès étudiants", MaterialIconKind.AccountKeyOutline, "ToneIndigo", Perm.UsersManage,
                     typeof(StudentAccountsPage), () => new StudentAccountsPage(shell)) : null,
                 Item("Réinscriptions", MaterialIconKind.School, "ToneIndigo", Perm.StudentsWrite, typeof(ReEnrollmentPage), () => new ReEnrollmentPage(shell)),
-                Item("Cartes d'accès", MaterialIconKind.CardAccountDetails, "ToneBlue", Perm.AcademicsRead, typeof(CardsPage), () => new CardsPage(shell))),
+                Item("Cartes d'accès", MaterialIconKind.CardAccountDetails, "ToneBlue", Perm.AcademicsRead, typeof(CardsPage), () => new CardsPage(shell)),
+                Item(university ? "Cartes d'étudiants" : "Cartes d'élèves", MaterialIconKind.AccountCircleOutline, "ToneBlue",
+                    Perm.StudentsWrite, typeof(IdentityCardsPage), () => new IdentityCardsPage(shell))),
             Group("Encaissements",
                 Item("Paiements", MaterialIconKind.HandCoin, "ToneGreen", Perm.PaymentsRead, typeof(ReceiptsPage), () => new ReceiptsPage(shell)),
                 Item("Encaisser", MaterialIconKind.HandCoin, "ToneGreen", Perm.PaymentsCreate, typeof(CashierPage), () => new CashierPage(shell)),
@@ -239,6 +245,10 @@ public static class Sidebar
             Group("Établissement",
                 Item("Configuration de l’établissement", MaterialIconKind.OfficeBuilding, "ToneBlue", Perm.SettingsWrite,
                     typeof(SchoolSettingsPage), () => new SchoolSettingsPage(shell)),
+                Item("Horaire hebdomadaire",MaterialIconKind.CalendarRange,"ToneIndigo",Perm.AcademicsRead,
+                    typeof(LeadershipWeekPage),()=>new LeadershipWeekPage(shell)),
+                Item("Grille des horaires",MaterialIconKind.CalendarRange,"ToneIndigo",Scolia.Domain.Security.Permissions.TimetableGridManage,
+                    typeof(LeadershipGridPage),()=>new LeadershipGridPage(shell)),
                 ItmCatalogImportPage.CanAccess(shell)
                     ? Item("Importer automatiquement les cours", MaterialIconKind.FileImportOutline, "ToneIndigo", Perm.SettingsWrite,
                         typeof(ItmCatalogImportPage), () => new ItmCatalogImportPage(shell)) : null),

@@ -25,6 +25,8 @@ public static class InstitutionProfiles
     // officiels restent soumis à des validations indépendantes du profil.
     public static bool IsEnabled(string? value) => IsKnown(value);
 
+    public static bool SupportsWeeklySemesters(string? value) => value is ItmIm or ItmIem or SuperieurLmd;
+
     public static bool UsesSchoolCycles(string? value) =>
         Canonicalize(value) is Maternelle or Primaire or Secondaire or ComplexeScolaire;
 }

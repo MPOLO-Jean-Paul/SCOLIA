@@ -27,6 +27,8 @@ public enum PayrollStatus { Brouillon = 0, Valide = 1, Paye = 2 }
 public sealed class PayrollEntry : Entity
 {
     public Guid StaffMemberId { get; set; }
+    /// <summary>Source pédagogique validée, importée une seule fois. Aucun paiement implicite.</summary>
+    public Guid? TeachingDraftId { get; set; }
     /// <summary>Mois de paie au format AAAA-MM.</summary>
     public string Period { get; set; } = string.Empty;
     public decimal BaseSalary { get; set; }
