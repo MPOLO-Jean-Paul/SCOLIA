@@ -745,7 +745,9 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
                     && string.Equals(matched.ProgramType, row.Type, StringComparison.Ordinal);
                 var status = exact ? "Présent" : collisions.Length > 0 ? "Conflit" : blocked ? "Bloqué" : "Ajouter";
                 var detail = exact ? "Déjà conforme, conservé." : collisions.Length > 0
-                    ? "Numéro ou nom déjà utilisé : aucun remplacement, même si le cours est archivé."
+                    ? "Numéro ou nom déjà utilisé ; conservé sans remplacement : " +
+                        string.Join(" ; ", collisions.Select(c => FormattableString.Invariant(
+                            $"n° {c.Number} {c.Name} ({c.Hours:0.##} h, coef. {c.Coefficient:0.##}, maxima {c.MaxScore:0.##}, {c.Semester}, {c.ProgramType ?? "cours"}, {(c.IsActive ? "actif" : "archivé")})")))
                     : blocked ? "Délibération protégée." : null;
                 rows.Add(new(row.Number, row.Name, row.Coefficient, row.Hours, row.MaxScore, row.Semester.ToString(),
                     row.Type, status, detail, matched?.Id));

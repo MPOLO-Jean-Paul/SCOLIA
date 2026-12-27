@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mi="using:Material.Icons.Avalonia" x:Class="Scolia.Bureau.Views.ItmCatalogImportView">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+  <Grid RowDefinitions="*,Auto">
+  <ScrollViewer x:Name="CatalogBody" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="12" Margin="0,0,4,16">
       <Border Classes="card" Padding="14">
         <StackPanel Spacing="6">
@@ -36,8 +37,6 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Button Content="Vérifier les programmes" Command="{Binding Preview}" IsEnabled="{Binding CanPreview}" Classes="primary"
-                HorizontalAlignment="Stretch" MinHeight="48" />
       </StackPanel>
       <StackPanel IsVisible="{Binding Reviewing}" Spacing="12">
         <TextBlock Text="2. Aperçu avant importation" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -78,10 +77,21 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Button Content="Confirmer l’importation" Classes="primary" Command="{Binding Confirm}" IsEnabled="{Binding CanApply}"
-                HorizontalAlignment="Stretch" MinHeight="48" />
-        <Button Content="Revenir à la sélection" Command="{Binding Back}" IsEnabled="{Binding !Working}" MinHeight="48" HorizontalAlignment="Stretch" />
       </StackPanel>
     </StackPanel>
   </ScrollViewer>
+  <Border Grid.Row="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,8,4,4"
+          Background="{DynamicResource SurfaceBrush}">
+    <StackPanel Spacing="6">
+      <Button IsVisible="{Binding Choosing}" Content="Voir l’aperçu" Command="{Binding Preview}" IsEnabled="{Binding CanPreview}"
+              Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
+      <StackPanel IsVisible="{Binding Reviewing}" Spacing="6">
+        <Button Content="Importer les cours" Classes="primary" Command="{Binding Confirm}" IsEnabled="{Binding CanApply}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="48" />
+        <Button Content="Retour à la sélection" Command="{Binding Back}" IsEnabled="{Binding !Working}" MinHeight="48"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+  </Grid>
 </UserControl>
