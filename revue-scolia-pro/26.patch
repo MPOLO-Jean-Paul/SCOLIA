@@ -1,0 +1,33 @@
+diff --git a/scolia-pro/src/Scolia.Domain/School/ApproachPlan.cs b/scolia-pro/src/Scolia.Domain/School/ApproachPlan.cs
+index 54d8e03..2a191cf 100644
+--- a/scolia-pro/src/Scolia.Domain/School/ApproachPlan.cs
++++ b/scolia-pro/src/Scolia.Domain/School/ApproachPlan.cs
+@@ -43,7 +43,7 @@ public sealed record ApproachPlan(ApproachPreview Preview, IReadOnlyList<Course>
+             string.Join(", ", rows.Select(c => $"{c.Number} · {c.Name}"));
+         var summary = $"{p.Code} · {p.ItmApproach} → {target}\nAjouter : {Names(add)}\nArchiver : {Names(archive)}\nConserver : {Names(keep)}\nRéactiver : {Names(resume)}";
+         var state = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { p.Id, p.AcademicYearId,
+-            p.ItmApproach, p.ItmProgramReference, program, summary, rows = courses.OrderBy(c => c.Number)
++            p.Name, p.ItmApproach, p.ItmProgramReference, program, summary, rows = courses.OrderBy(c => c.Number)
+             .Select(c => new { c.Id, c.Number, c.Name, c.Hours, c.Coefficient, c.MaxScore, c.Semester, c.ProgramType, c.IsActive }) });
+         return new(new(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(state)), summary),
+             add, archive, resume, program.Version + " · " + program.Source);
+diff --git a/validation/backup/ApproachDatabaseTests.cs b/validation/backup/ApproachDatabaseTests.cs
+index 0c4e7a5..2312545 100644
+--- a/validation/backup/ApproachDatabaseTests.cs
++++ b/validation/backup/ApproachDatabaseTests.cs
+@@ -66,7 +66,15 @@ public sealed class ApproachDatabaseTests
+         var request = new ItmCatalogRequest([new ItmCatalogSelection(p.Id, "INF", "APC")]);
+         if (!protectedCourse)
+         {
++            var beforeRename = await service.PreviewApproachAsync(p.Id, "APO", default);
+             await service.RenamePromotionAsync(p.Id, new("Nom libre", "APO", p.Name, "APC"));
++            db.ChangeTracker.Clear();
++            var stale = new PromotionUpsert(p.Code, p.Name, null, 1, null, true, null, 1000m, [],
++                ItmSectionCode: "INF", ItmApproach: "APO", ApproachToken: beforeRename.Token);
++            var refused = await Assert.ThrowsAsync<DomainException>(() => service.UpsertPromotionAsync(p.Id, stale));
++            Assert.Contains("Actualisez", refused.Message);
++            await Check("APC");
++            Assert.Equal("Nom libre (APO)", (await db.Promotions.SingleAsync()).Name);
+             var preview = await service.PreviewItmCatalogAsync(request);
+             Assert.False(Assert.Single(preview.Promotions).WillClassify);
+             await service.ImportItmCatalogAsync(request with { PreviewToken = preview.Token });
