@@ -1,0 +1,62 @@
+diff --git a/scolia-pro/src/Scolia.Application/Services/WeeklySlotService.cs b/scolia-pro/src/Scolia.Application/Services/WeeklySlotService.cs
+index 142e3c9..b266221 100644
+--- a/scolia-pro/src/Scolia.Application/Services/WeeklySlotService.cs
++++ b/scolia-pro/src/Scolia.Application/Services/WeeklySlotService.cs
+@@ -291,9 +291,8 @@ public sealed class WeeklySlotService(IAppDbContext db, IWriteGate gate, IAuditL
+         var signature=Enumerable.Repeat("",days.Count+1).ToArray();
+         signature[0]="Préfet des études : __________________";signature[^1]="Proviseur : __________________";
+         string SectionName(Promotion p)=>ItmConfiguration.FindSection(p.ItmSectionCode)?.Label??p.Section?.Name??"Section non renseignée";
+-        string ClassName(Promotion p)=>ItmConfiguration.IsApproach(p.ItmApproach)?ItmConfiguration.WithApproach(p.Name,p.ItmApproach!):p.Name;
+         var lastDay=plan.WeekStart.AddDays(days.Max()-1);
+-        var subtitle=$"Semaine du {plan.WeekStart:dd/MM/yyyy} au {lastDay:dd/MM/yyyy} · Section : {string.Join(" + ",selected.Select(SectionName).Distinct())} · Classe : {string.Join(" + ",selected.Select(ClassName))} · Fait à {school.City??"____________"}, le {clock.Today:dd/MM/yyyy}";
++        var subtitle=$"Semaine du {plan.WeekStart:dd/MM/yyyy} au {lastDay:dd/MM/yyyy} · Section : {string.Join(" + ",selected.Select(SectionName).Distinct())} · Classe : {string.Join(" + ",selected.Select(ItmConfiguration.TimetableName))} · Fait à {school.City??"____________"}, le {clock.Today:dd/MM/yyyy}";
+         return new TableDocument(PaymentService.Header(school),"HORAIRE DE COURS",subtitle,["HEURE",..days.Select(d=>dayNames[d])],rows,signature,Landscape:true,Layout:TableLayout.WeeklyTimetable);
+     }
+ 
+diff --git a/scolia-pro/src/Scolia.Domain/School/ItmConfiguration.cs b/scolia-pro/src/Scolia.Domain/School/ItmConfiguration.cs
+index edc3ea8..64625b4 100644
+--- a/scolia-pro/src/Scolia.Domain/School/ItmConfiguration.cs
++++ b/scolia-pro/src/Scolia.Domain/School/ItmConfiguration.cs
+@@ -69,6 +69,17 @@ public static class ItmConfiguration
+         return current.ItmApproach != approach;
+     }
+ 
++    public static string TimetableName(Promotion promotion)
++    {
++        var name = promotion.Name.Trim();
++        if (!IsApproach(promotion.ItmApproach)) return name;
++        var actual = promotion.ItmApproach!;
++        var other = actual == "APC" ? "APO" : "APC";
++        if (name.EndsWith($" ({other})", StringComparison.OrdinalIgnoreCase))
++            return $"{name} · Programme {actual}";
++        return WithApproach(name, actual);
++    }
++
+     public static string WithApproach(string name, string approach)
+     {
+         if (!IsApproach(approach)) throw new ArgumentException("Approche ITM/IEM invalide.");
+diff --git a/validation/SchoolChecks.cs b/validation/SchoolChecks.cs
+index 3f5b535..ec75b89 100644
+--- a/validation/SchoolChecks.cs
++++ b/validation/SchoolChecks.cs
+@@ -6,6 +6,20 @@ namespace Scolia.Tests;
+ 
+ public sealed class SchoolChecks
+ {
++    [Theory]
++    [InlineData("Classe (APO)", "APC", "Classe (APO) · Programme APC")]
++    [InlineData("Classe (APC)", "APO", "Classe (APC) · Programme APO")]
++    [InlineData("Classe (APC)", "APC", "Classe (APC)")]
++    [InlineData("Classe", "APO", "Classe (APO)")]
++    [InlineData("Classe", null, "Classe")]
++    public void Timetable_keeps_display_name_and_identifies_program(string name, string? program, string expected)
++    {
++        var promotion = new Promotion { Name = name, ItmApproach = program };
++        Assert.Equal(expected, ItmConfiguration.TimetableName(promotion));
++        Assert.Equal(name, promotion.Name);
++        Assert.Equal(program, promotion.ItmApproach);
++    }
++
+     [Fact]
+     public void Anonymous_code_never_falls_back_to_another_enrollment()
+     {
