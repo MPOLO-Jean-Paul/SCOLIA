@@ -1,0 +1,244 @@
+diff --git a/scolia-pro/src/Scolia.Api/Endpoints/ScoliaEndpoints.cs b/scolia-pro/src/Scolia.Api/Endpoints/ScoliaEndpoints.cs
+index c0aa1a5..47e0bfe 100644
+--- a/scolia-pro/src/Scolia.Api/Endpoints/ScoliaEndpoints.cs
++++ b/scolia-pro/src/Scolia.Api/Endpoints/ScoliaEndpoints.cs
+@@ -546,6 +546,8 @@ public static class ScoliaEndpoints
+         g.MapPost("/promotions", (PromotionUpsert input, SchoolService s, CancellationToken ct) => s.UpsertPromotionAsync(null, input, ct)).RequireAuthorization(Permissions.SettingsWrite);
+         g.MapGet("/promotions/{id:guid}/approche/{target}", (Guid id, string target, SchoolService s, CancellationToken ct) =>
+             s.PreviewApproachAsync(id, target, ct)).RequireAuthorization(Permissions.SettingsWrite);
++        g.MapPut("/promotions/{id:guid}/nom", (Guid id, PromotionRename input, SchoolService s, CancellationToken ct) =>
++            s.RenamePromotionAsync(id, input, ct)).RequireAuthorization(Permissions.SettingsWrite);
+         g.MapPut("/promotions/{id:guid}", (Guid id, PromotionUpsert input, SchoolService s, CancellationToken ct) => s.UpsertPromotionAsync(id, input, ct)).RequireAuthorization(Permissions.SettingsWrite);
+         g.MapDelete("/promotions/{id:guid}", async (Guid id, SchoolService s, CancellationToken ct) => { await s.DeletePromotionAsync(id, ct); return Results.NoContent(); })
+             .RequireAuthorization(Permissions.SettingsWrite);
+diff --git a/scolia-pro/src/Scolia.Application/Dtos/Dtos.cs b/scolia-pro/src/Scolia.Application/Dtos/Dtos.cs
+index baeda6d..8c32a8b 100644
+--- a/scolia-pro/src/Scolia.Application/Dtos/Dtos.cs
++++ b/scolia-pro/src/Scolia.Application/Dtos/Dtos.cs
+@@ -58,6 +58,8 @@ public sealed record PromotionDto(Guid Id, Guid AcademicYearId, string Code, str
+ 
+ /// <summary>Création ou modification d'une promotion : la mensualité génère une rubrique par mois,
+ /// les frais ponctuels (inscription, examen…) sont ajoutés en plus.</summary>
++public sealed record PromotionRename(string Name, string DisplayApproach, string ExpectedName, string ExpectedApproach);
++
+ public sealed record PromotionUpsert(string Code, string Name, Guid? SectionId, int Level, int? Capacity, bool IsActive, string? NextPromotionCode,
+     decimal MonthlyFee, IReadOnlyList<OneTimeFee>? OneTimeFees, bool ManagesCategories = false,
+     Guid? SchoolCycleId = null, Guid? AcademicUnitId = null, LmdAnnualFeeInput? LmdAnnualFee = null, bool ManagesFeeSchedules = false,
+diff --git a/scolia-pro/src/Scolia.Application/Services/SchoolService.cs b/scolia-pro/src/Scolia.Application/Services/SchoolService.cs
+index 9ba3982..fbf06b9 100644
+--- a/scolia-pro/src/Scolia.Application/Services/SchoolService.cs
++++ b/scolia-pro/src/Scolia.Application/Services/SchoolService.cs
+@@ -361,6 +361,37 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
+             Amount = monthly, DueDate = p.DueDate, Order = p.Order,
+         });
+ 
++    public Task<bool> RenamePromotionAsync(Guid id, PromotionRename input, CancellationToken ct = default) =>
++        gate.RunAsync(async () =>
++        {
++            var year = await YearContext.CurrentAsync(db, ct);
++            var school = await YearContext.SchoolAsync(db, ct);
++            var p = await db.Promotions.SingleOrDefaultAsync(x => x.Id == id && x.AcademicYearId == year.Id, ct)
++                ?? throw new NotFoundException("Promotion introuvable.");
++            if (year.Status == AcademicYearStatus.Closed || !p.IsActive ||
++                InstitutionProfiles.Canonicalize(school.InstitutionType) != InstitutionProfiles.ItmIm ||
++                !ItmConfiguration.IsApproach(p.ItmApproach) || !ItmConfiguration.IsApproach(input.DisplayApproach))
++                throw new DomainException("approche", "Sélectionnez une promotion ITM/IEM active et une approche valide.");
++            if (input.ExpectedName != p.Name || input.ExpectedApproach != p.ItmApproach)
++                throw new ConflictException("La promotion a changé. Actualisez la liste.");
++            if (string.IsNullOrWhiteSpace(input.Name))
++                throw new DomainException("nom", "Désignation obligatoire.");
++            var caption = ItmConfiguration.WithApproach(input.Name, input.DisplayApproach);
++            if (caption.Length > 120)
++                throw new DomainException("nom", "Désignation trop longue avec le suffixe de l’approche.");
++            p.Name = caption;
++            audit.Record("promotion.nom", "Promotion", id.ToString(), "Nom modifié sans changer le programme.");
++            await db.SaveChangesAsync(ct);
++            return true;
++        }, ct);
++
++    private IQueryable<Guid> PromotionsWithMarks() =>
++        (from mark in db.CourseMarks join course in db.Courses on mark.CourseId equals course.Id
++         select course.PromotionId).Union(
++         from grade in db.Grades join assessment in db.Assessments on grade.AssessmentId equals assessment.Id
++         join course in db.Courses on assessment.CourseId equals course.Id
++         select course.PromotionId);
++
+     public Task<PromotionDto> UpsertPromotionAsync(Guid? id, PromotionUpsert input, CancellationToken ct = default) => gate.RunAsync(async () =>
+     {
+         var school = await YearContext.SchoolAsync(db, ct);
+@@ -507,7 +538,8 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
+             {
+                 if (input.SectionId is { } requested && requested != promotion.SectionId)
+                     throw new DomainException("section", "La section historique de cette promotion ne peut plus changer.");
+-                var caption = ItmConfiguration.WithApproach(input.Name, approach!);
++                var caption = !correction && input.Name.Trim() == promotion.Name
++                    ? promotion.Name : ItmConfiguration.WithApproach(input.Name, approach!);
+                 if (caption.Length > 120) throw new DomainException("name", "Désignation trop longue avec le suffixe de l’approche.");
+                 input = input with { SectionId = promotion.SectionId, Name = caption };
+                 if (input.Name.Length > 120) throw new DomainException("name", "Désignation trop longue avec le suffixe de l’approche.");
+@@ -733,6 +765,8 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
+             !ItmConfiguration.IsApproach(p.ItmApproach) || !ItmConfiguration.IsApproach(target) || p.ItmApproach == target)
+             throw new DomainException("approche", "Choisissez une autre approche pour une promotion active de l’année courante.");
+         var courses = await db.Courses.Where(c => c.PromotionId == p.Id).ToListAsync(ct);
++        if (await PromotionsWithMarks().AnyAsync(x => x == p.Id, ct))
++            throw new DomainException("approche", "Des notes existent dans cette promotion (historique protégé). Choisissez « Nom uniquement ».");
+         var plan = ApproachPlan.Create(p, target, courses);
+         var ids = plan.Archive.Concat(plan.Resume).Select(c => c.Id).ToArray();
+         if (await db.DeliberationSessions.AnyAsync(d => d.PromotionId == p.Id, ct) ||
+@@ -768,6 +802,7 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
+         var courses = await db.Courses.AsNoTracking().Where(c => ids.Contains(c.PromotionId)).ToListAsync(ct);
+         var deliberated = await db.DeliberationSessions.AsNoTracking().Where(d => ids.Contains(d.PromotionId))
+             .Select(d => d.PromotionId).Distinct().ToListAsync(ct);
++        var marked = await PromotionsWithMarks().Where(id => ids.Contains(id)).ToListAsync(ct);
+         var result = new List<ItmCatalogPromotionPreview>();
+         foreach (var selection in input.Selections.OrderBy(s => s.PromotionId))
+         {
+@@ -786,9 +821,10 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
+             if (caption.Length > 120)
+                 throw new DomainException("nom", $"La désignation de {p.Code} est trop longue avec le suffixe de l'approche.");
+             var program = ItmPrograms.Find(option.Code, p.Level, selection.Approach);
+-            var blocked = deliberated.Contains(p.Id);
++            var blocked = deliberated.Contains(p.Id) || marked.Contains(p.Id);
+             var classify = !blocked && (p.ItmApproach is null || p.ItmSectionCode is null || p.Name != caption);
+-            var warning = blocked ? "Délibération déjà ouverte ou clôturée : cette promotion est protégée. Aucun changement."
++            var warning = marked.Contains(p.Id) ? "Des notes existent. Le catalogue reste inchangé."
++                : blocked ? "Délibération déjà ouverte ou clôturée : cette promotion est protégée. Aucun changement."
+                 : program is null ? "Aucun programme vérifié pour cette combinaison. Seule la classification sera enregistrée ; cours à saisir manuellement."
+                 : p.Section is not null && historical is null ? "La section historique reste inchangée ; le catalogue utilise la section officielle sélectionnée." : null;
+             var existing = courses.Where(c => c.PromotionId == p.Id).ToList();
+diff --git a/scolia-pro/src/Scolia.Bureau/ViewModels/Administration.cs b/scolia-pro/src/Scolia.Bureau/ViewModels/Administration.cs
+index 8495686..39c1373 100644
+--- a/scolia-pro/src/Scolia.Bureau/ViewModels/Administration.cs
++++ b/scolia-pro/src/Scolia.Bureau/ViewModels/Administration.cs
+@@ -1714,6 +1714,21 @@ public class SettingsPage : PageViewModel
+                 f.Find("itmapproach").Error = "Choisissez explicitement la section et l’approche APC ou APO.";
+                 return false;
+             }
++            if (itm && existing?.ItmApproach is { } current && f.ChoiceValue("itmapproach") is { } display &&
++                display != current && f.ChoiceValue("approachMode") != "courses")
++            {
++                var caption = ItmConfiguration.WithApproach(f.Text("nom"), display);
++                if (previewed != "nom:" + caption)
++                {
++                    previewed = "nom:" + caption;
++                    f.Fail($"Nom uniquement : {caption}\nLe programme reste {current}. Les cours, notes et autres champs ne seront pas modifiés. Enregistrez à nouveau pour confirmer.");
++                    return false;
++                }
++                await shell.Api.SendAsync(HttpMethod.Put, $"api/etablissement/promotions/{existing.Id}/nom",
++                    new { name = f.Text("nom"), displayApproach = display, expectedName = existing.Name, expectedApproach = current });
++                shell.Notify($"Nom enregistré. Programme {current} conservé.");
++                return true;
++            }
+             var monthly = university ? 0m : f.Amount("mensualite");
+             decimal total = 0;
+             int count = 0;
+@@ -1796,6 +1811,12 @@ public class SettingsPage : PageViewModel
+                 existing?.ItmSectionCode, required: existing is null);
+             form.AddChoice("itmapproach", "Approche pédagogique", new[] { new ChoiceItem("APC", ItmConfiguration.ApproachLabel("APC")),
+                 new ChoiceItem("APO", ItmConfiguration.ApproachLabel("APO")) }, existing?.ItmApproach, required: existing is null);
++            if (existing?.ItmApproach is { } actual)
++                form.AddChoice("approachMode", $"Si l’approche change (programme actuel : {actual})", new[]
++                {
++                    new ChoiceItem("name", "Nom uniquement · conserver les cours"),
++                    new ChoiceItem("courses", "Nom et cours · impossible si des notes existent")
++                }, "name", required: true);
+             form.AddHeader("Programme pédagogique", existing?.ItmProgramReference ??
+                 "Le programme vérifié correspondant est ajouté automatiquement s’il est disponible et la promotion ne contient pas déjà de cours. Sinon, aucun cours fictif n’est ajouté.");
+         }
+@@ -1843,6 +1864,7 @@ public class SettingsPage : PageViewModel
+             var auto = false;
+             form.Changed = field =>
+             {
++                previewed = null;
+                 if (auto || existing is not null || field.Key is not ("itmsection" or "itmapproach" or "niveau")) return;
+                 var selectedSection = form.ChoiceValue("itmsection");
+                 var selectedApproach = form.ChoiceValue("itmapproach");
+diff --git a/validation/backup/ApproachDatabaseTests.cs b/validation/backup/ApproachDatabaseTests.cs
+index 2146f6a..b1f77cc 100644
+--- a/validation/backup/ApproachDatabaseTests.cs
++++ b/validation/backup/ApproachDatabaseTests.cs
+@@ -4,6 +4,7 @@ using Scolia.Application.Abstractions;
+ using Scolia.Application.Dtos;
+ using Scolia.Application.Services;
+ using Scolia.Domain.Common;
++using Scolia.Domain.Academics;
+ using Scolia.Domain.Deliberation;
+ using Scolia.Domain.School;
+ using Scolia.Domain.Students;
+@@ -20,9 +21,10 @@ public sealed class ApproachDatabaseTests
+     }
+ 
+     [Theory]
++    [InlineData("Nutrition", true)]
+     [InlineData("Nutrition", false)]
+     [InlineData("Communication en Santé", true)]
+-    public async Task Inf1_preserves_anonymous_mark(string subject, bool protectedCourse)
++    public async Task Inf1_locks_courses_after_first_mark(string subject, bool protectedCourse)
+     {
+         await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+         await connection.OpenAsync();
+@@ -38,7 +40,8 @@ public sealed class ApproachDatabaseTests
+         var ids = courses.Select(x => x.Id).Order().ToArray();
+         var mark = new CourseMark { CourseId = courses.Single(x => x.Name == subject).Id,
+             EnrollmentId = enrollment.Id, Value = 14.5m, Kind = MarkKind.CoteS1, EnteredAnonymously = true };
+-        db.AddRange(new SchoolProfile(), year, p, student, enrollment, mark);
++        db.AddRange(new SchoolProfile(), year, p, student, enrollment);
++        if (protectedCourse) db.CourseMarks.Add(mark);
+         db.Courses.AddRange(courses);
+         await db.SaveChangesAsync();
+         db.ChangeTracker.Clear();
+@@ -48,9 +51,13 @@ public sealed class ApproachDatabaseTests
+         {
+             db.ChangeTracker.Clear();
+             Assert.Equal(approach, (await db.Promotions.SingleAsync()).ItmApproach);
+-            var stored = await db.CourseMarks.SingleAsync();
+-            Assert.Equal((mark.Id, mark.CourseId, enrollment.Id, 14.5m, MarkKind.CoteS1, true),
+-                (stored.Id, stored.CourseId, stored.EnrollmentId, stored.Value, stored.Kind, stored.EnteredAnonymously));
++            if (protectedCourse)
++            {
++                var stored = await db.CourseMarks.SingleAsync();
++                Assert.Equal((mark.Id, mark.CourseId, enrollment.Id, 14.5m, MarkKind.CoteS1, true),
++                    (stored.Id, stored.CourseId, stored.EnrollmentId, stored.Value, stored.Kind, stored.EnteredAnonymously));
++            }
++            else Assert.Empty(await db.CourseMarks.ToListAsync());
+             var active = await db.Courses.Where(c => c.IsActive).Select(c => c.Id).ToListAsync();
+             Assert.Contains(mark.CourseId, active);
+             if (approach == "APC") Assert.Equal(ids, active.Order().ToArray());
+@@ -58,8 +65,17 @@ public sealed class ApproachDatabaseTests
+         }
+         if (protectedCourse)
+         {
++            var rename = new PromotionRename("Classe test", "APO", p.Name, "APC");
++            await service.RenamePromotionAsync(p.Id, rename);
++            await Check("APC");
++            Assert.Equal("Classe test (APO)", (await db.Promotions.SingleAsync()).Name);
++            await Assert.ThrowsAsync<ConflictException>(() => service.RenamePromotionAsync(p.Id, rename));
+             var error = await Assert.ThrowsAsync<DomainException>(() => service.PreviewApproachAsync(p.Id, "APO", default));
+             Assert.Contains("historique protégé", error.Message);
++            var input = new PromotionUpsert(p.Code, p.Name, null, 1, null, true, null, 1000m, [],
++                ItmSectionCode: "INF", ItmApproach: "APO", ApproachToken: "old");
++            var denied = await Assert.ThrowsAsync<DomainException>(() => service.UpsertPromotionAsync(p.Id, input));
++            Assert.Contains("notes existent", denied.Message);
+             await Check("APC");
+             return;
+         }
+@@ -74,6 +90,19 @@ public sealed class ApproachDatabaseTests
+             await Check(target == "APO" ? "APC" : "APO");
+             await service.UpsertPromotionAsync(p.Id, input);
+             await Check(target);
++            if (target == "APC")
++            {
++                var token = await service.PreviewApproachAsync(p.Id, "APO", default);
++                var exam = new Assessment { CourseId = mark.CourseId, Title = "Test", Date = new(2026, 10, 1) };
++                db.AddRange(exam, new Grade { AssessmentId = exam.Id, EnrollmentId = enrollment.Id, Score = 12m });
++                await db.SaveChangesAsync();
++                db.ChangeTracker.Clear();
++                var late = await Assert.ThrowsAsync<DomainException>(() => service.UpsertPromotionAsync(p.Id,
++                    input with { ItmApproach = "APO", ApproachToken = token.Token }));
++                Assert.Contains("notes existent", late.Message);
++                await Check("APC");
++                Assert.Equal(12m, (await db.Grades.SingleAsync()).Score);
++            }
+         }
+     }
+ }
