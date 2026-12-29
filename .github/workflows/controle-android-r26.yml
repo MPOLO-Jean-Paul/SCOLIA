@@ -14,7 +14,7 @@ jobs:
       - name: Installer le SDK .NET 10
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.405'
       - name: Vérifier Java 21 et Android API 36
         shell: bash
         run: |
@@ -32,7 +32,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dotnet --version | grep '^10\.'
+          dotnet --list-sdks
+          echo '{"sdk":{"version":"10.0.405","rollForward":"disable"}}' > global.json
+          dotnet --version
+          test "$(dotnet --version)" = "10.0.405"
           dotnet workload install android --source https://api.nuget.org/v3/index.json 2>&1 | tee "$RUNNER_TEMP/workload.log"
           if grep -qi 'Skipping NuGet package signature verification' "$RUNNER_TEMP/workload.log"; then
             echo "::error::Vérification des signatures NuGet omise."
