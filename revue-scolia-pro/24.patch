@@ -1,0 +1,104 @@
+diff --git a/scolia-pro/src/Scolia.Api/DecisionAssistant.cs b/scolia-pro/src/Scolia.Api/DecisionAssistant.cs
+index f362c06..4a7474c 100644
+--- a/scolia-pro/src/Scolia.Api/DecisionAssistant.cs
++++ b/scolia-pro/src/Scolia.Api/DecisionAssistant.cs
+@@ -29,11 +29,11 @@ public sealed class GeminiAdvisor : IDecisionAdvisor
+ 
+     public async Task<int?> SelectAsync(DecisionFact[] facts, CancellationToken ct)
+     {
+-        if (!TryConfiguration(out var model, out var key) || facts.Length is < 1 or > 3 ||
+-            facts.Any(x => !Enum.IsDefined(x.Kind) || x.Percent is < 0 or > 100 || x.Percent % 5 != 0)) return null;
++        var summary = DecisionSummary.Format(facts);
++        if (summary is null || !TryConfiguration(out var model, out var key)) return null;
+         var endpoint = Origin;
+         var text = "Choisis un seul indicateur scolaire à vérifier humainement en priorité. Réponds uniquement par son indice entier. Pourcentages annuels arrondis : "+
+-            string.Join(", ",facts.Select((x,i)=>$"{i}={x.Kind}:{x.Percent}"));
++            summary;
+         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false })
+             { Timeout=TimeSpan.FromSeconds(6),MaxResponseContentBufferSize=16384 };
+         using var request = new HttpRequestMessage(HttpMethod.Post,$"{endpoint}/v1beta/models/{model}:generateContent");
+diff --git a/scolia-pro/src/Scolia.Domain/School/DecisionSummary.cs b/scolia-pro/src/Scolia.Domain/School/DecisionSummary.cs
+new file mode 100644
+index 0000000..362e9cc
+--- /dev/null
++++ b/scolia-pro/src/Scolia.Domain/School/DecisionSummary.cs
+@@ -0,0 +1,30 @@
++using System.Globalization;
++
++namespace Scolia.Domain.School;
++
++public static class DecisionSummary
++{
++    // Seuls les indicateurs produits par les règles de seuil sont admissibles.
++    // Le format ne comporte ni identifiant, ni champ libre, ni contexte utilisateur.
++    public static string? Format(DecisionFact[] facts)
++    {
++        if (facts.Length is < 1 or > 3) return null;
++        var seen = new HashSet<SignalKind>();
++        var rows = new List<string>();
++        foreach (var fact in facts)
++        {
++            if (fact is null || fact.Percent is < 0 or > 100 || fact.Percent % 5 != 0 ||
++                !seen.Add(fact.Kind)) return null;
++            var label = fact.Kind switch
++            {
++                SignalKind.Echeances => "Echeances",
++                SignalKind.Absences => "Absences",
++                SignalKind.Heures => "Heures",
++                _ => null
++            };
++            if (label is null) return null;
++            rows.Add(string.Create(CultureInfo.InvariantCulture, $"{rows.Count}={label}:{fact.Percent}"));
++        }
++        return string.Join(", ", rows);
++    }
++}
+diff --git a/validation/DecisionSummaryTests.cs b/validation/DecisionSummaryTests.cs
+new file mode 100644
+index 0000000..bfeb49a
+--- /dev/null
++++ b/validation/DecisionSummaryTests.cs
+@@ -0,0 +1,31 @@
++using Scolia.Domain.School;
++
++namespace Scolia.Tests;
++
++public sealed class DecisionSummaryTests
++{
++    [Fact]
++    public void Summary_uses_only_expected_categories_and_rounded_values()
++    {
++        var fact = DecisionFact.Measure(SignalKind.Echeances, 11, 20, 11, 31);
++        Assert.NotNull(fact);
++        Assert.Equal("0=Echeances:35, 1=Absences:0, 2=Heures:100",
++            DecisionSummary.Format([fact, new(SignalKind.Absences, 0), new(SignalKind.Heures, 100)]));
++        Assert.Null(DecisionSummary.Format([fact, fact]));
++        Assert.Null(DecisionSummary.Format([]));
++        Assert.Null(DecisionSummary.Format([new((SignalKind)999, 10)]));
++    }
++
++    [Theory]
++    [InlineData(-5)]
++    [InlineData(12)]
++    [InlineData(105)]
++    public void Invalid_values_are_rejected(int value) =>
++        Assert.Null(DecisionSummary.Format([new(SignalKind.Absences, value)]));
++
++    [Theory]
++    [InlineData(9, 10)]
++    [InlineData(10, 9)]
++    public void Both_populations_must_reach_threshold(int first, int second) =>
++        Assert.Null(DecisionFact.Measure(SignalKind.Absences, first, second, first, first + second));
++}
+diff --git a/validation/Pure.csproj b/validation/Pure.csproj
+index 1ed2831..e5ded8e 100644
+--- a/validation/Pure.csproj
++++ b/validation/Pure.csproj
+@@ -9,6 +9,7 @@
+ 
+ <ProjectReference Include="../scolia-pro/src/Scolia.Application/Scolia.Application.csproj" />
+ <Compile Include="SchoolChecks.cs" />
++<Compile Include="DecisionSummaryTests.cs" />
+ <Compile Include="../scolia-pro/src/Scolia.Infrastructure/Backup/RestoreCleanup.cs" />
+ <Compile Include="../scolia-pro/tests/Scolia.Tests/RestoreCleanupTests.cs" />
+ <Compile Include="../scolia-pro/tests/Scolia.Tests/DomainTests.cs" />
