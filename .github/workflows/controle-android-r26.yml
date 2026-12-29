@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   android:
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     timeout-minutes: 25
     env:
       DOTNET_NUGET_SIGNATURE_VERIFICATION: 'true'
@@ -16,27 +16,28 @@ jobs:
         with:
           dotnet-version: '10.0.405'
       - name: Vérifier Java 21 et Android API 36
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          "$JAVA_HOME_21_X64/bin/javac" -version
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
-          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/aapt2" version
-          "$tools/apksigner" version
-          test -x "$tools/zipalign"
-          "$ANDROID_HOME/platform-tools/adb" version
-          echo "Java 21, Android API 36 et Build Tools 36.0.0 disponibles." >> "$GITHUB_STEP_SUMMARY"
+          $PSNativeCommandUseErrorActionPreference = $true
+          & "$env:JAVA_HOME_21_X64/bin/javac.exe" -version
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" --version
+          Get-Item "$env:ANDROID_HOME/platforms/android-36/android.jar"
+          $tools = "$env:ANDROID_HOME/build-tools/36.0.0"
+          & "$tools/aapt2.exe" version
+          & "$tools/apksigner.bat" version
+          Get-Item "$tools/zipalign.exe"
+          & "$env:ANDROID_HOME/platform-tools/adb.exe" version
+          "Java 21, Android API 36 et Build Tools 36.0.0 disponibles." >> $env:GITHUB_STEP_SUMMARY
       - name: Installer et vérifier le module Android .NET
         shell: bash
         run: |
           set -euo pipefail
+          RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"
           dotnet --list-sdks
           echo '{"sdk":{"version":"10.0.405","rollForward":"disable"}}' > global.json
           dotnet --version
           test "$(dotnet --version)" = "10.0.405"
-          dotnet workload install android --source https://api.nuget.org/v3/index.json 2>&1 | tee "$RUNNER_TEMP/workload.log"
+          dotnet workload install android --skip-manifest-update --source https://api.nuget.org/v3/index.json 2>&1 | tee "$RUNNER_TEMP/workload.log"
           if grep -qi 'Skipping NuGet package signature verification' "$RUNNER_TEMP/workload.log"; then
             echo "::error::Vérification des signatures NuGet omise."
             exit 1
