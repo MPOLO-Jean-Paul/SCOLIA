@@ -1,0 +1,62 @@
+diff --git a/scolia-pro/src/Scolia.Application/Services/SchoolService.cs b/scolia-pro/src/Scolia.Application/Services/SchoolService.cs
+index fbf06b9..ef5876f 100644
+--- a/scolia-pro/src/Scolia.Application/Services/SchoolService.cs
++++ b/scolia-pro/src/Scolia.Application/Services/SchoolService.cs
+@@ -817,12 +817,14 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
+             var historical = p.Section is { } section ? ItmConfiguration.Sections.FirstOrDefault(s => ItmConfiguration.SectionMatches(section, s)) : null;
+             if (historical is not null && historical.Code != option.Code)
+                 throw new ConflictException($"La section historique reconnue de {p.Code} ne correspond pas à la section choisie.");
+-            var caption = ItmConfiguration.WithApproach(p.Name, selection.Approach);
++            // Une désignation personnalisée ne doit pas être réécrite lors d’un réimport.
++            var needsClassification = p.ItmApproach is null || p.ItmSectionCode is null;
++            var caption = needsClassification ? ItmConfiguration.WithApproach(p.Name, selection.Approach) : p.Name;
+             if (caption.Length > 120)
+                 throw new DomainException("nom", $"La désignation de {p.Code} est trop longue avec le suffixe de l'approche.");
+             var program = ItmPrograms.Find(option.Code, p.Level, selection.Approach);
+             var blocked = deliberated.Contains(p.Id) || marked.Contains(p.Id);
+-            var classify = !blocked && (p.ItmApproach is null || p.ItmSectionCode is null || p.Name != caption);
++            var classify = !blocked && needsClassification;
+             var warning = marked.Contains(p.Id) ? "Des notes existent. Le catalogue reste inchangé."
+                 : blocked ? "Délibération déjà ouverte ou clôturée : cette promotion est protégée. Aucun changement."
+                 : program is null ? "Aucun programme vérifié pour cette combinaison. Seule la classification sera enregistrée ; cours à saisir manuellement."
+@@ -854,7 +856,7 @@ public sealed class SchoolService(IAppDbContext db, IWriteGate gate, IAuditLog a
+                     ? "Numéro ou nom déjà utilisé ; conservé sans remplacement : " +
+                         string.Join(" ; ", collisions.Select(c => FormattableString.Invariant(
+                             $"n° {c.Number} {c.Name} ({c.Hours:0.##} h, coef. {c.Coefficient:0.##}, maxima {c.MaxScore:0.##}, {c.Semester}, {c.ProgramType ?? "cours"}, {(c.IsActive ? "actif" : "archivé")})")))
+-                    : blocked ? "Délibération protégée." : null;
++                    : blocked ? warning : null;
+                 rows.Add(new(row.Number, row.Name, row.Coefficient, row.Hours, row.MaxScore, row.Semester.ToString(),
+                     row.Type, status, detail, matched?.Id));
+             }
+diff --git a/validation/backup/ApproachDatabaseTests.cs b/validation/backup/ApproachDatabaseTests.cs
+index b1f77cc..0c4e7a5 100644
+--- a/validation/backup/ApproachDatabaseTests.cs
++++ b/validation/backup/ApproachDatabaseTests.cs
+@@ -63,12 +63,27 @@ public sealed class ApproachDatabaseTests
+             if (approach == "APC") Assert.Equal(ids, active.Order().ToArray());
+             else Assert.Equal(18, active.Count);
+         }
++        var request = new ItmCatalogRequest([new ItmCatalogSelection(p.Id, "INF", "APC")]);
++        if (!protectedCourse)
++        {
++            await service.RenamePromotionAsync(p.Id, new("Nom libre", "APO", p.Name, "APC"));
++            var preview = await service.PreviewItmCatalogAsync(request);
++            Assert.False(Assert.Single(preview.Promotions).WillClassify);
++            await service.ImportItmCatalogAsync(request with { PreviewToken = preview.Token });
++            await Check("APC");
++            Assert.Equal("Nom libre (APO)", (await db.Promotions.SingleAsync()).Name);
++        }
+         if (protectedCourse)
+         {
+             var rename = new PromotionRename("Classe test", "APO", p.Name, "APC");
+             await service.RenamePromotionAsync(p.Id, rename);
+             await Check("APC");
+             Assert.Equal("Classe test (APO)", (await db.Promotions.SingleAsync()).Name);
++            var locked = await service.PreviewItmCatalogAsync(request);
++            Assert.True(Assert.Single(locked.Promotions).IsBlocked);
++            await service.ImportItmCatalogAsync(request with { PreviewToken = locked.Token });
++            await Check("APC");
++            Assert.Equal("Classe test (APO)", (await db.Promotions.SingleAsync()).Name);
+             await Assert.ThrowsAsync<ConflictException>(() => service.RenamePromotionAsync(p.Id, rename));
+             var error = await Assert.ThrowsAsync<DomainException>(() => service.PreviewApproachAsync(p.Id, "APO", default));
+             Assert.Contains("historique protégé", error.Message);
