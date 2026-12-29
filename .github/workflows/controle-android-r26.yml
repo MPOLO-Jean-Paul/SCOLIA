@@ -1,0 +1,43 @@
+name: Contrôle des outils Android
+on:
+  push:
+    branches: ['ci/controle-android-r26']
+    paths: ['.github/workflows/controle-android-r26.yml']
+permissions: {}
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DOTNET_NUGET_SIGNATURE_VERIFICATION: 'true'
+    steps:
+      - name: Installer le SDK .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Vérifier Java 21 et Android API 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$JAVA_HOME_21_X64/bin/javac" -version
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt2" version
+          "$tools/apksigner" version
+          test -x "$tools/zipalign"
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "Java 21, Android API 36 et Build Tools 36.0.0 disponibles." >> "$GITHUB_STEP_SUMMARY"
+      - name: Installer et vérifier le module Android .NET
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet --version | grep '^10\.'
+          dotnet workload install android --source https://api.nuget.org/v3/index.json 2>&1 | tee "$RUNNER_TEMP/workload.log"
+          if grep -qi 'Skipping NuGet package signature verification' "$RUNNER_TEMP/workload.log"; then
+            echo "::error::Vérification des signatures NuGet omise."
+            exit 1
+          fi
+          dotnet workload list | tee "$RUNNER_TEMP/packs.txt"
+          grep -E '^[[:space:]]*android[[:space:]]' "$RUNNER_TEMP/packs.txt"
+          echo "Module Android .NET 10 installé. Aucun projet compilé, aucun APK produit." >> "$GITHUB_STEP_SUMMARY"
