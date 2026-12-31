@@ -4,7 +4,9 @@ Produit existant : **9P5JGM45F8MT** (identité `JP-Services.SCOLIAPro`). On le m
 
 ## État réel
 - Rien n'a été soumis ni publié. L'API Partner Center n'a jamais été appelée avec succès.
-- La version publiée et son format **n'ont pas été relus** : à confirmer dans Partner Center.
+- Fiche publique relue : « SCOLIA Pro », éditeur JP-Services, gratuit, x64, famille `JP-Services.SCOLIAPro_3gcfhq8y6dayy`
+  (paquet Store de type MSIX), dernière mise à jour le 2026-12-15.
+- **Le numéro de version publié n'apparaît pas sur la fiche** : à lire dans Partner Center.
 - La chaîne vient de `prepare/store-automation-20261224` ; elle n'est pas sur `main`, donc elle ne peut pas encore tourner.
 - Tests de garde hors ligne : réussis. Construction MSIX : réussie en CI jusqu'à la 1.3.45 (candidat client), pas pour la 1.3.53.
 
